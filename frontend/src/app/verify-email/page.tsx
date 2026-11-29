@@ -4,17 +4,10 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { CheckCircle, XCircle, Loader2, Sparkles, Calendar, Table, MessageSquare } from '@/components/icons';
-import { AuthSplitLayout } from '@/components/AuthSplitLayout';
-import { Button, Alert, Card } from '@/components/ui';
+import { CheckCircle, XCircle, Loader2 } from '@/components/icons';
+import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
+import { Button, Alert } from '@/components/ui';
 import { setAuthToken } from '@/lib/authSession';
-
-const FEATURES = [
-  { icon: Calendar, title: "Gestion d'événements et réponses à l’invitation", desc: 'Invitations par e-mail ou WhatsApp, suivi des réponses en temps réel.' },
-  { icon: Table, title: 'Planificateur de table', desc: 'Placement intuitif par glisser-déposer sur un plan 2D.' },
-  { icon: MessageSquare, title: "Fil d'actualité & livre d'or", desc: 'Photos, vidéos et commentaires dans un espace privé.' },
-  { icon: Sparkles, title: 'Statistiques & analyses', desc: 'Régimes alimentaires, réponses et exports en un clic.' },
-];
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
@@ -57,7 +50,7 @@ function VerifyEmailContent() {
   }, [token]);
 
   return (
-    <Card padding="lg" className="border-border shadow-sm text-center">
+    <div className="text-center">
       {status === 'loading' && (
         <div className="space-y-4 py-4">
           <Loader2 className="w-12 h-12 text-primary animate-spin mx-auto" />
@@ -99,29 +92,29 @@ function VerifyEmailContent() {
           </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }
 
 export default function VerifyEmailPage() {
   return (
-    <AuthSplitLayout
+    <AuthPhotoLayout
       title="Activez votre compte EventMaster."
       description="Nous vérifions votre adresse e-mail pour sécuriser l'accès à votre organisation."
-      features={FEATURES}
+      cardTitle="Activation du compte"
       backHref="/login"
       backLabel="Retour à la connexion"
     >
       <Suspense
         fallback={
-          <Card padding="lg" className="border-border shadow-sm text-center py-12">
+          <div className="text-center py-12">
             <Loader2 className="w-10 h-10 text-primary animate-spin mx-auto mb-3" />
             <p className="text-sm text-muted">Chargement…</p>
-          </Card>
+          </div>
         }
       >
         <VerifyEmailContent />
       </Suspense>
-    </AuthSplitLayout>
+    </AuthPhotoLayout>
   );
 }
