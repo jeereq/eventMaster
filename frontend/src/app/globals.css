@@ -2803,3 +2803,8 @@ select:not([multiple]):not([size]) {
 select:disabled:not([multiple]):not([size]) {
   cursor: not-allowed;
 }
+
+/* Fond de carte OpenStreetMap assombri pour le thème sombre (voir leafletBasemap). */
+.leaflet-tile-pane .em-tiles-dark {
+  filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.6);
+}
