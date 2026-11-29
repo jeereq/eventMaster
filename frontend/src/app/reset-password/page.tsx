@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import {
@@ -68,9 +67,7 @@ function ResetPasswordForm() {
  <Alert variant="error" title="Lien invalide">
  Ce lien de réinitialisation est invalide ou a expiré. Veuillez effectuer une nouvelle demande.
  </Alert>
- <Link href="/ask-reset-password">
- <Button fullWidth>Faire une nouvelle demande</Button>
- </Link>
+ <Button href="/ask-reset-password" fullWidth>Faire une nouvelle demande</Button>
  </Card>
  );
  }

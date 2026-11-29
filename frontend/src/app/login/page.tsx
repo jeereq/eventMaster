@@ -89,7 +89,7 @@ function LoginPageContent() {
       cardSubtitle={
         <>
           Nouveau ici ?{' '}
-          <Link href={registerHref} className="font-semibold text-[#a6f04d] hover:underline">
+          <Link href={registerHref} className="font-semibold text-[#6ee6b6] hover:underline">
             Créer un compte gratuit
           </Link>
         </>
