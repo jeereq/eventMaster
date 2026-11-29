@@ -55,6 +55,7 @@ import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { commercialPercent, renewalPercent } from '@/lib/platformRates';
 import type { AuthOtpMethod } from '@/lib/authOtpChannels';
 import { confirmSupportSession } from '@/lib/confirmSupportSession';
+import { addLeafletBasemap } from '@/lib/leafletLoader';
 
 function isPlatformStaff(role?: string) {
  return role === 'SUPER_ADMIN' || role === 'COMMERCIAL';
@@ -905,9 +906,7 @@ function DashboardPageContent() {
  mapInstance = L.map(mapDiv).setView([initialLat, initialLng], 13);
  mapRef.current = mapInstance;
 
- L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
- attribution: '&copy; OpenStreetMap contributors'
- }).addTo(mapInstance);
+ addLeafletBasemap(L, mapInstance);
 
  // Add marker if coordinates exist
  if (modalEventLatitude && modalEventLongitude) {

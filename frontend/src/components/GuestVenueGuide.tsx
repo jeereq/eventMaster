@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, Navigation, Play, Square, Loader2, LocateFixed, AlertCircle } from '@/components/icons';
-import { geocodeLocation, loadLeaflet } from '@/lib/leafletLoader';
+import { addLeafletBasemap, geocodeLocation, loadLeaflet } from '@/lib/leafletLoader';
 import { DEFAULT_BRAND_PALETTE } from '@/lib/brandTheme';
 
 interface GuestVenueGuideProps {
@@ -172,9 +172,7 @@ export default function GuestVenueGuide({
           [center.lat, center.lng],
           resolved ? 15 : 12,
         );
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '&copy; OpenStreetMap',
-        }).addTo(map);
+        addLeafletBasemap(L, map);
 
         if (resolved) {
           const destIcon = L.divIcon({

@@ -115,6 +115,7 @@ import {
 } from '@/lib/eventNotifications';
 import { hasValidCollectionTermsAcceptance } from '@/lib/collectionTerms';
 import { formatUsdAmount } from '@/lib/donationCurrency';
+import { addLeafletBasemap } from '@/lib/leafletLoader';
 import {
   COLLECTION_COMMISSION_MAX_PERCENT,
   COLLECTION_COMMISSION_MIN_PERCENT,
@@ -779,9 +780,7 @@ export default function EventConfigForm({
       try {
         mapInstance = L.map(mapDiv).setView([initialLat, initialLng], 13);
         mapRef.current = mapInstance;
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '&copy; OpenStreetMap contributors',
-        }).addTo(mapInstance);
+        addLeafletBasemap(L, mapInstance);
 
         if (latitude && longitude) {
           markerInstance = L.marker([initialLat, initialLng], { draggable: true }).addTo(mapInstance);

@@ -3,14 +3,58 @@ const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
 
 let leafletPromise: Promise<any> | null = null;
 
-export function leafletBasemap(theme: 'light' | 'dark') {
+/**
+ * Fond de carte utilisé par toutes les cartes Leaflet de l'application.
+ *
+ * Les tuiles CARTO (basemaps.cartocdn.com) exigent désormais une clé API et
+ * renvoient sinon une mosaïque « API KEY REQUIRED ». Par défaut on utilise donc
+ * les tuiles OpenStreetMap standard, sans clé ; le thème sombre est obtenu par
+ * un filtre CSS (`.em-tiles-dark` dans globals.css).
+ *
+ * Pour brancher un fournisseur avec clé (CARTO, MapTiler, Stadia…), définir
+ * NEXT_PUBLIC_MAP_TILES_LIGHT et NEXT_PUBLIC_MAP_TILES_DARK (URL de tuiles
+ * Leaflet avec {z}/{x}/{y}) et éventuellement NEXT_PUBLIC_MAP_TILES_ATTRIBUTION.
+ */
+const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+export interface LeafletBasemapSpec {
+  url: string;
+  attribution: string;
+  maxZoom: number;
+  className: string;
+}
+
+export function leafletBasemap(theme: 'light' | 'dark'): LeafletBasemapSpec {
+  const custom =
+    theme === 'dark'
+      ? process.env.NEXT_PUBLIC_MAP_TILES_DARK?.trim()
+      : process.env.NEXT_PUBLIC_MAP_TILES_LIGHT?.trim();
+  if (custom) {
+    return {
+      url: custom,
+      attribution: process.env.NEXT_PUBLIC_MAP_TILES_ATTRIBUTION?.trim() || OSM_ATTRIBUTION,
+      maxZoom: 19,
+      className: '',
+    };
+  }
   return {
-    url:
-      theme === 'dark'
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    url: OSM_TILES,
+    attribution: OSM_ATTRIBUTION,
+    maxZoom: 19,
+    className: theme === 'dark' ? 'em-tiles-dark' : '',
   };
+}
+
+/** Ajoute le fond de carte à `map` et renvoie la couche (pour pouvoir la retirer). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function addLeafletBasemap(L: any, map: any, theme: 'light' | 'dark' = documentMapTheme()) {
+  const spec = leafletBasemap(theme);
+  return L.tileLayer(spec.url, {
+    attribution: spec.attribution,
+    maxZoom: spec.maxZoom,
+    className: spec.className,
+  }).addTo(map);
 }
 
 export function documentMapTheme(): 'light' | 'dark' {

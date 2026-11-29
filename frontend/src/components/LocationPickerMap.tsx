@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, MapPin, Search } from '@/components/icons';
-import { loadLeaflet, leafletBasemap, documentMapTheme, reverseGeocode, searchPlaces, type GeoPlace } from '@/lib/leafletLoader';
+import { loadLeaflet, addLeafletBasemap, documentMapTheme, reverseGeocode, searchPlaces, type GeoPlace } from '@/lib/leafletLoader';
 import {
   findRdcCity,
   findRdcCommune,
@@ -57,13 +57,8 @@ export default function LocationPickerMap({
   const cityList = formatCityList(enabledMarketplaceCities(site));
 
   const applyBasemap = (L: any, map: any, nextTheme: 'light' | 'dark') => {
-    const spec = leafletBasemap(nextTheme);
     if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
-    tileLayerRef.current = L.tileLayer(spec.url, {
-      attribution: spec.attribution,
-      subdomains: 'abcd',
-      maxZoom: 19,
-    }).addTo(map);
+    tileLayerRef.current = addLeafletBasemap(L, map, nextTheme);
   };
 
   const pinIcon = (L: any) =>
