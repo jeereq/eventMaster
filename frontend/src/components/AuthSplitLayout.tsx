@@ -94,7 +94,7 @@ export function AuthSplitLayout({
                         <Icon className="w-4 h-4" />
                       </span>
                     ) : (
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-button)] bg-[#34ad7a] text-[#10291c] text-sm font-bold tabular-nums font-display">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-button)] bg-[#6ee6b6] text-[#10291c] text-sm font-bold tabular-nums font-display">
                         {step}
                       </span>
                     )}

@@ -2,9 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { KeyRound, Mail, MessageSquare } from '@/components/icons';
-import { AuthSplitLayout } from '@/components/AuthSplitLayout';
-import { Button, Alert, Card, IdentifierInput, identifierValue } from '@/components/ui';
+import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
+import { Button, Alert, IdentifierInput, identifierValue } from '@/components/ui';
 import type { IdentifierMode } from '@/components/ui';
 import { DEFAULT_PHONE_COUNTRY_CODE } from '@/lib/phone';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
@@ -16,12 +15,6 @@ import {
   type AuthOtpMethod,
   type PhoneAuthOtpMethod,
 } from '@/lib/authOtpChannels';
-
-const STEPS = [
-  { icon: Mail, title: 'Indiquez votre identifiant', desc: 'L’e-mail ou le numéro utilisé pour créer votre compte.' },
-  { icon: MessageSquare, title: 'Ouvrez le lien reçu', desc: 'Il arrive par e-mail, WhatsApp ou SMS selon votre choix.' },
-  { icon: KeyRound, title: 'Choisissez un nouveau mot de passe', desc: 'Vous êtes reconnecté aussitôt, vos événements sont intacts.' },
-];
 
 export default function AskResetPasswordPage() {
   const { site } = usePlatformSite();
@@ -87,20 +80,14 @@ export default function AskResetPasswordPage() {
   };
 
   return (
-    <AuthSplitLayout
+    <AuthPhotoLayout
       title="Mot de passe oublié ? Ça arrive."
-      description="Trois étapes et vous retrouvez votre compte, sans perdre aucune donnée."
-      features={STEPS}
+      description="Recevez un lien, choisissez un nouveau mot de passe : vos événements restent intacts."
+      cardTitle="Mot de passe oublié"
+      cardSubtitle="Le lien de réinitialisation part sur le moyen choisi ci-dessous."
       backHref="/login"
       backLabel="Retour à la connexion"
     >
-      <Card padding="lg" className="border-border shadow-sm">
-        <div className="mb-6">
-          <h2 className="text-2xl font-semibold text-foreground tracking-tight">Mot de passe oublié</h2>
-          <p className="mt-2 text-sm text-muted">
-            Le lien de réinitialisation part sur le moyen choisi ci-dessous.
-          </p>
-        </div>
 
         {error && <Alert variant="error" className="mb-5">{error}</Alert>}
 
@@ -143,7 +130,6 @@ export default function AskResetPasswordPage() {
             </Button>
           </form>
         )}
-      </Card>
-    </AuthSplitLayout>
+    </AuthPhotoLayout>
   );
 }

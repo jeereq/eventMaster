@@ -476,12 +476,8 @@ function RegisterPageContent() {
  pour ouvrir une organisation.
  </p>
  <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
- <Link href="/contact">
- <Button>Nous contacter</Button>
- </Link>
-              <Link href={targetNextPath ? `/login?next=${encodeURIComponent(targetNextPath)}` : '/login'}>
- <Button variant="secondary">Se connecter</Button>
- </Link>
+              <Button href="/contact">Nous contacter</Button>
+              <Button href={loginHref} variant="secondary">Se connecter</Button>
  </div>
  </div>
  ) : successMessage ? (
@@ -501,11 +497,9 @@ function RegisterPageContent() {
  </h2>
               <p className="text-xs sm:text-sm text-muted mt-1.5 leading-relaxed">{successMessage}</p>
  </div>
-            <Link href={targetNextPath ? `/login?next=${encodeURIComponent(targetNextPath)}` : '/login'}>
-              <Button fullWidth>
-                Aller à la connexion
-              </Button>
- </Link>
+            <Button href={loginHref} fullWidth>
+              Aller à la connexion
+            </Button>
  </div>
  ) : (
  <>
@@ -546,7 +540,7 @@ function RegisterPageContent() {
               <div className="flex items-center gap-3 pb-1">
                 <span
                   aria-hidden
-                  className="w-10 h-10 shrink-0 rounded-[10px] bg-[#e3f3ec] text-[#275a3d] dark:bg-primary/15 dark:text-primary inline-flex items-center justify-center"
+                  className="w-10 h-10 shrink-0 rounded-[10px] bg-[#d7f6e9] text-[#275a3d] dark:bg-primary/15 dark:text-primary inline-flex items-center justify-center"
                 >
                   {accountKind === 'CLIENT' ? (
                     <Compass className="w-5 h-5" />
@@ -584,7 +578,7 @@ function RegisterPageContent() {
                     Choisir salle ou métier
                   </button>
                 ) : null}
-                <p className="text-xs text-muted inline-flex items-center min-h-11">
+                <p className="text-xs text-muted inline-flex items-center gap-1 min-h-11">
                   Déjà un compte ?{' '}
                   <Link href={loginHref} className={AUTH_TEXT_LINK_CLASS}>
                     Connexion

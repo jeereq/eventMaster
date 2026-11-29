@@ -1,25 +1,11 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import {
- Calendar,
- Loader2,
- MessageSquare,
- Table,
- Sparkles,
-} from '@/components/icons';
-import { AuthSplitLayout } from '@/components/AuthSplitLayout';
-import { Button, Alert, PasswordInput, Card } from '@/components/ui';
-
-const FEATURES = [
- { icon: Calendar, title: "Gestion d'événements et réponses à l’invitation", desc: 'Invitations par e-mail ou WhatsApp, suivi des réponses en temps réel.' },
- { icon: Table, title: 'Planificateur de table', desc: 'Placement intuitif par glisser-déposer sur un plan 2D.' },
- { icon: MessageSquare, title: "Fil d'actualité & livre d'or", desc: 'Photos, vidéos et commentaires dans un espace privé.' },
- { icon: Sparkles, title: 'Statistiques & analyses', desc: 'Régimes alimentaires, réponses et exports en un clic.' },
-];
+import { Loader2 } from '@/components/icons';
+import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
+import { Button, Alert, PasswordInput } from '@/components/ui';
 
 function ResetPasswordForm() {
  const searchParams = useSearchParams();
@@ -64,25 +50,17 @@ function ResetPasswordForm() {
 
  if (!token) {
  return (
- <Card padding="lg" className="border-border shadow-sm space-y-4">
+ <div className="space-y-4">
  <Alert variant="error" title="Lien invalide">
  Ce lien de réinitialisation est invalide ou a expiré. Veuillez effectuer une nouvelle demande.
  </Alert>
- <Link href="/ask-reset-password">
- <Button fullWidth>Faire une nouvelle demande</Button>
- </Link>
- </Card>
+ <Button href="/ask-reset-password" fullWidth>Faire une nouvelle demande</Button>
+ </div>
  );
  }
 
  return (
- <Card padding="lg" className="border-border shadow-sm">
- <div className="mb-6">
- <h2 className="text-2xl font-semibold text-foreground tracking-tight">Nouveau mot de passe</h2>
- <p className="mt-2 text-sm text-muted">
- Définissez votre nouveau mot de passe sécurisé.
- </p>
- </div>
+ <>
 
  {error && <Alert variant="error" className="mb-5">{error}</Alert>}
 
@@ -118,27 +96,29 @@ function ResetPasswordForm() {
  </Button>
  </form>
  )}
- </Card>
+ </>
  );
 }
 
 export default function ResetPasswordPage() {
  return (
- <AuthSplitLayout
+ <AuthPhotoLayout
  title="Récupérez l'accès à votre compte."
- description="Définissez un nouveau mot de passe pour reprendre le contrôle de votre espace d'organisation."
- features={FEATURES}
+ description="Définissez un nouveau mot de passe pour reprendre le contrôle de votre espace."
+ cardTitle="Nouveau mot de passe"
+ cardSubtitle="Choisissez un mot de passe d’au moins 8 caractères."
+
  backHref="/login"
  backLabel="Retour à la connexion"
  >
  <Suspense fallback={
- <Card padding="lg" className="flex flex-col items-center py-12 gap-3">
+ <div className="flex flex-col items-center py-12 gap-3">
  <Loader2 className="w-8 h-8 text-primary animate-spin" />
  <p className="text-xs text-muted">Chargement…</p>
- </Card>
+ </div>
  }>
  <ResetPasswordForm />
  </Suspense>
- </AuthSplitLayout>
+ </AuthPhotoLayout>
  );
 }

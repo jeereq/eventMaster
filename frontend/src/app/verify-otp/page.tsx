@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Loader2, Mail, RefreshCw, ShieldCheck, Smartphone, WhatsAppIcon } from '@/components/icons';
-import { AuthSplitLayout, MethodToggle } from '@/components/AuthSplitLayout';
-import { Button, Alert, Card } from '@/components/ui';
+import { MethodToggle } from '@/components/AuthSplitLayout';
+import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
+import { Button, Alert } from '@/components/ui';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import {
   allowsAuthOtpChoice,
@@ -116,13 +117,14 @@ function VerifyOtpForm() {
 
  if (!email) {
  return (
- <AuthSplitLayout
+ <AuthPhotoLayout
  title="Confirmez votre identité"
  description="Le code de vérification se demande depuis la connexion ou l’inscription."
+ cardTitle="Vérification"
  backHref="/login"
  backLabel="Retour à la connexion"
  >
- <Card padding="lg" className="border-border shadow-sm text-center space-y-4">
+ <div className="text-center space-y-4">
  <div className="inline-flex p-3 rounded-2xl bg-primary/10 text-primary">
  <ShieldCheck className="w-8 h-8" />
  </div>
@@ -136,14 +138,15 @@ function VerifyOtpForm() {
  Je n’ai pas encore de compte
  </Link>
  </div>
- </Card>
- </AuthSplitLayout>
+ </div>
+ </AuthPhotoLayout>
  );
  }
 
  return (
- <AuthSplitLayout
+ <AuthPhotoLayout
  title="Confirmez votre identité"
+ cardTitle="Validez votre compte"
  description={
  fromLogin
  ? 'Votre organisation vous a créé un compte. Saisissez le code reçu pour activer votre accès.'
@@ -152,7 +155,6 @@ function VerifyOtpForm() {
  backHref={fromLogin ? '/login' : '/register'}
  backLabel={fromLogin ? 'Retour à la connexion' : "Retour à l'inscription"}
  >
- <Card padding="lg" className="border-border shadow-sm">
  <div className="text-center space-y-2 mb-6">
  <div className="inline-flex p-3 rounded-2xl bg-primary/10 text-primary">
  {verificationMethod === 'WHATSAPP' ? (
@@ -163,7 +165,6 @@ function VerifyOtpForm() {
    <Mail className="w-8 h-8" />
  )}
  </div>
- <h1 className="text-xl font-bold text-foreground dark:text-foreground">Validez votre compte</h1>
  <p className="text-sm text-muted">
  Code envoyé {verificationMethod === 'WHATSAPP' ? 'sur WhatsApp' : verificationMethod === 'SMS' ? 'par SMS' : 'par e-mail'} à{' '}
  <span className="font-semibold text-foreground dark:text-foreground">{email}</span>
@@ -241,20 +242,19 @@ function VerifyOtpForm() {
  Déjà validé ?{' '}
  <Link href="/login" className="text-primary font-semibold hover:underline">Se connecter</Link>
  </p>
- </Card>
- </AuthSplitLayout>
+ </AuthPhotoLayout>
  );
 }
 
 export default function VerifyOtpPage() {
  return (
  <Suspense fallback={
- <AuthSplitLayout title="Chargement…" description="" backHref="/login" backLabel="Retour à la connexion">
- <Card padding="lg" className="flex flex-col items-center py-12 gap-3">
+ <AuthPhotoLayout title="Confirmez votre identité" description="" cardTitle="Validez votre compte" backHref="/login" backLabel="Retour à la connexion">
+ <div className="flex flex-col items-center py-12 gap-3">
  <Loader2 className="w-8 h-8 text-primary animate-spin" />
  <p className="text-xs text-muted">Chargement…</p>
- </Card>
- </AuthSplitLayout>
+ </div>
+ </AuthPhotoLayout>
  }>
  <VerifyOtpForm />
  </Suspense>
