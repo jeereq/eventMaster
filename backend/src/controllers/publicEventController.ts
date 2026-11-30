@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
 import { getJwtSecret } from '../config/security';
+import { ConcurrencyLimitError, withSalesSlot } from '../services/eventSalesGate';
 import {
   joinSalesQueue,
   salesQueueConfig,
@@ -800,14 +801,16 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
     }
 
     // Quota et stock re-vérifiés sous verrou en comptant les commandes en cours de paiement.
+    const orderCommissionRate = await commissionRateForNewOrder(event.id, 'ticket');
     let order;
     try {
-      order = await createTicketOrderWithHold({
+      order = await withSalesSlot(event, () => createTicketOrderWithHold({
         tenantId: event.tenantId,
         event,
         quantity,
         maxGuests: limits.maxGuests,
         zoneCap: !event.seatSelectionEnabled ? zoneCapFor(event.tablePlan, pricingZoneId) : null,
+        seats: event.seatSelectionEnabled ? requestedSeats : [],
         data: {
         eventId: event.id,
         buyerName,
@@ -817,7 +820,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
         amountFc,
         unitPriceFc: paid ? unitPriceFc : null,
         pricingZoneId,
-        commissionRate: await commissionRateForNewOrder(event.id, 'ticket'),
+        commissionRate: orderCommissionRate,
         status: paid ? 'PENDING' : 'PAID',
         paidAt: paid ? null : new Date(),
         paymentProvider,
@@ -826,14 +829,37 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
         seatIndex: requestedSeats[0]?.seatIndex ?? null,
         selectedSeats: seatsWithPricing.length > 0 ? toPrismaJson(seatsWithPricing) : undefined,
         },
-      });
+      }));
     } catch (err) {
       if (err instanceof TicketHoldError) return res.status(err.status).json({ error: err.message });
+      if (err instanceof ConcurrencyLimitError) {
+        return res.status(503).json({ error: 'Beaucoup de demandes en ce moment : réessayez dans quelques secondes.', code: 'SALES_BUSY' });
+      }
       throw err;
     }
 
     if (!paid) {
-      const fulfilled = await fulfillTicketOrder(order.id);
+      // Billet gratuit : la commande est déjà comptée. Si l'émission des billets échoue,
+      // on réessaie une fois, puis on annule pour rendre les places au lieu de les perdre.
+      const placed = order;
+      let fulfilled: Awaited<ReturnType<typeof fulfillTicketOrder>> | null = null;
+      for (let attempt = 0; attempt < 2 && !fulfilled; attempt++) {
+        try {
+          fulfilled = await withSalesSlot(event, () => fulfillTicketOrder(placed.id));
+        } catch (err) {
+          console.error('[Public events] émission des billets', placed.id, err);
+        }
+      }
+      if (!fulfilled) {
+        const issued = await prisma.guest.count({ where: { ticketOrderId: placed.id } });
+        if (issued === 0) {
+          await cancelTicketOrder(placed.id);
+        }
+        return res.status(503).json({
+          error: 'Beaucoup de demandes en ce moment : votre inscription n’a pas abouti, réessayez dans quelques secondes.',
+          code: 'SALES_BUSY',
+        });
+      }
       const primary = fulfilled?.guests?.find((g) => g.email.toLowerCase() === buyerEmail) || fulfilled?.guests?.[0];
       return res.status(201).json({
         paid: false,
@@ -846,7 +872,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
 
     if (paymentProvider === 'flexpay_card' || paymentProvider === 'flexpay_mobile') {
       if (!isFlexPayCardConfigured()) {
-        await prisma.ticketOrder.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+        await cancelTicketOrder(order.id);
         return res.status(503).json({
           error: 'Paiements FlexPay non configurés. Réessayez plus tard ou contactez le support.',
         });
@@ -855,7 +881,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
       if (paymentProvider === 'flexpay_mobile') {
         const phone = String(req.body?.phone || buyerPhone || '').trim();
         if (!phone) {
-          await prisma.ticketOrder.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+          await cancelTicketOrder(order.id);
           return res.status(400).json({ error: 'Numéro Mobile Money requis (243…).' });
         }
         const operator = String(req.body?.operator || '').trim().toLowerCase() || null;
@@ -894,7 +920,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
               'Demande envoyée sur votre téléphone. Confirmez le paiement Mobile Money, puis ouvrez la page de succès.',
           });
         } catch (err: any) {
-          await prisma.ticketOrder.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+          await cancelTicketOrder(order.id);
           return res.status(502).json({
             error: err?.message || 'Impossible d’ouvrir le paiement Mobile Money FlexPay.',
           });
@@ -933,7 +959,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
           checkoutUrl: flex.redirectUrl,
         });
       } catch (err: any) {
-        await prisma.ticketOrder.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+        await cancelTicketOrder(order.id);
         return res.status(502).json({
           error: err?.message || 'Impossible d’ouvrir le paiement FlexPay.',
         });
@@ -987,11 +1013,20 @@ export async function getTicketOrderBySession(req: Request, res: Response) {
 
 // ── File d'attente virtuelle ────────────────────────────────────────────────
 
+const queueEventCache = new Map<string, { value: { id: string; bigEventCapacity: number | null } | null; expiresAt: number }>();
+
+/** Les acheteurs en file interrogent leur position toutes les 5 s : l'événement est gardé 15 s en mémoire. */
 async function queueEvent(slug: string) {
-  return prisma.event.findFirst({
+  const now = Date.now();
+  const hit = queueEventCache.get(slug);
+  if (hit && hit.expiresAt > now) return hit.value;
+  const value = await prisma.event.findFirst({
     where: { slug, isPublic: true, isBlockedByAdmin: false },
     select: { id: true, bigEventCapacity: true },
   });
+  if (queueEventCache.size > 1000) queueEventCache.clear();
+  queueEventCache.set(slug, { value, expiresAt: now + 15_000 });
+  return value;
 }
 
 /** Prend un numéro dans la file d'un grand événement (sans file : passage direct). */
@@ -1030,4 +1065,10 @@ export async function getPublicEventQueueStatus(req: Request, res: Response) {
     console.error('[Public events] queue status', error);
     return res.status(500).json({ error: 'File d’attente indisponible.' });
   }
+}
+
+/** Annule une commande de billets et rend tout de suite ses sièges réservés. */
+async function cancelTicketOrder(orderId: string) {
+  await prisma.ticketOrder.update({ where: { id: orderId }, data: { status: 'CANCELLED' } }).catch(() => undefined);
+  await prisma.seatHold.deleteMany({ where: { orderId } }).catch(() => undefined);
 }

@@ -1,4 +1,5 @@
 import { prisma } from '../db';
+import { SALE_DIGEST_WINDOW_MS, addSaleToDigest, digestMessage, type SaleDigestEntry, type SaleInput } from './ticketSaleDigest';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
 import { notifyPlatformStaff, notifyTenantOperators, notifyUsers } from './platformNotificationService';
 import { logAdminAction } from './adminAuditService';
@@ -289,6 +290,8 @@ export async function notifyTicketPayment(order: {
   tenantName?: string | null;
   isDonation?: boolean;
   donationNote?: string | null;
+  /** Pass Grand événement : récapitulatif toutes les 10 minutes au lieu d'une alerte par billet. */
+  bigEvent?: boolean;
 }) {
   const isDonation = Boolean(order.isDonation);
   const quantity = order.quantity || 1;
@@ -337,6 +340,18 @@ export async function notifyTicketPayment(order: {
   });
 
   if (!shouldNotify || recipientUserIds.length === 0) {
+    return created;
+  }
+
+  if (order.bigEvent && !isDonation && order.eventId) {
+    queueSaleDigest({
+      eventId: order.eventId,
+      eventTitle,
+      recipients: recipientUserIds,
+      quantity,
+      amountFc,
+      href,
+    });
     return created;
   }
 
@@ -427,4 +442,34 @@ export async function notifyTicketPaymentFailed(order: {
       href,
     },
   }).catch((err) => console.error('[PaymentTrace] notify ticket payment failed:', err));
+}
+
+// ── Récapitulatif des ventes des grands événements ──────────────────────────
+
+const saleDigests = new Map<string, SaleDigestEntry>();
+
+function queueSaleDigest(sale: SaleInput) {
+  const first = addSaleToDigest(saleDigests, sale, Date.now());
+  if (!first) return;
+  const timer = setTimeout(() => {
+    const entry = saleDigests.get(sale.eventId);
+    saleDigests.delete(sale.eventId);
+    if (!entry) return;
+    const { title, message } = digestMessage(entry, formatAmount);
+    void notifyUsers([...entry.recipients], {
+      type: PLATFORM_NOTIFICATION_TYPE.TICKET_SALE,
+      title,
+      message,
+      metadata: {
+        kind: 'ticket_digest',
+        eventId: entry.eventId,
+        eventTitle: entry.eventTitle,
+        orders: entry.orders,
+        quantity: entry.quantity,
+        amountFc: entry.amountFc,
+        href: entry.href,
+      },
+    }).catch((err) => console.error('[PaymentTrace] récapitulatif des ventes:', err));
+  }, SALE_DIGEST_WINDOW_MS);
+  timer.unref?.();
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import PublicPageShell, { PublicPageHero } from '@/components/PublicPageShell';
 import LandingPricingSection from '@/components/landing/LandingPricingSection';
 import FaqSection from '@/components/landing/FaqSection';
+import BigEventPassSection from '@/components/landing/BigEventPassSection';
 import PublicCtaBand from '@/components/PublicCtaBand';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -68,12 +69,14 @@ export default function TarifsPage() {
           defaultAudience="B2C"
         />
 
+        <BigEventPassSection />
+
         <div className="page-container py-4">
           <FaqSection
             id="faq"
             title="Questions fréquentes sur les tarifs"
             subtitle="Paiement, activation et changement de forfait."
-            itemIds={['plans-quotas', 'guest-quota-period', 'free-trial', 'b2c-annual', 'upgrade', 'support']}
+            itemIds={['plans-quotas', 'guest-quota-period', 'big-event-pass', 'free-trial', 'b2c-annual', 'upgrade', 'support']}
           />
         </div>
 

@@ -160,6 +160,12 @@ export const FAQ_ITEMS: FaqItem[] = [
       'Chaque organisation souscrit un seul forfait. Le quota d’invités (Particulier ou B2B) se compte par période payée (mois B2B, trimestre Particulier), pas sur tout l’historique — il se renouvelle à chaque période. Particulier : paliers 50 / 100 / 200 / +200 avec éditeur complet. Organisations B2B : Essentiel, Business, Premium, Premium Plus, Enterprise — dès Business, salles publiables et prestations marketplace (y compris Matériel & Équipements) sont incluses. Les forfaits Salle, Prestataire et Salle & presta restent pour le compte pro sans événements. −10 % en annuel.',
   },
   {
+    id: 'big-event-pass',
+    question: 'Comment organiser un concert ou un festival de plusieurs milliers de personnes ?',
+    answer:
+      'Demandez le pass Grand événement dans l’onglet Accès de votre événement : 5 000 places pour 600 000 FC, 10 000 pour 900 000 FC, 15 000 pour 1 200 000 FC ou 20 000 pour 1 500 000 FC. Notre équipe l’active après paiement. Les billets de cet événement ne comptent alors pas dans le quota d’invités de votre forfait. La commission sur les billets et les dons reste entre 3 et 10 %. Au-delà de 20 000 places, contactez-nous pour un devis.',
+  },
+  {
     id: 'guest-quota-period',
     question: 'Comment sont comptabilisés les invités pour un abonnement mensuel ?',
     answer:

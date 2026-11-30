@@ -1,7 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { TICKET_TX_OPTIONS } from '../config/database';
 import { countTenantGuestsForQuota } from './tenantPeriodService';
+import { holdKey, isSeatBookable, planTables } from './seatSelectionPlan';
 import {
+  PENDING_TICKET_HOLD_MS,
   pendingHoldCutoff,
   ticketQuotaAllows,
   ticketsRemainingWithHolds,
@@ -35,6 +38,8 @@ export async function createTicketOrderWithHold(input: {
   maxGuests: number;
   /** Zone tarifaire à capacité limitée (achat sans choix de place). */
   zoneCap?: { zoneId: string; zoneName: string; maxSeats: number } | null;
+  /** Sièges choisis : réservés sous le même verrou, un siège ne part qu'à un seul acheteur. */
+  seats?: Array<{ tableId: string; seatIndex: number }>;
   data: Prisma.TicketOrderUncheckedCreateInput;
 }) {
   const cutoff = pendingHoldCutoff();
@@ -106,6 +111,45 @@ export async function createTicketOrderWithHold(input: {
       );
     }
 
-    return tx.ticketOrder.create({ data: input.data });
-  });
+    const seats = input.seats ?? [];
+    const seatKeys = new Set(seats.map((s) => holdKey(s.tableId, s.seatIndex)));
+    if (seatKeys.size !== seats.length) {
+      throw new TicketHoldError('Le même siège est demandé deux fois.', 400);
+    }
+    if (seats.length > 0) {
+      const now = new Date();
+      await tx.seatHold.deleteMany({ where: { eventId: input.event.id, expiresAt: { lt: now } } });
+      const [planRow, holds] = await Promise.all([
+        tx.event.findUnique({ where: { id: input.event.id }, select: { tablePlan: true } }),
+        tx.seatHold.findMany({
+          where: { eventId: input.event.id, OR: seats.map((s) => ({ tableId: s.tableId, seatIndex: s.seatIndex })) },
+          select: { tableId: true, seatIndex: true },
+        }),
+      ]);
+      const tables = planTables(planRow?.tablePlan);
+      const held = new Set(holds.map((h) => holdKey(h.tableId, h.seatIndex)));
+      for (const seat of seats) {
+        const table = tables.find((t) => t.id === seat.tableId);
+        if (!table || !isSeatBookable(table, seat.seatIndex, held).ok) {
+          throw new TicketHoldError('Ce siège vient d’être pris par un autre acheteur : choisissez-en un autre.', 409);
+        }
+      }
+    }
+
+    const order = await tx.ticketOrder.create({ data: input.data });
+    if (seats.length > 0) {
+      // Réservation du siège pendant le paiement ; l'index unique (événement, rang, siège) empêche tout doublon.
+      await tx.seatHold.createMany({
+        data: seats.map((s) => ({
+          eventId: input.event.id,
+          tableId: s.tableId,
+          seatIndex: s.seatIndex,
+          buyerEmail: String(input.data.buyerEmail || ''),
+          orderId: order.id,
+          expiresAt: new Date(Date.now() + PENDING_TICKET_HOLD_MS),
+        })),
+      });
+    }
+    return order;
+  }, TICKET_TX_OPTIONS);
 }
