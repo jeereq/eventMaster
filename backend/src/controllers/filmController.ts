@@ -428,13 +428,18 @@ export async function listPublicFilms(_req: Request, res: Response) {
           orderBy: { date: 'asc' },
           take: 1,
         },
+        _count: { select: { events: { where: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false } } } },
       },
       take: 60,
     });
+    // Le prochain film à passer en premier, comme les événements de la marketplace.
+    const nextTime = (f: (typeof films)[number]) => f.events[0]?.date.getTime() ?? Infinity;
+    films.sort((a, b) => nextTime(a) - nextTime(b));
     return res.json({
-      films: films.map(({ events, tenant, ...f }) => ({
+      films: films.map(({ events, tenant, _count, ...f }) => ({
         ...f,
         cinema: tenant.name,
+        sessionsCount: _count.events,
         nextSession: events[0] ? { date: events[0].date, label: sessionLabel(events[0].date), priceFc: events[0].ticketPriceFc } : null,
       })),
     });

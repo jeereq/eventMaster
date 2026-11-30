@@ -53,8 +53,8 @@ export default function FilmDetailClient() {
   return (
     <PublicPageShell faqHref="/faq">
       <div className="page-container w-full max-w-4xl pt-4 pb-16 sm:pt-8">
-        <Link href="/films" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
-          <ArrowLeft className="w-4 h-4" /> Films à l’affiche
+        <Link href="/marketplace/evenements" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+          <ArrowLeft className="w-4 h-4" /> Événements et cinéma
         </Link>
 
         {loading ? <div className="h-64 animate-pulse rounded-[var(--radius-card)] bg-surface-muted" /> : null}
@@ -123,24 +123,24 @@ export default function FilmDetailClient() {
                       const full = s.remaining === 0;
                       const body = (
                         <>
-                          <span className="block text-xl font-bold tabular-nums">{kinshasaTime(s.date)}</span>
+                          <span className="block font-display text-xl font-bold tabular-nums text-primary-solid">{kinshasaTime(s.date)}</span>
                           <span className="block text-xs text-muted">{s.room || ''}</span>
                           <span className="mt-1 block text-sm font-semibold">
                             {full ? 'Complet' : s.priceFc ? formatFc(s.priceFc) : 'Gratuit'}
                           </span>
                           {!full && s.remaining != null && s.remaining <= 20 ? (
-                            <span className="block text-xs text-danger">Plus que {s.remaining} places</span>
+                            <span className="block text-xs font-semibold text-amber-700 dark:text-amber-300">Plus que {s.remaining} places</span>
                           ) : null}
                         </>
                       );
                       return (
                         <li key={s.id}>
                           {full || !s.slug ? (
-                            <div className="rounded-[var(--radius-card)] border border-border bg-surface-muted p-3 opacity-60">{body}</div>
+                            <div className="rounded-2xl border border-border bg-surface-muted p-3 opacity-60">{body}</div>
                           ) : (
                             <Link
                               href={eventPublicHref(s.slug)}
-                              className="block rounded-[var(--radius-card)] border border-border bg-surface p-3 hover:border-primary"
+                              className="block rounded-2xl border border-border bg-surface p-3 transition hover:border-primary/40 hover:shadow-[0_12px_28px_-18px_rgba(16,41,28,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             >
                               {body}
                             </Link>
