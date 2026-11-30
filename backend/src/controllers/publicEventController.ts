@@ -18,6 +18,8 @@ import {
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import { countTenantGuestsForQuota } from '../services/tenantPeriodService';
 import { TicketHoldError, createTicketOrderWithHold } from '../services/ticketQuotaHold';
+import { pendingHoldCutoff, zoneRemaining } from '../services/ticketQuotaHoldPolicy';
+import { commissionRateForNewOrder } from '../services/eventCommissionRates';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { parsePhotoUrls, coverFromMedia } from '../utils/publicVenue';
 import { formatEventPlace } from '../utils/eventPlace';
@@ -113,6 +115,7 @@ function serializePublicEvent(
     }>;
   },
   donationStats?: { collectedAmountFc: number; donorsCount: number; collectedByCurrency?: DonationCurrencyTotals },
+  zoneRemaining?: Record<string, number>,
 ) {
   const remaining = ticketsRemaining(event);
   const pricingMode = normalizeTicketPricingMode(event.ticketPricingMode);
@@ -161,7 +164,10 @@ function serializePublicEvent(
     ticketPriceFc: event.ticketPriceFc,
     ticketPricingMode: pricingMode,
     priceFromFc,
-    pricingZones: pricingMode === 'by_zone' ? pricingZones : [],
+    pricingZones:
+      pricingMode === 'by_zone'
+        ? pricingZones.map((z) => (zoneRemaining && z.id in zoneRemaining ? { ...z, remaining: zoneRemaining[z.id] } : z))
+        : [],
     onlinePaymentsEnabled: onlinePayments,
     paid,
     ticketsTotal: event.ticketsTotal,
@@ -301,6 +307,36 @@ export async function listPublicEvents(req: Request, res: Response) {
   }
 }
 
+/** Plafond d'une zone tarifaire (fosse, VIP…) quand l'acheteur ne choisit pas sa place. */
+function zoneCapFor(tablePlan: unknown, zoneId: string | null) {
+  if (!zoneId) return null;
+  const zone = pricingZonesFromPlan(tablePlan).find((z) => z.id === zoneId);
+  if (!zone || zone.maxSeats == null || zone.maxSeats <= 0) return null;
+  return { zoneId: zone.id, zoneName: zone.name, maxSeats: zone.maxSeats };
+}
+
+/** Places restantes par zone à capacité limitée (billets payés + paiements en cours). */
+async function zoneRemainingById(event: { id: string; tablePlan: unknown; seatSelectionEnabled?: boolean | null }) {
+  const out: Record<string, number> = {};
+  if (event.seatSelectionEnabled) return out;
+  const capped = pricingZonesFromPlan(event.tablePlan).filter((z) => z.maxSeats != null && z.maxSeats > 0);
+  if (capped.length === 0) return out;
+  const rows = await prisma.ticketOrder.groupBy({
+    by: ['pricingZoneId'],
+    _sum: { quantity: true },
+    where: {
+      eventId: event.id,
+      pricingZoneId: { in: capped.map((z) => z.id) },
+      OR: [{ status: 'PAID' }, { status: 'PENDING', createdAt: { gte: pendingHoldCutoff() } }],
+    },
+  });
+  for (const z of capped) {
+    const taken = rows.find((r) => r.pricingZoneId === z.id)?._sum.quantity ?? 0;
+    out[z.id] = zoneRemaining(z.maxSeats, taken) ?? 0;
+  }
+  return out;
+}
+
 export async function getPublicEvent(req: Request, res: Response) {
   try {
     const slug = String(req.params.slug || '');
@@ -339,7 +375,10 @@ export async function getPublicEvent(req: Request, res: Response) {
       };
     }
 
-    return res.json({ event: serializePublicEvent(event, donationStats) });
+    const remainingByZone =
+      normalizeTicketPricingMode(event.ticketPricingMode) === 'by_zone' ? await zoneRemainingById(event) : undefined;
+
+    return res.json({ event: serializePublicEvent(event, donationStats, remainingByZone) });
   } catch (error) {
     console.error('[Public events] get', error);
     return res.status(500).json({ error: 'Impossible de charger l’événement.' });
@@ -478,6 +517,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
           amountFc,
           unitPriceFc: amountFc,
           pricingZoneId: 'donation',
+          commissionRate: await commissionRateForNewOrder(event.id, 'donation'),
           status: 'PENDING',
           paymentProvider,
           userId,
@@ -742,6 +782,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
         event,
         quantity,
         maxGuests: limits.maxGuests,
+        zoneCap: !event.seatSelectionEnabled ? zoneCapFor(event.tablePlan, pricingZoneId) : null,
         data: {
         eventId: event.id,
         buyerName,
@@ -751,6 +792,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
         amountFc,
         unitPriceFc: paid ? unitPriceFc : null,
         pricingZoneId,
+        commissionRate: await commissionRateForNewOrder(event.id, 'ticket'),
         status: paid ? 'PENDING' : 'PAID',
         paidAt: paid ? null : new Date(),
         paymentProvider,

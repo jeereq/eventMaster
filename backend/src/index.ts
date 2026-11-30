@@ -1,7 +1,8 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { rateLimitIdentity } from './middleware/rateLimitIdentity';
 import authRoutes from './routes/authRoutes';
 import eventRoutes from './routes/eventRoutes';
 import templateRoutes from './routes/templateRoutes';
@@ -59,9 +60,18 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 app.disable('x-powered-by');
+const jwtSecretForLimiter = getJwtSecret();
 app.use(rateLimit({
   windowMs: rateLimits.windowMs,
-  limit: rateLimits.globalMax,
+  // Comptes connectés : un compteur par compte (agents d'accueil), plus large. Visiteurs : par IP.
+  limit: (req: Request) =>
+    rateLimitIdentity(req.headers.authorization, jwtSecretForLimiter).kind === 'user'
+      ? rateLimits.authenticatedMax
+      : rateLimits.globalMax,
+  keyGenerator: (req: Request) => {
+    const identity = rateLimitIdentity(req.headers.authorization, jwtSecretForLimiter);
+    return identity.kind === 'user' ? identity.key : ipKeyGenerator(req.ip || '');
+  },
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 }));

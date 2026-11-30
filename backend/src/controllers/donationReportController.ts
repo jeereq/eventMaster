@@ -1,3 +1,5 @@
+import { loadEventCommissionRates } from '../services/eventCommissionRates';
+import { commissionRateToPercent } from '../services/commissionRates';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
@@ -90,16 +92,18 @@ export async function getEventDonationsReport(req: AuthenticatedRequest, res: Re
     const channelMap = new Map<string, { label: string; count: number; amountFc: number }>();
     const timelineMap = new Map<string, { date: string; amountFc: number; count: number }>();
 
-    const settings = loadPlatformSettings();
-    const retentionRate = settings.eventDonationsRetentionRate || 0.04;
-    const retentionRatePercent = Math.round(retentionRate * 100);
+    // Taux actuel de l'événement (affiché) ; chaque don garde le taux figé à son paiement.
+    const retentionRate = (await loadEventCommissionRates(eventId)).donation.rate;
+    const retentionRatePercent = commissionRateToPercent(retentionRate);
+    let paidRetentionFc = 0;
 
     const donationsList = orders.map((ord) => {
       const meta = parseDonationMeta(ord.selectedSeats);
       const isPaid = ord.status === 'PAID';
       const isPending = ord.status === 'PENDING';
       const channelLabel = resolveChannelLabel(ord.flexPayChannel, ord.paymentProvider);
-      const retentionFc = isPaid ? Math.round(ord.amountFc * retentionRate) : 0;
+      const retentionFc = isPaid ? Math.round(ord.amountFc * (ord.commissionRate ?? retentionRate)) : 0;
+      paidRetentionFc += retentionFc;
       const netFc = isPaid ? ord.amountFc - retentionFc : 0;
 
       const paidIn = readDonationCurrency(ord.selectedSeats, ord.amountFc);
@@ -180,7 +184,7 @@ export async function getEventDonationsReport(req: AuthenticatedRequest, res: Re
         ? Math.min(100, Math.round((collectedAmountFc / targetAmountFc) * 100))
         : null;
 
-    const retentionAmountFc = Math.round(collectedAmountFc * retentionRate);
+    const retentionAmountFc = paidRetentionFc;
     const netPayoutAmountFc = collectedAmountFc - retentionAmountFc;
 
     const averageDonationFc = donationsPaidCount > 0 ? Math.round(collectedAmountFc / donationsPaidCount) : 0;
@@ -210,7 +214,7 @@ export async function getEventDonationsReport(req: AuthenticatedRequest, res: Re
         targetAmountFc,
         minAmountFc: donationsConfig?.minAmountFc || 1000,
         minAmountUsd: donationsConfig?.minAmountUsd ?? 1,
-        usdExchangeRateCdf: settings.usdExchangeRateCdf,
+        usdExchangeRateCdf: loadPlatformSettings().usdExchangeRateCdf,
         cause: donationsConfig?.cause || null,
         donorAttendancePass: donationsConfig?.donorAttendancePass !== false,
       },
@@ -312,7 +316,7 @@ export async function exportEventDonationsReport(req: AuthenticatedRequest, res:
       const isPaid = ord.status === 'PAID';
       const channelLabel = resolveChannelLabel(ord.flexPayChannel, ord.paymentProvider);
       const guest = ord.guests?.[0];
-      const retentionFc = isPaid ? Math.round(ord.amountFc * retentionRate) : 0;
+      const retentionFc = isPaid ? Math.round(ord.amountFc * (ord.commissionRate ?? retentionRate)) : 0;
       const netFc = isPaid ? ord.amountFc - retentionFc : 0;
 
       return [
@@ -566,14 +570,17 @@ export async function getAdminDonationsReport(req: AuthenticatedRequest, res: Re
     const settings = loadPlatformSettings();
     const retentionRate = settings.eventDonationsRetentionRate || 0.04;
     const retentionRatePercent = Math.round(retentionRate * 100);
-    const totalRetentionFc = Math.round(totalCollectedFc * retentionRate);
+    const totalRetentionFc = allDonationOrders.reduce(
+      (sum, ord) => sum + (ord.status === 'PAID' ? Math.round(ord.amountFc * (ord.commissionRate ?? retentionRate)) : 0),
+      0,
+    );
     const totalNetPayoutFc = totalCollectedFc - totalRetentionFc;
 
     // Liste des dons avec aperçu
     const recentDonations = allDonationOrders.slice(0, 150).map((ord) => {
       const meta = parseDonationMeta(ord.selectedSeats);
       const isPaid = ord.status === 'PAID';
-      const retentionFc = isPaid ? Math.round(ord.amountFc * retentionRate) : 0;
+      const retentionFc = isPaid ? Math.round(ord.amountFc * (ord.commissionRate ?? retentionRate)) : 0;
       const netFc = isPaid ? ord.amountFc - retentionFc : 0;
       return {
         id: ord.id,
@@ -708,7 +715,7 @@ export async function exportAdminDonationsReport(req: AuthenticatedRequest, res:
       const meta = parseDonationMeta(ord.selectedSeats);
       const isPaid = ord.status === 'PAID';
       const channelLabel = resolveChannelLabel(ord.flexPayChannel, ord.paymentProvider);
-      const retentionFc = isPaid ? Math.round(ord.amountFc * retentionRate) : 0;
+      const retentionFc = isPaid ? Math.round(ord.amountFc * (ord.commissionRate ?? retentionRate)) : 0;
       const netFc = isPaid ? ord.amountFc - retentionFc : 0;
 
       return [

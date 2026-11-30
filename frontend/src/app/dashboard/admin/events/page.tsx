@@ -7,6 +7,7 @@ import {
 } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
+import CommissionRatesPanel from '@/components/admin/CommissionRatesPanel';
 import {
   Alert,
   EmptyState,
@@ -452,6 +453,11 @@ export default function AdminEventsPage() {
         onOpenWorkspace={details?.tenantId ? () => openWorkspace(details.tenantId) : undefined}
         openingWorkspace={openingId === details?.tenantId}
         planBadgeClass={planBadgeClass}
+        footer={
+          details?.id && user?.role === 'SUPER_ADMIN' ? (
+            <CommissionRatesPanel key={details.id} scope="event" id={details.id} />
+          ) : null
+        }
       />
       
       <Modal

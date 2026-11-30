@@ -17,6 +17,7 @@ import {
 import { ACCOUNT_KIND_LABELS, type TenantAccountKind } from '@/lib/marketplace';
 import { usePlanCatalog, type PlanCatalog } from '@/hooks/usePlanCatalog';
 import { planDisplayName } from '@/lib/planCatalogDb';
+import CommissionRatesPanel from '@/components/admin/CommissionRatesPanel';
 
 export type AdminTenantBillingAction = 'AUTO' | 'RENEWAL' | 'PLAN_CHANGE' | 'ACTIVATION';
 
@@ -66,7 +67,13 @@ export default function AdminTenantFormModal({
   setDiscountMode,
   setDiscountPercent,
   setApprovedAmount,
+  tenantId,
+  canManageCommissions = false,
 }: {
+  /** Organisation éditée (mode edit) : active le réglage des commissions. */
+  tenantId?: string | null;
+  /** Super Admin uniquement. */
+  canManageCommissions?: boolean;
   open: boolean;
   mode: 'create' | 'edit';
   nameLabel?: string;
@@ -383,6 +390,11 @@ export default function AdminTenantFormModal({
           </div>
         ) : null}
       </form>
+      {mode === 'edit' && tenantId && canManageCommissions ? (
+        <div className="mt-4">
+          <CommissionRatesPanel scope="tenant" id={tenantId} />
+        </div>
+      ) : null}
     </Modal>
   );
 }

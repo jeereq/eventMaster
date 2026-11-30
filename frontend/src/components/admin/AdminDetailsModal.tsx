@@ -48,6 +48,8 @@ interface AdminDetailsModalProps {
   planBadgeClass: (plan: string) => string;
   tenantSubscriptionHistory?: TenantSubscriptionHistoryEntry[];
   loadingTenantHistory?: boolean;
+  /** Contenu ajouté en bas du détail (ex. réglage des commissions par l'admin). */
+  footer?: React.ReactNode;
 }
 
 const TITLES: Record<AdminDetailsType, string> = {
@@ -204,6 +206,7 @@ export default function AdminDetailsModal({
   planBadgeClass,
   tenantSubscriptionHistory = [],
   loadingTenantHistory = false,
+  footer,
 }: AdminDetailsModalProps) {
   if (!type || !data) return null;
 
@@ -730,6 +733,7 @@ export default function AdminDetailsModal({
             </DetailSection>
           </>
         )}
+        {footer}
       </div>
     </Modal>
   );

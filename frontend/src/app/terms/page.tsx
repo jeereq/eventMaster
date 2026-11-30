@@ -204,14 +204,16 @@ export default function TermsPage() {
           </li>
           <li>
             <strong>Taux de retenue plateforme (Commission de billetterie) :</strong> En application des conditions de service
-            et en sus de l&apos;abonnement SaaS souscrit, EventMaster applique un taux de retenue contractuel standard de{' '}
-            <strong>{TICKETING_RETENTION_PERCENT} %</strong> (dans la fourchette statutaire de {collectionCommissionRangeLabel()})
-            sur l&apos;ensemble des recettes brutes de billetterie collectées. Cette retenue couvre les frais d&apos;infrastructure,
+            et en sus de l&apos;abonnement SaaS souscrit, EventMaster applique un taux de retenue contractuel de{' '}
+            <strong>{TICKETING_RETENTION_PERCENT} %</strong> par défaut, ajustable pour votre organisation ou votre événement
+            dans la fourchette de <strong>{collectionCommissionRangeLabel()}</strong>, sur l&apos;ensemble des recettes brutes de
+            billetterie collectées. Le taux applicable est affiché dans votre espace avant l&apos;activation de la billetterie et
+            reste figé pour chaque vente au moment de l&apos;achat. Cette retenue couvre les frais d&apos;infrastructure,
             la sécurisation cryptographique des QR Codes, le moteur anti-doublon et le routage des transactions.
           </li>
           <li>
             <strong>Calcul du Net à Reverser :</strong> Le montant net dû à l&apos;organisation est déterminé selon la formule :{' '}
-            <code>Net Reversable = Montant Brut Encaissé - Retenue Plateforme ({TICKETING_RETENTION_PERCENT} %) - Frais Opérateur éventuels</code>.
+            <code>Net Reversable = Montant Brut Encaissé - Retenue Plateforme (taux applicable) - Frais Opérateur éventuels</code>.
             Cette déduction est opérée de plein droit par le système préalablement à tout transfert de fonds.
           </li>
           <li>
@@ -301,8 +303,8 @@ export default function TermsPage() {
             sur EventMaster sont rigoureusement exacts, sincères et véridiques ;
           </li>
           <li>
-            Qu&apos;elle affectera la totalité des sommes nettes perçues (après déduction de la retenue plateforme de{' '}
-            <strong>{DONATIONS_RETENTION_PERCENT} %</strong> et des frais éventuels FlexPay) à la réalisation exclusive de la cause annoncée,
+            Qu&apos;elle affectera la totalité des sommes nettes perçues (après déduction de la retenue plateforme applicable, de{' '}
+            <strong>{collectionCommissionRangeLabel()}</strong>, et des frais éventuels FlexPay) à la réalisation exclusive de la cause annoncée,
             à l&apos;exclusion de tout usage détourné ou illicite ;
           </li>
           <li>
@@ -360,12 +362,14 @@ export default function TermsPage() {
           <li>
             <strong>Taux de retenue solidaire :</strong> En application des conditions de service et afin de couvrir
             les coûts d&apos;infrastructure sécurisée, d&apos;encaissement multicanal et de vérification de conformité,
-            EventMaster applique un taux de retenue préférentiel standard de <strong>{DONATIONS_RETENTION_PERCENT} %</strong> (dans
-            la fourchette de {collectionCommissionRangeLabel()}) sur l&apos;ensemble des montants bruts versés au titre des dons solidaires.
+            EventMaster applique un taux de retenue de <strong>{DONATIONS_RETENTION_PERCENT} %</strong> par défaut, ajustable pour
+            votre organisation ou votre événement dans la fourchette de <strong>{collectionCommissionRangeLabel()}</strong>, sur
+            l&apos;ensemble des montants bruts versés au titre des dons solidaires. Le taux applicable est affiché dans votre
+            espace et reste figé pour chaque don au moment du paiement.
           </li>
           <li>
             <strong>Calcul du Net à Reverser :</strong> Le montant net reversé à l&apos;organisation s&apos;établit comme suit :{' '}
-            <code>Net Dons Reversable = Total Dons Bruts - Retenue Solidaire ({DONATIONS_RETENTION_PERCENT} %) - Frais Opérateur éventuels</code>.
+            <code>Net Dons Reversable = Total Dons Bruts - Retenue Solidaire (taux applicable) - Frais Opérateur éventuels</code>.
           </li>
           <li>
             <strong>Modalités et calendrier de versement :</strong> Le reversement des dons collectés s&apos;opère sous{' '}
@@ -375,7 +379,7 @@ export default function TermsPage() {
           <li>
             <strong>Acceptation à l&apos;activation :</strong> L&apos;activation de la collecte de dons sur un
             événement n&apos;est possible qu&apos;après validation expresse, par le créateur, des conditions de la
-            plateforme en vigueur (y compris la présente retenue solidaire de {DONATIONS_RETENTION_PERCENT} %).
+            plateforme en vigueur (y compris la retenue solidaire applicable, dans la fourchette de {collectionCommissionRangeLabel()}).
           </li>
         </ul>
       </Section>

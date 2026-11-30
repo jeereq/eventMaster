@@ -104,3 +104,19 @@ describe('trop-versé et statut déduit', () => {
     assert.equal(a.payoutStatus, 'DUE');
   });
 });
+
+it('chaque commande garde la commission figée à son achat', () => {
+  const a = computeEventPayoutAmounts({
+    orders: [
+      { amountFc: 10000, pricingZoneId: null, commissionRate: 0.08 },
+      { amountFc: 10000, pricingZoneId: null }, // commande antérieure : taux plateforme
+      { amountFc: 5000, pricingZoneId: 'donation', commissionRate: 0.03 },
+    ],
+    eventPrep: {},
+    ticketRate: 0.05,
+    donationRate: 0.04,
+  });
+  assert.equal(a.tRetention, 800 + 500);
+  assert.equal(a.dRetention, 150);
+  assert.equal(a.net, 25000 - 1450);
+});

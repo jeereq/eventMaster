@@ -266,17 +266,17 @@ export default function LegalTermsPreviewModal({
               <div className="p-3.5 rounded-lg bg-surface border border-border space-y-2">
                 <h3 className="font-bold text-foreground text-xs flex items-center gap-1.5">
                   <Ticket className="w-4 h-4 text-primary" />
-                  2. Billetterie multi-zones, Paliers (Tiers), Présence auto-validée &amp; Reversement Net ({TICKETING_RETENTION_PERCENT} %)
+                  2. Billetterie multi-zones, Paliers (Tiers), Présence auto-validée &amp; Reversement Net ({collectionCommissionRangeLabel()})
                 </h3>
                 <p className="text-muted">
-                  Tarification par zone et par paliers de prix (early-bird, standard, VIP) avec choix de place sur le plan et placement PMR. Tout achat de billet valide immédiatement la présence de l&apos;invité (Répondez s’il vous plaît « accepté »). Pour les billets partagés, chaque bénéficiaire peut personnaliser ses coordonnées sur son portail. Contrôle d’accès par <strong>scan unique</strong>. Reversement des recettes nettes sous 48-72h ouvrées après retenue contractuelle de <strong>{TICKETING_RETENTION_PERCENT} %</strong>.
+                  Tarification par zone et par paliers de prix (early-bird, standard, VIP) avec choix de place sur le plan et placement PMR. Tout achat de billet valide immédiatement la présence de l&apos;invité (Répondez s’il vous plaît « accepté »). Pour les billets partagés, chaque bénéficiaire peut personnaliser ses coordonnées sur son portail. Contrôle d’accès par <strong>scan unique</strong>. Reversement des recettes nettes sous 48-72h ouvrées après retenue contractuelle de <strong>{TICKETING_RETENTION_PERCENT} %</strong> par défaut (ajustable de {collectionCommissionRangeLabel()} pour votre organisation ou votre événement, taux affiché dans votre espace).
                 </p>
               </div>
 
               <div className="p-3.5 rounded-lg bg-surface border border-border space-y-2">
                 <h3 className="font-bold text-foreground text-xs flex items-center gap-1.5">
                   <Heart className="w-4 h-4 text-primary" />
-                  3. Dons Solidaires &amp; Collectes de Fonds ({DONATIONS_RETENTION_PERCENT} %)
+                  3. Dons Solidaires &amp; Collectes de Fonds ({collectionCommissionRangeLabel()})
                 </h3>
                 <p className="text-muted">
                   Collectes à montant libre en Francs Congolais (CDF) pour causes déclarées. EventMaster intervient en qualité d&apos;intermédiaire technique d&apos;encaissement. L&apos;organisateur est seul garant de la sincérité de la cause et de l&apos;affectation des fonds. Les dons confirmés sont des libéralités volontaires irrévocables. Une retenue solidaire de <strong>{DONATIONS_RETENTION_PERCENT} %</strong> (dans la fourchette de {collectionCommissionRangeLabel()}) est appliquée sur les montants bruts collectés avant reversement net sous 48-72h ouvrées.

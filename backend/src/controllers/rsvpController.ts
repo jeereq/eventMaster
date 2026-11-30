@@ -1,3 +1,5 @@
+import { commissionRateForNewOrder } from '../services/eventCommissionRates';
+import { assignMultipleSeatsInTablePlan } from '../services/seatSelectionService';
 import { Request, Response } from 'express';
 import { normalizeGuestPreferences } from '../utils/rsvpPreferences';
 import { prisma } from '../db';
@@ -330,11 +332,11 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
           if (!targetTable.seats) targetTable.seats = {};
           if (targetTable.seats[String(reservedSeatIndex)] !== guestId) {
             targetTable.seats[String(reservedSeatIndex)] = guestId;
-            // Persistance asynchrone non-bloquante pour synchroniser la base
-            prisma.event.update({
-              where: { id: guest.eventId },
-              data: { tablePlan: toPrismaJson(eventObj.tablePlan) },
-            }).catch(() => undefined);
+            // Persistance asynchrone non-bloquante, sous verrou et sur le plan à jour : réécrire la
+            // copie lue plus haut effacerait les places vendues entre-temps.
+            assignMultipleSeatsInTablePlan(guest.eventId, [
+              { tableId: reservedTableId, seatIndex: reservedSeatIndex, guestId },
+            ]).catch(() => undefined);
           }
         }
       }
@@ -1387,6 +1389,7 @@ export async function submitGuestDonation(req: Request, res: Response) {
         amountFc,
         unitPriceFc: amountFc,
         pricingZoneId: 'donation',
+        commissionRate: await commissionRateForNewOrder(guest.event.id, 'donation'),
         status: 'PENDING',
         paymentProvider,
         selectedSeats: toPrismaJson({

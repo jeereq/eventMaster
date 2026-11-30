@@ -10,7 +10,21 @@ export type PricingZone = {
   w?: number;
   h?: number;
   maxSeats?: number;
+  /** Places encore disponibles (zone à capacité limitée, calculé par le serveur). */
+  remaining?: number;
 };
+
+/** Vrai si la zone à capacité limitée n'a plus de place. */
+export function zoneSoldOut(zone: Pick<PricingZone, 'remaining'>): boolean {
+  return zone.remaining != null && zone.remaining <= 0;
+}
+
+/** Libellé de disponibilité d'une zone à capacité limitée. */
+export function zoneAvailabilityLabel(remaining: number): string {
+  if (remaining <= 0) return 'Complet';
+  if (remaining <= 20) return `Plus que ${remaining} place${remaining > 1 ? 's' : ''}`;
+  return `${remaining.toLocaleString('fr-FR')} places disponibles`;
+}
 
 export const PRICING_ZONE_COLORS = ['#c4a35a', '#5b8def', '#e85d5d', '#6bbd6e', '#9b6bcc', '#f59e42'];
 

@@ -1,3 +1,4 @@
+import { getEventCommissionRates } from '../controllers/commissionRatesController';
 import { Router } from 'express';
 import {
   getEvents,
@@ -54,6 +55,7 @@ router.put('/:id', updateEvent);
 router.post('/:id/import-room-layout', importRoomLayout);
 router.delete('/:id', deleteEvent);
 router.get('/:eventId/ticket-orders', listEventTicketOrders);
+router.get('/:eventId/commission-rates', getEventCommissionRates);
 // Donations (Dons solidaires — reporting & export)
 router.get('/:eventId/donations/report', getEventDonationsReport);
 router.get('/:eventId/donations/export', exportEventDonationsReport);

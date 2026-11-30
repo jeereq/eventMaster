@@ -12,6 +12,8 @@ import {
 import { deliverGuestPlacementIfEligible } from '../services/guestPlacementDeliveryService';
 import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
 
+import { alreadyCheckedInMessage } from '../services/checkInPolicy';
+
 async function ensureProtocolPlan(tenantId: string) {
   await assertPlanFeature(tenantId, 'protocolQr');
 }
@@ -136,13 +138,28 @@ export async function checkInGuest(req: AuthenticatedRequest, res: Response) {
       });
     }
 
-    const updated = await prisma.guest.update({
-      where: { id: guestId },
+    // Validation atomique : un QR ne passe qu'une fois, même scanné au même instant à deux portes.
+    const claimed = await prisma.guest.updateMany({
+      where: { id: guestId, eventId, checkedInAt: null },
       data: {
         checkedInAt: new Date(),
         checkedInByUserId: userId,
       },
     });
+    if (claimed.count === 0) {
+      const previous = await prisma.guest.findUnique({
+        where: { id: guestId },
+        select: { checkedInAt: true, checkedInBy: { select: { name: true } } },
+      });
+      return res.status(409).json({
+        error: alreadyCheckedInMessage(previous?.checkedInAt ?? null, previous?.checkedInBy?.name ?? null),
+        code: 'ALREADY_CHECKED_IN',
+        alreadyCheckedIn: true,
+        checkedInAt: previous?.checkedInAt ?? null,
+        checkedInByName: previous?.checkedInBy?.name ?? null,
+      });
+    }
+    const updated = await prisma.guest.findUniqueOrThrow({ where: { id: guestId } });
 
     const placementDelivery = await deliverGuestPlacementIfEligible({
       guestId,

@@ -20,3 +20,13 @@ test('le blocage expire après 30 minutes', () => {
   assert.equal(now.getTime() - pendingHoldCutoff(now).getTime(), PENDING_TICKET_HOLD_MS);
   assert.equal(PENDING_TICKET_HOLD_MS, 30 * 60 * 1000);
 });
+
+test('une zone à capacité limitée ne se survend pas', async () => {
+  const { zoneRemaining, zoneFullMessage } = await import('./ticketQuotaHoldPolicy.ts');
+  assert.equal(zoneRemaining(500, 498), 2);
+  assert.equal(zoneRemaining(500, 520), 0);
+  assert.equal(zoneRemaining(undefined, 10), null);
+  assert.equal(zoneRemaining(0, 10), null);
+  assert.match(zoneFullMessage('VIP', 0), /complète/);
+  assert.match(zoneFullMessage('VIP', 2), /2 places/);
+});

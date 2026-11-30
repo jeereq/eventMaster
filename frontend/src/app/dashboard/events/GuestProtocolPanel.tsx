@@ -17,6 +17,7 @@ import { cn } from '@/lib/cn';
 import QrCameraScanner, { QrCameraToggle } from '@/components/QrCameraScanner';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import OverlayLayer from '@/components/ui/OverlayLayer';
+import { playAudioNotificationPreset } from '@/lib/audioNotifications';
 
 interface ProtocolGuest {
   id: string;
@@ -30,6 +31,21 @@ interface ProtocolGuest {
   seatVerified?: boolean;
   assignedSeat?: { tableId: string; tableName: string; seatIndex: number } | null;
   protocolNotes?: Array<{ id: string; content: string; createdAt: string; user?: { name: string | null } }>;
+}
+
+
+/** Alerte forte (vibration + son) quand un billet déjà utilisé est présenté. */
+function alertDoubleEntry() {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate([250, 120, 250]);
+  } catch {
+    /* vibration non autorisée */
+  }
+  playAudioNotificationPreset('urgent', 90);
+}
+
+function formatKinshasaTime(iso: string) {
+  return new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date(iso));
 }
 
 type ListFilter = 'expected' | 'in' | 'pending' | 'all';
@@ -111,6 +127,14 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
       const data = await api.post(`/events/${eventId}/protocol/scan`, { payload: trimmed });
       setSelectedGuest(data.guest);
       setScanInput('');
+      if (data.guest.checkedInAt) {
+        alertDoubleEntry();
+        setMessage({
+          type: 'error',
+          text: `Déjà entré à ${formatKinshasaTime(data.guest.checkedInAt)} : ${data.guest.firstName} ${data.guest.lastName}. Billet déjà utilisé, refusez l'entrée.`,
+        });
+        return;
+      }
       setMessage({
         type: 'success',
         text: `Invité identifié : ${data.guest.firstName} ${data.guest.lastName}`,
@@ -149,6 +173,10 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
       }
       window.setTimeout(() => resetToScan(), 2200);
     } catch (err: any) {
+      if (err?.data?.code === 'ALREADY_CHECKED_IN') {
+        alertDoubleEntry();
+        await loadGuests();
+      }
       setMessage({ type: 'error', text: err?.data?.error || 'Confirmation de présence impossible.' });
     } finally {
       setBusy(false);

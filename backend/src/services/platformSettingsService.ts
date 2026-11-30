@@ -880,8 +880,8 @@ function normalizeStoredRates(settings: PlatformSettings): PlatformSettings {
     ...settings,
     marketplaceCommissionRate: parseRateInput(settings.marketplaceCommissionRate, 0, 0, 0.5),
     marketplaceDepositRate: parseRateInput(settings.marketplaceDepositRate, 0.3, 0.05, 0.9),
-    eventTicketingRetentionRate: parseRateInput(settings.eventTicketingRetentionRate, 0.05, 0.01, 0.2),
-    eventDonationsRetentionRate: parseRateInput(settings.eventDonationsRetentionRate, 0.04, 0.01, 0.2),
+    eventTicketingRetentionRate: parseRateInput(settings.eventTicketingRetentionRate, 0.05, 0.03, 0.1),
+    eventDonationsRetentionRate: parseRateInput(settings.eventDonationsRetentionRate, 0.04, 0.03, 0.1),
     ...sanitizeEventAutoPayoutSettings(settings),
     commercialFirstCommissionRate: parseRateInput(settings.commercialFirstCommissionRate, 0.3, 0, 1),
     commercialRenewalCommissionRate: parseRateInput(settings.commercialRenewalCommissionRate, 0.2, 0, 1),
@@ -921,8 +921,8 @@ function buildNextSettings(
 
   next.marketplaceCommissionRate = parseRateInput(next.marketplaceCommissionRate, 0, 0, 0.5);
   next.marketplaceDepositRate = parseRateInput(next.marketplaceDepositRate, 0.3, 0.05, 0.9);
-  next.eventTicketingRetentionRate = parseRateInput(next.eventTicketingRetentionRate, 0.05, 0.01, 0.2);
-  next.eventDonationsRetentionRate = parseRateInput(next.eventDonationsRetentionRate, 0.04, 0.01, 0.2);
+  next.eventTicketingRetentionRate = parseRateInput(next.eventTicketingRetentionRate, 0.05, 0.03, 0.1);
+  next.eventDonationsRetentionRate = parseRateInput(next.eventDonationsRetentionRate, 0.04, 0.03, 0.1);
   Object.assign(next, sanitizeEventAutoPayoutSettings(next));
   next.commercialFirstCommissionRate = parseRateInput(next.commercialFirstCommissionRate, 0.3, 0, 1);
   next.commercialRenewalCommissionRate = parseRateInput(next.commercialRenewalCommissionRate, 0.2, 0, 1);
@@ -1040,13 +1040,13 @@ export function getPublicSiteConfig(settings = loadPlatformSettings()): PublicSi
       parseRateInput(settings.marketplaceCommissionRate, 0, 0, 0.5),
     ),
     marketplaceDepositPercent: rateToPercent(parseRateInput(settings.marketplaceDepositRate, 0.3, 0.05, 0.9)),
-    eventTicketingRetentionRate: parseRateInput(settings.eventTicketingRetentionRate, 0.05, 0.01, 0.2),
+    eventTicketingRetentionRate: parseRateInput(settings.eventTicketingRetentionRate, 0.05, 0.03, 0.1),
     eventTicketingRetentionPercent: rateToPercent(
-      parseRateInput(settings.eventTicketingRetentionRate, 0.05, 0.01, 0.2),
+      parseRateInput(settings.eventTicketingRetentionRate, 0.05, 0.03, 0.1),
     ),
-    eventDonationsRetentionRate: parseRateInput(settings.eventDonationsRetentionRate, 0.04, 0.01, 0.2),
+    eventDonationsRetentionRate: parseRateInput(settings.eventDonationsRetentionRate, 0.04, 0.03, 0.1),
     eventDonationsRetentionPercent: rateToPercent(
-      parseRateInput(settings.eventDonationsRetentionRate, 0.04, 0.01, 0.2),
+      parseRateInput(settings.eventDonationsRetentionRate, 0.04, 0.03, 0.1),
     ),
     commercialFirstCommissionRate: parseRateInput(settings.commercialFirstCommissionRate, 0.3, 0, 1),
     commercialRenewalCommissionRate: parseRateInput(settings.commercialRenewalCommissionRate, 0.2, 0, 1),

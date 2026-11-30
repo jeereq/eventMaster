@@ -1,9 +1,15 @@
-type PayoutOrderLike = { amountFc: number; pricingZoneId: string | null };
+type PayoutOrderLike = {
+  amountFc: number;
+  pricingZoneId: string | null;
+  /** Taux figé à l'achat ; absent sur les commandes antérieures (taux de la plateforme alors). */
+  commissionRate?: number | null;
+};
 
 /** Calcule brut, retenue, net et reste à verser d'un événement (commandes PAID uniquement). */
 export function computeEventPayoutAmounts(params: {
   orders: PayoutOrderLike[];
   eventPrep: unknown;
+  /** Taux de la plateforme, appliqué aux commandes sans taux figé (antérieures aux commissions réglables). */
   ticketRate: number;
   donationRate: number;
 }) {
@@ -11,17 +17,23 @@ export function computeEventPayoutAmounts(params: {
   let tCount = 0;
   let dGross = 0;
   let dCount = 0;
+  let tRetentionExact = 0;
+  let dRetentionExact = 0;
   for (const ord of params.orders) {
+    const stored =
+      typeof ord.commissionRate === 'number' && Number.isFinite(ord.commissionRate) ? ord.commissionRate : null;
     if (ord.pricingZoneId === 'donation') {
       dGross += ord.amountFc;
       dCount += 1;
+      dRetentionExact += ord.amountFc * (stored ?? params.donationRate);
     } else {
       tGross += ord.amountFc;
       tCount += 1;
+      tRetentionExact += ord.amountFc * (stored ?? params.ticketRate);
     }
   }
-  const tRetention = Math.round(tGross * params.ticketRate);
-  const dRetention = Math.round(dGross * params.donationRate);
+  const tRetention = Math.round(tRetentionExact);
+  const dRetention = Math.round(dRetentionExact);
   const gross = tGross + dGross;
   const retention = tRetention + dRetention;
   const net = gross - retention;

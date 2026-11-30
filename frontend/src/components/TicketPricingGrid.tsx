@@ -11,6 +11,8 @@ import {
   type PricingTierBadgeType,
 } from '@/lib/ticketPricing';
 
+import { zoneAvailabilityLabel, zoneSoldOut } from '@/lib/ticketPricing';
+
 const DEFAULT_ZONE_COLOR = 'var(--festive-accent, #c4a35a)';
 
 export interface TicketPricingGridProps {
@@ -86,9 +88,10 @@ export default function TicketPricingGrid({
                 key={zone.id}
                 type="button"
                 aria-pressed={isSelected}
+                disabled={zoneSoldOut(zone)}
                 onClick={() => onSelectZone(zone.id)}
                 className={cn(
-                  'group relative text-left p-3.5 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-2.5 min-h-[5.5rem] touch-manipulation',
+                  'group relative text-left p-3.5 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-2.5 min-h-[5.5rem] touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed',
                   isSelected
                     ? 'border-primary bg-primary/5 ring-2 ring-primary/40 shadow-xs'
                     : 'border-border bg-surface hover:border-primary/50 hover:bg-surface-muted/50',
@@ -128,7 +131,11 @@ export default function TicketPricingGrid({
 
                 {/* État de sélection */}
                 <div className="pt-1.5 border-t border-border/60 flex items-center justify-between text-xs w-full">
-                  {zone.maxSeats != null && zone.maxSeats > 0 ? (
+                  {zone.remaining != null ? (
+                    <span className={cn('text-xs font-semibold', zone.remaining === 0 ? 'text-red-600 dark:text-red-400' : 'text-muted')}>
+                      {zoneAvailabilityLabel(zone.remaining)}
+                    </span>
+                  ) : zone.maxSeats != null && zone.maxSeats > 0 ? (
                     <span className="text-xs text-muted">
                       Capacité : {zone.maxSeats} places
                     </span>
@@ -251,11 +258,15 @@ export default function TicketPricingGrid({
                     </span>
                     <span className="text-xs text-muted font-medium">/ personne</span>
                   </div>
-                  {zone.maxSeats != null && zone.maxSeats > 0 && (
+                  {zone.remaining != null ? (
+                    <p className="text-xs text-amber-600 dark:text-amber-400 font-medium mt-1">
+                      {zoneAvailabilityLabel(zone.remaining)}
+                    </p>
+                  ) : zone.maxSeats != null && zone.maxSeats > 0 ? (
                     <p className="text-xs text-amber-600 dark:text-amber-400 font-medium mt-1">
                       Places limitées : {zone.maxSeats} places au total
                     </p>
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Liste d'avantages & garanties */}
@@ -273,15 +284,18 @@ export default function TicketPricingGrid({
               <div className="pt-3 border-t border-border/70">
                 <button
                   type="button"
+                  disabled={zoneSoldOut(zone)}
                   onClick={() => onSelectZone(zone.id)}
                   className={cn(
-                    'w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2 min-h-11 shadow-xs touch-manipulation',
+                    'w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2 min-h-11 shadow-xs touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed',
                     isSelected
                       ? 'bg-primary text-primary-foreground hover:bg-primary-hover ring-2 ring-primary/30'
                       : 'border border-border bg-surface hover:border-primary hover:bg-primary/5 text-foreground',
                   )}
                 >
-                  {isSelected ? (
+                  {zoneSoldOut(zone) ? (
+                    <>Complet</>
+                  ) : isSelected ? (
                     <>
                       <Check className="w-4 h-4 stroke-[3]" />
                       Billet sélectionné
