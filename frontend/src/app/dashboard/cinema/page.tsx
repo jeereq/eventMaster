@@ -9,6 +9,7 @@ import { DEFAULT_PHONE_COUNTRY_CODE, composeE164 } from '@/lib/phone';
 import { Clapperboard, ExternalLink, ImagePlus, Plus, Trash2, Wallet } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
 import { uploadImageFile } from '@/lib/cloudinaryUpload';
+import CinemaPlaceCard from '@/components/cinema/CinemaPlaceCard';
 import {
   AGE_OPTIONS,
   GENRE_SUGGESTIONS,
@@ -24,6 +25,7 @@ import {
   groupSessionsByDay,
   kinshasaTime,
   parseTimesInput,
+  type CinemaPlace,
   type FilmSessionRow,
   type OrganizerFilm,
 } from '@/lib/cinema';
@@ -624,6 +626,8 @@ export default function DashboardCinemaPage() {
   const { user, tenant, access } = useAuth();
   const [films, setFilms] = useState<OrganizerFilm[] | null>(null);
   const [savedPayout, setSavedPayout] = useState<SavedPayout | null>(null);
+  const [savedPlace, setSavedPlace] = useState<CinemaPlace | null>(null);
+  const [placeKey, setPlaceKey] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -637,6 +641,9 @@ export default function DashboardCinemaPage() {
         .then((data) => {
           setFilms(data.films || []);
           setSavedPayout(data.savedPayout || null);
+          setSavedPlace(data.savedPlace || null);
+          // Le formulaire du lieu repart des valeurs enregistrées après chaque chargement.
+          setPlaceKey((k) => k + 1);
         })
         .catch((err) => {
           setFilms([]);
@@ -719,6 +726,17 @@ export default function DashboardCinemaPage() {
       />
 
       {message ? <Alert variant={message.type === 'success' ? 'success' : 'error'}>{message.text}</Alert> : null}
+
+      {films !== null ? (
+        <CinemaPlaceCard
+          key={placeKey}
+          place={savedPlace}
+          onSaved={(text) => {
+            setMessage({ type: 'success', text });
+            void load();
+          }}
+        />
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <aside className="space-y-3">

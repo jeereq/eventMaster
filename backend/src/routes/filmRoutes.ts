@@ -7,7 +7,9 @@ import {
   deleteFilmSession,
   getFilmSales,
   listFilms,
+  readMapsLink,
   setFilmPublished,
+  updateCinemaPlace,
   updateFilm,
 } from '../controllers/filmController';
 
@@ -19,6 +21,9 @@ router.use(requireActiveLicense);
 
 router.get('/', listFilms);
 router.post('/', createFilm);
+// Avant '/:id' : « place » et « maps-link » ne sont pas des identifiants de film.
+router.put('/place', updateCinemaPlace);
+router.post('/maps-link', readMapsLink);
 router.put('/:id', updateFilm);
 router.delete('/:id', deleteFilm);
 router.put('/:id/publication', setFilmPublished);

@@ -16,6 +16,14 @@ import {
 import { toPrismaJson } from '../utils/prismaJson';
 import { uniqueSlug } from '../utils/slug';
 import { buildSessionDates, parseFilmInput, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
+import {
+  coordinatesFromMapsLink,
+  googleMapsHref,
+  isShortMapsLink,
+  parseCinemaPlace,
+  resolveShortMapsLink,
+  type CinemaPlace,
+} from '../services/cinemaPlace';
 
 /**
  * Cinéma : fiches films et séances.
@@ -57,6 +65,37 @@ async function lastPayoutAccount(tenantId: string, filmId?: string): Promise<Eve
   return null;
 }
 
+const PLACE_SELECT = { location: true, city: true, commune: true, neighborhood: true, latitude: true, longitude: true } as const;
+
+/**
+ * Lieu du cinéma : celui de la dernière séance créée, sinon l'adresse publiée d'une de ses salles
+ * sur la marketplace. Repris par chaque nouvelle série de séances.
+ */
+async function lastCinemaPlace(tenantId: string): Promise<CinemaPlace | null> {
+  const session = await prisma.event.findFirst({
+    where: { tenantId, filmId: { not: null } },
+    select: PLACE_SELECT,
+    orderBy: [{ updatedAt: 'desc' }],
+  });
+  if (session && (session.latitude != null || session.city)) return session;
+  const listing = await prisma.venueListing.findFirst({
+    where: { tenantId, OR: [{ latitude: { not: null } }, { address: { not: null } }] },
+    select: { address: true, city: true, commune: true, neighborhood: true, latitude: true, longitude: true, room: { select: { name: true, location: true } } },
+    orderBy: { updatedAt: 'desc' },
+  });
+  if (listing) {
+    return {
+      location: listing.address || listing.room.location || listing.room.name,
+      city: listing.city,
+      commune: listing.commune,
+      neighborhood: listing.neighborhood,
+      latitude: listing.latitude,
+      longitude: listing.longitude,
+    };
+  }
+  return session;
+}
+
 async function ownFilm(tenantId: string, id: string) {
   return prisma.film.findFirst({ where: { id, tenantId } });
 }
@@ -93,10 +132,11 @@ export async function listFilms(req: AuthenticatedRequest, res: Response) {
         _count: { select: { events: true } },
       },
     });
-    const payout = await lastPayoutAccount(ctx.tenantId);
+    const [payout, place] = await Promise.all([lastPayoutAccount(ctx.tenantId), lastCinemaPlace(ctx.tenantId)]);
     return res.json({
       films,
       savedPayout: payout ? { phoneMasked: maskPayoutPhone(payout.phone), holderName: payout.holderName } : null,
+      savedPlace: place,
     });
   } catch (error) {
     console.error('[Cinéma] liste des films', error);
@@ -268,6 +308,10 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
     const payoutError = payoutAccountError(payout);
     if (payoutError) return res.status(400).json({ error: payoutError });
 
+    const placeInput = parseCinemaPlace(body.place);
+    if (!placeInput.ok) return res.status(400).json({ error: placeInput.error });
+    const place = placeInput.place || (await lastCinemaPlace(ctx.tenantId));
+
     const schedule = buildSessionDates({
       from: String(body.from || ''),
       to: String(body.to || ''),
@@ -301,7 +345,12 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
           roomId: room.id,
           ...sessionFieldsFromFilm(film, date),
           date,
-          location: room.location || room.name,
+          location: place?.location || room.location || room.name,
+          city: place?.city ?? null,
+          commune: place?.commune ?? null,
+          neighborhood: place?.neighborhood ?? null,
+          latitude: place?.latitude ?? null,
+          longitude: place?.longitude ?? null,
           eventKind: 'CINEMA',
           isPublic: film.isPublished,
           slug,
@@ -351,6 +400,46 @@ export async function deleteFilmSession(req: AuthenticatedRequest, res: Response
   }
 }
 
+/** Lieu du cinéma : enregistré pour les prochaines séries et appliqué aux séances à venir de tous ses films. */
+export async function updateCinemaPlace(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const parsed = parseCinemaPlace(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    if (!parsed.place) return res.status(400).json({ error: 'Indiquez l’adresse du cinéma.' });
+    const result = await prisma.event.updateMany({
+      where: { tenantId: ctx.tenantId, filmId: { not: null }, date: { gte: new Date() } },
+      data: parsed.place,
+    });
+    return res.json({ place: parsed.place, sessionsUpdated: result.count });
+  } catch (error) {
+    console.error('[Cinéma] lieu du cinéma', error);
+    return res.status(500).json({ error: 'Impossible d’enregistrer le lieu.' });
+  }
+}
+
+/** Point GPS d'un lien Google Maps / OpenStreetMap collé dans le formulaire (liens courts compris). */
+export async function readMapsLink(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const url = String((req.body as { url?: unknown } | undefined)?.url || '').trim().slice(0, 2000);
+    let point = coordinatesFromMapsLink(url);
+    if (!point && isShortMapsLink(url)) {
+      const long = await resolveShortMapsLink(url).catch(() => null);
+      if (long) point = coordinatesFromMapsLink(long);
+    }
+    if (!point) {
+      return res.status(400).json({ error: 'Ce lien ne contient pas de position. Dans Google Maps, touchez le lieu puis « Partager », et collez ce lien.' });
+    }
+    return res.json(point);
+  } catch (error) {
+    console.error('[Cinéma] lien de carte', error);
+    return res.status(500).json({ error: 'Impossible de lire ce lien.' });
+  }
+}
+
 /** Publier ou dépublier un film publie ou dépublie ses séances à venir. */
 export async function setFilmPublished(req: AuthenticatedRequest, res: Response) {
   try {
@@ -381,7 +470,7 @@ export async function getPublicFilm(req: Request, res: Response) {
         tenant: { select: { name: true } },
         events: {
           where: { date: { gte: new Date(Date.now() - 15 * 60_000) }, isPublic: true, isBlockedByAdmin: false },
-          select: SESSION_SELECT,
+          select: { ...SESSION_SELECT, ...PLACE_SELECT },
           orderBy: { date: 'asc' },
           take: 200,
         },
@@ -389,8 +478,20 @@ export async function getPublicFilm(req: Request, res: Response) {
     });
     if (!film) return res.status(404).json({ error: 'Film introuvable.' });
     const { events, tenant, tenantId: _tenantId, ...rest } = film;
+    const first = events[0];
+    const place = first
+      ? {
+          location: first.location,
+          city: first.city,
+          commune: first.commune,
+          neighborhood: first.neighborhood,
+          latitude: first.latitude,
+          longitude: first.longitude,
+          mapsUrl: googleMapsHref(first),
+        }
+      : null;
     return res.json({
-      film: { ...rest, cinema: tenant.name },
+      film: { ...rest, cinema: tenant.name, place },
       sessions: events.map((s) => ({
         id: s.id,
         slug: s.slug,
@@ -424,7 +525,7 @@ export async function listPublicFilms(_req: Request, res: Response) {
         tenant: { select: { name: true } },
         events: {
           where: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false },
-          select: { date: true, ticketPriceFc: true },
+          select: { date: true, ticketPriceFc: true, city: true, commune: true, neighborhood: true },
           orderBy: { date: 'asc' },
           take: 1,
         },
@@ -440,6 +541,7 @@ export async function listPublicFilms(_req: Request, res: Response) {
         ...f,
         cinema: tenant.name,
         sessionsCount: _count.events,
+        place: events[0] ? { city: events[0].city, commune: events[0].commune, neighborhood: events[0].neighborhood } : null,
         nextSession: events[0] ? { date: events[0].date, label: sessionLabel(events[0].date), priceFc: events[0].ticketPriceFc } : null,
       })),
     });
