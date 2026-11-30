@@ -229,7 +229,7 @@ export default function FilmDetailClient() {
                               </span>
                               <span className="mt-2 flex items-baseline justify-between gap-2 border-t border-dashed border-border pt-2">
                                 <span className="text-sm font-semibold tabular-nums">
-                                  {full ? 'Complet' : s.priceFc ? formatFc(s.priceFc) : 'Gratuit'}
+                                  {full ? 'Complet' : s.priceFc ? `${s.zoned ? 'Dès ' : ''}${formatFc(s.priceFc)}` : 'Gratuit'}
                                 </span>
                                 {few ? (
                                   <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Plus que {s.remaining}</span>

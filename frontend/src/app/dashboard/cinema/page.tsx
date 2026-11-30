@@ -10,6 +10,7 @@ import { Clapperboard, ExternalLink, ImagePlus, Plus, Trash2, Wallet } from '@/c
 import { eventPublicHref } from '@/lib/safeAppPath';
 import { uploadImageFile } from '@/lib/cloudinaryUpload';
 import CinemaPlaceCard from '@/components/cinema/CinemaPlaceCard';
+import ZonePricingEditor from '@/components/cinema/ZonePricingEditor';
 import {
   AGE_OPTIONS,
   GENRE_SUGGESTIONS,
@@ -18,6 +19,9 @@ import {
   splitDuration,
   trailerHost,
   countPlannedSessions,
+  defaultRowZones,
+  defaultZones,
+  expandRowZones,
   fillRate,
   filmPublicHref,
   formatDuration,
@@ -26,6 +30,8 @@ import {
   kinshasaTime,
   parseTimesInput,
   type CinemaPlace,
+  type SeatRow,
+  type ZoneDraft,
   type FilmSessionRow,
   type OrganizerFilm,
 } from '@/lib/cinema';
@@ -346,8 +352,13 @@ function SessionsForm({
   savedPayout: SavedPayout | null;
   onCreated: (msg: string) => void;
 }) {
-  const [rooms, setRooms] = useState<Array<{ id: string; name: string }>>([]);
+  const [rooms, setRooms] = useState<Array<{ id: string; name: string; capacity: number | null }>>([]);
   const [roomId, setRoomId] = useState('');
+  const [pricingMode, setPricingMode] = useState<'global' | 'by_zone'>('global');
+  const [rows, setRows] = useState<SeatRow[]>([]);
+  const [rowsRoomId, setRowsRoomId] = useState('');
+  const [zones, setZones] = useState<ZoneDraft[]>(defaultZones);
+  const [rowZones, setRowZones] = useState<Record<string, string>>({});
   const [from, setFrom] = useState(todayIso());
   const [to, setTo] = useState(todayIso(6));
   const [timesRaw, setTimesRaw] = useState('18:00, 20:30');
@@ -366,16 +377,50 @@ function SessionsForm({
     api
       .get('/rooms')
       .then((data) => {
-        const list = ((data?.rooms || []) as Array<{ id: string; name: string }>).map((r) => ({ id: r.id, name: r.name }));
+        const list = ((data?.rooms || []) as Array<{ id: string; name: string; capacity?: number | null }>).map((r) => ({
+          id: r.id,
+          name: r.name,
+          capacity: r.capacity ?? null,
+        }));
         setRooms(list);
         setRoomId((cur) => cur || list[0]?.id || '');
       })
       .catch(() => setRooms([]));
   }, []);
 
+  // Rangées de la salle choisie, et la dernière grille de prix par zone utilisée dans cette salle.
+  useEffect(() => {
+    if (!roomId) return;
+    let cancelled = false;
+    api
+      .get(`/films/rooms/${roomId}/rows`)
+      .then((data) => {
+        if (cancelled) return;
+        const list = (data?.rows || []) as SeatRow[];
+        const last = data?.lastPricing as { zones: Array<{ id: string; name: string; priceFc: number; color: string }>; tableZones: Record<string, string> } | null;
+        const nextZones: ZoneDraft[] = last?.zones?.length
+          ? last.zones.map((z) => ({ id: z.id, name: z.name, priceFc: String(z.priceFc), color: z.color }))
+          : defaultZones();
+        setRows(list);
+        setRowsRoomId(roomId);
+        setZones(nextZones);
+        setRowZones(defaultRowZones(list, nextZones, last?.tableZones));
+        if (last?.zones?.length) setPricingMode('by_zone');
+      })
+      .catch(() => {
+        if (!cancelled) setRows([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId]);
+
   const times = parseTimesInput(timesRaw);
   const planned = times.ok ? countPlannedSessions({ from, to, times: times.times, weekdays }) : 0;
-  const paid = Number(priceFc) > 0;
+  const zonePrices = zones.map((z) => Number(z.priceFc) || 0);
+  const byZone = pricingMode === 'by_zone';
+  const paid = byZone ? zonePrices.some((p) => p > 0) : Number(priceFc) > 0;
+  const rowsReady = rowsRoomId === roomId;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -389,7 +434,10 @@ function SessionsForm({
         to,
         times: times.times,
         weekdays,
-        priceFc: Number(priceFc) || 0,
+        priceFc: byZone ? undefined : Number(priceFc) || 0,
+        pricingMode,
+        zones: byZone ? zones.map((z) => ({ id: z.id, name: z.name, priceFc: Number(z.priceFc) || 0, color: z.color })) : undefined,
+        tableZones: byZone ? expandRowZones(rows, rowZones) : undefined,
         // Sans nouveau numéro, le serveur reprend le dernier compte de reversement de l'organisation.
         payoutPhone: composeE164(payoutCc, payoutNational) || undefined,
         payoutHolderName: payoutHolderName || undefined,
@@ -416,19 +464,28 @@ function SessionsForm({
   return (
     <form className="space-y-4" onSubmit={submit}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <label htmlFor="session-room" className="block text-xs font-semibold text-muted">Salle</label>
-          <select
-            id="session-room"
-            value={roomId}
-            onChange={(e) => setRoomId(e.target.value)}
-            className="w-full min-h-[44px] rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm"
-          >
-            {rooms.map((r) => (
-              <option key={r.id} value={r.id}>{r.name}</option>
-            ))}
-          </select>
-        </div>
+        <fieldset className="space-y-1.5 sm:col-span-2">
+          <legend className="text-xs font-semibold text-muted">Salle</legend>
+          <div className="flex flex-wrap gap-2">
+            {rooms.map((r) => {
+              const on = r.id === roomId;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setRoomId(r.id)}
+                  className={`min-h-[44px] rounded-[var(--radius-button)] border px-4 text-left text-sm ${
+                    on ? 'border-primary bg-primary/10 text-primary font-semibold' : 'border-border bg-surface text-foreground hover:border-primary/40'
+                  }`}
+                >
+                  {r.name}
+                  {r.capacity ? <span className="ml-1.5 text-xs font-normal text-muted">{r.capacity} places</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
         <Input label="Horaires" value={timesRaw} onChange={(e) => setTimesRaw(e.target.value)} hint="Séparés par une virgule, heure de Kinshasa." />
         <Input label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <Input label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
@@ -454,9 +511,40 @@ function SessionsForm({
           })}
         </div>
       </fieldset>
-      <div className="max-w-xs">
-        <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={priceFc} onChange={(e) => setPriceFc(e.target.value)} hint="0 pour une séance gratuite. Les spectateurs paient par Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney) ou carte." />
-      </div>
+      <fieldset className="space-y-3">
+        <legend className="text-xs font-semibold text-muted">Billetterie</legend>
+        <div className="inline-flex rounded-[var(--radius-button)] border border-border bg-surface-muted p-1" role="radiogroup" aria-label="Type de prix">
+          {([
+            ['global', 'Prix unique'],
+            ['by_zone', 'Prix par zone'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={pricingMode === value}
+              onClick={() => setPricingMode(value)}
+              className={`min-h-[40px] rounded-[calc(var(--radius-button)-2px)] px-4 text-sm ${
+                pricingMode === value ? 'bg-surface font-semibold text-foreground shadow-sm' : 'text-muted'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {byZone ? (
+          rowsReady ? (
+            <ZonePricingEditor rows={rows} zones={zones} rowZones={rowZones} onZones={setZones} onRowZones={setRowZones} />
+          ) : (
+            <p className="text-sm text-muted">Lecture du plan de la salle…</p>
+          )
+        ) : (
+          <div className="max-w-xs">
+            <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={priceFc} onChange={(e) => setPriceFc(e.target.value)} hint="0 pour une séance gratuite." />
+          </div>
+        )}
+        <p className="text-xs text-muted">Les spectateurs paient par Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney) ou carte.</p>
+      </fieldset>
       {paid ? (
         <div className="space-y-3 rounded-[var(--radius-card)] border border-border bg-surface-muted p-3">
           <div className="flex items-start gap-2">

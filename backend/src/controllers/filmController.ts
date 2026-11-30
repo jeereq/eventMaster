@@ -16,6 +16,7 @@ import {
 import { toPrismaJson } from '../utils/prismaJson';
 import { uniqueSlug } from '../utils/slug';
 import { buildSessionDates, parseFilmInput, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
+import { applyCinemaZones, parseCinemaZones, seatRowsFromTables, zonesFromSessionPlan, type PlanTableLite } from '../services/cinemaZones';
 import {
   coordinatesFromMapsLink,
   googleMapsHref,
@@ -106,6 +107,7 @@ const SESSION_SELECT = {
   date: true,
   endsAt: true,
   ticketPriceFc: true,
+  ticketPricingMode: true,
   ticketsTotal: true,
   ticketsSold: true,
   isPublic: true,
@@ -290,7 +292,17 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
       return res.status(400).json({ error: 'Cette salle n’a pas encore de plan avec des sièges : dessinez-le dans Salles.' });
     }
 
-    const priceFc = Math.max(0, Math.round(Number(body.priceFc) || 0));
+    // Prix unique, ou une zone (et donc un prix) par rangée du plan.
+    const byZone = body.pricingMode === 'by_zone';
+    let sessionPlan: unknown = tablePlan;
+    let priceFc = Math.max(0, Math.round(Number(body.priceFc) || 0));
+    if (byZone) {
+      const planTables = ((tablePlan as { tables?: PlanTableLite[] } | null)?.tables || []) as PlanTableLite[];
+      const zoning = parseCinemaZones(body.zones, body.tableZones, planTables);
+      if (!zoning.ok) return res.status(400).json({ error: zoning.error });
+      sessionPlan = applyCinemaZones(tablePlan as { tables?: Array<{ id: string }> }, zoning.zones, zoning.tableZones);
+      priceFc = Math.min(...zoning.zones.map((z) => z.priceFc));
+    }
     if (priceFc > 0 && !isOnlinePaymentsEnabled()) {
       return res.status(400).json({ error: 'Le paiement en ligne est désactivé : créez des séances gratuites ou réessayez plus tard.' });
     }
@@ -356,10 +368,10 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
           slug,
           ticketingEnabled: true,
           ticketPriceFc: priceFc,
-          ticketPricingMode: 'global',
+          ticketPricingMode: byZone ? 'by_zone' : 'global',
           ticketsTotal: seatCount,
           seatSelectionEnabled: true,
-          tablePlan: toPrismaJson(tablePlan),
+          tablePlan: toPrismaJson(sessionPlan),
           eventPrep: toPrismaJson(eventPrep),
         },
         select: { id: true, slug: true, date: true },
@@ -397,6 +409,39 @@ export async function deleteFilmSession(req: AuthenticatedRequest, res: Response
   } catch (error) {
     console.error('[Cinéma] suppression de la séance', error);
     return res.status(500).json({ error: 'Impossible de supprimer la séance.' });
+  }
+}
+
+/**
+ * Rangées d'une salle (de l'écran vers le fond) pour la billetterie par zone, avec la grille de prix
+ * de la dernière séance par zone dans cette salle, pour la reprendre telle quelle.
+ */
+export async function getRoomSeatRows(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const room = await prisma.organizationRoom.findFirst({
+      where: { id: String(req.params.roomId || ''), tenantId: ctx.tenantId },
+      select: { id: true, layoutBlueprint: true },
+    });
+    if (!room) return res.status(404).json({ error: 'Salle introuvable.' });
+    const plan = room.layoutBlueprint ? blueprintToTablePlan(room.layoutBlueprint as never) : null;
+    const tables = ((plan as { tables?: PlanTableLite[] } | null)?.tables || []) as PlanTableLite[];
+    const rows = seatRowsFromTables(tables);
+    const last = await prisma.event.findFirst({
+      where: { tenantId: ctx.tenantId, roomId: room.id, filmId: { not: null }, ticketPricingMode: 'by_zone' },
+      select: { tablePlan: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    const previous = last ? zonesFromSessionPlan(last.tablePlan) : null;
+    const known = new Set(tables.map((t) => t.id));
+    const lastPricing = previous
+      ? { zones: previous.zones, tableZones: Object.fromEntries(Object.entries(previous.tableZones).filter(([id]) => known.has(id))) }
+      : null;
+    return res.json({ rows, lastPricing });
+  } catch (error) {
+    console.error('[Cinéma] rangées de la salle', error);
+    return res.status(500).json({ error: 'Impossible de lire le plan de la salle.' });
   }
 }
 
@@ -499,6 +544,8 @@ export async function getPublicFilm(req: Request, res: Response) {
         label: sessionLabel(s.date),
         room: s.room?.name ?? null,
         priceFc: s.ticketPriceFc,
+        // Par zone : priceFc est le prix le moins cher (« dès »).
+        zoned: s.ticketPricingMode === 'by_zone',
         remaining: s.ticketsTotal != null ? Math.max(0, s.ticketsTotal - s.ticketsSold) : null,
       })),
     });
@@ -525,7 +572,7 @@ export async function listPublicFilms(_req: Request, res: Response) {
         tenant: { select: { name: true } },
         events: {
           where: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false },
-          select: { date: true, ticketPriceFc: true, city: true, commune: true, neighborhood: true },
+          select: { date: true, ticketPriceFc: true, ticketPricingMode: true, city: true, commune: true, neighborhood: true },
           orderBy: { date: 'asc' },
           take: 1,
         },

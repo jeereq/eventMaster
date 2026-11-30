@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countPlannedSessions,
+  defaultRowZones,
+  defaultZones,
+  expandRowZones,
+  seatsByZone,
   filmPublicHref,
   fillRate,
   formatDuration,
@@ -102,5 +106,18 @@ describe('cinema', () => {
     assert.equal(trailerEmbedUrl('https://vimeo.com/123456789'), 'https://player.vimeo.com/video/123456789?autoplay=1');
     assert.equal(trailerEmbedUrl('https://example.org/x.mp4'), null);
     assert.equal(trailerEmbedUrl(null), null);
+  });
+
+  it('répartit les rangées entre les zones', () => {
+    const rows = ['A', 'B', 'C', 'D', 'E', 'F'].map((l, i) => ({ key: `r${i}`, label: l, seats: 10, tableIds: [`t${i}`, `u${i}`] }));
+    const zones = defaultZones();
+    const auto = defaultRowZones(rows, zones);
+    assert.deepEqual(Object.values(auto), ['standard', 'standard', 'standard', 'standard', 'confort', 'confort']);
+    const reused = defaultRowZones(rows, zones, { t0: 'confort', u1: 'standard', t2: 'inconnue' });
+    assert.equal(reused.r0, 'confort');
+    assert.equal(reused.r1, 'standard');
+    assert.equal(reused.r2, 'standard');
+    assert.deepEqual(expandRowZones(rows.slice(0, 1), { r0: 'confort' }), { t0: 'confort', u0: 'confort' });
+    assert.deepEqual(seatsByZone(rows, auto), { standard: 40, confort: 20 });
   });
 });

@@ -15,6 +15,7 @@ import GlobalAiSimulatorFabHost from "@/components/GlobalAiSimulatorFabHost";
 import MobileSplashScreen from "@/components/MobileSplashScreen";
 import NavigationProgressBar from "@/components/NavigationProgressBar";
 import NavigationScrollTop from "@/components/NavigationScrollTop";
+import NavigationTrail from '@/components/NavigationTrail';
 import SessionExpiredDialog from "@/components/SessionExpiredDialog";
 import AiTokenShortageAlert from "@/components/AiTokenShortageAlert";
 import { fetchPublicSiteSnapshot, resolveMetadataBase } from "@/lib/publicSiteServer";
@@ -165,6 +166,7 @@ html.em-splash-boot,html.em-splash-boot body{background:#f6f7f8!important;overfl
                 <Suspense fallback={null}>
                   <NavigationProgressBar />
                   <NavigationScrollTop />
+                  <NavigationTrail />
                 </Suspense>
                 <Suspense fallback={null}>
                   {children}
