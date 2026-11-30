@@ -3,6 +3,7 @@
 import React from 'react';
 import { ArrowRight, Eye } from '@/components/icons';
 import { cn } from '@/lib/cn';
+import { useSoberUi } from './SoberUi';
 
 /** Palette de fonds média (sans photo) — verts profonds et tons chauds du nouveau design. */
 const ACCENT_STRIPES = [
@@ -43,6 +44,17 @@ export type ProjectCardLayout = 'grid' | 'list';
 
 export type StatusPillTone = 'amber' | 'emerald' | 'rose' | 'sky' | 'violet' | 'slate' | 'primary';
 
+/** Présentation sobre (Marketplace, Organisation) : le statut est un mot coloré, sans fond. */
+const STATUS_TEXT_TONES: Record<StatusPillTone, string> = {
+  amber: 'text-festive-accent',
+  emerald: 'text-primary',
+  rose: 'text-danger',
+  sky: 'text-primary',
+  violet: 'text-primary',
+  slate: 'text-muted',
+  primary: 'text-primary',
+};
+
 const STATUS_PILL_TONES: Record<StatusPillTone, string> = {
   amber: 'bg-festive-accent-soft text-festive-accent',
   emerald: 'bg-primary/10 text-primary',
@@ -63,11 +75,14 @@ export function StatusPill({
   tone?: StatusPillTone;
   className?: string;
 }) {
+  const sober = useSoberUi();
   return (
     <span
       className={cn(
-        'inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap',
-        STATUS_PILL_TONES[tone],
+        sober
+          ? 'inline-flex items-center text-xs font-medium whitespace-nowrap'
+          : 'inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap',
+        sober ? STATUS_TEXT_TONES[tone] : STATUS_PILL_TONES[tone],
         className,
       )}
     >
@@ -231,6 +246,7 @@ export function ProjectCard({
   const interactive = Boolean(onClick);
   const initial = (title?.trim()?.charAt(0) || '?').toUpperCase();
   const overlayBadge = badge ?? (layout === 'grid' ? status : undefined);
+  const sober = useSoberUi();
   const showCta = !hideCta && interactive;
 
   const media = coverUrl ? (
@@ -365,7 +381,7 @@ export function ProjectCard({
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent pointer-events-none" />
         {overlayBadge ? (
           <div className="absolute top-2.5 left-2.5 z-10 max-w-[calc(100%-1.25rem)]">
-            <span className="inline-flex items-center rounded-full bg-white/95 shadow-sm">
+            <span className={cn('inline-flex items-center rounded-full bg-white/95 shadow-sm', sober && 'px-2.5 py-1')}>
               {overlayBadge}
             </span>
           </div>

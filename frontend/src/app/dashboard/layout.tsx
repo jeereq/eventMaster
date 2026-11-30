@@ -152,7 +152,7 @@ function SidebarNav({
   className={cn(!isSheet && sectionIdx > 0 && 'mt-3 border-t border-border pt-3')}
  >
  {section.label && !collapsed && (
- <p className={cn('mb-1 text-xs font-medium text-muted', isSheet ? 'px-1 font-semibold' : 'px-2.5')}>
+ <p className={cn('mb-1 text-[13px] font-medium text-muted', isSheet ? 'px-1 font-semibold' : 'px-2.5')}>
  {section.label}
  </p>
  )}
@@ -210,7 +210,7 @@ function SidebarNav({
  aria-label={unreadLabel ? `${item.name}, ${unreadLabel}` : undefined}
  title={collapsed ? (unreadLabel ? `${item.name} · ${unreadLabel}` : item.name) : undefined}
  className={cn(
- 'group relative flex w-full items-center rounded-xl text-sm font-medium transition-colors duration-150 touch-manipulation select-none active:scale-[0.99]',
+ 'group relative flex w-full items-center rounded-xl text-[15px] font-medium transition-colors duration-150 touch-manipulation select-none active:scale-[0.99]',
  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
  isSheet
   ? 'justify-between min-h-14 gap-3 p-3 rounded-[var(--radius-card)] border'
@@ -223,7 +223,7 @@ function SidebarNav({
     : 'bg-surface text-foreground shadow-sm ring-1 ring-border'
   : isSheet
     ? 'bg-surface border-border text-foreground hover:bg-surface-muted'
-    : 'text-foreground/75 hover:text-foreground hover:bg-surface/70',
+    : 'text-foreground/85 hover:text-foreground hover:bg-surface/70',
  )}
  >
  <span className={cn('relative shrink-0', isSheet && 'flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10')}>
@@ -239,7 +239,7 @@ function SidebarNav({
  </span>
  {!collapsed && (
  <span className="min-w-0 flex-1 text-left">
-  <span className="block truncate text-sm leading-snug">{item.name}</span>
+  <span className="block truncate text-[15px] leading-snug">{item.name}</span>
  </span>
  )}
  {!collapsed && isNotifications ? (
@@ -689,8 +689,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     <Sparkles className="w-4 h-4" aria-hidden />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs text-muted">Forfait actuel</p>
-                    <p className="truncate text-sm font-semibold text-foreground">{tenantPlanLabel}</p>
+                    <p className="text-[13px] text-muted">Forfait actuel</p>
+                    <p className="truncate text-[15px] font-semibold text-foreground">{tenantPlanLabel}</p>
                   </div>
                 </div>
                 <Link

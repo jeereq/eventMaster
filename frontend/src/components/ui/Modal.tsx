@@ -4,6 +4,7 @@ import React, { useEffect, useCallback, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import { X } from '@/components/icons';
+import { useSoberUi } from './SoberUi';
 
 export interface ModalProps {
   open: boolean;
@@ -217,6 +218,9 @@ export default function Modal({
     };
   }, [open, mounted, dismissible, requestClose]);
 
+  // Présentation sobre (Marketplace, Organisation) : en-tête sans trait, pied sans bande grise.
+  const sober = useSoberUi();
+
   if (!open || !mounted) return null;
 
   const showHeader = !hideHeader && (title || description || dismissible);
@@ -247,6 +251,7 @@ export default function Modal({
       >
         <div
           ref={panelRef}
+          data-ui={sober ? 'sober' : undefined}
           role="dialog"
           aria-modal="true"
           tabIndex={-1}
@@ -266,7 +271,7 @@ export default function Modal({
           style={viewportMaxHeight && placement !== 'right' ? { maxHeight: viewportMaxHeight } : undefined}
         >
           {showHeader && (
-            <div className="flex items-start justify-between gap-4 p-5 sm:p-6 border-b border-border shrink-0">
+            <div className={cn('flex items-start justify-between gap-4 shrink-0', sober ? 'px-5 pt-5 pb-1 sm:px-6 sm:pt-6' : 'p-5 sm:p-6 border-b border-border')}>
               <div className="min-w-0">
                 {title && (
                   <h2 id={titleId} className="text-lg font-bold text-foreground tracking-tight break-words">
@@ -296,7 +301,7 @@ export default function Modal({
             {children}
           </div>
           {footer && (
-            <div className="border-t border-border p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 shrink-0 flex flex-wrap gap-2 justify-end bg-surface-muted/40">
+            <div className={cn('border-t border-border p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 shrink-0 flex flex-wrap gap-2 justify-end', !sober && 'bg-surface-muted/40')}>
               {footer}
             </div>
           )}

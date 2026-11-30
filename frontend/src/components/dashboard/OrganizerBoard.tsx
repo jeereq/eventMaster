@@ -9,14 +9,11 @@ import {
   CalendarDays,
   ChevronRight,
   Clock,
-  Eye,
   Heart,
   Inbox,
-  MapPin,
   PartyPopper,
   Plus,
   ScanLine,
-  Send,
   Search,
   Sparkles,
   Ticket,
@@ -85,16 +82,6 @@ function daysUntil(date: string): number {
 
 function formatDay(date: string): string {
   return new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function formatDayTime(date: string): string {
-  return new Date(date).toLocaleString('fr-FR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
 
 function placeOf(e: BoardEvent): string {
@@ -584,69 +571,38 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
               {selected ? (
                 <article
                   ref={detailRef}
-                  className="scroll-mt-4 md:scroll-mt-20 rounded-[24px] border border-primary/30 bg-surface p-4 sm:p-6 space-y-5 lg:sticky lg:top-20"
+                  className="scroll-mt-4 md:scroll-mt-20 rounded-[24px] border border-border bg-surface p-4 sm:p-5 lg:sticky lg:top-20 grid grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)] gap-4 sm:gap-5 items-center"
                 >
-                  <header className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-border">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-12 h-12 rounded-full bg-surface-muted flex items-center justify-center shrink-0 text-primary" aria-hidden>
-                        {React.createElement(kindIcon(selected.eventKind), { className: 'w-5 h-5' })}
-                      </span>
+                  <CountdownBlock date={selected.date} />
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                       <div className="min-w-0">
-                        <h2 className="text-[22px] font-semibold tracking-tight text-foreground leading-tight break-words">
+                        <h2 className="text-[20px] font-semibold tracking-tight text-foreground leading-tight break-words">
                           {selected.title}
                         </h2>
-                        <p className="text-sm text-muted first-letter:uppercase">{formatDayTime(selected.date)}</p>
+                        <p className="mt-0.5 text-sm text-muted break-words">
+                          {placeOf(selected)} · {formatHour(selected.date)}
+                        </p>
                       </div>
+                      <Button
+                        href={eventDashboardHref(selected.id)}
+                        rightIcon={<ChevronRight className="w-4 h-4" />}
+                        className="min-h-[44px] rounded-full px-5"
+                      >
+                        Ouvrir
+                      </Button>
                     </div>
-                    <Link
-                      href={eventDashboardHref(selected.id)}
-                      className="inline-flex h-11 items-center gap-2 rounded-full bg-surface-muted px-5 text-[15px] font-semibold text-foreground transition-colors hover:bg-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    >
-                      <Eye className="w-[18px] h-[18px] text-muted" />
-                      Ouvrir
-                    </Link>
-                  </header>
-
-                  {entry === 'failed' ? (
-                    <p className="text-sm text-danger">Chiffres indisponibles pour cet événement.</p>
-                  ) : null}
-
-                  {loadingDetail ? (
-                    <span className="block h-5 w-56 max-w-full rounded bg-surface-muted animate-pulse" aria-hidden />
-                  ) : (
-                    <p className="flex flex-wrap gap-x-2 gap-y-1 text-sm text-muted tabular-nums">
-                      {d?.guests ? (
-                        <>
-                          <span>
-                            <strong className="font-semibold text-foreground">{d.guests.accepted}</strong> / {d.guests.total} confirmés
-                          </span>
-                          <span aria-hidden>·</span>
-                          <span>
-                            <strong className="font-semibold text-foreground">{d.guests.checkedIn}</strong> arrivés
-                          </span>
-                        </>
-                      ) : null}
-                      {d?.tasks && d.tasks.total > 0 ? (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span>
-                            <strong className="font-semibold text-foreground">{d.tasks.done}</strong> / {d.tasks.total} tâches faites
-                          </span>
-                        </>
-                      ) : null}
-                      {ticketTile ? (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span>
-                            <strong className="font-semibold text-foreground">{selected.ticketsSold ?? 0}</strong>
-                            {selected.ticketsTotal ? ` / ${selected.ticketsTotal}` : ''} billets
-                          </span>
-                        </>
-                      ) : null}
-                    </p>
-                  )}
-
-                  <HighlightCards event={selected} detail={d} loading={loadingDetail} />
+                    {entry === 'failed' ? (
+                      <p className="text-sm text-danger">Chiffres indisponibles pour cet événement.</p>
+                    ) : (
+                      <GuestProgress
+                        event={selected}
+                        detail={d}
+                        loading={loadingDetail}
+                        tickets={ticketTile ? { sold: selected.ticketsSold ?? 0, total: selected.ticketsTotal ?? null } : null}
+                      />
+                    )}
+                  </div>
                 </article>
               ) : null}
             </div>
@@ -659,64 +615,85 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
   );
 }
 
-/** Carte ambre « À relancer » (si quelque chose attend) + carte verte « Lieu ». */
-function HighlightCards({ event, detail, loading }: { event: BoardEvent; detail: EventDetail | null; loading: boolean }) {
-  const items: Array<{ text: string; href: string; cta?: string }> = [];
-  if (detail?.guests && detail.guests.pending > 0) {
-    items.push({
-      text: `${detail.guests.pending} invité${detail.guests.pending > 1 ? 's' : ''} sans réponse`,
-      href: `${eventDashboardHref(event.id, { tab: 'guests' })}&rsvp=PENDING`,
-      cta: 'Relancer',
-    });
+function formatHour(date: string): string {
+  return new Date(date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Bloc vert du compte à rebours : « dans 3 j », « Jour J » ou « il y a 2 j », puis la date courte. */
+function CountdownBlock({ date }: { date: string }) {
+  const days = daysUntil(date);
+  const top = days > 0 ? 'dans' : days < 0 ? 'il y a' : null;
+  const big = days === 0 ? 'Jour J' : `${Math.abs(days)} j`;
+  const short = new Date(date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  return (
+    <div
+      className={cn(
+        'self-start sm:self-stretch rounded-[18px] flex flex-col items-center justify-center text-center px-2 py-4',
+        days < 0 ? 'bg-surface-muted text-muted' : 'bg-primary/10 text-primary',
+      )}
+    >
+      {top ? <span className="text-xs">{top}</span> : null}
+      <span className="text-[28px] sm:text-[32px] font-semibold leading-tight tabular-nums">{big}</span>
+      <span className="text-xs">{short}</span>
+    </div>
+  );
+}
+
+/** Barre des réponses des invités (vert confirmés, ambre en attente, gris déclinés), chiffres et relance. */
+function GuestProgress({
+  event,
+  detail,
+  loading,
+  tickets,
+}: {
+  event: BoardEvent;
+  detail: EventDetail | null;
+  loading: boolean;
+  tickets: { sold: number; total: number | null } | null;
+}) {
+  if (loading) {
+    return (
+      <div className="space-y-2" aria-hidden>
+        <span className="block h-2 rounded-full bg-surface-muted animate-pulse" />
+        <span className="block h-4 w-48 max-w-full rounded bg-surface-muted animate-pulse" />
+      </div>
+    );
   }
-  if (detail?.tasks && detail.tasks.overdue > 0) {
-    items.push({
-      text: `${detail.tasks.overdue} tâche${detail.tasks.overdue > 1 ? 's' : ''} en retard`,
-      href: eventDashboardHref(event.id, { tab: 'tasks' }),
-    });
+  const g = detail?.guests;
+  const facts: string[] = [];
+  if (g) {
+    facts.push(`${g.accepted} confirmé${g.accepted > 1 ? 's' : ''} sur ${g.total}`);
+    if (g.pending > 0) facts.push(`${g.pending} sans réponse`);
+    if (g.checkedIn > 0) facts.push(plural(g.checkedIn, 'entrée'));
   }
-  const showAttention = loading || items.length > 0;
+  if (detail?.tasks && detail.tasks.overdue > 0) facts.push(`${detail.tasks.overdue} tâche${detail.tasks.overdue > 1 ? 's' : ''} en retard`);
+  if (tickets) facts.push(`${tickets.sold}${tickets.total ? ` / ${tickets.total}` : ''} billets`);
+  const pct = (n: number) => (g && g.total > 0 ? `${(n / g.total) * 100}%` : '0%');
 
   return (
-    <div className={cn('grid grid-cols-1 gap-3 sm:gap-4', showAttention && 'sm:grid-cols-2')}>
-      {loading ? (
-        <div className="rounded-[18px] bg-surface-muted/60 min-h-28 animate-pulse" aria-hidden />
-      ) : items.length > 0 ? (
-        <div className="rounded-[18px] bg-festive-accent-soft p-4 sm:p-5">
-          <p className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
-            <AlertTriangle className="w-[18px] h-[18px] text-festive-accent shrink-0" />
-            À relancer
-          </p>
-          <ul className="mt-2">
-            {items.map((it) => (
-              <li key={it.text} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                {it.cta ? (
-                  <>
-                    <span className="text-[15px] text-foreground">{it.text}</span>
-                    <Button href={it.href} size="sm" leftIcon={<Send className="w-4 h-4" />} className="min-h-[44px] rounded-full px-4">
-                      {it.cta}
-                    </Button>
-                  </>
-                ) : (
-                  <Link
-                    href={it.href}
-                    className="inline-flex min-h-[44px] items-center text-[15px] text-foreground underline underline-offset-2 decoration-festive-accent/40 hover:decoration-festive-accent"
-                  >
-                    {it.text}
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ul>
+    <div className="space-y-2">
+      {g && g.total > 0 ? (
+        <div
+          role="img"
+          aria-label={`${g.accepted} confirmés, ${g.pending} sans réponse, ${g.declined} déclinés sur ${g.total} invités`}
+          className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-muted"
+        >
+          {g.accepted > 0 ? <span className="bg-primary" style={{ width: pct(g.accepted) }} /> : null}
+          {g.pending > 0 ? <span className="bg-festive-accent" style={{ width: pct(g.pending) }} /> : null}
+          {g.declined > 0 ? <span className="bg-muted/40" style={{ width: pct(g.declined) }} /> : null}
         </div>
       ) : null}
-      <div className="rounded-[18px] bg-primary/10 p-4 sm:p-5 space-y-2 min-w-0">
-        <p className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
-          <MapPin className="w-[18px] h-[18px] text-primary shrink-0" />
-          Lieu
-        </p>
-        <p className="text-[15px] text-foreground break-words">{placeOf(event)}</p>
-        {event.room?.name && event.location ? <p className="text-[13px] text-muted break-words">{event.location}</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <p className="text-sm text-muted tabular-nums">{facts.join(' · ') || 'Aucun invité pour l’instant'}</p>
+        {g && g.pending > 0 ? (
+          <Link
+            href={`${eventDashboardHref(event.id, { tab: 'guests' })}&rsvp=PENDING`}
+            className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-primary hover:underline"
+          >
+            Relancer
+            <ChevronRight className="w-4 h-4" />
+          </Link>
+        ) : null}
       </div>
     </div>
   );

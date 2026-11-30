@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
-import { PageHeader, Alert, Button, EmptyState, Card } from '@/components/ui';
+import { Alert, Button, EmptyState, Card, UnderlineTabs, type UnderlineTab } from '@/components/ui';
 import {
   dashboardServiceHref,
   dashboardVenueHref,
@@ -19,8 +19,6 @@ import MarketplaceInquiriesPanel from '@/components/MarketplaceInquiriesPanel';
 import { rememberCurrentCatalogueList, useRememberListReturn } from '@/lib/catalogueQuery';
 import {
   Bookmark,
-  Building2,
-  CalendarCheck,
   Heart,
   Inbox,
   Loader2,
@@ -34,7 +32,6 @@ import type { SavedEventPack } from '@/lib/eventPlan';
 import { eventTypeLabel } from '@/lib/listingDetails';
 import { canPublishVenueCatalog, canSellOnMarketplace } from '@/lib/planAccess';
 import { cn } from '@/lib/cn';
-import { SEGMENTED_TRACK, segmentedItem } from '@/components/ui/segmented';
 
 type HubTab = 'quotes' | 'bookings' | 'packs' | 'favorites';
 export type MarketplaceHubSection = 'quotes' | 'bookings';
@@ -167,15 +164,15 @@ export default function MarketplaceRequestsHub({ section }: { section: Marketpla
     }
   }, [requestedTab, section]);
 
-  const setPerspectiveRole = (newRole: 'vendor' | 'organizer') => {
-    setRole(newRole);
+  /** Un seul changement d'URL pour le sens (reçues / envoyées) et la section (réservations, packs, favoris). */
+  const selectView = (nextRole: 'vendor' | 'organizer', nextTab: HubTab) => {
+    setRole(nextRole);
+    setTab(nextTab);
     const params = new URLSearchParams(searchParams.toString());
-    if (newRole === 'vendor' && (tab === 'packs' || tab === 'favorites')) {
-      setTab('bookings');
-      params.delete('tab');
-    }
-    if (newRole === 'vendor') params.set('role', 'vendor');
+    if (nextRole === 'vendor') params.set('role', 'vendor');
     else params.delete('role');
+    if (nextTab === 'packs' || nextTab === 'favorites') params.set('tab', nextTab);
+    else params.delete('tab');
     const qs = params.toString();
     router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
   };
@@ -207,15 +204,6 @@ export default function MarketplaceRequestsHub({ section }: { section: Marketpla
     router.replace(qs ? `${basePath}?${qs}` : basePath);
   };
 
-  const setHubTab = (id: HubTab) => {
-    setTab(id);
-    const params = new URLSearchParams(searchParams.toString());
-    if (id === 'bookings') params.delete('tab');
-    else params.set('tab', id);
-    const qs = params.toString();
-    router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
-  };
-
   const openBookings = visibleBookings.filter((item) => item.status === 'REQUESTED' || item.status === 'ACCEPTED').length;
 
   useEffect(() => {
@@ -228,120 +216,66 @@ export default function MarketplaceRequestsHub({ section }: { section: Marketpla
     router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
   }, [isProtocol, tab, searchParams, router, basePath]);
 
-  const showEventFilter = (tab === 'quotes' || tab === 'bookings') && eventOptions.length > 0;
-  const showSubTabs = section === 'bookings' && role === 'organizer' && !isProtocol;
+  const listTab: HubTab = section === 'quotes' ? 'quotes' : 'bookings';
+  const hasItems = tab === 'quotes' ? inquiries.length > 0 : tab === 'bookings' && bookings.length > 0;
+  const showEventFilter = hasItems && eventOptions.length > 0;
+  const showSavedTabs = section === 'bookings' && !isProtocol;
+
+  type HubView = 'received' | 'sent' | 'packs' | 'favorites';
+  const view: HubView = tab === 'packs' || tab === 'favorites' ? tab : role === 'vendor' ? 'received' : 'sent';
+  const listCount = tab === 'bookings' && openBookings > 0 ? openBookings : null;
+  const viewTabs: Array<UnderlineTab<HubView>> = [
+    ...(canActAsVendor
+      ? [{ id: 'received' as const, label: section === 'quotes' ? 'Reçus' : 'Reçues', count: role === 'vendor' ? listCount : null }]
+      : []),
+    ...(canActAsVendor || showSavedTabs
+      ? [{
+          id: 'sent' as const,
+          label: canActAsVendor ? (section === 'quotes' ? 'Envoyés' : 'Envoyées') : 'Réservations',
+          count: role === 'organizer' ? listCount : null,
+        }]
+      : []),
+    ...(showSavedTabs
+      ? [
+          { id: 'packs' as const, label: 'Packs', count: packs.length },
+          { id: 'favorites' as const, label: 'Favoris', count: favorites.items.length },
+        ]
+      : []),
+  ];
+
+  const eventSelect = showEventFilter ? (
+    <select
+      value={eventFilter}
+      onChange={(e) => setEventFilter(e.target.value)}
+      aria-label="Filtrer par événement"
+      className="h-10 w-full max-w-64 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm text-foreground transition focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent"
+    >
+      <option value="all">Tous les événements</option>
+      {eventOptions.map((event) => (
+        <option key={event.id} value={event.id}>{event.title}</option>
+      ))}
+    </select>
+  ) : null;
 
   return (
     <div className="space-y-5 w-full">
-      <PageHeader
-        action={
-          isProtocol || role === 'vendor' ? null : (
-            <Link href="/dashboard/catalogue" className="inline-flex">
-              <Button size="sm" variant="secondary" leftIcon={<Store className="w-4 h-4" />}>
-                Explorer
-              </Button>
-            </Link>
-          )
-        }
-      />
-
-      {/* SÉLECTEUR DE PERSPECTIVE : ce que l’on reçoit (pro) / ce que l’on a envoyé (organisateur) */}
-      {canActAsVendor && (
-        <div
-          role="radiogroup"
-          aria-label={section === 'quotes' ? 'Devis reçus ou envoyés' : 'Réservations reçues ou envoyées'}
-          className={cn('flex w-full sm:inline-flex sm:w-auto', SEGMENTED_TRACK)}
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={role === 'vendor'}
-            onClick={() => setPerspectiveRole('vendor')}
-            className={segmentedItem(role === 'vendor', 'flex-1 sm:flex-none inline-flex items-center justify-center gap-2 text-xs sm:text-sm')}
-          >
-            <Store className="w-4 h-4 shrink-0" aria-hidden />
-            {section === 'quotes' ? 'Reçus' : 'Reçues'}
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={role === 'organizer'}
-            onClick={() => setPerspectiveRole('organizer')}
-            className={segmentedItem(role === 'organizer', 'flex-1 sm:flex-none inline-flex items-center justify-center gap-2 text-xs sm:text-sm')}
-          >
-            <Building2 className="w-4 h-4 shrink-0" aria-hidden />
-            {section === 'quotes' ? 'Envoyés' : 'Envoyées'}
-          </button>
-        </div>
-      )}
+      {viewTabs.length > 1 ? (
+        <UnderlineTabs
+          ariaLabel={section === 'quotes' ? 'Demandes de devis' : 'Réservations'}
+          tabs={viewTabs}
+          value={view}
+          onChange={(next) => {
+            if (next === 'received') selectView('vendor', listTab);
+            else if (next === 'sent') selectView('organizer', listTab);
+            else selectView('organizer', next);
+          }}
+          action={eventSelect}
+        />
+      ) : eventSelect ? (
+        <div className="flex justify-end">{eventSelect}</div>
+      ) : null}
 
       {error && <Alert variant="error">{error}</Alert>}
-
-      {showSubTabs || showEventFilter ? (
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {showSubTabs ? (
-        <div
-          role="tablist"
-          aria-label="Sections réservations"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-border bg-surface-muted p-1 sm:flex-wrap"
-        >
-          {[
-            {
-              id: 'bookings' as const,
-              label: 'Réservations',
-              count: openBookings > 0 ? openBookings : null,
-              icon: CalendarCheck,
-            },
-            { id: 'packs' as const, label: 'Packs', count: packs.length, icon: Bookmark },
-            { id: 'favorites' as const, label: 'Favoris', count: favorites.items.length, icon: Heart },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => setHubTab(item.id)}
-              className={cn(
-                'inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition whitespace-nowrap shrink-0',
-                tab === item.id
-                  ? 'bg-surface text-foreground shadow-[var(--shadow-soft)]'
-                  : 'text-muted hover:bg-surface/70 hover:text-foreground',
-              )}
-            >
-              <item.icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
-              {item.count ? (
-                <span
-                  className={cn(
-                    'ml-1 px-1.5 py-0.5 rounded-md text-xs font-bold tabular-nums',
-                    tab === item.id ? 'bg-primary/10 text-primary' : 'bg-surface text-muted',
-                  )}
-                >
-                  {item.count}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-        ) : <span className="hidden sm:block" />}
-
-        {showEventFilter ? (
-          <div className="sm:w-64 shrink-0">
-            <select
-              value={eventFilter}
-              onChange={(e) => setEventFilter(e.target.value)}
-              aria-label="Filtrer par événement"
-              className="w-full h-10 px-3 rounded-xl border border-border bg-surface text-xs font-medium text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent transition"
-            >
-              <option value="all">Tous les événements</option>
-              {eventOptions.map((event) => (
-                <option key={event.id} value={event.id}>{event.title}</option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-      </div>
-      ) : null}
 
       {loading ? (
         <div className="flex items-center justify-center py-16 text-muted">

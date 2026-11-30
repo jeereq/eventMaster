@@ -410,7 +410,6 @@ function PublicationsGrid({
         <EmptyState illustration="media"
           icon={<Rss className="w-5 h-5" />}
           title="Aucune réalisation"
-          description="Dès que des salles ou prestations partagent une actualité, elle apparaîtra ici."
           action={
             canPublish ? (
               <Button variant="secondary" onClick={onCreate} leftIcon={<Plus className="w-4 h-4" />}>

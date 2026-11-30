@@ -3,6 +3,7 @@
 import React from 'react';
 import { Phone } from '@/components/icons';
 import { cn } from '@/lib/cn';
+import { useSoberUi } from './SoberUi';
 import CountryCodePicker from '@/components/ui/CountryCodePicker';
 import {
   DEFAULT_PHONE_COUNTRY_CODE,
@@ -68,7 +69,7 @@ export default function PhoneInput({
   label = 'Téléphone',
   hint,
   error,
-  showRecorded = true,
+  showRecorded,
   countryCode,
   national,
   onCountryCodeChange,
@@ -78,6 +79,9 @@ export default function PhoneInput({
   className,
   placeholder = '812345678',
 }: PhoneInputProps) {
+  const sober = useSoberUi();
+  // La ligne « Enregistré : … » est masquée par défaut en présentation sobre.
+  const showRecordedLine = showRecorded ?? !sober;
   const selectId = id ? `${id}-cc` : undefined;
   const inputId = id || undefined;
   const errorId = id ? `${id}-error` : undefined;
@@ -86,7 +90,7 @@ export default function PhoneInput({
   return (
     <div className={cn('space-y-1.5', className)}>
       {label && (
-        <label htmlFor={inputId} className="block text-xs font-semibold text-muted">
+        <label htmlFor={inputId} className={sober ? 'block text-sm font-medium text-foreground' : 'block text-xs font-semibold text-muted'}>
           {label}
           {required ? <span className="text-danger"> *</span> : null}
         </label>
@@ -134,7 +138,7 @@ export default function PhoneInput({
       {error && (
         <p id={errorId} className="text-xs text-danger font-medium" role="alert">{error}</p>
       )}
-      {showRecorded && (countryCode || national) && (
+      {showRecordedLine && (countryCode || national) && (
         <p className="text-xs font-mono text-muted">
           Enregistré : {composeE164(countryCode, national) || '—'}
         </p>

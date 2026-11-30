@@ -593,7 +593,7 @@ export default function MarketplaceInquiriesPanel({
         description={
           organizerView
             ? 'Contactez des prestataires depuis le catalogue pour recevoir vos devis.'
-            : 'Les demandes de devis apparaîtront ici.'
+            : undefined
         }
         action={
           organizerView ? (

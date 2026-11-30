@@ -8,6 +8,7 @@ import { getQuotaLockMessage, getQuotaActionMessage, getWorkspaceModules, isUnli
 import PlanLimitCallout from '@/components/PlanLimitCallout';
 import {
   PageHeader,
+  UnderlineTabs,
   Button,
   Alert,
   Modal,
@@ -460,10 +461,35 @@ export default function MarketplaceDeskPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        note={`Commission ${commissionPercent(site)} %`}
+        note={
+          <span className="tabular-nums">
+            Commission {commissionPercent(site)} %
+            {planQuota && listingTab && !servicesNotIncluded ? (
+              <>
+                {' · '}
+                {(planQuota.limits.maxServices ?? 0) >= 9999
+                  ? `${planQuota.usage.services ?? 0} fiche${(planQuota.usage.services ?? 0) > 1 ? 's' : ''}, sans limite`
+                  : `${planQuota.usage.services ?? 0} fiche${(planQuota.usage.services ?? 0) > 1 ? 's' : ''} sur ${planQuota.limits.maxServices} incluse${(planQuota.limits.maxServices ?? 0) > 1 ? 's' : ''}`}
+              </>
+            ) : null}
+          </span>
+        }
+      />
+      {servicesAtLimit && listingTab && (
+        <PlanLimitCallout kind="services" planQuota={planQuota} planName={planLabel} />
+      )}
+
+      <UnderlineTabs
+        ariaLabel="Mes offres"
+        tabs={orderedDeskTabs.map((item) => ({
+          id: item.id,
+          label: item.locked ? `${item.label} (non inclus)` : item.label,
+        }))}
+        value={tab}
+        onChange={setTab}
         action={
           listingTab ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               {listingPool.length > 0 && (
                 <ViewModeToggle
                   storageKey="em-view-marketplace-services"
@@ -481,41 +507,10 @@ export default function MarketplaceDeskPage() {
               >
                 {listingIsRental ? 'Nouveau matériel' : 'Nouvelle prestation'}
               </Button>
-            </div>
+            </>
           ) : undefined
         }
       />
-
-      {planQuota && listingTab && !servicesNotIncluded && (
-        <p className="text-xs text-muted">
-          Fiches : {planQuota.usage.services ?? 0} /{' '}
-          {(planQuota.limits.maxServices ?? 0) >= 9999 ? '∞' : planQuota.limits.maxServices}
-        </p>
-      )}
-      {servicesAtLimit && listingTab && (
-        <PlanLimitCallout kind="services" planQuota={planQuota} planName={planLabel} />
-      )}
-
-      <div role="tablist" aria-label="Mes offres" className="flex gap-1.5 overflow-x-auto scrollbar-hide -mx-1 px-1 pb-1">
-        {orderedDeskTabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}
-            title={item.locked ? 'Non inclus dans votre forfait' : undefined}
-            className={cn(
-              'inline-flex items-center gap-1.5 shrink-0 min-h-11 px-3 py-2 rounded-full text-xs font-semibold border whitespace-nowrap touch-manipulation',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-              tab === item.id ? 'bg-primary-solid text-primary-foreground border-primary-solid' : 'border-border text-muted hover:text-foreground',
-            )}
-          >
-            {item.locked ? <KeyRound className="w-3.5 h-3.5" aria-hidden /> : null}
-            {item.label}
-          </button>
-        ))}
-      </div>
 
       {services.some((item) => item.isBlockedByAdmin) ? (
         <Alert variant="error">
@@ -730,7 +725,7 @@ export default function MarketplaceDeskPage() {
                         {listingIsRental ? <KeyRound className="w-8 h-8" /> : <Sparkles className="w-8 h-8" />}
                       </div>
                     )}
-                    <div className="absolute top-2.5 right-2.5">
+                    <div className="absolute top-2.5 right-2.5 rounded-full bg-white/95 px-2.5 py-1 shadow-sm">
                       <StatusPill tone={offeringStatus(item).tone}>
                         {offeringStatus(item).label}
                       </StatusPill>
