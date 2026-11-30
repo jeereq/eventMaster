@@ -80,6 +80,22 @@ export function sessionEnd(start: Date, durationMin: number | null | undefined):
   return new Date(start.getTime() + (durationMin + 20) * 60_000);
 }
 
+/**
+ * Champs d'une séance qui viennent du film : posés à la création des séances,
+ * puis recopiés sur les séances à venir quand le film est modifié.
+ */
+export function sessionFieldsFromFilm(
+  film: { title: string; synopsis: string | null; posterUrl: string | null; durationMin: number | null },
+  date: Date,
+) {
+  return {
+    title: `${film.title} · ${sessionLabel(date)}`,
+    description: film.synopsis,
+    endsAt: sessionEnd(date, film.durationMin),
+    photos: film.posterUrl ? [film.posterUrl] : [],
+  };
+}
+
 export type FilmInput = {
   title: string;
   synopsis: string | null;

@@ -9,7 +9,7 @@ import { buildCollectionTermsAcceptance } from '../services/collectionTerms';
 import { payoutAccountError, resolvePayoutAccountUpdate } from '../services/eventPayoutAccount';
 import { toPrismaJson } from '../utils/prismaJson';
 import { uniqueSlug } from '../utils/slug';
-import { buildSessionDates, parseFilmInput, sessionEnd, sessionLabel } from '../services/cinemaSchedule';
+import { buildSessionDates, parseFilmInput, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
 
 /**
  * Cinéma : fiches films et séances.
@@ -98,8 +98,22 @@ export async function updateFilm(req: AuthenticatedRequest, res: Response) {
     if (!existing) return res.status(404).json({ error: 'Film introuvable.' });
     const parsed = parseFilmInput(req.body);
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-    const film = await prisma.film.update({ where: { id: existing.id }, data: parsed.film });
-    return res.json({ film });
+    // Le film est le modèle de ses séances : titre, résumé, affiche, heure de fin et publication
+    // sont recopiés sur les séances à venir (les séances passées gardent leur historique).
+    const upcoming = await prisma.event.findMany({
+      where: { filmId: existing.id, tenantId: ctx.tenantId, date: { gte: new Date() } },
+      select: { id: true, date: true },
+    });
+    const [film] = await prisma.$transaction([
+      prisma.film.update({ where: { id: existing.id }, data: parsed.film }),
+      ...upcoming.map((s) =>
+        prisma.event.update({
+          where: { id: s.id },
+          data: { ...sessionFieldsFromFilm(parsed.film, s.date), isPublic: parsed.film.isPublished },
+        }),
+      ),
+    ]);
+    return res.json({ film, sessionsUpdated: upcoming.length });
   } catch (error) {
     console.error('[Cinéma] mise à jour du film', error);
     return res.status(500).json({ error: 'Impossible d’enregistrer le film.' });
@@ -249,10 +263,8 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
           tenantId: ctx.tenantId,
           filmId: film.id,
           roomId: room.id,
-          title: `${film.title} · ${sessionLabel(date)}`,
-          description: film.synopsis,
+          ...sessionFieldsFromFilm(film, date),
           date,
-          endsAt: sessionEnd(date, film.durationMin),
           location: room.location || room.name,
           eventKind: 'CINEMA',
           isPublic: film.isPublished,
@@ -263,7 +275,6 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
           ticketsTotal: seatCount,
           seatSelectionEnabled: true,
           tablePlan: toPrismaJson(tablePlan),
-          photos: film.posterUrl ? [film.posterUrl] : [],
           eventPrep: toPrismaJson(eventPrep),
         },
         select: { id: true, slug: true, date: true },

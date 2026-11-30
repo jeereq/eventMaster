@@ -630,12 +630,14 @@ export default function DashboardCinemaPage() {
   const updateFilm = async (draft: FilmDraft) => {
     if (!selected) return;
     try {
-      await api.put(`/films/${selected.id}`, filmPayload(draft));
-      if (draft.isPublished !== selected.isPublished) {
-        await api.put(`/films/${selected.id}/publication`, { isPublished: draft.isPublished });
-      }
+      // Le serveur recopie aussi titre, résumé, affiche, durée et publication sur les séances à venir.
+      const data = await api.put(`/films/${selected.id}`, filmPayload(draft));
+      const n = Number(data?.sessionsUpdated || 0);
       setEditing(false);
-      setMessage({ type: 'success', text: 'Film enregistré.' });
+      setMessage({
+        type: 'success',
+        text: n > 0 ? `Film enregistré : ${n} séance${n > 1 ? 's' : ''} à venir mise${n > 1 ? 's' : ''} à jour.` : 'Film enregistré.',
+      });
       await load();
     } catch (err) {
       setMessage({ type: 'error', text: errorText(err, 'Impossible d’enregistrer le film.') });
