@@ -11,7 +11,6 @@ const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: 'd
   { path: '/marketplace/locations', priority: 0.7, changeFrequency: 'daily' },
   { path: '/marketplace/boissons', priority: 0.6, changeFrequency: 'weekly' },
   { path: '/marketplace/evenements', priority: 0.9, changeFrequency: 'daily' },
-  { path: '/films', priority: 0.8, changeFrequency: 'daily' },
   { path: '/simulateur', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/modeles', priority: 0.8, changeFrequency: 'weekly' },
   { path: '/plans-3d', priority: 0.7, changeFrequency: 'monthly' },
@@ -85,7 +84,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   for (const film of films?.films || []) {
     if (!film.slug) continue;
     entries.push({
-      url: `${base}/films/${film.slug}`,
+      url: `${base}/marketplace/films/${encodeURIComponent(film.slug)}`,
       changeFrequency: 'daily',
       priority: 0.7,
     });

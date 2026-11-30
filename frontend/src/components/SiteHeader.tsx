@@ -29,7 +29,6 @@ interface SiteHeaderProps {
 const PUBLIC_LINKS: SiteHeaderLink[] = [
   { href: '/', label: 'Accueil' },
   { href: '/marketplace', label: 'Marketplace' },
-  { href: '/films', label: 'Cinéma' },
   { href: '/simulateur', label: 'Simulateur' },
   { href: '/modeles', label: 'Modèles' },
   { href: '/tarifs', label: 'Tarifs' },

@@ -18,6 +18,7 @@ import {
   trailerHost,
   countPlannedSessions,
   fillRate,
+  filmPublicHref,
   formatDuration,
   formatFc,
   groupSessionsByDay,
@@ -791,7 +792,7 @@ export default function DashboardCinemaPage() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {selected.isPublished ? (
-                      <a href={`/films/${selected.slug}`} target="_blank" rel="noreferrer" className="inline-flex">
+                      <a href={filmPublicHref(selected.slug)} target="_blank" rel="noreferrer" className="inline-flex">
                         <Button size="sm" variant="secondary" leftIcon={<ExternalLink className="w-4 h-4" />}>Page publique</Button>
                       </a>
                     ) : null}

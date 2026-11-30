@@ -64,6 +64,7 @@ export interface PublicFilmCard {
   ageRating: number | null;
   genre: string | null;
   cinema: string;
+  sessionsCount?: number;
   nextSession: { date: string; label: string; priceFc: number | null } | null;
 }
 
@@ -207,4 +208,15 @@ export function trailerHost(url: string): 'youtube' | 'vimeo' | null {
   } catch {
     return null;
   }
+}
+
+/** Fiche publique d'un film, dans la marketplace. */
+export function filmPublicHref(slug: string): string {
+  return `/marketplace/films/${encodeURIComponent(slug)}`;
+}
+
+/** « 1 séance » / « 12 séances » ; vide si le nombre est inconnu. */
+export function sessionsCountLabel(n: number | null | undefined): string {
+  if (!n || n <= 0) return '';
+  return `${n} séance${n > 1 ? 's' : ''}`;
 }

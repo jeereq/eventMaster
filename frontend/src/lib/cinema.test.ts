@@ -2,12 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countPlannedSessions,
+  filmPublicHref,
   fillRate,
   formatDuration,
   formatFc,
   groupSessionsByDay,
   joinDuration,
   parseTimesInput,
+  sessionsCountLabel,
   splitDuration,
   trailerHost,
 } from './cinema.ts';
@@ -68,5 +70,12 @@ describe('cinema', () => {
     assert.equal(trailerHost('https://vimeo.com/123'), 'vimeo');
     assert.equal(trailerHost('https://example.org/x.mp4'), null);
     assert.equal(trailerHost('pas un lien'), null);
+  });
+
+  it('mène à la fiche film de la marketplace', () => {
+    assert.equal(filmPublicHref('dune-2'), '/marketplace/films/dune-2');
+    assert.equal(sessionsCountLabel(1), '1 séance');
+    assert.equal(sessionsCountLabel(12), '12 séances');
+    assert.equal(sessionsCountLabel(0), '');
   });
 });

@@ -27,6 +27,7 @@ import { Clapperboard, Ticket } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { eventPublicPriceDisplay } from '@/lib/ticketPricing';
 import { photosFromEvent } from '@/lib/eventConfig';
+import { filmPublicHref } from '@/lib/cinema';
 
 function eventDateKey(iso: string) {
   return String(iso || '').slice(0, 10);
@@ -195,7 +196,7 @@ function MarketplaceEventDetailInner() {
           <>
           {event.film ? (
             <Link
-              href={`/films/${event.film.slug}`}
+              href={filmPublicHref(event.film.slug)}
               className="mb-4 flex items-center gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-3 text-sm font-semibold text-foreground hover:border-primary"
             >
               <Clapperboard className="w-4 h-4 text-primary" />

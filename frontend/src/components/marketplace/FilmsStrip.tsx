@@ -1,49 +1,36 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { api } from '@/lib/api';
-import { ArrowRight, Clapperboard } from '@/components/icons';
+import { Clapperboard } from '@/components/icons';
 import { type PublicFilmCard } from '@/lib/cinema';
+import FilmTicketCard from './FilmTicketCard';
 
-/** Bandeau « Au cinéma » au-dessus des événements : affiches des films publiés, rien s'il n'y en a pas. */
+/** Rangée « Au cinéma » au-dessus des événements de la marketplace : rien s'il n'y a pas de film à l'affiche. */
 export default function FilmsStrip() {
   const [films, setFilms] = useState<PublicFilmCard[]>([]);
 
   useEffect(() => {
     api
       .get('/public/films')
-      .then((data) => setFilms((data?.films || []).slice(0, 12)))
+      .then((data) => setFilms(data?.films || []))
       .catch(() => setFilms([]));
   }, []);
 
   if (films.length === 0) return null;
 
   return (
-    <section aria-label="Au cinéma" className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
-          <Clapperboard className="w-4 h-4 text-primary" aria-hidden /> Au cinéma
-        </h2>
-        <Link href="/films" className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
-          Tous les films <ArrowRight className="w-4 h-4" aria-hidden />
-        </Link>
-      </div>
-      <ul className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:px-0">
-        {films.map((f) => (
-          <li key={f.id} className="w-24 shrink-0 sm:w-28">
-            <Link href={`/films/${f.slug}`} className="group block space-y-1">
-              {f.posterUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={f.posterUrl} alt="" loading="lazy" className="aspect-[2/3] w-full rounded-[var(--radius-button)] object-cover" />
-              ) : (
-                <span className="flex aspect-[2/3] w-full items-center justify-center rounded-[var(--radius-button)] bg-surface-muted">
-                  <Clapperboard className="w-6 h-6 text-muted" aria-hidden />
-                </span>
-              )}
-              <span className="block truncate text-xs font-semibold text-foreground group-hover:text-primary">{f.title}</span>
-              {f.nextSession ? <span className="block truncate text-[11px] text-muted">{f.nextSession.label}</span> : null}
-            </Link>
+    <section aria-label="Au cinéma" className="space-y-2.5">
+      <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-foreground">
+        <Clapperboard className="w-5 h-5 text-primary" aria-hidden /> Au cinéma
+        <span className="text-sm font-normal text-muted">
+          · {films.length} film{films.length > 1 ? 's' : ''} à l’affiche
+        </span>
+      </h2>
+      <ul className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-2 scrollbar-none snap-x sm:mx-0 sm:gap-4 sm:px-0">
+        {films.map((f, i) => (
+          <li key={f.id} className="w-40 shrink-0 snap-start sm:w-48">
+            <FilmTicketCard film={f} eager={i < 2} />
           </li>
         ))}
       </ul>
