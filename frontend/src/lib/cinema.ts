@@ -39,6 +39,8 @@ export interface PublicFilmSession {
   label: string;
   room: string | null;
   priceFc: number | null;
+  /** Prix par zone : priceFc est le moins cher. */
+  zoned?: boolean;
   remaining: number | null;
 }
 
@@ -287,4 +289,69 @@ export function trailerEmbedUrl(url: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+// ── Billetterie par zone des séances ─────────────────────────────────────────
+
+/** Rangée du plan de la salle (de l'écran vers le fond), telle que renvoyée par l'API. */
+export interface SeatRow {
+  key: string;
+  label: string;
+  seats: number;
+  tableIds: string[];
+}
+
+export interface ZoneDraft {
+  id: string;
+  name: string;
+  priceFc: string;
+  color: string;
+}
+
+export const ZONE_COLORS = ['#2563eb', '#d97706', '#7c3aed', '#059669', '#dc2626', '#0891b2'];
+
+export function defaultZones(): ZoneDraft[] {
+  return [
+    { id: 'standard', name: 'Standard', priceFc: '8000', color: ZONE_COLORS[0] },
+    { id: 'confort', name: 'Confort', priceFc: '15000', color: ZONE_COLORS[1] },
+  ];
+}
+
+/**
+ * Zone de chaque rangée : celle de la dernière grille de prix si elle existe, sinon la première zone
+ * devant et la deuxième pour le dernier tiers (les meilleures places au cinéma sont au fond).
+ */
+export function defaultRowZones(
+  rows: SeatRow[],
+  zones: ZoneDraft[],
+  previous?: Record<string, string> | null,
+): Record<string, string> {
+  const ids = new Set(zones.map((z) => z.id));
+  const out: Record<string, string> = {};
+  const backFrom = Math.ceil((rows.length * 2) / 3);
+  rows.forEach((row, i) => {
+    const prev = previous ? row.tableIds.map((id) => previous[id]).find((z) => z && ids.has(z)) : undefined;
+    out[row.key] = prev || (zones.length > 1 && i >= backFrom ? zones[1].id : zones[0]?.id || '');
+  });
+  return out;
+}
+
+/** Zone de chaque élément du plan, à envoyer au serveur. */
+export function expandRowZones(rows: SeatRow[], rowZones: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    const zone = rowZones[row.key];
+    if (zone) for (const id of row.tableIds) out[id] = zone;
+  }
+  return out;
+}
+
+/** Places par zone (pour l'aperçu sous le plan). */
+export function seatsByZone(rows: SeatRow[], rowZones: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const row of rows) {
+    const zone = rowZones[row.key];
+    if (zone) out[zone] = (out[zone] || 0) + row.seats;
+  }
+  return out;
 }

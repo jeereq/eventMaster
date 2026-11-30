@@ -6,6 +6,7 @@ import {
   deleteFilm,
   deleteFilmSession,
   getFilmSales,
+  getRoomSeatRows,
   listFilms,
   readMapsLink,
   setFilmPublished,
@@ -24,6 +25,7 @@ router.post('/', createFilm);
 // Avant '/:id' : « place » et « maps-link » ne sont pas des identifiants de film.
 router.put('/place', updateCinemaPlace);
 router.post('/maps-link', readMapsLink);
+router.get('/rooms/:roomId/rows', getRoomSeatRows);
 router.put('/:id', updateFilm);
 router.delete('/:id', deleteFilm);
 router.put('/:id/publication', setFilmPublished);

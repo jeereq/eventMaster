@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { Button, ConfirmDialog, Modal, Skeleton, SkeletonListingDetail } from '@/components/ui';
 import { useIsLgUp } from '@/hooks/useIsMobile';
 import { formatFc } from '@/config/landingPricing';
 import { cn } from '@/lib/cn';
-import { getCatalogueReturn, isCatalogueListPath } from '@/lib/catalogueQuery';
+import { catalogueReturnBackLabel, getCatalogueReturn, isCatalogueListPath } from '@/lib/catalogueQuery';
+import { backLabelForHref, previousInAppHref } from '@/lib/navTrail';
+
+const noopSubscribe = () => () => {};
 import { CLOSE_PAYMENT_CONFIRM } from '@/lib/pendingTicketPayment';
 import { isVideoUrl, listingSrcSet, sizedMediaUrl, type MarketplaceActivityPreviewItem, type PublicService, type PublicVenue } from '@/lib/marketplace';
 import MarketplaceFormTabs, { listingTabPanelId, type MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
@@ -187,8 +190,24 @@ export default function ListingDetailLayout({
   const showBooking = Boolean(booking) && !hideBooking;
   const returnScope = backHref.startsWith('/dashboard') ? '/dashboard' : '/marketplace';
 
+  const pathname = usePathname();
+  // Page d'où l'on vient dans l'application (fiche film, accueil, liste filtrée…), lue côté navigateur.
+  const previousHref = useSyncExternalStore(
+    noopSubscribe,
+    () => (pathname ? previousInAppHref(pathname) : null),
+    () => null,
+  );
+  const shownBackLabel = previousHref
+    ? backLabelForHref(previousHref) ?? (isCatalogueListPath(previousHref.split('?')[0]) ? catalogueReturnBackLabel(previousHref) : 'Retour')
+    : backLabel;
+
   const goBack = (e: React.MouseEvent) => {
     e.preventDefault();
+    // Venu d'une autre page de l'application : on y retourne, avec son défilement et ses filtres.
+    if (previousHref && typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
     const stored = getCatalogueReturn(backHref, returnScope);
     const storedPath = stored.split('?')[0] || stored;
     const fallbackPath = backHref.split('?')[0] || backHref;
@@ -573,7 +592,7 @@ export default function ListingDetailLayout({
         className="inline-flex items-center gap-1.5 min-h-11 -ml-1 px-1.5 text-xs font-semibold text-muted hover:text-foreground mb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-[var(--radius-button)]"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        {backLabel}
+        {shownBackLabel}
       </button>
 
       {loading ? (
