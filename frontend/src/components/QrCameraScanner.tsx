@@ -14,7 +14,7 @@ interface QrCameraScannerProps {
 function stopScannerSafely(scanner: { stop: () => Promise<void> } | null) {
  if (!scanner) return;
  try {
- stopScannerSafely(scanner);
+ void scanner.stop().catch(() => undefined);
  } catch {
  // déjà arrêté
  }

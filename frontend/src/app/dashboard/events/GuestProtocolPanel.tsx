@@ -18,6 +18,18 @@ import QrCameraScanner, { QrCameraToggle } from '@/components/QrCameraScanner';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import OverlayLayer from '@/components/ui/OverlayLayer';
 import { playAudioNotificationPreset } from '@/lib/audioNotifications';
+import {
+  applySyncResult,
+  isNetworkFailure,
+  loadOfflineState,
+  nextSyncBatch,
+  offlineCheckIn,
+  saveOfflineState,
+  type OfflineGuest,
+  type OfflineSnapshot,
+  type OfflineState,
+  type OfflineSyncResponse,
+} from '@/lib/offlineProtocol';
 
 interface ProtocolGuest {
   id: string;
@@ -30,6 +42,8 @@ interface ProtocolGuest {
   checkedInAt?: string | null;
   seatVerified?: boolean;
   assignedSeat?: { tableId: string; tableName: string; seatIndex: number } | null;
+  /** Place lue dans la liste hors connexion. */
+  seatLabel?: string | null;
   protocolNotes?: Array<{ id: string; content: string; createdAt: string; user?: { name: string | null } }>;
 }
 
@@ -42,6 +56,19 @@ function alertDoubleEntry() {
     /* vibration non autorisée */
   }
   playAudioNotificationPreset('urgent', 90);
+}
+
+function fromOfflineGuest(g: OfflineGuest): ProtocolGuest {
+  return {
+    id: g.id,
+    firstName: g.firstName,
+    lastName: g.lastName,
+    email: '',
+    rsvp: g.rsvp,
+    category: g.category,
+    checkedInAt: g.checkedInAt,
+    seatLabel: g.seat,
+  };
 }
 
 function formatKinshasaTime(iso: string) {
@@ -94,6 +121,13 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
   const [listFilter, setListFilter] = useState<ListFilter>('expected');
   const [justCheckedIn, setJustCheckedIn] = useState(false);
   const [isKioskMode, setIsKioskMode] = useState(false);
+  /** Liste téléchargée pour scanner sans réseau, et entrées en attente d’envoi. */
+  const [offline, setOffline] = useState<OfflineState | null>(null);
+  const offlineRef = useRef<OfflineState | null>(null);
+  const [preparingOffline, setPreparingOffline] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
+  const [conflicts, setConflicts] = useState<OfflineSyncResponse['duplicates']>([]);
   const selectedRef = useRef<HTMLDivElement>(null);
 
   // La recherche part au serveur après une courte pause de frappe.
@@ -148,6 +182,117 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
 
   const resetRef = useRef<() => void>(() => undefined);
 
+  const updateOffline = useCallback((next: OfflineState | null) => {
+    offlineRef.current = next;
+    setOffline(next);
+    if (next) void saveOfflineState(eventId, next);
+  }, [eventId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadOfflineState(eventId).then((state) => {
+      if (cancelled || !state) return;
+      offlineRef.current = state;
+      setOffline(state);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId]);
+
+  /** Télécharge la liste complète ; les entrées pas encore envoyées sont gardées. */
+  const prepareOffline = async () => {
+    setPreparingOffline(true);
+    try {
+      const snapshot: OfflineSnapshot = await api.get(`/events/${eventId}/protocol/offline-snapshot`);
+      updateOffline({ snapshot, queue: offlineRef.current?.queue ?? [] });
+      setMessage({ type: 'success', text: `Mode hors connexion prêt : ${snapshot.guests.length.toLocaleString('fr-FR')} invités sur cet appareil.` });
+    } catch (err: unknown) {
+      const text = (err as { data?: { error?: string } } | null)?.data?.error;
+      setMessage({ type: 'error', text: text || 'Liste hors connexion indisponible.' });
+    } finally {
+      setPreparingOffline(false);
+    }
+  };
+
+  /** Valide un badge sur la liste locale quand le serveur ne répond pas. */
+  const scanOffline = useCallback((payload: string): boolean => {
+    const state = offlineRef.current;
+    if (!state) {
+      setMessage({ type: 'error', text: 'Pas de réseau. Préparez le mode hors connexion avant l’ouverture des portes.' });
+      return false;
+    }
+    const result = offlineCheckIn(state, payload);
+    if (result.status === 'unknown') {
+      setMessage({
+        type: 'error',
+        text: `Badge absent de la liste hors connexion (mise à jour à ${formatKinshasaTime(state.snapshot.generatedAt)}).`,
+      });
+      return false;
+    }
+    setSelectedGuest(fromOfflineGuest(result.guest));
+    setScanInput('');
+    const name = `${result.guest.firstName} ${result.guest.lastName}`;
+    if (result.status === 'already') {
+      alertDoubleEntry();
+      setMessage({
+        type: 'error',
+        text: `Déjà entré à ${formatKinshasaTime(result.guest.checkedInAt!)} : ${name}. Billet déjà utilisé, refusez l'entrée.`,
+      });
+      return false;
+    }
+    if (result.status === 'not_accepted') {
+      setMessage({ type: 'error', text: `${name} n’a pas confirmé sa présence : entrée impossible.` });
+      return false;
+    }
+    updateOffline(result.state);
+    setGuests((prev) => prev.map((g) => (g.id === result.guest.id ? { ...g, checkedInAt: result.guest.checkedInAt } : g)));
+    setMessage({ type: 'success', text: `${name} : entrée validée hors connexion. Envoi au retour du réseau.` });
+    setJustCheckedIn(true);
+    window.setTimeout(() => resetRef.current(), 1500);
+    return true;
+  }, [updateOffline]);
+
+  /** Envoie les entrées hors connexion par lots ; signale les doublons d’une autre porte. */
+  const syncOffline = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      let state = offlineRef.current;
+      while (state && state.queue.length > 0) {
+        const batch = nextSyncBatch(state);
+        const result: OfflineSyncResponse = await api.post(`/events/${eventId}/protocol/offline-sync`, { checkIns: batch });
+        state = applySyncResult(state, batch, result);
+        updateOffline(state);
+        if (result.duplicates.length > 0) {
+          alertDoubleEntry();
+          setConflicts((prev) => [...prev, ...result.duplicates]);
+        }
+      }
+      void loadGuests();
+    } catch {
+      /* toujours hors ligne : nouvel essai plus tard */
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [eventId, updateOffline, loadGuests]);
+
+  const pendingCount = offline?.queue.length ?? 0;
+  useEffect(() => {
+    if (pendingCount === 0) return;
+    const onOnline = () => void syncOffline();
+    window.addEventListener('online', onOnline);
+    const timer = window.setInterval(() => {
+      if (navigator.onLine !== false) void syncOffline();
+    }, 20000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(timer);
+    };
+  }, [pendingCount, syncOffline]);
+
   /** Valide l’arrivée ; la liste est mise à jour sur place, sans tout recharger. */
   const checkIn = useCallback(async (guestId: string, guest: ProtocolGuest) => {
     try {
@@ -160,13 +305,17 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
       setCounts((prev) => ({ ...prev, in: prev.in + 1, expected: Math.max(0, prev.expected - 1) }));
       window.setTimeout(() => resetRef.current(), 1500);
     } catch (err: any) {
+      if (isNetworkFailure(err) && offlineRef.current) {
+        scanOffline(guestId);
+        return;
+      }
       if (err?.data?.code === 'ALREADY_CHECKED_IN') {
         alertDoubleEntry();
         void loadGuests();
       }
       setMessage({ type: 'error', text: err?.data?.error || 'Confirmation de présence impossible.' });
     }
-  }, [eventId, loadGuests]);
+  }, [eventId, loadGuests, scanOffline]);
 
   const resolvePayload = useCallback(async (payload: string, fromCamera = false) => {
     const trimmed = payload.trim();
@@ -199,12 +348,18 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
         text: `Invité identifié : ${data.guest.firstName} ${data.guest.lastName}`,
       });
     } catch (err: any) {
+      if (isNetworkFailure(err)) {
+        // Réseau coupé : la porte continue sur la liste téléchargée.
+        scanOffline(trimmed);
+        if (fromCamera) window.setTimeout(() => setCameraActive(true), 1500);
+        return;
+      }
       setMessage({ type: 'error', text: err?.data?.error || 'Scan invalide.' });
       if (fromCamera) setCameraActive(true);
     } finally {
       setBusy(false);
     }
-  }, [eventId, autoCheckIn, checkIn]);
+  }, [eventId, autoCheckIn, checkIn, scanOffline]);
 
   const handleScan = () => resolvePayload(scanInput);
 
@@ -389,6 +544,49 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
           </div>
         ) : null}
 
+        <div className={cn(PANEL, 'flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between')}>
+          <p className="text-xs text-muted">
+            {offline
+              ? `Hors connexion prêt : ${offline.snapshot.guests.length.toLocaleString('fr-FR')} invités, liste du ${new Date(offline.snapshot.generatedAt).toLocaleDateString('fr-FR')} à ${formatKinshasaTime(offline.snapshot.generatedAt)}.`
+              : 'Avant l’ouverture des portes, téléchargez la liste pour scanner même sans réseau.'}
+            {pendingCount > 0 ? (
+              <span className="ml-1 font-semibold text-amber-700 dark:text-amber-400">
+                {pendingCount.toLocaleString('fr-FR')} entrée{pendingCount > 1 ? 's' : ''} à envoyer.
+              </span>
+            ) : null}
+          </p>
+          <div className="flex gap-2 shrink-0">
+            {pendingCount > 0 ? (
+              <Button type="button" size="sm" variant="secondary" onClick={() => void syncOffline()} disabled={syncing}>
+                {syncing ? 'Envoi…' : 'Envoyer maintenant'}
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="secondary" onClick={prepareOffline} disabled={preparingOffline}>
+              {preparingOffline ? 'Téléchargement…' : offline ? 'Mettre à jour la liste' : 'Préparer le hors connexion'}
+            </Button>
+          </div>
+        </div>
+
+        {conflicts.length > 0 ? (
+          <div role="alert" className={cn(PANEL, 'space-y-2 border border-rose-300 px-4 py-3')}>
+            <p className="text-sm font-semibold text-rose-600">
+              Doublons détectés à la synchronisation : ces badges avaient déjà été validés à une autre porte.
+            </p>
+            <ul className="text-xs text-foreground space-y-1">
+              {conflicts.map((c) => (
+                <li key={c.guestId}>
+                  {c.name}
+                  {c.checkedInAt ? `, entré à ${formatKinshasaTime(c.checkedInAt)}` : ''}
+                  {c.checkedInByName ? ` (${c.checkedInByName})` : ''}
+                </li>
+              ))}
+            </ul>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConflicts([])}>
+              J’ai vu
+            </Button>
+          </div>
+        ) : null}
+
         {message && (
           <p role="status" className={cn(PANEL, 'px-4 py-3 text-sm font-medium', message.type === 'success' ? 'text-emerald-600' : 'text-rose-600')}>
             {message.text}
@@ -435,11 +633,13 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
                     : 'Présence non confirmée : entrée impossible.'}
               </p>
             )}
-            {selectedGuest.assignedSeat && (
+            {selectedGuest.assignedSeat ? (
               <p className="text-sm text-primary mt-2 font-medium">
                 Table {selectedGuest.assignedSeat.tableName} · siège n°{selectedGuest.assignedSeat.seatIndex + 1}
               </p>
-            )}
+            ) : selectedGuest.seatLabel ? (
+              <p className="text-sm text-primary mt-2 font-medium">{selectedGuest.seatLabel}</p>
+            ) : null}
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
             <Button

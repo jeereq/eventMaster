@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { Alert, Button, Input } from '@/components/ui';
 import { formatFc } from '@/config/landingPricing';
+import { formatQueueEta, useSalesQueue } from '@/lib/salesQueue';
 import { seatZoneSummaries, seatsInZone, shouldPickZoneFirst } from '@/lib/seatZoneStep';
 import { Ticket, Plus, Minus, X, Check, Users, Loader2, Heart } from '@/components/icons';
 import { cn } from '@/lib/cn';
@@ -101,6 +102,7 @@ export default function EventTicketCheckoutForm({
   const search = useSearchParams();
   const { user, token, loading: authLoading } = useAuth();
   const slug = event.slug || '';
+  const queue = useSalesQueue(slug, Boolean(event.salesQueue));
   const nextPath = pathname || eventPublicHref(slug);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -513,6 +515,7 @@ export default function EventTicketCheckoutForm({
           : {}),
         ...(seatMode && selectedSeats.length > 0 ? { seats: selectedSeats } : {}),
         ...(zonePricing && !seatMode && selectedZoneId ? { pricingZoneId: selectedZoneId } : {}),
+        ...(queue.ticket ? { queueTicket: queue.ticket } : {}),
       });
       if (data.checkoutUrl) {
         if (data.orderId) {
@@ -546,6 +549,7 @@ export default function EventTicketCheckoutForm({
       );
     } catch (err: unknown) {
       void reloadSeats();
+      if ((err as { data?: { code?: string } } | null)?.data?.code === 'SALES_QUEUE') queue.rejoin();
       setError(err instanceof Error ? err.message : 'Inscription impossible.');
     } finally {
       setBusy(false);
@@ -1237,8 +1241,19 @@ export default function EventTicketCheckoutForm({
               onCurrencyChange={setCurrency}
             />
           )}
-          <Button type="submit" loading={busy} fullWidth className="min-h-11">
-            {event.paid ? 'Payer et réserver' : 'Confirmer l’inscription'}
+          {!queue.admitted ? (
+            <div role="status" className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm text-foreground space-y-1">
+              <p className="font-semibold">Vous êtes dans la file d’attente.</p>
+              <p className="text-xs text-muted">
+                {queue.position > 0
+                  ? `${queue.position.toLocaleString('fr-FR')} personne${queue.position > 1 ? 's' : ''} avant vous, ${formatQueueEta(queue.etaSeconds)}. `
+                  : ''}
+                Gardez cette page ouverte : le paiement s’ouvre dès que c’est votre tour.
+              </p>
+            </div>
+          ) : null}
+          <Button type="submit" loading={busy} disabled={!queue.admitted} fullWidth className="min-h-11">
+            {!queue.admitted ? 'En attente de votre tour…' : event.paid ? 'Payer et réserver' : 'Confirmer l’inscription'}
           </Button>
         </form>
       )}

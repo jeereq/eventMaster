@@ -1,5 +1,14 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
+import { getJwtSecret } from '../config/security';
+import {
+  joinSalesQueue,
+  salesQueueConfig,
+  salesQueueIsBusy,
+  salesQueueStatus,
+  signQueueTicket,
+  verifyQueueTicket,
+} from '../services/salesQueue';
 import {
   fulfillTicketOrder,
   ticketsRemaining,
@@ -97,6 +106,7 @@ function serializePublicEvent(
     ticketsTotal: number | null;
     ticketsSold: number;
     ticketsPerBuyerLimit?: number | null;
+    bigEventCapacity?: number | null;
     seatSelectionEnabled?: boolean;
     ticketPricingMode?: string;
     tablePlan?: unknown;
@@ -174,6 +184,8 @@ function serializePublicEvent(
     ticketsSold: event.ticketsSold,
     ticketsRemaining: remaining,
     ticketsPerBuyerLimit: event.ticketsPerBuyerLimit ?? null,
+    /** Grand événement : file d'attente virtuelle à l'ouverture des ventes. */
+    salesQueue: event.bigEventCapacity != null,
     soldOut: remaining === 0,
     seatSelectionEnabled: Boolean(event.seatSelectionEnabled) && hasTablePlan,
     eventProgram: event.eventProgram ?? null,
@@ -468,6 +480,16 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
       where: { slug, isPublic: true, isBlockedByAdmin: false },
       include: { tenant: { select: { plan: true, accountKind: true } } },
     });
+    if (event && event.bigEventCapacity != null && !req.body?.isDonation && salesQueueIsBusy(event.id)) {
+      const now = Date.now();
+      const ticket = verifyQueueTicket(getJwtSecret(), req.body?.queueTicket, event.id, now, salesQueueConfig());
+      if (!ticket || !salesQueueStatus(event.id, ticket.seq, now).admitted) {
+        return res.status(429).json({
+          error: 'Beaucoup de monde en ce moment : patientez dans la file, votre tour arrive.',
+          code: 'SALES_QUEUE',
+        });
+      }
+    }
     if (!event) return res.status(404).json({ error: 'Événement introuvable ou privé.' });
     if (new Date(event.date).getTime() < Date.now()) {
       return res.status(400).json({ error: 'Cet événement est déjà passé.' });
@@ -960,5 +982,52 @@ export async function getTicketOrderBySession(req: Request, res: Response) {
   } catch (error) {
     console.error('[Public events] session', error);
     return res.status(500).json({ error: 'Impossible de vérifier le paiement.' });
+  }
+}
+
+// ── File d'attente virtuelle ────────────────────────────────────────────────
+
+async function queueEvent(slug: string) {
+  return prisma.event.findFirst({
+    where: { slug, isPublic: true, isBlockedByAdmin: false },
+    select: { id: true, bigEventCapacity: true },
+  });
+}
+
+/** Prend un numéro dans la file d'un grand événement (sans file : passage direct). */
+export async function joinPublicEventQueue(req: Request, res: Response) {
+  try {
+    const event = await queueEvent(String(req.params.slug || ''));
+    if (!event) return res.status(404).json({ error: 'Événement introuvable ou privé.' });
+    if (event.bigEventCapacity == null) {
+      return res.json({ active: false, admitted: true, ticket: null, position: 0, etaSeconds: 0 });
+    }
+    const now = Date.now();
+    const { seq, admitted, position, etaSeconds } = joinSalesQueue(event.id, now);
+    return res.json({
+      active: true,
+      ticket: signQueueTicket(getJwtSecret(), event.id, seq, now),
+      admitted,
+      position,
+      etaSeconds,
+    });
+  } catch (error) {
+    console.error('[Public events] queue join', error);
+    return res.status(500).json({ error: 'File d’attente indisponible.' });
+  }
+}
+
+export async function getPublicEventQueueStatus(req: Request, res: Response) {
+  try {
+    const event = await queueEvent(String(req.params.slug || ''));
+    if (!event) return res.status(404).json({ error: 'Événement introuvable ou privé.' });
+    if (event.bigEventCapacity == null) return res.json({ active: false, admitted: true, position: 0, etaSeconds: 0 });
+    const now = Date.now();
+    const ticket = verifyQueueTicket(getJwtSecret(), req.query.ticket, event.id, now, salesQueueConfig());
+    if (!ticket) return res.status(400).json({ error: 'Numéro de file invalide ou expiré.', code: 'SALES_QUEUE_TICKET' });
+    return res.json({ active: true, ...salesQueueStatus(event.id, ticket.seq, now) });
+  } catch (error) {
+    console.error('[Public events] queue status', error);
+    return res.status(500).json({ error: 'File d’attente indisponible.' });
   }
 }
