@@ -427,9 +427,9 @@ export function getDefaultPlans(): PlansConfiguration {
       price: '150.000 FC',
       monthlyPriceFc: 150000,
       description:
-        'Cinéma — 1 salle : films et séances illimités, choix du siège, billet valable pour sa seule séance, ventes par séance. Commission de 3 à 10 % sur les billets.',
+        'Cinéma — 1 salle : films, séances et événements illimités, choix du siège, billet valable pour sa seule séance, ventes par séance. Commission de 3 à 10 % sur les billets.',
       audience: 'B2B',
-      maxEvents: 4,
+      maxEvents: 9999,
       maxGuests: 300,
       maxTemplates: 10,
       maxRooms: 1,
@@ -452,9 +452,9 @@ export function getDefaultPlans(): PlansConfiguration {
       price: '300.000 FC',
       monthlyPriceFc: 300000,
       description:
-        'Cinéma — jusqu’à 3 salles : films et séances illimités, choix du siège, billet valable pour sa seule séance, ventes par séance. Multiplexe au-delà : sur devis.',
+        'Cinéma — jusqu’à 3 salles : films, séances et événements illimités, choix du siège, billet valable pour sa seule séance, ventes par séance. Multiplexe au-delà : sur devis.',
       audience: 'B2B',
-      maxEvents: 8,
+      maxEvents: 9999,
       maxGuests: 600,
       maxTemplates: 20,
       maxRooms: 3,

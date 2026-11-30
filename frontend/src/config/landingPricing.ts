@@ -514,7 +514,7 @@ export const LANDING_PLANS: LandingPlan[] = [
     tier: 'cinema',
     audience: 'B2B',
     badge: 'Cinéma',
-    highlights: ['1 salle · séances illimitées', 'Billets hors quota d’invités', 'Ventes et entrées par séance', 'Commission de 3 à 10 % sur les billets'],
+    highlights: ['1 salle · séances et événements illimités', 'Billets hors quota d’invités', 'Ventes et entrées par séance', 'Commission de 3 à 10 % sur les billets'],
   },
   {
     id: 'CINEMA_3',
@@ -527,7 +527,7 @@ export const LANDING_PLANS: LandingPlan[] = [
     ctaVariant: 'primary',
     tier: 'cinema',
     audience: 'B2B',
-    highlights: ['Jusqu’à 3 salles · séances illimitées', 'Billets hors quota d’invités', 'Multiplexe au-delà : sur devis', 'Commission de 3 à 10 % sur les billets'],
+    highlights: ['Jusqu’à 3 salles · séances et événements illimités', 'Billets hors quota d’invités', 'Multiplexe au-delà : sur devis', 'Commission de 3 à 10 % sur les billets'],
   },
   {
     id: 'VENUE',

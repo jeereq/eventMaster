@@ -160,3 +160,51 @@ export function fillRate(s: { ticketsTotal: number | null; ticketsSold: number }
 export function formatFc(n: number | null | undefined): string {
   return `${new Intl.NumberFormat('fr-FR').format(Math.round(n || 0)).replace(/ | /g, ' ')} FC`;
 }
+
+/** Âges proposés dans la fiche film (null = tous publics). */
+export const AGE_OPTIONS: Array<{ value: number | null; label: string }> = [
+  { value: null, label: 'Tous publics' },
+  { value: 10, label: '10 ans et +' },
+  { value: 12, label: '12 ans et +' },
+  { value: 16, label: '16 ans et +' },
+  { value: 18, label: '18 ans et +' },
+];
+
+export const GENRE_SUGGESTIONS = [
+  'Action',
+  'Animation',
+  'Aventure',
+  'Comédie',
+  'Documentaire',
+  'Drame',
+  'Famille',
+  'Horreur',
+  'Musical',
+  'Romance',
+  'Science-fiction',
+  'Thriller',
+];
+
+/** 105 → { h: '1', m: '45' } pour les deux champs heures / minutes du formulaire. */
+export function splitDuration(min: number | null | undefined): { h: string; m: string } {
+  if (!min || min <= 0) return { h: '', m: '' };
+  return { h: String(Math.floor(min / 60)), m: String(min % 60) };
+}
+
+/** Champs heures / minutes → minutes (null si vide ou nul). */
+export function joinDuration(h: string, m: string): number | null {
+  const total = (Number(h) || 0) * 60 + (Number(m) || 0);
+  return total > 0 ? Math.round(total) : null;
+}
+
+/** Lien YouTube ou Vimeo reconnu pour la bande-annonce. */
+export function trailerHost(url: string): 'youtube' | 'vimeo' | null {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') return 'youtube';
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') return 'vimeo';
+    return null;
+  } catch {
+    return null;
+  }
+}
