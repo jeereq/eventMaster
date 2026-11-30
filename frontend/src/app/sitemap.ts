@@ -11,6 +11,7 @@ const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: 'd
   { path: '/marketplace/locations', priority: 0.7, changeFrequency: 'daily' },
   { path: '/marketplace/boissons', priority: 0.6, changeFrequency: 'weekly' },
   { path: '/marketplace/evenements', priority: 0.9, changeFrequency: 'daily' },
+  { path: '/films', priority: 0.8, changeFrequency: 'daily' },
   { path: '/simulateur', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/modeles', priority: 0.8, changeFrequency: 'weekly' },
   { path: '/plans-3d', priority: 0.7, changeFrequency: 'monthly' },
@@ -37,10 +38,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = getMetadataBase().toString().replace(/\/$/, '');
   const now = new Date();
 
-  const [venues, services, events] = await Promise.all([
+  const [venues, services, events, films] = await Promise.all([
     fetchPublicJson<{ venues?: Dated[] }>('/public/venues'),
     fetchPublicJson<{ services?: ServiceRow[] }>('/public/services'),
     fetchPublicJson<{ events?: Dated[] }>('/public/events'),
+    fetchPublicJson<{ films?: Dated[] }>('/public/films'),
   ]);
 
   const entries: MetadataRoute.Sitemap = STATIC_ROUTES.map((route) => ({
@@ -75,6 +77,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (!event.slug) continue;
     entries.push({
       url: `${base}/marketplace/evenements/${event.slug}`,
+      changeFrequency: 'daily',
+      priority: 0.7,
+    });
+  }
+
+  for (const film of films?.films || []) {
+    if (!film.slug) continue;
+    entries.push({
+      url: `${base}/films/${film.slug}`,
       changeFrequency: 'daily',
       priority: 0.7,
     });

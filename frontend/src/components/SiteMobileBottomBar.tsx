@@ -24,6 +24,7 @@ import {
   Shield,
   Images,
   ArrowRight,
+  Clapperboard,
 } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { revealAndScrollToSection } from '@/lib/aiFabPlacement';
@@ -80,6 +81,14 @@ export const SITE_MOBILE_NAV_ITEMS: MobileNavItem[] = [
 ];
 
 const MORE_LINKS = [
+  {
+    href: '/films',
+    label: 'Cinéma',
+    description: 'Films à l’affiche : choisissez la séance et votre siège',
+    icon: Clapperboard,
+    iconColor: 'text-primary',
+    iconBg: 'bg-primary/10',
+  },
   {
     href: '/plans-3d',
     label: 'Plans 2D/3D',

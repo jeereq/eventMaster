@@ -5,10 +5,16 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Alert, Button, Input, PageHero } from '@/components/ui';
-import { Clapperboard, Plus, Trash2, ExternalLink } from '@/components/icons';
+import { Clapperboard, ExternalLink, ImagePlus, Plus, Trash2 } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
+import { uploadImageFile } from '@/lib/cloudinaryUpload';
 import {
+  AGE_OPTIONS,
+  GENRE_SUGGESTIONS,
   WEEKDAYS,
+  joinDuration,
+  splitDuration,
+  trailerHost,
   countPlannedSessions,
   fillRate,
   formatDuration,
@@ -33,7 +39,9 @@ interface FilmDraft {
   synopsis: string;
   posterUrl: string;
   trailerUrl: string;
-  durationMin: string;
+  durationH: string;
+  durationM: string;
+  /** '' = tous publics. */
   ageRating: string;
   genre: string;
   isPublished: boolean;
@@ -44,19 +52,22 @@ const EMPTY_DRAFT: FilmDraft = {
   synopsis: '',
   posterUrl: '',
   trailerUrl: '',
-  durationMin: '',
+  durationH: '',
+  durationM: '',
   ageRating: '',
   genre: '',
   isPublished: false,
 };
 
 function draftFrom(film: OrganizerFilm): FilmDraft {
+  const d = splitDuration(film.durationMin);
   return {
     title: film.title,
     synopsis: film.synopsis || '',
     posterUrl: film.posterUrl || '',
     trailerUrl: film.trailerUrl || '',
-    durationMin: film.durationMin ? String(film.durationMin) : '',
+    durationH: d.h,
+    durationM: d.m,
     ageRating: film.ageRating != null ? String(film.ageRating) : '',
     genre: film.genre || '',
     isPublished: film.isPublished,
@@ -75,6 +86,79 @@ function todayIso(offsetDays = 0) {
 
 // ── Fiche film ────────────────────────────────────────────────────────────────
 
+const FIELD_CLASS =
+  'w-full min-h-[44px] rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm text-foreground';
+
+/** Affiche : envoi d'une image (ou lien), aperçu au format affiche 2:3. */
+function PosterField({ value, onChange }: { value: string; onChange: (url: string) => void }) {
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
+  const [showLink, setShowLink] = useState(false);
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return setError('Choisissez une image (JPG, PNG ou WebP).');
+    if (file.size > 8 * 1024 * 1024) return setError('Image trop lourde : 8 Mo au maximum.');
+    setError('');
+    setUploading(true);
+    try {
+      const uploaded = await uploadImageFile(file);
+      onChange(uploaded.url);
+    } catch (err) {
+      setError(errorText(err, 'Envoi de l’affiche impossible.'));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <span className="block text-xs font-semibold text-muted">Affiche</span>
+      <label
+        className="relative flex aspect-[2/3] w-full cursor-pointer items-center justify-center overflow-hidden rounded-[var(--radius-card)] border-2 border-dashed border-border bg-surface-muted hover:border-primary"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void pick(e.dataTransfer.files?.[0]);
+        }}
+      >
+        <input type="file" accept="image/*" className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
+        {value ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={value} alt="Affiche du film" className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <span className="flex flex-col items-center gap-2 px-4 text-center text-xs text-muted">
+            <ImagePlus className="w-7 h-7" aria-hidden />
+            {uploading ? 'Envoi en cours…' : 'Touchez pour ajouter l’affiche, ou déposez une image ici'}
+          </span>
+        )}
+        {value && uploading ? (
+          <span className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center text-xs text-white">Envoi en cours…</span>
+        ) : null}
+      </label>
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {value ? (
+          <button type="button" className="font-semibold text-danger" onClick={() => onChange('')}>Retirer</button>
+        ) : null}
+        <button type="button" className="font-semibold text-primary" onClick={() => setShowLink((v) => !v)}>
+          {showLink ? 'Masquer le lien' : 'Coller un lien d’image'}
+        </button>
+      </div>
+      {showLink ? (
+        <input
+          type="url"
+          aria-label="Lien de l’affiche"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="https://…"
+          className={FIELD_CLASS}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function FilmForm({
   initial,
   submitLabel,
@@ -89,52 +173,144 @@ function FilmForm({
   // Le parent remonte le formulaire (key) quand le film change : pas de resynchronisation ici.
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const set = (key: keyof FilmDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const [error, setError] = useState('');
+  const set = (key: keyof FilmDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setDraft((d) => ({ ...d, [key]: e.target.value }));
+  const host = draft.trailerUrl ? trailerHost(draft.trailerUrl) : null;
+  const minutes = joinDuration(draft.durationH, draft.durationM);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.title.trim()) return setError('Le titre du film est obligatoire.');
+    if (minutes != null && minutes > 600) return setError('La durée ne peut pas dépasser 10 heures.');
+    setError('');
+    setSaving(true);
+    try {
+      await onSubmit(draft);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setSaving(true);
-        try {
-          await onSubmit(draft);
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      <Input label="Titre du film" value={draft.title} onChange={set('title')} required maxLength={160} />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Input label="Durée (minutes)" type="number" min={1} max={600} value={draft.durationMin} onChange={set('durationMin')} />
-        <Input label="Âge minimum" type="number" min={0} max={21} value={draft.ageRating} onChange={set('ageRating')} hint="Laissez vide si tous publics." />
-        <Input label="Genre" value={draft.genre} onChange={set('genre')} maxLength={60} placeholder="Action, comédie…" />
-      </div>
-      <Input label="Lien de l’affiche (image)" type="url" value={draft.posterUrl} onChange={set('posterUrl')} placeholder="https://…" />
-      <Input label="Lien de la bande-annonce" type="url" value={draft.trailerUrl} onChange={set('trailerUrl')} placeholder="https://youtube.com/…" />
-      <div className="space-y-1.5">
-        <label htmlFor="film-synopsis" className="block text-xs font-semibold text-muted">Résumé</label>
-        <textarea
-          id="film-synopsis"
-          value={draft.synopsis}
-          onChange={set('synopsis')}
-          rows={4}
-          maxLength={4000}
-          className="w-full rounded-[var(--radius-button)] border border-border bg-surface px-3 py-2 text-sm text-foreground"
-        />
-      </div>
-      <label className="flex items-center gap-2 text-sm text-foreground">
-        <input
-          type="checkbox"
-          checked={draft.isPublished}
-          onChange={(e) => setDraft((d) => ({ ...d, isPublished: e.target.checked }))}
-        />
-        Publier le film et ses séances (visibles et en vente)
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={saving}>{submitLabel}</Button>
-        {onCancel ? <Button type="button" variant="ghost" onClick={onCancel}>Annuler</Button> : null}
+    <form className="grid gap-6 sm:grid-cols-[180px_1fr]" onSubmit={submit} noValidate>
+      <PosterField value={draft.posterUrl} onChange={(url) => setDraft((d) => ({ ...d, posterUrl: url }))} />
+
+      <div className="min-w-0 space-y-4">
+        <Input label="Titre du film *" value={draft.title} onChange={set('title')} maxLength={160} placeholder="Ex. Le Fleuve" autoFocus={!initial.title} />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <fieldset className="space-y-1.5">
+            <legend className="text-xs font-semibold text-muted">Durée</legend>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={10}
+                aria-label="Heures"
+                value={draft.durationH}
+                onChange={set('durationH')}
+                placeholder="1"
+                className={`${FIELD_CLASS} w-20`}
+              />
+              <span className="text-sm text-muted">h</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={59}
+                aria-label="Minutes"
+                value={draft.durationM}
+                onChange={set('durationM')}
+                placeholder="45"
+                className={`${FIELD_CLASS} w-20`}
+              />
+              <span className="text-sm text-muted">min</span>
+            </div>
+            <p className="text-xs text-muted">Sert à calculer la fin de chaque séance (durée + 20 min de battement).</p>
+          </fieldset>
+
+          <div className="space-y-1.5">
+            <label htmlFor="film-genre" className="block text-xs font-semibold text-muted">Genre</label>
+            <input id="film-genre" list="film-genres" value={draft.genre} onChange={set('genre')} maxLength={60} placeholder="Choisir ou écrire" className={FIELD_CLASS} />
+            <datalist id="film-genres">
+              {GENRE_SUGGESTIONS.map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+
+        <fieldset className="space-y-1.5">
+          <legend className="text-xs font-semibold text-muted">Public</legend>
+          <div className="flex flex-wrap gap-2">
+            {AGE_OPTIONS.map((opt) => {
+              const v = opt.value == null ? '' : String(opt.value);
+              const on = draft.ageRating === v;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDraft((d) => ({ ...d, ageRating: v }))}
+                  className={`min-h-[40px] rounded-[var(--radius-button)] border px-3 text-sm ${
+                    on ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-border text-muted'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <div className="space-y-1.5">
+          <label htmlFor="film-trailer" className="block text-xs font-semibold text-muted">Bande-annonce</label>
+          <input id="film-trailer" type="url" value={draft.trailerUrl} onChange={set('trailerUrl')} placeholder="Lien YouTube ou Vimeo" className={FIELD_CLASS} />
+          {draft.trailerUrl ? (
+            <p className="text-xs text-muted">
+              {host === 'youtube' ? 'Vidéo YouTube reconnue.' : host === 'vimeo' ? 'Vidéo Vimeo reconnue.' : 'Lien enregistré : vérifiez qu’il ouvre bien la vidéo.'}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between">
+            <label htmlFor="film-synopsis" className="block text-xs font-semibold text-muted">Résumé</label>
+            <span className="text-xs text-muted tabular-nums">{draft.synopsis.length} / 4000</span>
+          </div>
+          <textarea
+            id="film-synopsis"
+            value={draft.synopsis}
+            onChange={set('synopsis')}
+            rows={4}
+            maxLength={4000}
+            placeholder="Deux ou trois phrases pour donner envie, sans dévoiler la fin."
+            className="w-full rounded-[var(--radius-button)] border border-border bg-surface px-3 py-2 text-sm text-foreground"
+          />
+        </div>
+
+        <label className="flex items-start gap-3 rounded-[var(--radius-card)] border border-border bg-surface-muted p-3 text-sm text-foreground">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={draft.isPublished}
+            onChange={(e) => setDraft((d) => ({ ...d, isPublished: e.target.checked }))}
+          />
+          <span>
+            <span className="block font-semibold">{draft.isPublished ? 'À l’affiche' : 'Brouillon'}</span>
+            <span className="block text-xs text-muted">
+              À l’affiche, le film apparaît sur la page Cinéma du site et ses séances sont en vente. En brouillon, rien n’est visible du public.
+            </span>
+          </span>
+        </label>
+
+        {error ? <Alert variant="error">{error}</Alert> : null}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" loading={saving}>{submitLabel}</Button>
+          {onCancel ? <Button type="button" variant="ghost" onClick={onCancel}>Annuler</Button> : null}
+        </div>
       </div>
     </form>
   );
@@ -142,13 +318,13 @@ function FilmForm({
 
 function filmPayload(d: FilmDraft) {
   return {
-    title: d.title,
-    synopsis: d.synopsis || null,
+    title: d.title.trim(),
+    synopsis: d.synopsis.trim() || null,
     posterUrl: d.posterUrl || null,
-    trailerUrl: d.trailerUrl || null,
-    durationMin: d.durationMin ? Number(d.durationMin) : null,
+    trailerUrl: d.trailerUrl.trim() || null,
+    durationMin: joinDuration(d.durationH, d.durationM),
     ageRating: d.ageRating ? Number(d.ageRating) : null,
-    genre: d.genre || null,
+    genre: d.genre.trim() || null,
     isPublished: d.isPublished,
   };
 }

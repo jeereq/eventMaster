@@ -1,6 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { countPlannedSessions, fillRate, formatDuration, formatFc, groupSessionsByDay, parseTimesInput } from './cinema.ts';
+import {
+  countPlannedSessions,
+  fillRate,
+  formatDuration,
+  formatFc,
+  groupSessionsByDay,
+  joinDuration,
+  parseTimesInput,
+  splitDuration,
+  trailerHost,
+} from './cinema.ts';
 
 describe('cinema', () => {
   it('formate la durée', () => {
@@ -42,5 +52,21 @@ describe('cinema', () => {
     assert.equal(fillRate({ ticketsTotal: 200, ticketsSold: 50 }), 25);
     assert.equal(fillRate({ ticketsTotal: null, ticketsSold: 5 }), 0);
     assert.equal(formatFc(150000), '150 000 FC');
+  });
+
+  it('convertit la durée heures / minutes', () => {
+    assert.deepEqual(splitDuration(105), { h: '1', m: '45' });
+    assert.deepEqual(splitDuration(null), { h: '', m: '' });
+    assert.equal(joinDuration('1', '45'), 105);
+    assert.equal(joinDuration('', '50'), 50);
+    assert.equal(joinDuration('', ''), null);
+  });
+
+  it('reconnaît une bande-annonce YouTube ou Vimeo', () => {
+    assert.equal(trailerHost('https://youtu.be/abc'), 'youtube');
+    assert.equal(trailerHost('https://www.youtube.com/watch?v=abc'), 'youtube');
+    assert.equal(trailerHost('https://vimeo.com/123'), 'vimeo');
+    assert.equal(trailerHost('https://example.org/x.mp4'), null);
+    assert.equal(trailerHost('pas un lien'), null);
   });
 });

@@ -24,6 +24,7 @@ import MarketplaceCatalogueSkeleton from '@/components/MarketplaceCatalogueSkele
 import { usePageSize } from '@/components/ui';
 import EventTicketCard from '@/components/marketplace/EventTicketCard';
 import { cn } from '@/lib/cn';
+import FilmsStrip from '@/components/marketplace/FilmsStrip';
 import { CreditCard } from '@/components/icons';
 import type { CatalogueItem } from '@/lib/marketplace';
 import CatalogueFilterBar, {
@@ -190,6 +191,8 @@ function MarketplaceEventsPageInner() {
         </span>
       )}
       aboveResults={mode === 'grid' || mode === 'list' ? (
+        <div className="space-y-4">
+        <FilmsStrip />
         <div role="group" aria-label="Quand" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
           {WHEN_OPTIONS.map((option) => {
             const active = when === option.id;
@@ -216,6 +219,7 @@ function MarketplaceEventsPageInner() {
           >
             Gratuit
           </button>
+        </div>
         </div>
       ) : null}
       renderGrid={(visible) => (

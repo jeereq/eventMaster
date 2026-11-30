@@ -16,6 +16,9 @@ describe('forfaits Cinéma', () => {
     assert.equal(plans.CINEMA_3.monthlyPriceFc, 300000);
     assert.equal(plans.CINEMA_3.maxRooms, 3);
     assert.equal(plans.CINEMA_1.protocolQr, true);
+    // Pas de limite d'événements (9999 = illimité).
+    assert.equal(plans.CINEMA_1.maxEvents, 9999);
+    assert.equal(plans.CINEMA_3.maxEvents, 9999);
   });
 
   it('sont des forfaits d’organisation', () => {
