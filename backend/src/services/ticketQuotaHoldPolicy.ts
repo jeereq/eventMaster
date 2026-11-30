@@ -27,3 +27,19 @@ export function ticketsRemainingWithHolds(
   if (event.ticketsTotal == null) return null;
   return Math.max(0, event.ticketsTotal - event.ticketsSold - Math.max(0, heldForEvent));
 }
+
+/**
+ * Places restantes dans une zone tarifaire à capacité limitée (fosse, VIP sans choix de place).
+ * null = zone sans plafond. `soldOrHeld` compte les billets payés et ceux en cours de paiement.
+ */
+export function zoneRemaining(maxSeats: number | null | undefined, soldOrHeld: number): number | null {
+  if (maxSeats == null || !Number.isFinite(maxSeats) || maxSeats <= 0) return null;
+  return Math.max(0, Math.floor(maxSeats) - Math.max(0, soldOrHeld));
+}
+
+/** Message affiché quand une zone est pleine ou presque. */
+export function zoneFullMessage(zoneName: string, remaining: number): string {
+  return remaining === 0
+    ? `La zone « ${zoneName} » est complète. Choisissez une autre catégorie de place.`
+    : `Il ne reste que ${remaining} place${remaining > 1 ? 's' : ''} en zone « ${zoneName} ».`;
+}

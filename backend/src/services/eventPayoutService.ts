@@ -2,6 +2,7 @@ import { prisma } from '../db';
 import { loadPlatformSettings } from './platformSettingsService';
 import { auditReq } from './adminAuditService';
 import { computeEventPayoutAmounts } from './eventPayoutAmounts';
+import { clampCommissionRate } from './commissionRates';
 import { extractEventPayoutAccount } from './eventPayoutAccount';
 
 export { computeEventPayoutAmounts };
@@ -92,8 +93,8 @@ export function isEventEnded(ev: { date: Date; endsAt?: Date | null }, now: Date
 export function eventPayoutRates() {
   const settings = loadPlatformSettings();
   return {
-    ticketRate: settings.eventTicketingRetentionRate || 0.05,
-    donationRate: settings.eventDonationsRetentionRate || 0.04,
+    ticketRate: clampCommissionRate(settings.eventTicketingRetentionRate || 0.05),
+    donationRate: clampCommissionRate(settings.eventDonationsRetentionRate || 0.04),
   };
 }
 
@@ -153,6 +154,7 @@ export async function buildAdminEventPayoutsReport(filters?: {
           id: true,
           amountFc: true,
           pricingZoneId: true,
+          commissionRate: true,
           status: true,
           paidAt: true,
         },

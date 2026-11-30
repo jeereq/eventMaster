@@ -36,7 +36,8 @@ export default function RefundPage() {
           EventMaster est un intermédiaire technique. Les fonds de billetterie et de dons solidaires sont encaissés
           pour le compte de l’organisateur. En plus de l’abonnement SaaS, EventMaster applique un taux de retenue contractuel
           de <strong>{TICKETING_RETENTION_PERCENT} %</strong> sur la billetterie et de <strong>{DONATIONS_RETENTION_PERCENT} %</strong> sur les dons solidaires
-          (dans la fourchette statutaire de {collectionCommissionRangeLabel()}) déduit préalablement au reversement.
+          par défaut, ajustable pour une organisation ou un événement dans la fourchette de {collectionCommissionRangeLabel()},
+          déduit préalablement au reversement. Les prestations obtenues via la marketplace ne sont pas soumises à cette retenue.
           Cette retenue plateforme couvre les coûts techniques d&apos;émission, d&apos;authentification QR cryptographique et de sécurisation financière : elle n&apos;est pas remboursable une fois la prestation technique réalisée. Les acomptes
           et cautions du marketplace relèvent de l’accord direct entre l’organisateur et le professionnel
           (salle, métier de service ou Matériel &amp; Équipements).

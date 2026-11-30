@@ -4067,6 +4067,8 @@ function DashboardPageContent() {
             nameLabel={selectedTenant?.name}
             submitting={updatingTenant}
             canManageAccountKind={user?.role === 'SUPER_ADMIN'}
+            tenantId={selectedTenant?.id ?? null}
+            canManageCommissions={user?.role === 'SUPER_ADMIN'}
             name={modalTenantName}
             plan={modalPlan}
             accountKind={modalAccountKind}

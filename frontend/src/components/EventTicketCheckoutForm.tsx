@@ -16,7 +16,7 @@ import { eventPublicHref } from '@/lib/safeAppPath';
 import type { PublicEventCard } from '@/lib/marketplace';
 import { resolveLightingFromProgram, normalizeEventProgram } from '@/lib/eventProgram';
 import { lightingPresetLabels } from '@/lib/roomRenderQuality';
-import { normalizeTicketPricingMode, sortPricingZones, type PricingZone } from '@/lib/ticketPricing';
+import { normalizeTicketPricingMode, sortPricingZones, zoneSoldOut, type PricingZone } from '@/lib/ticketPricing';
 import TicketPricingGrid from '@/components/TicketPricingGrid';
 import { resolveBlueprintWalls } from '@/lib/roomLayoutUtils';
 import { formatCheckoutSeatLabel, isStandaloneChairPlan } from '@/lib/seatSelectionLayout';
@@ -181,12 +181,13 @@ export default function EventTicketCheckoutForm({
   useEffect(() => {
     if (!zonePricing || seatMode || pricingZones.length === 0) return;
     const zoneQuery = search.get('zone');
-    if (zoneQuery && pricingZones.some((z) => z.id === zoneQuery)) {
+    if (zoneQuery && pricingZones.some((z) => z.id === zoneQuery && !zoneSoldOut(z))) {
       setSelectedZoneId(zoneQuery);
       return;
     }
-    if (!selectedZoneId) {
-      const sorted = sortPricingZones(pricingZones, 'asc');
+    const current = pricingZones.find((z) => z.id === selectedZoneId);
+    if (!selectedZoneId || (current && zoneSoldOut(current))) {
+      const sorted = sortPricingZones(pricingZones, 'asc').filter((z) => !zoneSoldOut(z));
       if (sorted.length > 0) {
         setSelectedZoneId(sorted[0].id);
       }

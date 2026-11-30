@@ -1,7 +1,13 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { countTenantGuestsForQuota } from './tenantPeriodService';
-import { pendingHoldCutoff, ticketQuotaAllows, ticketsRemainingWithHolds } from './ticketQuotaHoldPolicy';
+import {
+  pendingHoldCutoff,
+  ticketQuotaAllows,
+  ticketsRemainingWithHolds,
+  zoneFullMessage,
+  zoneRemaining,
+} from './ticketQuotaHoldPolicy';
 
 export class TicketHoldError extends Error {
   constructor(
@@ -27,6 +33,8 @@ export async function createTicketOrderWithHold(input: {
   event: { id: string; ticketsTotal: number | null; ticketsSold: number };
   quantity: number;
   maxGuests: number;
+  /** Zone tarifaire à capacité limitée (achat sans choix de place). */
+  zoneCap?: { zoneId: string; zoneName: string; maxSeats: number } | null;
   data: Prisma.TicketOrderUncheckedCreateInput;
 }) {
   const cutoff = pendingHoldCutoff();
@@ -53,6 +61,21 @@ export async function createTicketOrderWithHold(input: {
           : `Il ne reste que ${remaining} place${remaining > 1 ? 's' : ''}.`,
         400,
       );
+    }
+
+    if (input.zoneCap) {
+      const zoneTaken = await tx.ticketOrder.aggregate({
+        _sum: { quantity: true },
+        where: {
+          eventId: input.event.id,
+          pricingZoneId: input.zoneCap.zoneId,
+          OR: [{ status: 'PAID' }, { status: 'PENDING', createdAt: { gte: cutoff } }],
+        },
+      });
+      const left = zoneRemaining(input.zoneCap.maxSeats, zoneTaken._sum.quantity ?? 0);
+      if (left != null && left < input.quantity) {
+        throw new TicketHoldError(zoneFullMessage(input.zoneCap.zoneName, left), 400);
+      }
     }
 
     const { periodGuests } = await countTenantGuestsForQuota(input.tenantId);

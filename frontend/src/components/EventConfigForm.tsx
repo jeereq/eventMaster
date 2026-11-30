@@ -465,6 +465,28 @@ export default function EventConfigForm({
   onOpenTablePlan,
 }: EventConfigFormProps) {
   const editingId = initialEvent?.id ?? null;
+  /** Commissions réellement appliquées à cet événement (réglées par l'admin, entre 3 et 10 %). */
+  const [loadedCommissionRates, setLoadedCommissionRates] = useState<{
+    eventId: string;
+    ticketPercent: number;
+    donationPercent: number;
+  } | null>(null);
+  const commissionRates =
+    open && editingId && loadedCommissionRates?.eventId === editingId ? loadedCommissionRates : null;
+  useEffect(() => {
+    if (!open || !editingId) return;
+    let cancelled = false;
+    api
+      .get(`/events/${editingId}/commission-rates`)
+      .then((data: { ticketPercent?: number; donationPercent?: number }) => {
+        if (cancelled || typeof data?.ticketPercent !== 'number' || typeof data?.donationPercent !== 'number') return;
+        setLoadedCommissionRates({ eventId: editingId, ticketPercent: data.ticketPercent, donationPercent: data.donationPercent });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editingId]);
   const [mode, setMode] = useState<EventConfigMode>(defaultMode);
   const [tab, setTab] = useState<EventConfigTab>('essentials');
   const [title, setTitle] = useState('');
@@ -1686,8 +1708,10 @@ export default function EventConfigForm({
                 Collecte de dons à montant libre
               </span>
               <p className="text-xs text-muted mt-0.5">
-                FC ou USD, Mobile Money et carte · commission {COLLECTION_COMMISSION_MIN_PERCENT} à{' '}
-                {COLLECTION_COMMISSION_MAX_PERCENT}&nbsp;%
+                FC ou USD, Mobile Money et carte ·{' '}
+                {commissionRates
+                  ? `commission de ${commissionRates.donationPercent.toLocaleString('fr-FR')} % sur cet événement`
+                  : `commission de ${COLLECTION_COMMISSION_MIN_PERCENT} à ${COLLECTION_COMMISSION_MAX_PERCENT} %`}
               </p>
             </div>
           </label>
@@ -2442,8 +2466,10 @@ export default function EventConfigForm({
                             Billetterie en ligne payante
                           </span>
                           <p className="text-xs text-muted mt-0.5">
-                            Mobile Money et carte · commission {COLLECTION_COMMISSION_MIN_PERCENT} à{' '}
-                            {COLLECTION_COMMISSION_MAX_PERCENT}&nbsp;%
+                            Mobile Money et carte ·{' '}
+                            {commissionRates
+                              ? `commission de ${commissionRates.ticketPercent.toLocaleString('fr-FR')} % sur cet événement`
+                              : `commission de ${COLLECTION_COMMISSION_MIN_PERCENT} à ${COLLECTION_COMMISSION_MAX_PERCENT} %`}
                           </p>
                         </div>
                       </label>

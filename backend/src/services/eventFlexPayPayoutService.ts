@@ -47,7 +47,7 @@ async function loadEventForPayout(eventId: string) {
       tenant: { select: { manager: { select: { phone: true } } } },
       ticketOrders: {
         where: { status: 'PAID' },
-        select: { amountFc: true, pricingZoneId: true },
+        select: { amountFc: true, pricingZoneId: true, commissionRate: true },
       },
     },
   });
@@ -213,7 +213,7 @@ async function applyCheckedTransfer(transfer: EventPayoutTransfer, checked: Flex
       select: {
         id: true,
         eventPrep: true,
-        ticketOrders: { where: { status: 'PAID' }, select: { amountFc: true, pricingZoneId: true } },
+        ticketOrders: { where: { status: 'PAID' }, select: { amountFc: true, pricingZoneId: true, commissionRate: true } },
       },
     });
     if (!event) return true;

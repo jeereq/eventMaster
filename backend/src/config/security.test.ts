@@ -37,6 +37,9 @@ describe('security configuration', () => {
 
   it('plafonne les générations IA publiques sans compte', () => {
     assert.equal(getRateLimitConfig({}).anonymousAiDailyMax, 20);
+    assert.equal(getRateLimitConfig({}).globalMax, 1000);
+    assert.equal(getRateLimitConfig({}).authenticatedMax, 3000);
+    assert.equal(getRateLimitConfig({ AUTHENTICATED_RATE_LIMIT_MAX: '500' }).authenticatedMax, 500);
     assert.equal(getRateLimitConfig({ ANONYMOUS_AI_DAILY_MAX: '5' }).anonymousAiDailyMax, 5);
     assert.equal(getRateLimitConfig({ ANONYMOUS_AI_DAILY_MAX: '0' }).anonymousAiDailyMax, 20);
   });

@@ -1,3 +1,9 @@
+import {
+  getAdminEventCommissionRates,
+  getTenantCommissionRates,
+  updateAdminEventCommissionRates,
+  updateTenantCommissionRates,
+} from '../controllers/commissionRatesController';
 import { Router, type Response, type NextFunction } from 'express';
 import { requireAuth, requireRole, type AuthenticatedRequest } from '../middleware/auth';
 import {
@@ -251,6 +257,8 @@ router.post('/ai-tokens/grant', requireRole(['SUPER_ADMIN']), grantAdminAiTokens
 router.post('/bulk-delete', requireRole(['SUPER_ADMIN']), bulkDeleteAdminRecords);
 
 router.put('/tenants/:id', requireRole(['SUPER_ADMIN']), updateTenantPlanOrLicense);
+router.get('/tenants/:id/commission-rates', requireRole(['SUPER_ADMIN']), getTenantCommissionRates);
+router.put('/tenants/:id/commission-rates', requireRole(['SUPER_ADMIN']), updateTenantCommissionRates);
 router.delete('/tenants/:id', requireRole(['SUPER_ADMIN']), deleteTenant);
 
 router.get('/users', requireRole(['SUPER_ADMIN']), getAllUsers);
@@ -283,6 +291,8 @@ router.post('/message-templates/:id/reset', requireAdminOrCommercialPerm('canMan
 router.get('/events', requireAdminOrCommercialPerm('canManageEvents'), getAllEvents);
 router.post('/events', requireAdminOrCommercialPerm('canManageEvents'), createAdminEvent);
 router.put('/events/:id', requireAdminOrCommercialPerm('canManageEvents'), updateAdminEvent);
+router.get('/events/:id/commission-rates', requireRole(['SUPER_ADMIN']), getAdminEventCommissionRates);
+router.put('/events/:id/commission-rates', requireRole(['SUPER_ADMIN']), updateAdminEventCommissionRates);
 router.patch('/events/:id/block', requireAdminOrCommercialPerm('canManageEvents'), toggleAdminEventBlock);
 router.delete('/events/:id', requireAdminOrCommercialPerm('canManageEvents'), deleteAdminEvent);
 

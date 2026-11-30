@@ -219,24 +219,27 @@ export async function assignSeatInTablePlan(
   seatIndex: number,
   guestId: string,
 ) {
-  const event = await prisma.event.findUnique({
-    where: { id: eventId },
-    select: { tablePlan: true },
-  });
-  const plan = (event?.tablePlan && typeof event.tablePlan === 'object'
-    ? structuredClone(event.tablePlan)
-    : { tables: [] }) as { tables: PlanTable[] };
-  const table = plan.tables.find((t) => t.id === tableId);
-  if (!table) throw new Error('Table introuvable pour assignation.');
-  if (!table.seats) table.seats = {};
-  const current = table.seats[seatIndex] ?? table.seats[String(seatIndex)];
-  if (current && current !== guestId) {
-    throw new Error('Siège déjà assigné.');
-  }
-  table.seats[seatIndex] = guestId;
-  await prisma.event.update({
-    where: { id: eventId },
-    data: { tablePlan: toPrismaJson(plan) },
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${eventId} FOR UPDATE`;
+    const event = await tx.event.findUnique({
+      where: { id: eventId },
+      select: { tablePlan: true },
+    });
+    const plan = (event?.tablePlan && typeof event.tablePlan === 'object'
+      ? structuredClone(event.tablePlan)
+      : { tables: [] }) as { tables: PlanTable[] };
+    const table = plan.tables.find((t) => t.id === tableId);
+    if (!table) throw new Error('Table introuvable pour assignation.');
+    if (!table.seats) table.seats = {};
+    const current = table.seats[seatIndex] ?? table.seats[String(seatIndex)];
+    if (current && current !== guestId) {
+      throw new Error('Siège déjà assigné.');
+    }
+    table.seats[seatIndex] = guestId;
+    await tx.event.update({
+      where: { id: eventId },
+      data: { tablePlan: toPrismaJson(plan) },
+    });
   });
   await prisma.seatHold.deleteMany({
     where: { eventId, tableId, seatIndex },
@@ -249,24 +252,29 @@ export async function assignMultipleSeatsInTablePlan(
   assignments: Array<{ tableId: string; seatIndex: number; guestId: string }>,
 ) {
   if (assignments.length === 0) return;
-  const event = await prisma.event.findUnique({
-    where: { id: eventId },
-    select: { tablePlan: true },
-  });
-  const plan = (event?.tablePlan && typeof event.tablePlan === 'object'
-    ? structuredClone(event.tablePlan)
-    : { tables: [] }) as { tables: PlanTable[] };
+  // Lecture + écriture du plan sous verrou de ligne : deux paiements confirmés au même instant
+  // ne peuvent plus effacer mutuellement leurs places (le plan est stocké d'un seul bloc).
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${eventId} FOR UPDATE`;
+    const event = await tx.event.findUnique({
+      where: { id: eventId },
+      select: { tablePlan: true },
+    });
+    const plan = (event?.tablePlan && typeof event.tablePlan === 'object'
+      ? structuredClone(event.tablePlan)
+      : { tables: [] }) as { tables: PlanTable[] };
 
-  for (const a of assignments) {
-    const table = plan.tables.find((t) => t.id === a.tableId);
-    if (!table) continue;
-    if (!table.seats) table.seats = {};
-    table.seats[a.seatIndex] = a.guestId;
-  }
+    for (const a of assignments) {
+      const table = plan.tables.find((t) => t.id === a.tableId);
+      if (!table) continue;
+      if (!table.seats) table.seats = {};
+      table.seats[a.seatIndex] = a.guestId;
+    }
 
-  await prisma.event.update({
-    where: { id: eventId },
-    data: { tablePlan: toPrismaJson(plan) },
+    await tx.event.update({
+      where: { id: eventId },
+      data: { tablePlan: toPrismaJson(plan) },
+    });
   });
 
   for (const a of assignments) {

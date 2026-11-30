@@ -184,6 +184,10 @@ model Tenant {
   marketplaceOnlineDeposit Boolean @default(false)
   /** Taux d'acompte propre au prestataire (0.05 à 0.9). Null : taux par défaut de la plateforme (30 %). */
   marketplaceDepositRate   Float?
+  /// Commission billetterie négociée (0,03 à 0,10), réglée par l'admin. null = taux de la plateforme.
+  ticketCommissionRate     Float?
+  /// Commission dons négociée (0,03 à 0,10), réglée par l'admin. null = taux de la plateforme.
+  donationCommissionRate   Float?
   /** Numéro Mobile Money (243…) sur lequel EventMaster reverse les acomptes payés en ligne. */
   marketplacePayoutPhone   String?
   marketplacePayoutHolder  String?
@@ -323,6 +327,10 @@ model Event {
   photos            Json?
   /** Alertes propres à cet événement : { rsvp, tickets, donations, guestUpdates } (absent = tout activé). */
   notificationSettings Json?
+  /** Commission billetterie propre à l'événement (0,03 à 0,10), réglée par l'admin. null = celle de l'organisation. */
+  ticketCommissionRate   Float?
+  /** Commission dons propre à l'événement (0,03 à 0,10), réglée par l'admin. null = celle de l'organisation. */
+  donationCommissionRate Float?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -485,6 +493,8 @@ model TicketOrder {
   tableId                 String?
   seatIndex               Int?
   selectedSeats           Json?
+  /** Commission appliquée à cette commande, figée à l'achat (0,03 à 0,10). null = commandes antérieures. */
+  commissionRate          Float?
   createdAt               DateTime  @default(now())
   guests                  Guest[]
   seatHolds               SeatHold[]

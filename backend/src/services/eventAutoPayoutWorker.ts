@@ -134,7 +134,7 @@ export async function runEventAutoPayouts(opts?: { now?: Date; force?: boolean }
         endsAt: true,
         isBlockedByAdmin: true,
         eventPrep: true,
-        ticketOrders: { where: { status: 'PAID' }, select: { amountFc: true, pricingZoneId: true } },
+        ticketOrders: { where: { status: 'PAID' }, select: { amountFc: true, pricingZoneId: true, commissionRate: true } },
       },
     });
     const transfers = events.length

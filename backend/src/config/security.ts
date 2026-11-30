@@ -1,7 +1,13 @@
 import type { CorsOptions } from 'cors';
 
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const DEFAULT_GLOBAL_RATE_LIMIT_MAX = 300;
+/**
+ * Requêtes par IP (visiteurs sans compte) par fenêtre. Assez large pour les réseaux mobiles où
+ * des milliers d'abonnés partagent la même IP publique (CGNAT), le jour d'une mise en vente.
+ */
+const DEFAULT_GLOBAL_RATE_LIMIT_MAX = 1000;
+/** Requêtes par compte connecté par fenêtre (agents d'accueil qui scannent à la chaîne). */
+const DEFAULT_AUTHENTICATED_RATE_LIMIT_MAX = 3000;
 const DEFAULT_AUTH_RATE_LIMIT_MAX = 20;
 /** Générations IA publiques par IP et par 24 h pour les visiteurs sans compte. */
 const DEFAULT_ANONYMOUS_AI_DAILY_MAX = 20;
@@ -30,6 +36,7 @@ export function getRateLimitConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     windowMs: positiveInteger(env.RATE_LIMIT_WINDOW_MS, DEFAULT_RATE_LIMIT_WINDOW_MS),
     globalMax: positiveInteger(env.RATE_LIMIT_MAX, DEFAULT_GLOBAL_RATE_LIMIT_MAX),
+    authenticatedMax: positiveInteger(env.AUTHENTICATED_RATE_LIMIT_MAX, DEFAULT_AUTHENTICATED_RATE_LIMIT_MAX),
     authMax: positiveInteger(env.AUTH_RATE_LIMIT_MAX, DEFAULT_AUTH_RATE_LIMIT_MAX),
     anonymousAiDailyMax: positiveInteger(env.ANONYMOUS_AI_DAILY_MAX, DEFAULT_ANONYMOUS_AI_DAILY_MAX),
   };
