@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { api } from '@/lib/api';
 import {
   Alert,
@@ -440,6 +441,8 @@ export default function MarketplaceBookingsPanel({
   );
   const unavailableOnlySet = useMemo(() => new Set(unavailableOnlyDates), [unavailableOnlyDates]);
   const hasAgendaDates = confirmedDates.length + pendingDates.length + unavailableOnlyDates.length > 0;
+  /** Rien à afficher : ni réservation ni date bloquée. On montre la liste vide seule, sans agenda ni filtres. */
+  const nothingYet = bookings.length === 0 && !hasAgendaDates;
 
   const statusCounts = useMemo(() => {
     const counts: Record<MarketplaceBookingStatus, number> = {
@@ -543,7 +546,8 @@ export default function MarketplaceBookingsPanel({
       {error && <Alert variant="error">{error}</Alert>}
       {payNotice ? <Alert variant={payNotice.tone}>{payNotice.text}</Alert> : null}
 
-      <div className="lg:grid lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] lg:gap-5 lg:items-start">
+      <div className={cn(!nothingYet && 'lg:grid lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] lg:gap-5 lg:items-start')}>
+      {!nothingYet ? (
       <aside className="lg:sticky lg:top-4 space-y-3 mb-4 lg:mb-0">
         <button
           type="button"
@@ -584,9 +588,7 @@ export default function MarketplaceBookingsPanel({
               allowBookedSelection
             />
             {!hasAgendaDates ? (
-              <p className="text-xs text-muted px-1">
-                Aucune date confirmée ni indisponibilité pour le moment. Les jours bloqués par le prestataire apparaîtront ici.
-              </p>
+              <p className="text-xs text-muted px-1">Aucune date confirmée ni indisponibilité.</p>
             ) : null}
             {fromDate ? (
               <div className="rounded-2xl border border-border bg-surface p-3 space-y-2">
@@ -634,6 +636,7 @@ export default function MarketplaceBookingsPanel({
             ) : null}
         </div>
       </aside>
+      ) : null}
 
       <div className="space-y-4 min-w-0">
       {bookings.length > 0 ? (
@@ -672,6 +675,7 @@ export default function MarketplaceBookingsPanel({
         </div>
       ) : null}
 
+      {bookings.length > 0 ? (
       <CatalogueFilterBar
         search={query}
         onSearchChange={setQuery}
@@ -741,6 +745,7 @@ export default function MarketplaceBookingsPanel({
           </>
         }
       />
+      ) : null}
 
       {visible.length === 0 ? (
         <EmptyState illustration="events"
@@ -748,9 +753,12 @@ export default function MarketplaceBookingsPanel({
           title={bookings.length ? 'Aucune réservation trouvée' : 'Aucune réservation'}
           description={bookings.length
             ? 'Modifiez vos filtres de recherche.'
-            : organizerView
-              ? 'Vos réservations de salles et prestataires apparaîtront ici.'
-              : 'Vos réservations confirmées s’afficheront ici.'}
+            : undefined}
+          action={!bookings.length && organizerView ? (
+            <Link href="/dashboard/catalogue">
+              <Button size="sm">Explorer le catalogue</Button>
+            </Link>
+          ) : undefined}
         />
       ) : (
         <>

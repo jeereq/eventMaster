@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Building2, Calendar, KeyRound, Sparkles } from '@/components/icons';
 import { cn } from '@/lib/cn';
-import { listStackClass, StatusPill } from '@/components/ui';
+import { EmptyState, listStackClass, StatusPill, useSoberUi } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
 import FavoriteHeart from '@/components/FavoriteHeart';
 import { catalogueDeliveryCaption, catalogueHasPromo, catalogueItemDisplayKind, catalogueKindAccent, catalogueKindFilterLabel, cataloguePriceCaption, formatDistanceKm, formatQuotaLabel, groupCatalogueItemsByDisplayKind, listingSrcSet, serviceMobilityLabel, sizedMediaUrl, type CatalogueDisplayKind, type CatalogueItem, type CatalogueViewMode } from '@/lib/marketplace';
@@ -278,7 +278,7 @@ export default function CatalogueResults({
   items: CatalogueItem[];
   mode: Exclude<CatalogueViewMode, 'map' | 'focus'>;
   emptyTitle: string;
-  emptyDescription: string;
+  emptyDescription?: string;
   /** Boutons sous l’état vide (ex. publier, voir tout le marketplace). */
   emptyAction?: React.ReactNode;
   gridCols?: CatalogueGridCols;
@@ -288,6 +288,7 @@ export default function CatalogueResults({
   renderActions?: (item: CatalogueItem) => React.ReactNode;
 }) {
   const isMobile = useIsMobile();
+  const sober = useSoberUi();
   const resolvedMode = isMobile ? 'grid' : mode;
   const rememberListOnNavigate = (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -295,11 +296,20 @@ export default function CatalogueResults({
   };
 
   if (items.length === 0) {
+    if (sober) {
+      return (
+        <EmptyState
+          title={emptyTitle}
+          description={emptyDescription}
+          action={emptyAction ? <div className="flex flex-wrap justify-center gap-2">{emptyAction}</div> : undefined}
+        />
+      );
+    }
     return (
       <div className="text-center py-16 px-6 border border-dashed border-border rounded-[var(--radius-card)] bg-surface">
         <Building2 className="w-10 h-10 text-muted mx-auto mb-3" />
         <h2 className="font-semibold text-foreground">{emptyTitle}</h2>
-        <p className="text-sm text-muted mt-2 max-w-md mx-auto leading-relaxed">{emptyDescription}</p>
+        {emptyDescription ? <p className="text-sm text-muted mt-2 max-w-md mx-auto leading-relaxed">{emptyDescription}</p> : null}
         {emptyAction ? <div className="mt-5 flex flex-wrap justify-center gap-2">{emptyAction}</div> : null}
       </div>
     );

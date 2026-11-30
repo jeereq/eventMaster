@@ -3,21 +3,18 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
+import Link from 'next/link';
+import { Users, UserPlus, Trash2, Pencil, MoreHorizontal } from '@/components/icons';
 import {
-  Users, UserPlus, Trash2, Loader2, Crown, Mail, Phone, Pencil,
-  Shield, Briefcase, Smartphone, TrendingUp, Copy, RefreshCw, ChevronDown, WhatsAppIcon,
-} from '@/components/icons';
-import {
-  SkeletonGrid, ViewModeToggle, useViewMode, listStackClass,
-  ProjectCard, StatusPill, ListRowAction, PhoneInput,
-  Button, Modal, EmptyState, Alert, Input, Badge, Pagination, usePaginateItems, usePageSize,
-  ConfirmDialog, IconButton,
+  SkeletonList, PhoneInput, OverflowMenu,
+  Button, Modal, EmptyState, Alert, Input, Pagination, paginateItems, usePageSize,
+  ConfirmDialog, PageHeader,
 } from '@/components/ui';
+import { SEGMENTED_TRACK, segmentedItem } from '@/components/ui/segmented';
 import { cn } from '@/lib/cn';
 import UserAvatar from '@/components/UserAvatar';
 import { DEFAULT_PHONE_COUNTRY_CODE, composeE164 } from '@/lib/phone';
-import { getQuotaActionMessage } from '@/lib/planAccess';
-import PlanLimitCallout from '@/components/PlanLimitCallout';
+import { getQuotaActionMessage, QUOTA_GUIDES } from '@/lib/planAccess';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import {
   allowsAuthOtpChoice,
@@ -56,22 +53,42 @@ const ROLE_OPTIONS = [
     id: 'MANAGER' as const,
     label: 'Manager',
     description: 'Gère salles, équipe et événements. Inclus dans les jetons IA de l’organisation.',
-    icon: Shield,
   },
   {
     id: 'PROTOCOL' as const,
     label: 'Protocole',
     description: 'Accueil, check-in et suivi invités. Reçoit 4 jetons IA à la création.',
-    icon: Briefcase,
   },
   {
     id: 'COMMERCIAL' as const,
     label: 'Commercial',
     description: 'Apporte des clients et suit ses commissions.',
-    icon: TrendingUp,
     requiresCommercial: true,
   },
 ];
+
+const OTP_CHOICES: { id: AuthOtpMethod; label: string }[] = [
+  { id: 'EMAIL', label: 'E-mail' },
+  { id: 'WHATSAPP', label: 'WhatsApp' },
+  { id: 'SMS', label: 'SMS' },
+];
+
+/**
+ * Colonnes d'une ligne (écran large) : personne, rôle, détails, date, actions.
+ * Toutes les lignes partagent la même grille pour que les deux listes restent alignées ;
+ * la colonne d'actions s'élargit seulement s'il y a un code à renvoyer.
+ */
+const ROW_GRID = 'md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,12rem)_9rem_2.75rem]';
+const ROW_GRID_WITH_RESEND = 'md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,12rem)_9rem_12rem]';
+
+const iconActionClass =
+  'inline-flex items-center justify-center min-h-11 min-w-11 p-2 text-muted hover:text-foreground hover:bg-surface-muted rounded-[var(--radius-button)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+
+const dayFormatter = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const formatDay = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : dayFormatter.format(d);
+};
 
 export default function TeamManagement() {
   const { user, tenant, planQuota, planFeatures, planName } = useAuth();
@@ -80,13 +97,6 @@ export default function TeamManagement() {
   const { site } = usePlatformSite();
   const authChannels = site.authOtpChannels;
   const canChooseOtpChannel = allowsAuthOtpChoice(authChannels);
-  const {
-    mode: teamViewMode,
-    setViewMode: setTeamViewMode,
-    columns: teamColumns,
-    setGridColumns: setTeamColumns,
-    gridClassName: teamGridClass,
-  } = useViewMode('em-view-team', 'grid', 3);
   const [membersPage, setMembersPage] = useState(1);
   const [membersPageSize, setMembersPageSize] = usePageSize('org-team', 10);
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -118,7 +128,6 @@ export default function TeamManagement() {
   const [editCommissionValue, setEditCommissionValue] = useState('');
   const [editRenewalCommissionValue, setEditRenewalCommissionValue] = useState('');
   const [resendingId, setResendingId] = useState<string | null>(null);
-  const pagedMembers = usePaginateItems(members, membersPage, membersPageSize);
 
   useEffect(() => {
     setVerificationMethod(defaultAuthOtpMethod(authChannels));
@@ -162,7 +171,7 @@ export default function TeamManagement() {
     setPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE);
     setPhoneNational('');
     setPassword('');
-    setOrgRole('MANAGER');
+    setOrgRole(managersAtLimit ? 'PROTOCOL' : 'MANAGER');
     setCommissionRate(String(Math.round(defaultCommissionRate * 100)));
     setRenewalCommissionRate(String(Math.round(defaultRenewalCommissionRate * 100)));
     setVerificationMethod('EMAIL');
@@ -292,102 +301,247 @@ export default function TeamManagement() {
 
   const visibleRoles = ROLE_OPTIONS.filter((r) => !r.requiresCommercial || hasCommercialNetwork);
 
-  return (
-    <div className="bg-surface border border-border rounded-[var(--radius-card)] p-5 sm:p-6 space-y-5">
-      <div className="flex flex-col gap-4 pb-4 border-b border-border">
-        <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-          <Users className="w-5 h-5 text-primary" />
-          Équipe de l&apos;organisation
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-auto">
-          {members.length > 0 && (
-            <ViewModeToggle
-              storageKey="em-view-team"
-              value={teamViewMode}
-              onChange={setTeamViewMode}
-              columns={teamColumns}
-              onColumnsChange={setTeamColumns}
-              defaultMode="grid"
-              defaultColumns={3}
-            />
-          )}
+  const roleName = (member: TeamMember) =>
+    member.isOwner
+      ? 'Propriétaire'
+      : ROLE_OPTIONS.find((r) => r.id === member.orgRole)?.label
+        ?? orgRoleLabels[member.orgRoleLabel]
+        ?? member.orgRoleLabel;
+
+  const rateSummary = (member: TeamMember) =>
+    `${Math.round((member.commissionRate ?? defaultCommissionRate) * 100)} % puis ${Math.round((member.renewalCommissionRate ?? defaultRenewalCommissionRate) * 100)} %`;
+
+  const isPending = (member: TeamMember) => !member.isEmailVerified && !member.isOwner;
+  const activeMembers = members.filter((m) => !isPending(m));
+  const pendingMembers = members.filter(isPending);
+  const pagedMembers = paginateItems(activeMembers, membersPage, membersPageSize);
+  const managersLimited = maxManagers !== null && maxManagers < 9999;
+  const rowGrid = pendingMembers.length > 0 && canManageTeam ? ROW_GRID_WITH_RESEND : ROW_GRID;
+
+  /** Téléphone, code et commission : ce qui distingue la personne, sans pastille ni icône. */
+  const memberDetails = (member: TeamMember) => {
+    const parts: React.ReactNode[] = [];
+    if (member.phone) {
+      parts.push(
+        <a key="phone" href={`tel:${member.phone}`} className="tabular-nums hover:text-foreground">
+          {member.phone}
+        </a>,
+      );
+    }
+    if (member.orgRole === 'COMMERCIAL') {
+      if (member.referralCode) parts.push(<span key="code">Code {member.referralCode}</span>);
+      parts.push(<span key="rate" className="tabular-nums">{rateSummary(member)}</span>);
+    }
+    return parts;
+  };
+
+  const withDots = (parts: React.ReactNode[]) =>
+    parts.map((part, i) => (
+      <React.Fragment key={i}>
+        {i > 0 ? <span aria-hidden> · </span> : null}
+        {part}
+      </React.Fragment>
+    ));
+
+  const renderRow = (member: TeamMember) => {
+    const pending = isPending(member);
+    const details = memberDetails(member);
+    const dateLabel = `${pending ? 'Invité le' : 'Depuis le'} ${formatDay(member.createdAt)}`;
+    const canEdit = canManageTeam && !member.isOwner;
+
+    return (
+      <li
+        key={member.id}
+        className={cn(
+          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3.5',
+          rowGrid,
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <UserAvatar name={member.name || member.email} className="h-9 w-9" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-foreground">
+              {member.name || 'Sans nom'}
+              {member.id === user?.id ? <span className="font-normal text-muted"> · vous</span> : null}
+            </p>
+            <a
+              href={`mailto:${member.email}`}
+              className="block truncate text-sm text-muted hover:text-foreground"
+            >
+              {member.email}
+            </a>
+            <p className="mt-0.5 text-xs text-muted md:hidden">
+              {withDots([roleName(member), ...details, dateLabel])}
+            </p>
           </div>
-          {canManageTeam && (
-            <Button type="button" size="sm" onClick={openForm} leftIcon={<UserPlus className="w-4 h-4" />}>
+        </div>
+
+        <p className="hidden text-sm text-foreground md:block">{roleName(member)}</p>
+        <p className="hidden min-w-0 truncate text-sm text-muted md:block">
+          {details.length ? withDots(details) : null}
+        </p>
+        <p className="hidden text-sm text-muted md:block">{dateLabel}</p>
+
+        <div className="flex items-center justify-end gap-1">
+          {pending && canManageTeam ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => handleResendOtp(member)}
+              loading={resendingId === member.id}
+              className="whitespace-nowrap text-foreground"
+            >
+              Renvoyer le code
+            </Button>
+          ) : null}
+          {canEdit ? (
+            <OverflowMenu
+              align="right"
+              triggerLabel={`Actions pour ${memberName(member)}`}
+              triggerClassName={iconActionClass}
+              trigger={<MoreHorizontal className="h-5 w-5" aria-hidden />}
+              items={[
+                { id: 'edit', label: 'Modifier', icon: Pencil, onSelect: () => openEdit(member) },
+                {
+                  id: 'remove',
+                  label: pending ? 'Annuler l’invitation' : 'Retirer de l’équipe',
+                  icon: Trash2,
+                  danger: true,
+                  separatorBefore: true,
+                  onSelect: () => setMemberToRemove(member),
+                },
+              ]}
+            />
+          ) : (
+            <span className="hidden w-11 md:block" aria-hidden />
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  const choiceClass = (selected: boolean, blocked = false) =>
+    cn(
+      'flex items-start gap-3 py-1.5',
+      selected ? 'text-foreground' : 'text-muted',
+      blocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+    );
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        note={
+          members.length > 0 ? (
+            <span className="tabular-nums">
+              {members.length} {members.length > 1 ? 'personnes' : 'personne'}
+              {managersLimited ? (
+                <>
+                  {' · '}
+                  {managerCount} {managerCount > 1 ? 'managers' : 'manager'} sur {maxManagers} inclus
+                  {managersAtLimit ? (
+                    <>
+                      {' · '}
+                      <Link href={QUOTA_GUIDES.orgManagers.href} className="font-medium text-primary hover:underline">
+                        Changer de forfait
+                      </Link>
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+            </span>
+          ) : undefined
+        }
+        action={
+          canManageTeam ? (
+            <Button type="button" onClick={openForm} leftIcon={<UserPlus className="w-4 h-4" />}>
               Ajouter un membre
             </Button>
+          ) : undefined
+        }
+      />
+
+      {error && <Alert variant="error">{error}</Alert>}
+      {success && <Alert variant="success">{success}</Alert>}
+
+      {loading ? (
+        <SkeletonList count={3} />
+      ) : members.length === 0 ? (
+        <EmptyState illustration="guests"
+          icon={<Users className="w-5 h-5" />}
+          title="Aucun membre pour l’instant"
+          action={
+            canManageTeam ? (
+              <Button type="button" size="sm" variant="secondary" onClick={openForm} leftIcon={<UserPlus className="w-4 h-4" />}>
+                Ajouter un membre
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          {pendingMembers.length > 0 && (
+            <section aria-labelledby="team-pending-title">
+              <h2 id="team-pending-title" className="text-sm font-semibold text-foreground">
+                Invitations en attente <span className="font-normal text-muted tabular-nums">{pendingMembers.length}</span>
+              </h2>
+              <ul className="mt-2 divide-y divide-border border-y border-border">
+                {pendingMembers.map(renderRow)}
+              </ul>
+            </section>
           )}
-        </div>
-      </div>
 
-      {members.length > 0 && (
-        <div className={cn('grid gap-2', hasCommercialNetwork ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')} aria-label="Répartition de l’équipe">
-          {[
-            { label: 'Managers', value: maxManagers !== null && maxManagers < 9999 ? `${managerCount} / ${maxManagers}` : String(managerCount), gauge: maxManagers !== null && maxManagers > 0 && maxManagers < 9999 ? managerCount / maxManagers : null },
-            { label: 'Protocole', value: String(members.filter((m) => m.orgRole === 'PROTOCOL').length), gauge: null },
-            ...(hasCommercialNetwork
-              ? [{ label: 'Commerciaux', value: String(members.filter((m) => m.orgRole === 'COMMERCIAL').length), gauge: null }]
-              : []),
-            { label: 'À valider', value: String(pendingCount), gauge: null },
-          ].map((stat) => (
-            <div key={stat.label} className="rounded-[var(--radius-card)] border border-border bg-surface-muted/60 px-3 py-2.5">
-              <p className="text-xs font-medium text-muted">{stat.label}</p>
-              <p className="text-lg font-semibold tabular-nums text-foreground">{stat.value}</p>
-              {stat.gauge != null && (
-                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-border" aria-hidden>
-                  <div
-                    className={cn('h-full rounded-full', stat.gauge >= 1 ? 'bg-festive-accent' : 'bg-primary')}
-                    style={{ width: `${Math.min(100, Math.round(stat.gauge * 100))}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {managersAtLimit && (
-        <PlanLimitCallout kind="orgManagers" planQuota={planQuota} planName={planLabel} />
+          <section aria-labelledby="team-members-title">
+            <h2 id="team-members-title" className="text-sm font-semibold text-foreground">
+              Membres <span className="font-normal text-muted tabular-nums">{activeMembers.length}</span>
+            </h2>
+            <ul className="mt-2 divide-y divide-border border-y border-border">
+              {pagedMembers.map(renderRow)}
+            </ul>
+            <Pagination
+              className="mt-3"
+              page={membersPage}
+              pageSize={membersPageSize}
+              total={activeMembers.length}
+              onPageChange={setMembersPage}
+              onPageSizeChange={setMembersPageSize}
+              itemLabel="membres"
+            />
+          </section>
+        </>
       )}
 
       {hasCommercialNetwork && canManageTeam && (
-        <details className="group bg-surface-muted border border-border rounded-[var(--radius-card)] px-4">
-          <summary className="min-h-12 flex items-center justify-between gap-2 cursor-pointer list-none text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-[var(--radius-button)] [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-primary" />
-              Commission commerciale par défaut
-            </span>
-            <ChevronDown className="w-4 h-4 text-muted shrink-0 transition-transform group-open:rotate-180" aria-hidden />
-          </summary>
-          <div className="pb-4 space-y-3">
+        <section aria-labelledby="team-commission-title" className="space-y-3">
+          <div>
+            <h2 id="team-commission-title" className="text-sm font-semibold text-foreground">
+              Commission par défaut des commerciaux
+            </h2>
+            <p className="text-sm text-muted">Appliquée aux commerciaux qui n’ont pas leur propre taux.</p>
+          </div>
           <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label className="text-xs font-semibold text-muted block mb-1.5">
-                1er paiement (%)
-              </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-muted">1er paiement (%)</span>
               <input
                 type="number"
                 min={0}
                 max={100}
                 value={Math.round(defaultCommissionRate * 100)}
                 onChange={(e) => setDefaultCommissionRate(parseFloat(e.target.value) / 100 || 0)}
-                className="w-24 px-3 py-2 rounded-[var(--radius-button)] border border-border bg-surface text-sm"
+                className="min-h-11 w-24 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm tabular-nums"
               />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-muted block mb-1.5">
-                Paiements suivants (%)
-              </label>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-muted">Paiements suivants (%)</span>
               <input
                 type="number"
                 min={0}
                 max={100}
                 value={Math.round(defaultRenewalCommissionRate * 100)}
                 onChange={(e) => setDefaultRenewalCommissionRate(parseFloat(e.target.value) / 100 || 0)}
-                className="w-24 px-3 py-2 rounded-[var(--radius-button)] border border-border bg-surface text-sm"
+                className="min-h-11 w-24 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm tabular-nums"
               />
-            </div>
+            </label>
             <Button
               type="button"
               size="sm"
@@ -408,21 +562,14 @@ export default function TeamManagement() {
               Enregistrer
             </Button>
           </div>
-          <p className="text-xs text-muted">
-            30 % au premier paiement et 20 % ensuite, sauf personnalisation par commercial.
-          </p>
-          </div>
-        </details>
+        </section>
       )}
-
-      {error && <Alert variant="error">{error}</Alert>}
-      {success && <Alert variant="success">{success}</Alert>}
 
       <Modal
         open={showForm && canManageTeam}
         onClose={closeForm}
         title="Ajouter un membre"
-        description="Créez un compte et envoyez un code OTP pour validation."
+        description="Un code de validation lui sera envoyé."
         size="lg"
         footer={
           <div className="flex w-full justify-end gap-2">
@@ -435,14 +582,13 @@ export default function TeamManagement() {
               size="sm"
               loading={submitting}
               disabled={orgRole === 'MANAGER' && managersAtLimit}
-              leftIcon={<UserPlus className="w-4 h-4" />}
             >
               Créer le compte
             </Button>
           </div>
         }
       >
-        <form id="team-create-form" onSubmit={handleCreate} className="space-y-4">
+        <form id="team-create-form" onSubmit={handleCreate} className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Nom complet" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Prénom Nom" />
             <Input label="E-mail" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -462,82 +608,38 @@ export default function TeamManagement() {
             <Input label="Mot de passe temporaire" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} hint="Minimum 8 caractères" />
           </div>
 
-          <div>
-            <p className="text-xs font-medium text-muted mb-2">Validation du compte (OTP)</p>
-            {canChooseOtpChannel ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {authOtpMethodOptions(authChannels).includes('EMAIL') && (
-                  <button
-                    type="button"
-                    onClick={() => setVerificationMethod('EMAIL')}
-                    className={cn(
-                      'py-2.5 px-3 rounded-[var(--radius-button)] border text-xs font-medium flex items-center justify-center gap-2 transition-colors',
-                      verificationMethod === 'EMAIL'
-                        ? 'bg-primary/10 border-primary/30 text-primary'
-                        : 'border-border text-muted hover:bg-surface-muted',
-                    )}
-                  >
-                    <Mail className="w-4 h-4" /> E-mail
-                  </button>
-                )}
-                {authOtpMethodOptions(authChannels).includes('WHATSAPP') && (
-                  <button
-                    type="button"
-                    onClick={() => setVerificationMethod('WHATSAPP')}
-                    className={cn(
-                      'py-2.5 px-3 rounded-[var(--radius-button)] border text-xs font-medium flex items-center justify-center gap-2 transition-colors',
-                      verificationMethod === 'WHATSAPP'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300'
-                        : 'border-border text-muted hover:bg-surface-muted',
-                    )}
-                  >
-                    <WhatsAppIcon className="w-4 h-4" /> WhatsApp
-                  </button>
-                )}
-                {authOtpMethodOptions(authChannels).includes('SMS') && (
-                  <button
-                    type="button"
-                    onClick={() => setVerificationMethod('SMS')}
-                    className={cn(
-                      'py-2.5 px-3 rounded-[var(--radius-button)] border text-xs font-medium flex items-center justify-center gap-2 transition-colors',
-                      verificationMethod === 'SMS'
-                        ? 'bg-primary/10 border-primary/30 text-primary'
-                        : 'border-border text-muted hover:bg-surface-muted',
-                    )}
-                  >
-                    <Smartphone className="w-4 h-4" /> SMS
-                  </button>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-muted">
-                Code envoyé {verificationMethod === 'WHATSAPP' ? 'par WhatsApp' : verificationMethod === 'SMS' ? 'par SMS' : 'par e-mail'} (réglage plateforme).
-              </p>
-            )}
-          </div>
-
-          <div>
-            <p className="text-xs font-medium text-muted mb-2">Rôle dans l&apos;organisation</p>
-            <div className={cn('grid gap-2', visibleRoles.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
-              {visibleRoles.map(({ id, label, description, icon: Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setOrgRole(id)}
-                  className={cn(
-                    'text-left p-3 rounded-[var(--radius-card)] border transition-colors',
-                    orgRole === id
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:bg-surface-muted',
-                  )}
-                >
-                  <Icon className={cn('w-4 h-4 mb-2', orgRole === id ? 'text-primary' : 'text-muted')} />
-                  <p className="text-xs font-semibold text-foreground">{label}</p>
-                  <p className="text-xs text-muted mt-0.5 leading-snug">{description}</p>
-                </button>
-              ))}
-            </div>
-          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-foreground">Rôle</legend>
+            {visibleRoles.map((role) => {
+              const blocked = role.id === 'MANAGER' && managersAtLimit;
+              return (
+                <label key={role.id} className={choiceClass(orgRole === role.id, blocked)}>
+                  <input
+                    type="radio"
+                    name="team-create-role"
+                    value={role.id}
+                    checked={orgRole === role.id}
+                    disabled={blocked}
+                    onChange={() => setOrgRole(role.id)}
+                    className="mt-1 h-4 w-4 accent-primary"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-foreground">{role.label}</span>
+                    <span className="block text-sm text-muted">
+                      {blocked ? (
+                        <>
+                          {managerCount} sur {maxManagers} déjà utilisé{managerCount > 1 ? 's' : ''} ·{' '}
+                          <Link href={QUOTA_GUIDES.orgManagers.href} className="font-medium text-primary hover:underline">
+                            Changer de forfait
+                          </Link>
+                        </>
+                      ) : role.description}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
 
           {orgRole === 'COMMERCIAL' && (
             <div className="grid grid-cols-2 gap-3">
@@ -560,189 +662,32 @@ export default function TeamManagement() {
             </div>
           )}
 
-          {orgRole === 'MANAGER' && managersAtLimit && (
-            <PlanLimitCallout kind="orgManagers" planQuota={planQuota} planName={planLabel} compact />
-          )}
+
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-foreground">Envoyer le code par</p>
+            {canChooseOtpChannel ? (
+              <div className={cn('inline-flex flex-wrap', SEGMENTED_TRACK)} role="radiogroup" aria-label="Canal du code de validation">
+                {OTP_CHOICES.filter((choice) => authOtpMethodOptions(authChannels).includes(choice.id)).map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={verificationMethod === choice.id}
+                    onClick={() => setVerificationMethod(choice.id)}
+                    className={segmentedItem(verificationMethod === choice.id)}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">
+                {verificationMethod === 'WHATSAPP' ? 'WhatsApp' : verificationMethod === 'SMS' ? 'SMS' : 'E-mail'} (réglage de la plateforme)
+              </p>
+            )}
+          </div>
         </form>
       </Modal>
-
-      {loading ? (
-        <SkeletonGrid count={3} columns={3} />
-      ) : members.length === 0 ? (
-        <EmptyState illustration="guests"
-          icon={<Users className="w-5 h-5" />}
-          title="Aucun membre pour l’instant"
-          description="Ajoutez un manager ou un agent protocole."
-          action={
-            canManageTeam ? (
-              <Button type="button" size="sm" variant="secondary" onClick={openForm} leftIcon={<UserPlus className="w-4 h-4" />}>
-                Ajouter un membre
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className={teamViewMode === 'list' ? listStackClass : teamGridClass}>
-          {pagedMembers.map((member) => {
-            const roleTone =
-              member.isOwner
-                ? 'amber'
-                : member.orgRole === 'PROTOCOL'
-                  ? 'violet'
-                  : member.orgRole === 'COMMERCIAL'
-                    ? 'amber'
-                    : 'primary';
-            const roleLabel = member.isOwner
-              ? 'Propriétaire'
-              : orgRoleLabels[member.orgRoleLabel] || member.orgRoleLabel;
-
-            const commissionSummary = `${Math.round((member.commissionRate ?? defaultCommissionRate) * 100)} % puis ${Math.round((member.renewalCommissionRate ?? defaultRenewalCommissionRate) * 100)} %`;
-
-            const managementExtras = (
-              <>
-                {!member.isEmailVerified && canManageTeam && (
-                  <button
-                    type="button"
-                    onClick={() => handleResendOtp(member)}
-                    disabled={resendingId === member.id}
-                    className="min-h-8 text-xs font-semibold px-2.5 rounded-md border border-border text-foreground hover:bg-surface-muted inline-flex items-center gap-1.5"
-                  >
-                    {resendingId === member.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                    Renvoyer le code
-                  </button>
-                )}
-                {member.orgRole === 'COMMERCIAL' && teamViewMode !== 'list' && (
-                  <p className="text-xs text-muted">Commission {commissionSummary}</p>
-                )}
-              </>
-            );
-
-            // Modifier : panneau latéral (rôle, commission). Retirer : confirmation qui nomme la personne.
-            const memberActions =
-              canManageTeam && !member.isOwner ? (
-                <span className="inline-flex items-center gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    leftIcon={<Pencil className="w-3.5 h-3.5" />}
-                    onClick={() => openEdit(member)}
-                  >
-                    Modifier
-                  </Button>
-                  <IconButton
-                    label={`Retirer ${memberName(member)} de l’équipe`}
-                    icon={Trash2}
-                    tone="danger"
-                    onClick={() => setMemberToRemove(member)}
-                  />
-                </span>
-              ) : null;
-
-            if (teamViewMode === 'list') {
-              return (
-                <ProjectCard
-                  key={member.id}
-                  id={member.id}
-                  title={member.name || 'Sans nom'}
-                  layout="list"
-                  icon={<Users className="w-4 h-4" />}
-                  badge={
-                    member.isOwner ? (
-                      <StatusPill tone="amber">Propriétaire</StatusPill>
-                    ) : (
-                      <StatusPill tone={roleTone as 'amber' | 'violet' | 'primary'}>{roleLabel}</StatusPill>
-                    )
-                  }
-                  meta={
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1"><Mail className="w-3 h-3" />{member.email}</span>
-                      {member.phone && (
-                        <span className="inline-flex items-center gap-1"><Phone className="w-3 h-3" />{member.phone}</span>
-                      )}
-                    </span>
-                  }
-                  value={
-                    member.orgRole === 'COMMERCIAL' && member.referralCode
-                      ? member.referralCode
-                      : undefined
-                  }
-                  valueMeta={
-                    member.orgRole === 'COMMERCIAL'
-                      ? `Comm. ${Math.round((member.commissionRate ?? defaultCommissionRate) * 100)}/${Math.round((member.renewalCommissionRate ?? defaultRenewalCommissionRate) * 100)} %`
-                      : undefined
-                  }
-                  aside={
-                    !member.isEmailVerified && !member.isOwner ? (
-                      <StatusPill tone="amber">Compte à valider</StatusPill>
-                    ) : undefined
-                  }
-                  actions={memberActions ?? <ListRowAction>Profil</ListRowAction>}
-                >
-                  {managementExtras}
-                </ProjectCard>
-              );
-            }
-
-            return (
-              <article
-                key={member.id}
-                className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-border bg-surface p-4 transition hover:border-primary/30"
-              >
-                <div className="flex items-start gap-3">
-                  <UserAvatar name={member.name || member.email} size="lg" className="h-11 w-11 shrink-0 text-sm" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="truncate text-sm font-semibold text-foreground">{member.name || 'Sans nom'}</h3>
-                      {member.id === user?.id && <span className="text-xs text-muted">(vous)</span>}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <StatusPill tone={roleTone as 'amber' | 'violet' | 'primary'}>{roleLabel}</StatusPill>
-                      {!member.isEmailVerified && !member.isOwner && (
-                        <StatusPill tone="amber">Compte à valider</StatusPill>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-1 text-xs text-muted">
-                  <a href={`mailto:${member.email}`} className="flex min-w-0 items-center gap-1.5 hover:text-primary">
-                    <Mail className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{member.email}</span>
-                  </a>
-                  {member.phone && (
-                    <a href={`tel:${member.phone}`} className="flex items-center gap-1.5 hover:text-primary">
-                      <Phone className="h-3.5 w-3.5 shrink-0" />
-                      {member.phone}
-                    </a>
-                  )}
-                  {member.orgRole === 'COMMERCIAL' && member.referralCode && (
-                    <span className="flex items-center gap-1.5">
-                      <TrendingUp className="h-3.5 w-3.5 shrink-0" />
-                      Code {member.referralCode}
-                    </span>
-                  )}
-                </div>
-                {!member.isOwner && canManageTeam && (
-                  <div className="mt-auto space-y-2 border-t border-border pt-3">
-                    {managementExtras}
-                    {memberActions}
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
-      {members.length > 0 && (
-        <Pagination
-          page={membersPage}
-          pageSize={membersPageSize}
-          total={members.length}
-          onPageChange={setMembersPage}
-          onPageSizeChange={setMembersPageSize}
-          itemLabel="membres"
-        />
-      )}
 
       {/* Modifier un membre : panneau latéral, la liste de l'équipe reste visible. */}
       <Modal
@@ -798,14 +743,7 @@ export default function TeamManagement() {
                     const current = editingMember.orgRole === role.id;
                     const blocked = !current && role.id === 'MANAGER' && managersAtLimit;
                     return (
-                      <label
-                        key={role.id}
-                        className={cn(
-                          'flex items-start gap-3 rounded-[var(--radius-card)] border p-3.5 transition-colors',
-                          editRole === role.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-surface-muted/60',
-                          blocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
-                        )}
-                      >
+                      <label key={role.id} className={choiceClass(editRole === role.id, blocked)}>
                         <input
                           type="radio"
                           name="team-member-role"
@@ -816,7 +754,7 @@ export default function TeamManagement() {
                           className="mt-1 h-4 w-4 accent-primary"
                         />
                         <span className="min-w-0">
-                          <span className="block text-sm font-semibold text-foreground">{role.label}</span>
+                          <span className="block text-sm font-medium text-foreground">{role.label}</span>
                           <span className="block text-sm text-muted">
                             {blocked ? 'Quota de managers atteint pour ce forfait.' : role.description}
                           </span>

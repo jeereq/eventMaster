@@ -2808,3 +2808,9 @@ select:disabled:not([multiple]):not([size]) {
 .leaflet-tile-pane .em-tiles-dark {
   filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.6);
 }
+
+/* Présentation sobre (pages Marketplace et Organisation, voir SoberUi) :
+   une graisse intermédiaire pour les libellés et liens. */
+[data-ui="sober"] {
+  --font-weight-medium: 500;
+}

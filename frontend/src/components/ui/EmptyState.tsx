@@ -1,6 +1,9 @@
+'use client';
+
 import React from 'react';
 import { cn } from '@/lib/cn';
 import Illustration, { type IllustrationName } from '@/components/illustrations/Illustration';
+import { useSoberUi } from './SoberUi';
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -13,6 +16,17 @@ export interface EmptyStateProps {
 }
 
 export default function EmptyState({ icon, illustration, title, description, action, className }: EmptyStateProps) {
+  // Présentation sobre (Marketplace, Organisation) : ni cadre ni illustration, icône grise discrète.
+  if (useSoberUi()) {
+    return (
+      <div className={cn('flex flex-col items-center justify-center px-6 py-12 text-center', className)}>
+        {icon ? <div className="mb-3 text-muted [&_svg]:h-5 [&_svg]:w-5" aria-hidden>{icon}</div> : null}
+        <h3 className="em-dash-title text-base font-semibold text-foreground">{title}</h3>
+        {description ? <p className="mt-1 max-w-sm text-sm leading-relaxed text-muted">{description}</p> : null}
+        {action ? <div className="mt-4">{action}</div> : null}
+      </div>
+    );
+  }
   return (
     <div
       className={cn(

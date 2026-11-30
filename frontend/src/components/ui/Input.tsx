@@ -2,6 +2,7 @@
 
 import React, { useId } from 'react';
 import { cn } from '@/lib/cn';
+import { useSoberUi } from './SoberUi';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -30,13 +31,14 @@ export default function Input({
   const autoId = useId();
   const id = externalId ?? autoId;
   const hasRight = Boolean(rightAction || rightIcon);
+  const sober = useSoberUi();
 
   return (
     <div className="space-y-1.5">
       {(label || labelExtra) && (
         <div className="flex items-center justify-between gap-2">
           {label ? (
-            <label htmlFor={id} className="block text-xs font-semibold text-muted">
+            <label htmlFor={id} className={sober ? 'block text-sm font-medium text-foreground' : 'block text-xs font-semibold text-muted'}>
               {label}
               {props.required ? <span className="text-danger"> *</span> : null}
             </label>

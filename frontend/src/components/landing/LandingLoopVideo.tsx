@@ -37,6 +37,7 @@ export default function LandingLoopVideo({
   className,
   pauseClassName = 'bottom-2 right-2',
   overlay,
+  onPausedChange,
 }: {
   src: string;
   poster: string;
@@ -48,6 +49,8 @@ export default function LandingLoopVideo({
   pauseClassName?: string;
   /** Calques posés sur la vidéo (teinte, dégradé) mais sous le bouton pause, qui reste lisible. */
   overlay?: ReactNode;
+  /** Prévient la page quand le visiteur met en pause, pour figer aussi ses propres animations. */
+  onPausedChange?: (paused: boolean) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -112,7 +115,10 @@ export default function LandingLoopVideo({
       {showVideo && (playing || pausedByUser) ? (
         <button
           type="button"
-          onClick={() => setPausedByUser((paused) => !paused)}
+          onClick={() => {
+            setPausedByUser(!pausedByUser);
+            onPausedChange?.(!pausedByUser);
+          }}
           aria-label={pausedByUser ? 'Lancer la vidéo' : 'Mettre la vidéo en pause'}
           className={cn(
             // 44 × 44 px : la racine du site est à 15px, `h-11` ne ferait que 41px.

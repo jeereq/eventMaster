@@ -7,14 +7,13 @@ import { api } from '@/lib/api';
 import EventDateTile from '@/components/events/EventDateTile';
 import StatFilters from '@/components/events/StatFilters';
 import { KpiCard } from '@/components/dashboard/KpiCard';
-import useIsMobile from '@/hooks/useIsMobile';
 import GuestRow from '@/components/events/GuestRow';
 import { useAuth } from '@/context/AuthContext';
 import {
   Calendar, MapPin, Users, PlusCircle, Trash2, Edit3,
   ChevronRight, ArrowLeft, Check, Upload, Mail, Send,
   Sparkles, CheckCircle2, XCircle, AlertCircle, Loader2,
-  Copy, Share2, Search, RefreshCw,
+  Copy, Share2, Search, RefreshCw, SlidersHorizontal,
   ClipboardList, Utensils, FileSpreadsheet, Download, LayoutGrid,
   Building2, ScanLine, Shirt, MoreHorizontal, ExternalLink, ChevronDown, WhatsAppIcon, XBrandIcon, InstagramIcon, FacebookIcon, Clock,
 } from '@/components/icons';
@@ -744,16 +743,6 @@ function EventsPageInner() {
   const viewParam = searchParams.get('view');
   const tabParam = searchParams.get('tab');
   const { mode: eventsViewMode, setViewMode: setEventsViewMode, columns: eventsColumns, setGridColumns: setEventsColumns, gridClassName: eventsGridClass } = useViewMode('em-view-events', 'grid', 3);
-  const {
-    mode: guestsViewMode,
-    setViewMode: setGuestsViewMode,
-    columns: guestsColumns,
-    setGridColumns: setGuestsColumns,
-    gridClassName: guestsGridClass,
-  } = useViewMode('em-view-guests', 'list', 3);
-  const isSmallScreen = useIsMobile();
-  /** Sur téléphone, des lignes valent mieux que de grandes cartes empilées. */
-  const guestsAsCards = guestsViewMode === 'grid' && !isSmallScreen;
   const [eventsListPage, setEventsListPage] = useState(1);
   const [guestsListPage, setGuestsListPage] = useState(1);
   const [eventsPageSize, setEventsPageSize] = usePageSize('org-events', 8);
@@ -827,6 +816,7 @@ function EventsPageInner() {
   const [dietFilter, setDietFilter] = useState<string>('ALL');
   const [checkinFilter, setCheckinFilter] = useState<'ALL' | 'in' | 'out'>('ALL');
   const [customFilters, setCustomFilters] = useState<Record<string, string>>({});
+  const [guestFiltersOpen, setGuestFiltersOpen] = useState(false);
   const [guestSort, setGuestSort] = useState<'name' | 'lastName' | 'rsvp' | 'category'>('name');
   const [selectedGuestDetails, setSelectedGuestDetails] = useState<GuestItem | null>(null);
 
@@ -935,6 +925,12 @@ function EventsPageInner() {
 
     return matchesSearch && matchesRsvp && matchesCategory && matchesDiet && matchesCustom && matchesCheckin;
   });
+
+  const activeGuestFilterCount =
+    (categoryFilter !== 'ALL' ? 1 : 0)
+    + (dietFilter !== 'ALL' ? 1 : 0)
+    + (checkinFilter !== 'ALL' ? 1 : 0)
+    + Object.values(customFilters).filter((v) => v && v !== 'ALL' && v.trim() !== '').length;
 
   const resetGuestFilters = () => {
     setSearchQuery('');
@@ -2807,15 +2803,36 @@ Merci de confirmer votre présence :
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       {guests.length > 0 ? (
-                        <ViewModeToggle
-                          storageKey="em-view-guests"
-                          value={guestsViewMode}
-                          onChange={setGuestsViewMode}
-                          columns={guestsColumns}
-                          onColumnsChange={setGuestsColumns}
-                          defaultMode="list"
-                          defaultColumns={3}
-                        />
+                        <>
+                          <select
+                            id="guest-sort"
+                            aria-label="Trier les invités"
+                            value={guestSort}
+                            onChange={(e) => setGuestSort(e.target.value as typeof guestSort)}
+                            className="min-h-11 rounded-full border border-border bg-surface pl-4 pr-9 text-sm font-semibold"
+                          >
+                            <option value="name">Prénom (A → Z)</option>
+                            <option value="lastName">Nom (A → Z)</option>
+                            <option value="rsvp">Sans réponse d’abord</option>
+                            <option value="category">Catégorie</option>
+                          </select>
+                          <button
+                            type="button"
+                            aria-expanded={guestFiltersOpen}
+                            aria-controls="guest-filters"
+                            onClick={() => setGuestFiltersOpen((open) => !open)}
+                            className={cn(
+                              'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition',
+                              guestFiltersOpen || activeGuestFilterCount > 0
+                                ? 'border-primary/40 bg-primary/5 text-primary'
+                                : 'border-border bg-surface hover:border-primary/40',
+                            )}
+                          >
+                            <SlidersHorizontal className="w-4 h-4" />
+                            Filtres
+                            {activeGuestFilterCount > 0 ? <span className="tabular-nums">· {activeGuestFilterCount}</span> : null}
+                          </button>
+                        </>
                       ) : null}
                       {selectedGuestIds.length > 0 && (
                         <Button
@@ -2871,24 +2888,9 @@ Merci de confirmer votre présence :
                     </div>
                   </div>
 
-                  {guests.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-3 lg:grid-cols-4">
-                        <div className="space-y-1">
-                          <label htmlFor="guest-sort" className="text-xs font-semibold text-muted">Trier par</label>
-                          <select
-                            id="guest-sort"
-                            value={guestSort}
-                            onChange={(e) => setGuestSort(e.target.value as typeof guestSort)}
-                            className={GUEST_FILTER_CONTROL}
-                          >
-                            <option value="name">Prénom (A → Z)</option>
-                            <option value="lastName">Nom (A → Z)</option>
-                            <option value="rsvp">Sans réponse d’abord</option>
-                            <option value="category">Catégorie</option>
-                          </select>
-                        </div>
-
+                  {guests.length > 0 && guestFiltersOpen && (
+                    <div id="guest-filters" className="space-y-2 rounded-[20px] bg-surface p-3 sm:p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-14px_rgba(16,24,40,0.18)]">
+                      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
                           <div className="space-y-1">
                             <label htmlFor="guest-filter-category" className="text-xs font-semibold text-muted">Catégorie</label>
                             <select
@@ -2975,7 +2977,7 @@ Merci de confirmer votre présence :
                             );
                           })}
                       </div>
-                      {(searchQuery || rsvpFilter !== 'ALL' || categoryFilter !== 'ALL' || dietFilter !== 'ALL' || checkinFilter !== 'ALL' || Object.values(customFilters).some((v) => v !== 'ALL' && v !== '')) && (
+                      {activeGuestFilterCount > 0 && (
                         <button
                           type="button"
                           onClick={resetGuestFilters}
@@ -3065,7 +3067,7 @@ Merci de confirmer votre présence :
                       </div>
 
                       <div
-                        className={guestsAsCards ? guestsGridClass : 'overflow-hidden rounded-[20px] bg-surface divide-y divide-border shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-14px_rgba(16,24,40,0.18)]'}
+                        className={'overflow-hidden rounded-[20px] bg-surface py-1 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-14px_rgba(16,24,40,0.18)]'}
                       >
                         {paginatedGuestsList.map((g) => {
                           const isSelected = selectedGuestIds.includes(g.id);
@@ -3098,7 +3100,7 @@ Merci de confirmer votre présence :
                               category={g.category || 'Général'}
                               status={<StatusPill tone={rsvpTone}>{rsvpLabel}</StatusPill>}
                               note={note}
-                              layout={guestsAsCards ? 'grid' : 'list'}
+                              layout="list"
                               selected={isSelected}
                               onSelect={(checked) => {
                                 setSelectedGuestIds(
