@@ -21,15 +21,19 @@ export default function FilmsStrip() {
 
   return (
     <section aria-label="Au cinéma" className="space-y-2.5">
-      <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-foreground">
+      <h2 className="flex flex-wrap items-center gap-x-2 font-display text-xl sm:text-2xl font-semibold tracking-[-0.01em] text-foreground">
         <Clapperboard className="w-5 h-5 text-primary" aria-hidden /> Au cinéma
         <span className="text-sm font-normal text-muted">
           · {films.length} film{films.length > 1 ? 's' : ''} à l’affiche
         </span>
       </h2>
-      <ul className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-2 scrollbar-none snap-x sm:mx-0 sm:gap-4 sm:px-0">
+      {/* Même largeur de colonne que la grille des événements en dessous ; défile s'il y a plus de films. */}
+      <ul className="flex gap-3 overflow-x-auto pb-2 scrollbar-none snap-x sm:gap-5">
         {films.map((f, i) => (
-          <li key={f.id} className="w-40 shrink-0 snap-start sm:w-48">
+          <li
+            key={f.id}
+            className="w-[calc((100%-0.75rem)/2)] shrink-0 snap-start sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] xl:w-[calc((100%-3.75rem)/4)]"
+          >
             <FilmTicketCard film={f} eager={i < 2} />
           </li>
         ))}

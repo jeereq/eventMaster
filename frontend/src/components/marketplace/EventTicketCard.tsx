@@ -81,7 +81,7 @@ export default function EventTicketCard({
 
         <div className="relative flex items-start justify-between gap-2">
           {parts ? (
-            <span className="rounded-[10px] bg-white text-[#1e1f21] px-2 sm:px-2.5 pt-1.5 pb-1 text-center leading-[1.1] min-w-[46px] shadow-sm">
+            <span className="em-light-island rounded-[10px] bg-white text-[#1e1f21] px-2 sm:px-2.5 pt-1.5 pb-1 text-center leading-[1.1] min-w-[46px] shadow-sm">
               <span className="block text-xs font-semibold uppercase tracking-[0.06em] text-amber-700">{parts.dow}</span>
               <span className="block font-display text-xl sm:text-2xl font-bold">{parts.day}</span>
               <span className="block text-xs font-semibold uppercase tracking-[0.06em]">{parts.mon}</span>
