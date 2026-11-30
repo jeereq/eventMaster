@@ -30,6 +30,8 @@ import {
   addGuestProtocolNote,
   getGuestProtocolNotes,
   listProtocolGuests,
+  getProtocolOfflineSnapshot,
+  syncProtocolOfflineCheckIns,
 } from '../controllers/protocolController';
 import { getInvitations, createInvitation, updateInvitation, deleteInvitation, sendInvitation } from '../controllers/invitationController';
 import { getEventShares, getEventFeed, createEventPost, updateEventPost, deleteEventPost, deleteGuestShare, toggleLikeEventPost } from '../controllers/feedController';
@@ -85,6 +87,8 @@ router.delete('/:eventId/guests/:id', deleteGuest);
 // Protocol — scan QR, confirmation de présence, siège, commentaires
 router.get('/:eventId/protocol/guests', listProtocolGuests);
 router.post('/:eventId/protocol/scan', scanGuest);
+router.get('/:eventId/protocol/offline-snapshot', getProtocolOfflineSnapshot);
+router.post('/:eventId/protocol/offline-sync', syncProtocolOfflineCheckIns);
 router.post('/:eventId/guests/:guestId/check-in', checkInGuest);
 router.post('/:eventId/guests/:guestId/verify-seat', verifyGuestSeat);
 router.get('/:eventId/guests/:guestId/protocol-notes', getGuestProtocolNotes);

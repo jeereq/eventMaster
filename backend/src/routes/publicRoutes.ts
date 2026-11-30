@@ -1,3 +1,4 @@
+import { publicResponseCache } from '../middleware/publicResponseCache';
 import { getPublicVenueLayout } from '../controllers/venueLayoutController';
 import { Router, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -39,6 +40,8 @@ import {
   checkEventSeatsAvailability,
   getTicketOrderBySession,
   listPublicEventSeats,
+  joinPublicEventQueue,
+  getPublicEventQueueStatus,
 } from '../controllers/publicEventController';
 import {
   publicPlanEventAi,
@@ -224,11 +227,13 @@ const listingViewLimiter = rateLimit({
 router.post('/views', listingViewLimiter, optionalAuth, recordListingView);
 router.get('/vendors/:slug/feed', getPublicVendorFeed);
 router.get('/activity', getPublicMarketplaceFeed);
-router.get('/events', listPublicEvents);
-router.get('/events/:slug', getPublicEvent);
-router.get('/events/:slug/seats', listPublicEventSeats);
+router.get('/events', publicResponseCache(30_000), listPublicEvents);
+router.get('/events/:slug', publicResponseCache(10_000), getPublicEvent);
+router.get('/events/:slug/seats', publicResponseCache(5_000), listPublicEventSeats);
 router.post('/events/:slug/check-seats', optionalAuth, checkEventSeatsAvailability);
 router.post('/events/:slug/checkout', requireAuth, checkoutPublicEvent);
+router.post('/events/:slug/queue', joinPublicEventQueue);
+router.get('/events/:slug/queue', getPublicEventQueueStatus);
 router.get('/ticket-orders/session/:sessionId', getTicketOrderBySession);
 router.post('/event-plan-ai', optionalAuth, anonymousAiLimiter, publicPlanEventAi);
 router.post('/templates/ai/compose', optionalAuth, anonymousAiLimiter, publicComposeTemplateWithAi);

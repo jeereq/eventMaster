@@ -14,6 +14,7 @@ import { deliverGuestPlacementIfEligible } from '../services/guestPlacementDeliv
 import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
 
 import { alreadyCheckedInMessage } from '../services/checkInPolicy';
+import { parseOfflineCheckIns, seatLabelsByGuest } from '../services/offlineProtocolSync';
 import { parseProtocolListQuery, protocolFilterWhere, protocolSearchWhere } from '../services/protocolListQuery';
 
 async function ensureProtocolPlan(tenantId: string) {
@@ -457,5 +458,131 @@ export async function listProtocolGuests(req: AuthenticatedRequest, res: Respons
   } catch (error) {
     console.error('listProtocolGuests:', error);
     return res.status(500).json({ error: 'Erreur lors du chargement des invités.' });
+  }
+}
+
+/** Contrôles communs aux routes du protocole hors connexion. */
+async function protocolGate(req: AuthenticatedRequest, res: Response) {
+  const tenantId = req.user?.tenantId;
+  const userId = req.user?.id;
+  const eventId = req.params.eventId as string;
+  if (!tenantId || !userId) {
+    res.status(403).json({ error: 'Organisation non identifiée.' });
+    return null;
+  }
+  try {
+    await ensureProtocolPlan(tenantId);
+  } catch (err) {
+    if (handlePlanError(res, err)) return null;
+    throw err;
+  }
+  if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+    res.status(403).json({ error: 'Accès protocole refusé.' });
+    return null;
+  }
+  const event = await prisma.event.findFirst({
+    where: { id: eventId, tenantId },
+    select: { id: true, title: true, tablePlan: true },
+  });
+  if (!event) {
+    res.status(404).json({ error: 'Événement introuvable.' });
+    return null;
+  }
+  return { tenantId, userId, event };
+}
+
+/**
+ * Liste compacte de tous les invités, à télécharger avant l'ouverture des portes.
+ * Ligne : [id, prénom, nom, rsvp, arrivé à (ISO) ou null, catégorie, place].
+ */
+export async function getProtocolOfflineSnapshot(req: AuthenticatedRequest, res: Response) {
+  try {
+    const gate = await protocolGate(req, res);
+    if (!gate) return;
+    const seats = seatLabelsByGuest(gate.event.tablePlan);
+    const guests = await prisma.guest.findMany({
+      where: { eventId: gate.event.id },
+      select: { id: true, firstName: true, lastName: true, rsvp: true, checkedInAt: true, category: true },
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      eventId: gate.event.id,
+      title: gate.event.title,
+      generatedAt: new Date().toISOString(),
+      guests: guests.map((g) => [
+        g.id,
+        g.firstName,
+        g.lastName,
+        g.rsvp,
+        g.checkedInAt ? g.checkedInAt.toISOString() : null,
+        g.category ?? null,
+        seats.get(g.id) ?? null,
+      ]),
+    });
+  } catch (error) {
+    console.error('getProtocolOfflineSnapshot:', error);
+    return res.status(500).json({ error: 'Impossible de préparer la liste hors connexion.' });
+  }
+}
+
+/**
+ * Reçoit les entrées validées sans réseau. Chaque invité n'entre qu'une fois :
+ * si une autre porte l'a déjà validé, l'entrée est signalée comme doublon.
+ */
+export async function syncProtocolOfflineCheckIns(req: AuthenticatedRequest, res: Response) {
+  try {
+    const gate = await protocolGate(req, res);
+    if (!gate) return;
+    const parsed = parseOfflineCheckIns(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+
+    const ids = parsed.items.map((i) => i.guestId);
+    const known = await prisma.guest.findMany({
+      where: { eventId: gate.event.id, id: { in: ids } },
+      select: { id: true, rsvp: true },
+    });
+    const rsvpById = new Map(known.map((g) => [g.id, g.rsvp]));
+
+    const accepted: string[] = [];
+    const duplicates: string[] = [];
+    const rejected: Array<{ guestId: string; reason: 'unknown' | 'not_accepted' }> = [];
+    for (const item of parsed.items) {
+      const rsvp = rsvpById.get(item.guestId);
+      if (!rsvp) {
+        rejected.push({ guestId: item.guestId, reason: 'unknown' });
+        continue;
+      }
+      if (rsvp !== 'ACCEPTED') {
+        rejected.push({ guestId: item.guestId, reason: 'not_accepted' });
+        continue;
+      }
+      const claimed = await prisma.guest.updateMany({
+        where: { id: item.guestId, eventId: gate.event.id, checkedInAt: null },
+        data: { checkedInAt: item.at, checkedInByUserId: gate.userId },
+      });
+      (claimed.count === 1 ? accepted : duplicates).push(item.guestId);
+    }
+
+    const duplicateRows = duplicates.length
+      ? await prisma.guest.findMany({
+          where: { id: { in: duplicates } },
+          select: { id: true, firstName: true, lastName: true, checkedInAt: true, checkedInBy: { select: { name: true } } },
+        })
+      : [];
+
+    return res.json({
+      accepted,
+      duplicates: duplicateRows.map((g) => ({
+        guestId: g.id,
+        name: `${g.firstName} ${g.lastName}`.trim(),
+        checkedInAt: g.checkedInAt,
+        checkedInByName: g.checkedInBy?.name ?? null,
+      })),
+      rejected,
+    });
+  } catch (error) {
+    console.error('syncProtocolOfflineCheckIns:', error);
+    return res.status(500).json({ error: 'Synchronisation impossible.' });
   }
 }

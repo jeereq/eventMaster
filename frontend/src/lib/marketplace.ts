@@ -1338,6 +1338,8 @@ export interface PublicEventPost {
 }
 
 export interface PublicEventCard {
+  /** Grand événement : file d'attente virtuelle à l'ouverture des ventes. */
+  salesQueue?: boolean;
   id: string;
   slug: string | null;
   title: string;
