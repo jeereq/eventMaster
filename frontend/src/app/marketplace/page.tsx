@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import CatalogueSearchLayout from '@/components/CatalogueSearchLayout';
+import FilmsStrip from '@/components/marketplace/FilmsStrip';
 import MarketplaceCatalogueSkeleton from '@/components/MarketplaceCatalogueSkeleton';
 import { usePageSize } from '@/components/ui';
 import { useCatalogueView } from '@/components/CatalogueViewToggle';
@@ -131,7 +132,9 @@ function MarketplaceHubPageInner() {
                 : 'hub'
       }
       heroTitle="Marketplace"
-      heroDescription="Salles, prestataires, matériel, boissons et événements."
+      heroDescription="Salles, prestataires, matériel, boissons, événements et cinéma."
+      // Films à l'affiche en tête de la marketplace (sans filtre, ou filtre Événements).
+      aboveResults={(mode === 'grid' || mode === 'list') && (applied.kind === 'all' || applied.kind === 'event') && !searchQ.trim() ? <FilmsStrip /> : undefined}
       mode={mode}
       onViewChange={setView}
       gridCols={gridCols}
