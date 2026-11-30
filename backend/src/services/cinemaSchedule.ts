@@ -151,3 +151,30 @@ export function parseFilmInput(body: unknown): { ok: true; film: FilmInput } | {
     },
   };
 }
+
+/**
+ * Modification d'une séance : nouvelle date et heure (heure de Kinshasa), prix unique, visibilité.
+ * Champs absents = inchangés. Le prix ne change pas une séance au prix par zone.
+ */
+export function parseSessionUpdate(
+  body: unknown,
+  now: Date = new Date(),
+): { ok: true; date: Date | null; priceFc: number | null; isPublic: boolean | null } | { ok: false; error: string } {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  let date: Date | null = null;
+  if (b.day != null || b.time != null) {
+    const day = parseDay(String(b.day || ''));
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(b.time || '').trim());
+    if (!day || !m || Number(m[1]) > 23 || Number(m[2]) > 59) return { ok: false, error: 'Date ou heure invalide.' };
+    date = new Date(day.getTime() + (Number(m[1]) * 60 + Number(m[2]) - KINSHASA_OFFSET_MIN) * 60_000);
+    if (date.getTime() < now.getTime()) return { ok: false, error: 'La nouvelle date est déjà passée.' };
+  }
+  let priceFc: number | null = null;
+  if (b.priceFc != null && b.priceFc !== '') {
+    const p = Math.round(Number(b.priceFc));
+    if (!Number.isFinite(p) || p < 0 || p > 10_000_000) return { ok: false, error: 'Prix invalide.' };
+    priceFc = p;
+  }
+  const isPublic = typeof b.isPublic === 'boolean' ? b.isPublic : null;
+  return { ok: true, date, priceFc, isPublic };
+}
