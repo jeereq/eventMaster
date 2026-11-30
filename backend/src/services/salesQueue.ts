@@ -3,8 +3,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 /**
  * File d'attente virtuelle à l'ouverture des ventes d'un grand événement.
  *
- * Chaque visiteur du formulaire d'achat prend un numéro. Les BURST premiers passent tout de suite,
- * puis la file avance de RATE numéros par minute. Tant que la demande reste sous BURST,
+ * Chaque visiteur du formulaire d'achat prend un numéro. Les BURST premiers (60) passent tout de suite,
+ * puis la file avance de RATE numéros par minute (900). Ces valeurs se règlent d'après le test de charge
+ * « ouverture de billetterie » : la file doit avancer moins vite que le serveur ne crée de commandes. Tant que la demande reste sous BURST,
  * personne n'attend. Le numéro est signé : on ne peut pas le choisir soi-même.
  *
  * L'état est en mémoire : après un redémarrage, la file repart de zéro et les numéros
@@ -21,8 +22,8 @@ function envInt(name: string, fallback: number): number {
 
 export function salesQueueConfig(): SalesQueueConfig {
   return {
-    burst: envInt('SALES_QUEUE_BURST', 200),
-    ratePerMinute: envInt('SALES_QUEUE_RATE_PER_MINUTE', 600),
+    burst: envInt('SALES_QUEUE_BURST', 60),
+    ratePerMinute: envInt('SALES_QUEUE_RATE_PER_MINUTE', 900),
     idleResetMs: 30 * 60 * 1000,
     ticketTtlMs: 2 * 60 * 60 * 1000,
   };

@@ -21,6 +21,14 @@ export type BigEventPassInfo = {
 
 export const BIG_EVENT_PASS_MAX_STANDARD = 20000;
 
+/** Tarifs affichés sur la page Tarifs ; la source de vérité reste le serveur (config/bigEventPass). */
+export const BIG_EVENT_PASS_TIERS: BigEventPassTier[] = [
+  { capacity: 5000, priceFc: 600000 },
+  { capacity: 10000, priceFc: 900000 },
+  { capacity: 15000, priceFc: 1200000 },
+  { capacity: 20000, priceFc: 1500000 },
+];
+
 export const formatPassCapacity = (n: number) => n.toLocaleString('fr-FR').replace(/ | /g, ' ');
 export const formatPassPrice = (fc: number) => `${formatPassCapacity(fc)} FC`;
 

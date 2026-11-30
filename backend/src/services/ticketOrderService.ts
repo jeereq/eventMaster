@@ -1,4 +1,5 @@
 import { prisma } from '../db';
+import { TICKET_TX_OPTIONS } from '../config/database';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import { countTenantGuestsForQuota } from './tenantPeriodService';
 import { sendRealEmail } from './notificationService';
@@ -138,8 +139,8 @@ export async function fulfillTicketOrder(orderId: string, stripeSession?: {
   }
 
   await prisma.$transaction(async (tx) => {
-    for (const row of guestPayloads) {
-      await tx.guest.create({ data: row });
+    if (guestPayloads.length > 0) {
+      await tx.guest.createMany({ data: guestPayloads, skipDuplicates: true });
     }
     if (!isDonation) {
       await tx.event.update({
@@ -158,7 +159,7 @@ export async function fulfillTicketOrder(orderId: string, stripeSession?: {
           : order.stripePaymentIntentId,
       },
     });
-  });
+  }, TICKET_TX_OPTIONS);
 
   const paid = await prisma.ticketOrder.findUnique({
     where: { id: order.id },
@@ -218,6 +219,7 @@ export async function fulfillTicketOrder(orderId: string, stripeSession?: {
     tenantName: event.tenant.name,
     isDonation,
     donationNote: typeof donationMeta?.donationNote === 'string' ? donationMeta.donationNote : null,
+    bigEvent: event.bigEventCapacity != null,
   }).catch((err) => console.error('[Ticket] notify payment:', err));
 
   const primary = paid?.guests.find((g) => g.email.toLowerCase() === order.buyerEmail.toLowerCase()) || paid?.guests[0];

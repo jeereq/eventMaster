@@ -20,3 +20,9 @@ export function getPgPoolOptions(env: NodeJS.ProcessEnv = process.env) {
     statement_timeout: positiveInt(env.DB_STATEMENT_TIMEOUT_MS, 30_000),
   };
 }
+
+/**
+ * Transactions de billetterie : sous forte demande, attendre un peu une connexion libre
+ * (10 s au lieu de 2 s) et laisser 20 s à la transaction, plutôt que d'échouer.
+ */
+export const TICKET_TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
