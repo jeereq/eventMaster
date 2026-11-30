@@ -183,11 +183,12 @@ export async function countTenantGuestsForQuota(tenantId: string): Promise<Tenan
 
   const limits = getPlanLimitsForTenant(tenant?.plan || PlanType.FREE, tenant?.accountKind);
 
+  // Les invités d'un événement avec pass Grand événement ne comptent pas dans le quota mensuel.
   const [periodGuests, totalHistoricalGuests] = await Promise.all([
     period.periodStart
       ? prisma.guest.count({
           where: {
-            event: { tenantId },
+            event: { tenantId, bigEventCapacity: null },
             createdAt: {
               gte: period.periodStart,
               ...(period.periodEnd ? { lte: period.periodEnd } : {}),
@@ -195,7 +196,7 @@ export async function countTenantGuestsForQuota(tenantId: string): Promise<Tenan
           },
         })
       : prisma.guest.count({
-          where: { event: { tenantId } },
+          where: { event: { tenantId, bigEventCapacity: null } },
         }),
     prisma.guest.count({
       where: { event: { tenantId } },

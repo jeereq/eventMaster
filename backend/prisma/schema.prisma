@@ -331,6 +331,11 @@ model Event {
   ticketCommissionRate   Float?
   /** Commission dons propre à l'événement (0,03 à 0,10), réglée par l'admin. null = celle de l'organisation. */
   donationCommissionRate Float?
+  /** Pass Grand événement : nombre de places activé par l'admin (5 000 à 20 000, plus sur devis). Billets hors quota mensuel. */
+  bigEventCapacity       Int?
+  bigEventActivatedAt    DateTime?
+  /** Dernière demande de pass de l'organisateur : { capacity, message, requestedAt, requestedByUserId }. */
+  bigEventPassRequest    Json?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

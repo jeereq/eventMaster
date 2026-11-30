@@ -8,6 +8,10 @@ export const EVENT_KIND_IDS = [
   'CORPORATE',
   'CONFERENCE',
   'GALA',
+  'CONCERT',
+  'FESTIVAL',
+  'SHOW',
+  'CINEMA',
   'OTHER',
 ] as const;
 
@@ -20,6 +24,10 @@ export const EVENT_KIND_LABELS: Record<EventKindId, string> = {
   CORPORATE: 'Corporate',
   CONFERENCE: 'Conférence',
   GALA: 'Gala',
+  CONCERT: 'Concert',
+  FESTIVAL: 'Festival',
+  SHOW: 'Spectacle / Sport',
+  CINEMA: 'Cinéma',
   OTHER: 'Autre',
 };
 
@@ -31,10 +39,19 @@ const KIND_PHOTOS: Record<EventKindId, string> = {
   CORPORATE: '1542744173-8e7e53415bb0',
   CONFERENCE: '1587825140708-dfaf72ae4b04',
   GALA: '1536392706976-e486e2ba97af',
+  CONCERT: '1533174072545-7a4b6ad7a6c3',
+  FESTIVAL: '1501386761578-eac5c94b800a',
+  SHOW: '1461896836934-ffe607ba8211',
+  CINEMA: '1489599849927-2ee91cede3ba',
   OTHER: '1492684223066-81342ee5ff30',
 };
 export const kindPhotoUrl = (kind: EventKindId) =>
   `https://images.unsplash.com/photo-${KIND_PHOTOS[kind]}?auto=format&fit=crop&w=640&h=420&q=75`;
+
+/** Types vendus au billet (concert, festival, spectacle / sport, cinéma) : billetterie par zones par défaut. */
+export const TICKETED_EVENT_KINDS: readonly EventKindId[] = ['CONCERT', 'FESTIVAL', 'SHOW', 'CINEMA'];
+export const isTicketedEventKind = (kind: string | null | undefined): boolean =>
+  Boolean(kind) && (TICKETED_EVENT_KINDS as readonly string[]).includes(kind as string);
 
 export const EVENT_KINDS_SIMPLE: EventKindId[] = ['WEDDING', 'BIRTHDAY', 'BAPTISM', 'OTHER'];
 export const EVENT_KINDS_PRO: EventKindId[] = [...EVENT_KIND_IDS];

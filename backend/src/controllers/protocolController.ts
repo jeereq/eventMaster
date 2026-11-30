@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import type { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
 import {
@@ -13,6 +14,7 @@ import { deliverGuestPlacementIfEligible } from '../services/guestPlacementDeliv
 import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
 
 import { alreadyCheckedInMessage } from '../services/checkInPolicy';
+import { parseProtocolListQuery, protocolFilterWhere, protocolSearchWhere } from '../services/protocolListQuery';
 
 async function ensureProtocolPlan(tenantId: string) {
   await assertPlanFeature(tenantId, 'protocolQr');
@@ -161,26 +163,19 @@ export async function checkInGuest(req: AuthenticatedRequest, res: Response) {
     }
     const updated = await prisma.guest.findUniqueOrThrow({ where: { id: guestId } });
 
-    const placementDelivery = await deliverGuestPlacementIfEligible({
-      guestId,
-      eventId,
-      tenantId,
-    });
-
-    let placementHint = '';
-    if (placementDelivery.delivered && placementDelivery.notification?.channels.length) {
-      placementHint = ` Placement envoyé par ${placementDelivery.notification.channels.join(', ')}.`;
-    } else if (placementDelivery.skippedReason === 'forfait') {
-      placementHint =
-        ' Le PDF et le GPS de placement ne sont pas inclus dans votre forfait (Premium ou supérieur requis).';
-    } else if (placementDelivery.skippedReason === 'delivery_failed') {
-      placementHint = ' Notification de placement non envoyée (coordonnées manquantes ou erreur d\'envoi).';
-    }
+    // Le placement (PDF, GPS) part en arrière-plan : la porte n'attend pas l'envoi des messages.
+    void deliverGuestPlacementIfEligible({ guestId, eventId, tenantId })
+      .then((delivery) => {
+        if (delivery.skippedReason === 'delivery_failed') {
+          console.warn('[Protocol] Placement non envoyé pour', guestId);
+        }
+      })
+      .catch((err) => console.error('[Protocol] Envoi du placement', err));
 
     return res.json({
-      message: `${guest.firstName} ${guest.lastName} authentifié avec succès.${placementHint}`,
+      message: `${guest.firstName} ${guest.lastName} authentifié avec succès.`,
       guest: updated,
-      placementDelivery,
+      placementDelivery: { pending: true },
     });
   } catch (error) {
     console.error('checkInGuest:', error);
@@ -412,24 +407,53 @@ export async function listProtocolGuests(req: AuthenticatedRequest, res: Respons
       return res.status(404).json({ error: 'Événement introuvable.' });
     }
 
-    const guests = await prisma.guest.findMany({
-      where: { eventId },
-      include: {
-        protocolNotes: {
-          include: { user: { select: { id: true, name: true } } },
-          orderBy: { createdAt: 'desc' },
-          take: 3,
-        },
+    const include = {
+      protocolNotes: {
+        include: { user: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' as const },
+        take: 3,
       },
-      orderBy: { lastName: 'asc' },
+    };
+    const withSeat = <T extends { id: string }>(g: T) => ({
+      ...g,
+      assignedSeat: findGuestSeatInTablePlan(event.tablePlan, g.id),
     });
 
-    return res.json(
-      guests.map((g) => ({
-        ...g,
-        assignedSeat: findGuestSeatInTablePlan(event.tablePlan, g.id),
-      })),
-    );
+    // Sans « limit » : liste complète (ancien format, gardé pour compatibilité).
+    if (req.query.limit === undefined) {
+      const guests = await prisma.guest.findMany({ where: { eventId }, include, orderBy: { lastName: 'asc' } });
+      return res.json(guests.map(withSeat));
+    }
+
+    const page = parseProtocolListQuery(req.query);
+    const base: Prisma.GuestWhereInput = { eventId };
+    const where: Prisma.GuestWhereInput = page.q
+      ? { ...base, AND: protocolSearchWhere(page.q) }
+      : { ...base, ...protocolFilterWhere(page.filter) };
+
+    const [items, total, expected, checkedIn, pending, all] = await Promise.all([
+      prisma.guest.findMany({
+        where,
+        include,
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+        skip: page.offset,
+        take: page.limit,
+      }),
+      prisma.guest.count({ where }),
+      prisma.guest.count({ where: { ...base, ...protocolFilterWhere('expected') } }),
+      prisma.guest.count({ where: { ...base, ...protocolFilterWhere('in') } }),
+      prisma.guest.count({ where: { ...base, ...protocolFilterWhere('pending') } }),
+      prisma.guest.count({ where: base }),
+    ]);
+
+    return res.json({
+      items: items.map(withSeat),
+      total,
+      offset: page.offset,
+      limit: page.limit,
+      hasMore: page.offset + items.length < total,
+      counts: { expected, in: checkedIn, pending, all },
+    });
   } catch (error) {
     console.error('listProtocolGuests:', error);
     return res.status(500).json({ error: 'Erreur lors du chargement des invités.' });

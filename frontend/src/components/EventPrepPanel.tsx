@@ -102,6 +102,10 @@ const LISTING_TYPE_BY_KIND: Record<string, ListingEventTypeId> = {
   CORPORATE: 'corporate',
   CONFERENCE: 'corporate',
   GALA: 'gala',
+  CONCERT: 'gala',
+  FESTIVAL: 'gala',
+  SHOW: 'gala',
+  CINEMA: 'private',
   OTHER: 'private',
 };
 

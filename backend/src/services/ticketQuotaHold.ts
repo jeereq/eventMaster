@@ -30,7 +30,7 @@ const NOT_DONATION: Prisma.TicketOrderWhereInput = {
  */
 export async function createTicketOrderWithHold(input: {
   tenantId: string;
-  event: { id: string; ticketsTotal: number | null; ticketsSold: number };
+  event: { id: string; ticketsTotal: number | null; ticketsSold: number; bigEventCapacity?: number | null };
   quantity: number;
   maxGuests: number;
   /** Zone tarifaire à capacité limitée (achat sans choix de place). */
@@ -39,12 +39,21 @@ export async function createTicketOrderWithHold(input: {
 }) {
   const cutoff = pendingHoldCutoff();
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ticket-hold:${input.tenantId}`}))`;
+    // Pass Grand événement : hors quota de l'organisation, un verrou par événement suffit
+    // (les ventes de deux événements ne s'attendent plus l'une l'autre).
+    const lockKey =
+      input.event.bigEventCapacity != null ? `ticket-hold:event:${input.event.id}` : `ticket-hold:${input.tenantId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
     const [held, heldForEvent, freshEvent] = await Promise.all([
       tx.ticketOrder.aggregate({
         _sum: { quantity: true },
-        where: { status: 'PENDING', createdAt: { gte: cutoff }, event: { tenantId: input.tenantId }, ...NOT_DONATION },
+        where: {
+          status: 'PENDING',
+          createdAt: { gte: cutoff },
+          event: { tenantId: input.tenantId, bigEventCapacity: null },
+          ...NOT_DONATION,
+        },
       }),
       tx.ticketOrder.aggregate({
         _sum: { quantity: true },
@@ -78,8 +87,12 @@ export async function createTicketOrderWithHold(input: {
       }
     }
 
-    const { periodGuests } = await countTenantGuestsForQuota(input.tenantId);
+    // Pass Grand événement : billets hors quota mensuel (le stock de l'événement suffit).
+    const { periodGuests } = input.event.bigEventCapacity != null
+      ? { periodGuests: 0 }
+      : await countTenantGuestsForQuota(input.tenantId);
     if (
+      input.event.bigEventCapacity == null &&
       !ticketQuotaAllows({
         periodGuests,
         heldByPendingOrders: held._sum.quantity ?? 0,

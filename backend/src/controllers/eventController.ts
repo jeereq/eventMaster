@@ -1,3 +1,4 @@
+import { clampTicketsTotalToPass } from '../config/bigEventPass';
 import { Response } from 'express';
 import { mergeEventNotificationSettings } from '../services/eventNotificationSettings';
 import { AuthenticatedRequest } from '../middleware/auth';
@@ -142,6 +143,10 @@ const EVENT_KIND_IDS = new Set([
   'CORPORATE',
   'CONFERENCE',
   'GALA',
+  'CONCERT',
+  'FESTIVAL',
+  'SHOW',
+  'CINEMA',
   'OTHER',
 ]);
 
@@ -212,6 +217,7 @@ async function eventVisibilityData(
     ticketsSold: number;
     ticketsTotal: number | null;
     ticketsPerBuyerLimit?: number | null;
+    bigEventCapacity?: number | null;
   } | null,
 ) {
   const isPublic = body.isPublic === true || body.isPublic === 'true';
@@ -246,7 +252,11 @@ async function eventVisibilityData(
     ticketingEnabled: isPublic ? ticketingEnabled : false,
     ticketPriceFc: isPublic ? ticketPriceFc : 0,
     ticketPricingMode: isPublic && ticketingEnabled ? ticketPricingMode : 'global',
-    ticketsTotal: isPublic ? ticketsTotal : existing?.ticketsTotal ?? null,
+    // Pass Grand événement : le stock ne dépasse jamais la capacité du pass.
+    ticketsTotal: clampTicketsTotalToPass(
+      isPublic ? ticketsTotal : existing?.ticketsTotal ?? null,
+      existing?.bigEventCapacity ?? null,
+    ),
     ticketsPerBuyerLimit: isPublic && ticketingEnabled ? ticketsPerBuyerLimit : existing?.ticketsPerBuyerLimit ?? null,
     seatSelectionEnabled:
       isPublic && (body.seatSelectionEnabled === true || body.seatSelectionEnabled === 'true'),

@@ -1,3 +1,4 @@
+import { getBigEventPass, requestBigEventPass } from '../controllers/bigEventPassController';
 import { getEventCommissionRates } from '../controllers/commissionRatesController';
 import { Router } from 'express';
 import {
@@ -56,6 +57,8 @@ router.post('/:id/import-room-layout', importRoomLayout);
 router.delete('/:id', deleteEvent);
 router.get('/:eventId/ticket-orders', listEventTicketOrders);
 router.get('/:eventId/commission-rates', getEventCommissionRates);
+router.get('/:eventId/big-event-pass', getBigEventPass);
+router.post('/:eventId/big-event-pass/request', requestBigEventPass);
 // Donations (Dons solidaires — reporting & export)
 router.get('/:eventId/donations/report', getEventDonationsReport);
 router.get('/:eventId/donations/export', exportEventDonationsReport);

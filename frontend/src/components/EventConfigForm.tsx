@@ -1,4 +1,6 @@
 'use client';
+
+import BigEventPassCard from '@/components/BigEventPassCard';
 import Image from 'next/image';
 import { CARD_SHADOW } from '@/components/dashboard/KpiCard';
 
@@ -38,6 +40,7 @@ import {
   Briefcase,
   Users,
   AlertTriangle,
+  Music, Tent, Theater, Clapperboard,
 } from '@/components/icons';
 import { api } from '@/lib/api';
 import { Button, ConfirmDialog, Input, Modal, PhoneInput, parseStoredPhone } from '@/components/ui';
@@ -70,6 +73,7 @@ import {
   kindPhotoUrl,
   EVENT_KINDS_PRO,
   EVENT_KINDS_SIMPLE,
+  isTicketedEventKind,
   firstInvalidEventConfigTab,
   guidelinesFromEvent,
   kindFromEvent,
@@ -158,6 +162,10 @@ const KIND_ICONS: Record<EventKindId, React.ComponentType<{ className?: string }
   CORPORATE: Briefcase,
   CONFERENCE: Users,
   GALA: Crown,
+  CONCERT: Music,
+  FESTIVAL: Tent,
+  SHOW: Theater,
+  CINEMA: Clapperboard,
   OTHER: Calendar,
 };
 
@@ -169,6 +177,10 @@ const KIND_TINTS: Record<EventKindId, string> = {
   CORPORATE: 'var(--chart-4)',
   CONFERENCE: 'var(--chart-1)',
   GALA: 'var(--chart-3)',
+  CONCERT: 'var(--chart-1)',
+  FESTIVAL: 'var(--chart-5)',
+  SHOW: 'var(--chart-4)',
+  CINEMA: 'var(--chart-2)',
   OTHER: 'var(--muted)',
 };
 
@@ -873,6 +885,20 @@ export default function EventConfigForm({
 
   const applyKind = (kind: EventKindId | '') => {
     setEventKind(kind);
+    // Concert, festival, spectacle, cinéma : billetterie publique et zones prêtes à l'emploi
+    // (nouvel événement uniquement, sans écraser des zones déjà saisies).
+    if (!editingId && canPublishEvents && onlinePaymentsEnabled && isTicketedEventKind(kind)) {
+      if (pricingZones.length === 0) {
+        const preset = TICKETING_ZONE_PRESETS.find((p) => p.id === 'preset-concert');
+        if (preset) {
+          setTicketPricingMode('by_zone');
+          setPricingZones(
+            preset.zones.map((z, idx) => ({ id: `zone-${preset.id}-${idx}`, name: z.name, priceFc: z.priceFc, color: z.color })),
+          );
+        }
+      }
+      if (!ticketing) requestEnableCollection('public-ticketing');
+    }
     if (kind === 'WEDDING' && !titleManual) {
       const generated = weddingTitle(partnerFirst, partnerSecond);
       if (generated) setTitle(generated);
@@ -2616,6 +2642,7 @@ export default function EventConfigForm({
                           placeholder="Illimité"
                         />
                       )}
+                      {ticketing && editingId ? <BigEventPassCard eventId={editingId} /> : null}
                     </div>
 
                     <div className="pt-2 flex justify-end">

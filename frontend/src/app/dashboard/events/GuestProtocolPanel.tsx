@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -50,6 +50,16 @@ function formatKinshasaTime(iso: string) {
 
 type ListFilter = 'expected' | 'in' | 'pending' | 'all';
 
+type ProtocolPage = {
+  items: ProtocolGuest[];
+  total: number;
+  hasMore: boolean;
+  counts: Record<ListFilter, number>;
+};
+
+const PAGE_SIZE = 50;
+const EMPTY_COUNTS: Record<ListFilter, number> = { expected: 0, in: 0, pending: 0, all: 0 };
+
 const PANEL = cn('rounded-[20px] bg-surface', CARD_SHADOW);
 const FIELD =
   'w-full min-h-11 rounded-xl border border-border bg-surface px-3 text-base sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
@@ -65,7 +75,12 @@ function guestState(guest: ProtocolGuest): { label: string; tone: 'emerald' | 's
 export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
   const { planFeatures } = useAuth();
   const [guests, setGuests] = useState<ProtocolGuest[]>([]);
+  const [counts, setCounts] = useState<Record<ListFilter, number>>(EMPTY_COUNTS);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Scan rapide : un badge valide est validé dès qu’il est lu, sans second appui. */
+  const [autoCheckIn, setAutoCheckIn] = useState(true);
   const [scanInput, setScanInput] = useState('');
   /** Le scanner (caméra et saisie du code) ne s’ouvre qu’à la demande. */
   const [scanning, setScanning] = useState(false);
@@ -75,44 +90,83 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [query, setQuery] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [listFilter, setListFilter] = useState<ListFilter>('expected');
   const [justCheckedIn, setJustCheckedIn] = useState(false);
   const [isKioskMode, setIsKioskMode] = useState(false);
   const selectedRef = useRef<HTMLDivElement>(null);
 
+  // La recherche part au serveur après une courte pause de frappe.
+  useEffect(() => {
+    const t = window.setTimeout(() => setSearchTerm(query.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  /** Une page de la liste, filtrée et cherchée côté serveur (indispensable à 20 000 billets). */
+  const fetchPage = useCallback(
+    (offset: number): Promise<ProtocolPage> => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset), filter: listFilter });
+      if (searchTerm) params.set('q', searchTerm);
+      return api.get(`/events/${eventId}/protocol/guests?${params.toString()}`);
+    },
+    [eventId, listFilter, searchTerm],
+  );
+
   const loadGuests = useCallback(async () => {
-    setLoading(true);
     try {
-      const data = await api.get(`/events/${eventId}/protocol/guests`);
-      setGuests(data);
+      const data = await fetchPage(0);
+      setGuests(data.items);
+      setCounts(data.counts);
+      setHasMore(data.hasMore);
     } catch {
       setMessage({ type: 'error', text: 'Impossible de charger les invités protocole.' });
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [fetchPage]);
 
   useEffect(() => {
     loadGuests();
   }, [loadGuests]);
 
-  const matchesFilter = (g: ProtocolGuest, filter: ListFilter) => {
-    if (filter === 'expected') return !g.checkedInAt && g.rsvp === 'ACCEPTED';
-    if (filter === 'in') return Boolean(g.checkedInAt);
-    if (filter === 'pending') return !g.checkedInAt && g.rsvp === 'PENDING';
-    return true;
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const data = await fetchPage(guests.length);
+      setGuests((prev) => {
+        const seen = new Set(prev.map((g) => g.id));
+        return [...prev, ...data.items.filter((g) => !seen.has(g.id))];
+      });
+      setCounts(data.counts);
+      setHasMore(data.hasMore);
+    } catch {
+      setMessage({ type: 'error', text: 'Impossible de charger la suite.' });
+    } finally {
+      setLoadingMore(false);
+    }
   };
-  const countOf = (filter: ListFilter) => guests.filter((g) => matchesFilter(g, filter)).length;
 
-  const filteredGuests = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return guests.filter((g) => {
-      // Une recherche par nom porte sur toute la liste.
-      if (!q) return matchesFilter(g, listFilter);
-      const hay = `${g.firstName} ${g.lastName} ${g.email || ''} ${g.phone || ''} ${g.category || ''}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [guests, query, listFilter]);
+  const resetRef = useRef<() => void>(() => undefined);
+
+  /** Valide l’arrivée ; la liste est mise à jour sur place, sans tout recharger. */
+  const checkIn = useCallback(async (guestId: string, guest: ProtocolGuest) => {
+    try {
+      const data = await api.post(`/events/${eventId}/guests/${guestId}/check-in`, {});
+      const checkedInAt = (data?.guest?.checkedInAt as string | undefined) || new Date().toISOString();
+      setMessage({ type: 'success', text: data.message as string });
+      setJustCheckedIn(true);
+      setSelectedGuest({ ...guest, checkedInAt });
+      setGuests((prev) => prev.map((g) => (g.id === guestId ? { ...g, checkedInAt } : g)));
+      setCounts((prev) => ({ ...prev, in: prev.in + 1, expected: Math.max(0, prev.expected - 1) }));
+      window.setTimeout(() => resetRef.current(), 1500);
+    } catch (err: any) {
+      if (err?.data?.code === 'ALREADY_CHECKED_IN') {
+        alertDoubleEntry();
+        void loadGuests();
+      }
+      setMessage({ type: 'error', text: err?.data?.error || 'Confirmation de présence impossible.' });
+    }
+  }, [eventId, loadGuests]);
 
   const resolvePayload = useCallback(async (payload: string, fromCamera = false) => {
     const trimmed = payload.trim();
@@ -135,6 +189,11 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
         });
         return;
       }
+      if (autoCheckIn && data.guest.rsvp === 'ACCEPTED') {
+        // Un seul geste : le badge lu est validé tout de suite, la caméra repart pour le suivant.
+        await checkIn(data.guest.id, data.guest);
+        return;
+      }
       setMessage({
         type: 'success',
         text: `Invité identifié : ${data.guest.firstName} ${data.guest.lastName}`,
@@ -145,7 +204,7 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
     } finally {
       setBusy(false);
     }
-  }, [eventId]);
+  }, [eventId, autoCheckIn, checkIn]);
 
   const handleScan = () => resolvePayload(scanInput);
 
@@ -159,25 +218,16 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
     setNote('');
     setCameraActive(scanning);
   }, [scanning]);
+  useEffect(() => {
+    resetRef.current = resetToScan;
+  }, [resetToScan]);
 
   const handleCheckIn = async (guestId: string) => {
+    if (!selectedGuest) return;
     setBusy(true);
     setMessage(null);
     try {
-      const data = await api.post(`/events/${eventId}/guests/${guestId}/check-in`, {});
-      setMessage({ type: 'success', text: data.message as string });
-      setJustCheckedIn(true);
-      await loadGuests();
-      if (selectedGuest?.id === guestId) {
-        setSelectedGuest({ ...selectedGuest, checkedInAt: new Date().toISOString() });
-      }
-      window.setTimeout(() => resetToScan(), 2200);
-    } catch (err: any) {
-      if (err?.data?.code === 'ALREADY_CHECKED_IN') {
-        alertDoubleEntry();
-        await loadGuests();
-      }
-      setMessage({ type: 'error', text: err?.data?.error || 'Confirmation de présence impossible.' });
+      await checkIn(guestId, selectedGuest);
     } finally {
       setBusy(false);
     }
@@ -286,10 +336,10 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
             setQuery('');
           }}
           options={[
-            { id: 'expected', label: 'Attendus', count: countOf('expected') },
-            { id: 'in', label: 'Arrivés', count: countOf('in') },
-            { id: 'pending', label: 'Sans réponse', count: countOf('pending') },
-            { id: 'all', label: 'Tous', count: guests.length },
+            { id: 'expected', label: 'Attendus', count: counts.expected },
+            { id: 'in', label: 'Arrivés', count: counts.in },
+            { id: 'pending', label: 'Sans réponse', count: counts.pending },
+            { id: 'all', label: 'Tous', count: counts.all },
           ]}
           className={isKioskMode ? 'xl:[&>div]:grid-cols-2' : undefined}
         />
@@ -302,6 +352,15 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
               cameraActive={cameraActive}
               onToggle={() => setCameraActive((v) => !v)}
             />
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={autoCheckIn}
+                onChange={(e) => setAutoCheckIn(e.target.checked)}
+                className="h-4 w-4 accent-[var(--color-primary)]"
+              />
+              Valider l’arrivée dès la lecture du badge
+            </label>
             {cameraActive && (
               <QrCameraScanner
                 active={cameraActive}
@@ -445,12 +504,12 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
           />
         </div>
         <ul className="divide-y divide-border border-t border-border">
-          {filteredGuests.length === 0 ? (
+          {guests.length === 0 ? (
             <li className="px-5 py-8 text-center text-sm text-muted">
-              {guests.length === 0 ? 'Votre liste d’invités est encore vide.' : 'Aucun invité ici.'}
+              {counts.all === 0 ? 'Votre liste d’invités est encore vide.' : 'Aucun invité ici.'}
             </li>
           ) : (
-            filteredGuests.map((g) => {
+            guests.map((g) => {
               const state = guestState(g);
               const name = `${g.firstName} ${g.lastName}`;
               return (
@@ -487,6 +546,13 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
             })
           )}
         </ul>
+        {hasMore ? (
+          <div className="border-t border-border p-3 flex justify-center">
+            <Button type="button" variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore ? 'Chargement…' : 'Afficher plus'}
+            </Button>
+          </div>
+        ) : null}
       </div>
       </div>
     </>
