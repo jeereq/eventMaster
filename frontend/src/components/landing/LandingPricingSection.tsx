@@ -406,7 +406,7 @@ export default function LandingPricingSection({
  )}
  </div>
 
- {/* Bandeau des moyens de paiement acceptés (Orange Money, M-Pesa, Airtel, Cartes) */}
+ {/* Bandeau des moyens de paiement acceptés (Orange Money, M-Pesa, Airtel, Afrimoney, Cartes) */}
  <div className="mt-8 p-4 rounded-2xl bg-surface/80 dark:bg-surface/80 border border-border flex flex-col sm:flex-row items-center justify-between gap-4">
  <div className="flex items-center gap-2.5 text-xs text-muted">
  <ShieldCheck className="w-5 h-5 text-primary-solid shrink-0" />
@@ -425,6 +425,9 @@ export default function LandingPricingSection({
  </span>
  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-danger/10 text-danger font-bold text-xs border border-danger/25">
  <Smartphone className="w-3.5 h-3.5" /> Airtel Money
+ </span>
+ <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400 font-bold text-xs border border-violet-500/25">
+ <Smartphone className="w-3.5 h-3.5" /> Afrimoney
  </span>
  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-xs border border-blue-500/25">
  <CreditCard className="w-3.5 h-3.5" /> Visa & Mastercard

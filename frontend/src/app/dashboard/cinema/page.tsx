@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
-import { Alert, Button, Input, PageHero } from '@/components/ui';
-import { Clapperboard, ExternalLink, ImagePlus, Plus, Trash2 } from '@/components/icons';
+import { Alert, Button, Input, PageHero, PhoneInput } from '@/components/ui';
+import { DEFAULT_PHONE_COUNTRY_CODE, composeE164 } from '@/lib/phone';
+import { Clapperboard, ExternalLink, ImagePlus, Plus, Trash2, Wallet } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
 import { uploadImageFile } from '@/lib/cloudinaryUpload';
 import {
@@ -27,6 +28,8 @@ import {
 } from '@/lib/cinema';
 
 type Msg = { type: 'success' | 'error'; text: string } | null;
+
+type SavedPayout = { phoneMasked: string; holderName: string | null };
 
 interface SalesRow extends FilmSessionRow {
   label: string;
@@ -331,7 +334,15 @@ function filmPayload(d: FilmDraft) {
 
 // ── Séances en série ──────────────────────────────────────────────────────────
 
-function SessionsForm({ film, onCreated }: { film: OrganizerFilm; onCreated: (msg: string) => void }) {
+function SessionsForm({
+  film,
+  savedPayout,
+  onCreated,
+}: {
+  film: OrganizerFilm;
+  savedPayout: SavedPayout | null;
+  onCreated: (msg: string) => void;
+}) {
   const [rooms, setRooms] = useState<Array<{ id: string; name: string }>>([]);
   const [roomId, setRoomId] = useState('');
   const [from, setFrom] = useState(todayIso());
@@ -339,7 +350,9 @@ function SessionsForm({ film, onCreated }: { film: OrganizerFilm; onCreated: (ms
   const [timesRaw, setTimesRaw] = useState('18:00, 20:30');
   const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [priceFc, setPriceFc] = useState('10000');
-  const [payoutPhone, setPayoutPhone] = useState('');
+  const [payoutCc, setPayoutCc] = useState(DEFAULT_PHONE_COUNTRY_CODE);
+  const [payoutNational, setPayoutNational] = useState('');
+  const [changePayout, setChangePayout] = useState(false);
   const [payoutHolderName, setPayoutHolderName] = useState('');
   const [terms, setTerms] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -374,7 +387,8 @@ function SessionsForm({ film, onCreated }: { film: OrganizerFilm; onCreated: (ms
         times: times.times,
         weekdays,
         priceFc: Number(priceFc) || 0,
-        payoutPhone: payoutPhone || undefined,
+        // Sans nouveau numéro, le serveur reprend le dernier compte de reversement de l'organisation.
+        payoutPhone: composeE164(payoutCc, payoutNational) || undefined,
         payoutHolderName: payoutHolderName || undefined,
         acceptCollectionTerms: terms,
       });
@@ -437,15 +451,38 @@ function SessionsForm({ film, onCreated }: { film: OrganizerFilm; onCreated: (ms
           })}
         </div>
       </fieldset>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={priceFc} onChange={(e) => setPriceFc(e.target.value)} hint="0 pour une séance gratuite." />
-        {paid ? (
-          <>
-            <Input label="Mobile Money pour les reversements" value={payoutPhone} onChange={(e) => setPayoutPhone(e.target.value)} placeholder="+243…" />
-            <Input label="Titulaire du compte" value={payoutHolderName} onChange={(e) => setPayoutHolderName(e.target.value)} />
-          </>
-        ) : null}
+      <div className="max-w-xs">
+        <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={priceFc} onChange={(e) => setPriceFc(e.target.value)} hint="0 pour une séance gratuite. Les spectateurs paient par Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney) ou carte." />
       </div>
+      {paid ? (
+        <div className="space-y-3 rounded-[var(--radius-card)] border border-border bg-surface-muted p-3">
+          <div className="flex items-start gap-2">
+            <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+            <div>
+              <p className="text-sm font-semibold text-foreground">Reversement Mobile Money</p>
+              <p className="text-xs text-muted">Le montant net (après commission) est reversé chaque nuit sur ce numéro M-Pesa, Orange Money, Airtel Money ou Afrimoney.</p>
+            </div>
+          </div>
+          {savedPayout && !changePayout ? (
+            <p className="text-sm text-foreground">
+              Numéro enregistré : <span className="font-semibold tabular-nums">{savedPayout.phoneMasked}</span>
+              {savedPayout.holderName ? ` (${savedPayout.holderName})` : ''}.{' '}
+              <button type="button" className="font-semibold text-primary" onClick={() => setChangePayout(true)}>Changer</button>
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <PhoneInput
+                label="Numéro Mobile Money"
+                countryCode={payoutCc}
+                national={payoutNational}
+                onCountryCodeChange={setPayoutCc}
+                onNationalChange={setPayoutNational}
+              />
+              <Input label="Titulaire du compte (facultatif)" value={payoutHolderName} onChange={(e) => setPayoutHolderName(e.target.value)} />
+            </div>
+          )}
+        </div>
+      ) : null}
       {paid ? (
         <label className="flex items-start gap-2 text-sm text-foreground">
           <input type="checkbox" className="mt-1" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
@@ -585,6 +622,7 @@ function SalesTable({ film, reloadKey, onChanged }: { film: OrganizerFilm; reloa
 export default function DashboardCinemaPage() {
   const { user, tenant, access } = useAuth();
   const [films, setFilms] = useState<OrganizerFilm[] | null>(null);
+  const [savedPayout, setSavedPayout] = useState<SavedPayout | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -595,7 +633,10 @@ export default function DashboardCinemaPage() {
     () =>
       api
         .get('/films')
-        .then((data) => setFilms(data.films || []))
+        .then((data) => {
+          setFilms(data.films || []);
+          setSavedPayout(data.savedPayout || null);
+        })
         .catch((err) => {
           setFilms([]);
           setMessage({ type: 'error', text: errorText(err, 'Impossible de charger les films.') });
@@ -776,6 +817,7 @@ export default function DashboardCinemaPage() {
                 <SessionsForm
                   key={selected.id}
                   film={selected}
+                  savedPayout={savedPayout}
                   onCreated={(text) => {
                     setMessage({ type: 'success', text });
                     setSalesKey((k) => k + 1);

@@ -1259,7 +1259,7 @@ export default function MarketplaceBookingsPanel({
             </div>
             {payMethod === 'mobile' ? (
               <Input
-                label="Numéro M-Pesa, Orange Money ou Airtel Money"
+                label="Numéro M-Pesa, Orange Money, Airtel Money ou Afrimoney"
                 placeholder="Ex : 0812345678"
                 inputMode="tel"
                 value={payPhone}
@@ -1352,7 +1352,7 @@ export default function MarketplaceBookingsPanel({
                   Règlement hors plateforme
                 </p>
                 <p className="text-xs leading-relaxed text-muted">
-                  Effectuez le paiement directement auprès de <strong className="text-foreground">{depositModal.vendorName}</strong> (Mobile Money M-Pesa, Orange Money, Airtel Money, ou virement).
+                  Effectuez le paiement directement auprès de <strong className="text-foreground">{depositModal.vendorName}</strong> (Mobile Money M-Pesa, Orange Money, Airtel Money, Afrimoney, ou virement).
                 </p>
                 {depositModal.vendorPhone ? (
                   <p className="text-xs font-medium pt-1 border-t border-border text-muted">

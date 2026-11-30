@@ -6,7 +6,13 @@ import { CINEMA_PLAN_REQUIRED_ERROR, planAllowsCinema, tenantCanPublishEvents } 
 import { blueprintToTablePlan } from '../services/roomLayoutService';
 import { isOnlinePaymentsEnabled } from '../services/platformSettingsService';
 import { buildCollectionTermsAcceptance } from '../services/collectionTerms';
-import { payoutAccountError, resolvePayoutAccountUpdate } from '../services/eventPayoutAccount';
+import {
+  extractEventPayoutAccount,
+  maskPayoutPhone,
+  payoutAccountError,
+  resolvePayoutAccountUpdate,
+  type EventPayoutAccount,
+} from '../services/eventPayoutAccount';
 import { toPrismaJson } from '../utils/prismaJson';
 import { uniqueSlug } from '../utils/slug';
 import { buildSessionDates, parseFilmInput, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
@@ -30,6 +36,25 @@ async function organizer(req: AuthenticatedRequest, res: Response) {
     return null;
   }
   return { tenantId, userId };
+}
+
+/**
+ * Dernier numéro Mobile Money de reversement de l'organisation (séances du film d'abord,
+ * sinon ses autres événements) : réutilisé pour ne pas le ressaisir à chaque série.
+ */
+async function lastPayoutAccount(tenantId: string, filmId?: string): Promise<EventPayoutAccount | null> {
+  const recent = await prisma.event.findMany({
+    where: { tenantId },
+    select: { filmId: true, eventPrep: true },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  const ordered = filmId ? [...recent.filter((e) => e.filmId === filmId), ...recent.filter((e) => e.filmId !== filmId)] : recent;
+  for (const e of ordered) {
+    const account = extractEventPayoutAccount(e.eventPrep);
+    if (account) return account;
+  }
+  return null;
 }
 
 async function ownFilm(tenantId: string, id: string) {
@@ -68,7 +93,11 @@ export async function listFilms(req: AuthenticatedRequest, res: Response) {
         _count: { select: { events: true } },
       },
     });
-    return res.json({ films });
+    const payout = await lastPayoutAccount(ctx.tenantId);
+    return res.json({
+      films,
+      savedPayout: payout ? { phoneMasked: maskPayoutPhone(payout.phone), holderName: payout.holderName } : null,
+    });
   } catch (error) {
     console.error('[Cinéma] liste des films', error);
     return res.status(500).json({ error: 'Impossible de charger les films.' });
@@ -228,7 +257,14 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
     if (body.acceptCollectionTerms !== true && priceFc > 0) {
       return res.status(400).json({ error: 'Acceptez les conditions de la billetterie (commission de 3 à 10 %) pour vendre des places.' });
     }
-    const payout = resolvePayoutAccountUpdate({ body, existingEventPrep: null, willCollect: priceFc > 0, userId: ctx.userId });
+    // Sans nouveau numéro, la série reprend le dernier compte Mobile Money de l'organisation.
+    const saved = await lastPayoutAccount(ctx.tenantId, film.id);
+    const payout = resolvePayoutAccountUpdate({
+      body,
+      existingEventPrep: saved ? { payoutAccount: saved } : null,
+      willCollect: priceFc > 0,
+      userId: ctx.userId,
+    });
     const payoutError = payoutAccountError(payout);
     if (payoutError) return res.status(400).json({ error: payoutError });
 

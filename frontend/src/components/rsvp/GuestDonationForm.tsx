@@ -401,7 +401,7 @@ export default function GuestDonationForm({
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-foreground truncate">Mobile Money</p>
-                <p className="text-xs text-muted truncate">M-Pesa, Airtel, Orange</p>
+                <p className="text-xs text-muted truncate">M-Pesa, Airtel, Orange, Afrimoney</p>
               </div>
             </button>
 

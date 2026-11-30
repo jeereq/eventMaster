@@ -136,7 +136,7 @@ export const LANDING_PROFILES: LandingProfile[] = [
     cta: { href: '/register?kind=ORGANIZER&intent=pro&action=ticketing', label: 'Créer ma billetterie' },
     registerHint: 'Organisation Business+ : événements et vitrine catalogue dans le même forfait.',
     results: [
-      { icon: Wallet, label: 'Paiements Orange Money, M-Pesa, Airtel & Cartes' },
+      { icon: Wallet, label: 'Paiements Orange Money, M-Pesa, Airtel, Afrimoney & Cartes' },
       { icon: ScanLine, label: 'Présence auto-validée & Scan QR anti-fraude' },
       { icon: Users, label: 'Billets partagés personnalisables par l’acheteur' },
       { icon: Sparkles, label: 'Simulateur budget IA dédié en FC & USD' },

@@ -71,7 +71,7 @@ export const PROFILE_ACTIONS: Record<LandingProfileId, ActionCard[]> = {
     {
       title: 'Billetterie Mobile Money',
       badge: 'CDF & Cartes',
-      description: 'Vendez vos billets par Orange, M-Pesa, Airtel et Cartes.',
+      description: 'Vendez vos billets par Orange, M-Pesa, Airtel, Afrimoney et Cartes.',
       icon: Wallet,
       href: (isLoggedIn) => (isLoggedIn ? '/dashboard/events' : '/register?kind=ORGANIZER&intent=pro&action=ticketing'),
       ctaLabel: 'Créer ma billetterie',

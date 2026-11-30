@@ -432,7 +432,7 @@ export default function PWARestrictedScreen() {
                 <p className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
                   <ShieldCheck className="w-3.5 h-3.5 text-primary flex-shrink-0 mt-px" />
                   <span>
-                    Paiement sécurisé FlexPay : Orange Money, M-Pesa, Airtel Money, Visa / Mastercard.
+                    Paiement sécurisé FlexPay : Orange Money, M-Pesa, Airtel Money, Afrimoney, Visa / Mastercard.
                     Votre licence est activée automatiquement dès la confirmation.
                   </span>
                 </p>
