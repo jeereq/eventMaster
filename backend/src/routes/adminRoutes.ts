@@ -1,3 +1,4 @@
+import { getAdminBigEventPass, updateAdminBigEventPass } from '../controllers/bigEventPassController';
 import {
   getAdminEventCommissionRates,
   getTenantCommissionRates,
@@ -293,6 +294,8 @@ router.post('/events', requireAdminOrCommercialPerm('canManageEvents'), createAd
 router.put('/events/:id', requireAdminOrCommercialPerm('canManageEvents'), updateAdminEvent);
 router.get('/events/:id/commission-rates', requireRole(['SUPER_ADMIN']), getAdminEventCommissionRates);
 router.put('/events/:id/commission-rates', requireRole(['SUPER_ADMIN']), updateAdminEventCommissionRates);
+router.get('/events/:id/big-event-pass', requireRole(['SUPER_ADMIN']), getAdminBigEventPass);
+router.put('/events/:id/big-event-pass', requireRole(['SUPER_ADMIN']), updateAdminBigEventPass);
 router.patch('/events/:id/block', requireAdminOrCommercialPerm('canManageEvents'), toggleAdminEventBlock);
 router.delete('/events/:id', requireAdminOrCommercialPerm('canManageEvents'), deleteAdminEvent);
 

@@ -8,6 +8,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import CommissionRatesPanel from '@/components/admin/CommissionRatesPanel';
+import BigEventPassPanel from '@/components/admin/BigEventPassPanel';
 import {
   Alert,
   EmptyState,
@@ -455,7 +456,10 @@ export default function AdminEventsPage() {
         planBadgeClass={planBadgeClass}
         footer={
           details?.id && user?.role === 'SUPER_ADMIN' ? (
-            <CommissionRatesPanel key={details.id} scope="event" id={details.id} />
+            <div className="space-y-3">
+              <CommissionRatesPanel key={details.id} scope="event" id={details.id} />
+              <BigEventPassPanel key={`pass-${details.id}`} eventId={details.id} />
+            </div>
           ) : null
         }
       />

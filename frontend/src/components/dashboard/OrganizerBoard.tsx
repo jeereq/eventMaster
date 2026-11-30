@@ -23,6 +23,7 @@ import {
   UserCheck,
   Users,
   Wallet,
+  Music,
 } from '@/components/icons';
 import { formatFc } from '@/config/landingPricing';
 import { Button } from '@/components/ui';
@@ -129,6 +130,12 @@ function kindIcon(kind?: string | null): React.ComponentType<{ className?: strin
       return Briefcase;
     case 'GALA':
       return Sparkles;
+    case 'CONCERT':
+    case 'FESTIVAL':
+      return Music;
+    case 'SHOW':
+    case 'CINEMA':
+      return Ticket;
     default:
       return CalendarDays;
   }

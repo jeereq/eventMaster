@@ -15,6 +15,10 @@ const EVENT_KIND_LABEL: Record<string, string> = {
   CORPORATE: 'entreprise',
   CONFERENCE: 'conférence',
   GALA: 'gala',
+  CONCERT: 'concert',
+  FESTIVAL: 'festival',
+  SHOW: 'spectacle ou événement sportif',
+  CINEMA: 'séance de cinéma',
   OTHER: 'autre',
 };
 
@@ -25,6 +29,10 @@ const EVENT_KIND_LABEL_EN: Record<string, string> = {
   CORPORATE: 'corporate',
   CONFERENCE: 'conference',
   GALA: 'gala',
+  CONCERT: 'concert',
+  FESTIVAL: 'festival',
+  SHOW: 'show or sports event',
+  CINEMA: 'cinema screening',
   OTHER: 'other',
 };
 

@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { Alert, Button, Input } from '@/components/ui';
 import { formatFc } from '@/config/landingPricing';
+import { seatZoneSummaries, seatsInZone, shouldPickZoneFirst } from '@/lib/seatZoneStep';
 import { Ticket, Plus, Minus, X, Check, Users, Loader2, Heart } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { SEGMENTED_TRACK, segmentedItem } from '@/components/ui/segmented';
@@ -111,6 +112,8 @@ export default function EventTicketCheckoutForm({
   const [selectedSeats, setSelectedSeats] = useState<Array<{ tableId: string; seatIndex: number }>>([]);
   const [selectedZoneId, setSelectedZoneId] = useState('');
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
+  /** Grande salle : zone choisie avant d'afficher les sièges (null = pas encore choisie). */
+  const [seatZoneId, setSeatZoneId] = useState<string | null>(null);
   const [seatsLoading, setSeatsLoading] = useState(false);
   const [planViewMode, setPlanViewMode] = useState<PlanViewMode>('3d');
   const [pendingOrder, setPendingOrder] = useState<{
@@ -291,6 +294,18 @@ export default function EventTicketCheckoutForm({
       .map((sel) => seats.find((s) => s.tableId === sel.tableId && s.seatIndex === sel.seatIndex))
       .filter((s): s is SeatRow => Boolean(s));
   }, [seats, selectedSeats]);
+
+  const zoneStep = useMemo(() => shouldPickZoneFirst(seats), [seats]);
+  const seatZones = useMemo(
+    () => (zoneStep ? seatZoneSummaries(seats, pricingZones) : []),
+    [zoneStep, seats, pricingZones],
+  );
+  const activeSeatZone = zoneStep ? seatZones.find((z) => z.zoneId === seatZoneId) ?? null : null;
+  const visibleSeats = useMemo(
+    () => (zoneStep ? seatsInZone(seats, activeSeatZone?.zoneId ?? null) : seats),
+    [zoneStep, seats, activeSeatZone],
+  );
+  const pickingZone = zoneStep && !activeSeatZone;
 
   const selectedZone = useMemo(
     () => pricingZones.find((z) => z.id === selectedZoneId) ?? null,
@@ -973,11 +988,61 @@ export default function EventTicketCheckoutForm({
                 </div>
               ) : seats.length === 0 ? (
                 <p className="text-xs text-muted">Aucune place libre sur le plan.</p>
+              ) : pickingZone ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-foreground">1. Choisissez une zone, puis votre siège.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {seatZones.map((z) => (
+                      <button
+                        key={z.zoneId}
+                        type="button"
+                        disabled={z.free === 0}
+                        onClick={() => {
+                          setSeatZoneId(z.zoneId);
+                          setActiveTableId(null);
+                        }}
+                        className="flex min-h-14 items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-left transition hover:border-primary/50 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                      >
+                        <span
+                          aria-hidden
+                          className="h-3 w-3 shrink-0 rounded-full"
+                          style={{ background: zoneColorById.get(z.zoneId) || z.color || 'var(--color-primary)' }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-foreground">{z.name}</span>
+                          <span className="block text-xs text-muted">
+                            {z.free === 0
+                              ? 'Complet'
+                              : `${z.free.toLocaleString('fr-FR')} place${z.free > 1 ? 's' : ''} libre${z.free > 1 ? 's' : ''}`}
+                          </span>
+                        </span>
+                        {z.priceFc > 0 ? <span className="text-sm font-bold text-foreground">{formatFc(z.priceFc)}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ) : (
                 <>
+                  {activeSeatZone ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+                      <p className="text-xs text-foreground">
+                        2. Zone <span className="font-semibold">{activeSeatZone.name}</span> : touchez un siège libre.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeatZoneId(null);
+                          setActiveTableId(null);
+                        }}
+                        className="text-xs font-semibold text-primary hover:underline min-h-11 px-2"
+                      >
+                        Changer de zone
+                      </button>
+                    </div>
+                  ) : null}
                   {planViewMode === '3d' ? (
                     <SeatSelection3DViewer
-                      seats={seats}
+                      seats={visibleSeats}
                       selectedSeats={selectedSeats}
                       onToggleSeat={(tableId, seatIndex) => toggleSeat(tableId, seatIndex)}
                       pricingZones={pricingZones.length > 0 ? pricingZones : (planMeta?.pricingZones as PricingZone[]) || []}
@@ -993,7 +1058,7 @@ export default function EventTicketCheckoutForm({
                     />
                   ) : (
                     <SeatSelectionPlanCanvas
-                      seats={seats}
+                      seats={visibleSeats}
                       fixtures={planMeta?.fixtures as SeatSelectionPlanCanvasProps['fixtures']}
                       roomOutline={planMeta?.roomOutline as SeatSelectionPlanCanvasProps['roomOutline']}
                       walls={planWalls}

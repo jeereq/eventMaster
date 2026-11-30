@@ -740,9 +740,12 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
       });
     }
 
-    const { periodGuests } = await countTenantGuestsForQuota(event.tenantId);
     const limits = getPlanLimitsForTenant(event.tenant.plan, event.tenant.accountKind);
-    if (periodGuests + quantity > limits.maxGuests) {
+    const hasBigEventPass = event.bigEventCapacity != null;
+    const { periodGuests } = hasBigEventPass
+      ? { periodGuests: 0 }
+      : await countTenantGuestsForQuota(event.tenantId);
+    if (!hasBigEventPass && periodGuests + quantity > limits.maxGuests) {
       return res.status(403).json({ error: 'Plus de places du côté de l’organisateur (quota d’invités atteint pour la période en cours).' });
     }
 
