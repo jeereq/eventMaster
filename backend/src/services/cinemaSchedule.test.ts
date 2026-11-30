@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSessionDates, parseFilmInput, sessionEnd, sessionLabel } from './cinemaSchedule.ts';
+import { buildSessionDates, parseFilmInput, sessionEnd, sessionFieldsFromFilm, sessionLabel } from './cinemaSchedule.ts';
 
 const now = new Date('2026-12-01T08:00:00Z');
 
@@ -39,5 +39,14 @@ describe('cinemaSchedule', () => {
     assert.equal(r.film.title, 'Kinshasa Nights');
     assert.equal(r.film.durationMin, 110);
     assert.equal(r.film.isPublished, true);
+  });
+  it('recopie le film sur la séance (titre, résumé, affiche, fin)', () => {
+    const date = new Date('2026-12-04T17:00:00Z');
+    const f = sessionFieldsFromFilm({ title: 'Le Fleuve', synopsis: 'Un récit.', posterUrl: 'https://x.org/a.jpg', durationMin: 100 }, date);
+    assert.equal(f.title, `Le Fleuve · ${sessionLabel(date)}`);
+    assert.equal(f.description, 'Un récit.');
+    assert.deepEqual(f.photos, ['https://x.org/a.jpg']);
+    assert.equal(f.endsAt?.toISOString(), '2026-12-04T19:00:00.000Z');
+    assert.deepEqual(sessionFieldsFromFilm({ title: 'X', synopsis: null, posterUrl: null, durationMin: null }, date).photos, []);
   });
 });
