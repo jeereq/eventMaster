@@ -230,7 +230,7 @@ export default function SmsCreditsPanel() {
           </div>
           {method === 'mobile' ? (
             <Input
-              label="Numéro M-Pesa, Orange Money ou Airtel Money"
+              label="Numéro M-Pesa, Orange Money, Airtel Money ou Afrimoney"
               placeholder="Ex : 0812345678"
               inputMode="tel"
               value={phone}

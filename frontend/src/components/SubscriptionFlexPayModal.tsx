@@ -273,7 +273,7 @@ export default function SubscriptionFlexPayModal({
             </Button>
             <div className="flex items-center justify-center gap-1.5 text-xs text-muted text-center pt-1">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-              <span>Paiement réel FlexPay · Orange, M-Pesa, Airtel, Visa / Mastercard</span>
+              <span>Paiement réel FlexPay · Orange, M-Pesa, Airtel, Afrimoney, Visa / Mastercard</span>
             </div>
           </div>
         </form>

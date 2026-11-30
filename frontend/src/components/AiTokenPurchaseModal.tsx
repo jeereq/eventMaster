@@ -506,7 +506,7 @@ export default function AiTokenPurchaseModal({
 
             <div className="flex items-center justify-center gap-1.5 text-xs text-muted text-center pt-1">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" aria-hidden />
-              <span>Paiement réel FlexPay (Orange, M-Pesa, Airtel, cartes)</span>
+              <span>Paiement réel FlexPay (Orange, M-Pesa, Airtel, Afrimoney, cartes)</span>
             </div>
           </div>
         </form>

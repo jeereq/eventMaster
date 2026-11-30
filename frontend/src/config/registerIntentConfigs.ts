@@ -93,7 +93,7 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     orgLabel: 'Nom de l’entreprise ou agence',
     orgPlaceholder: 'Ex: Horizon Events SARL / Prod Festival',
     features: [
-      { step: 1, icon: Wallet, title: 'Billetterie FlexPay', desc: 'Paiements par Mobile Money (M-Pesa, Airtel, Orange) et Cartes bancaires.' },
+      { step: 1, icon: Wallet, title: 'Billetterie FlexPay', desc: 'Paiements par Mobile Money (M-Pesa, Airtel, Orange, Afrimoney) et Cartes bancaires.' },
       { step: 2, icon: Ticket, title: 'Tarifs multi-zones', desc: 'Pass Standard, Carré VIP, Early Bird et billets numérotés.' },
       { step: 3, icon: ScanLine, title: 'Contrôle à l’entrée', desc: 'Scanner d’émargement avec détection anti-fraude et sonore.' },
     ],

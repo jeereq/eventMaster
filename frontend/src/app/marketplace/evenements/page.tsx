@@ -187,7 +187,7 @@ function MarketplaceEventsPageInner() {
       heroAside={(
         <span className="inline-flex items-center gap-2 rounded-full bg-[#0b5e48] px-3.5 py-2 text-sm text-white">
           <CreditCard className="w-4 h-4 text-[#6ee6b6]" aria-hidden />
-          M-Pesa, Orange, Airtel, carte
+          M-Pesa, Orange, Airtel, Afrimoney, carte
         </span>
       )}
       aboveResults={mode === 'grid' || mode === 'list' ? (
