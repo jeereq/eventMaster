@@ -42,6 +42,16 @@ export interface PublicFilmSession {
   remaining: number | null;
 }
 
+/** Lieu du cinéma, repris par toutes ses séances. */
+export interface CinemaPlace {
+  location: string;
+  city: string | null;
+  commune: string | null;
+  neighborhood: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
 export interface PublicFilm {
   id: string;
   slug: string;
@@ -53,6 +63,7 @@ export interface PublicFilm {
   ageRating: number | null;
   genre: string | null;
   cinema: string;
+  place?: (CinemaPlace & { mapsUrl?: string }) | null;
 }
 
 export interface PublicFilmCard {
@@ -65,6 +76,7 @@ export interface PublicFilmCard {
   genre: string | null;
   cinema: string;
   sessionsCount?: number;
+  place?: { city: string | null; commune: string | null; neighborhood: string | null } | null;
   nextSession: { date: string; label: string; priceFc: number | null } | null;
 }
 
@@ -219,4 +231,60 @@ export function filmPublicHref(slug: string): string {
 export function sessionsCountLabel(n: number | null | undefined): string {
   if (!n || n <= 0) return '';
   return `${n} séance${n > 1 ? 's' : ''}`;
+}
+
+/** « Quartier, Commune, Ville » sans doublon ni case vide. */
+export function placeArea(place: { city?: string | null; commune?: string | null; neighborhood?: string | null } | null | undefined): string {
+  if (!place) return '';
+  const seen = new Set<string>();
+  return [place.neighborhood, place.commune, place.city]
+    .map((p) => (p || '').trim())
+    .filter((p) => {
+      const key = p.toLowerCase();
+      if (!p || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .join(', ');
+}
+
+/** Liens d'ouverture du lieu : Google Maps, Waze, OpenStreetMap (ce dernier seulement avec un point GPS). */
+export function placeMapLinks(place: Pick<CinemaPlace, 'location' | 'city' | 'latitude' | 'longitude'>): {
+  google: string;
+  waze: string;
+  osm: string | null;
+} {
+  const hasPoint = place.latitude != null && place.longitude != null;
+  const q = hasPoint ? `${place.latitude},${place.longitude}` : [place.location, place.city].filter(Boolean).join(', ');
+  return {
+    google: hasPoint
+      ? `https://www.google.com/maps/dir/?api=1&destination=${q}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`,
+    waze: hasPoint ? `https://waze.com/ul?ll=${q}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes`,
+    osm: hasPoint
+      ? `https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=17/${place.latitude}/${place.longitude}`
+      : null,
+  };
+}
+
+/** Lecteur intégré de la bande-annonce YouTube ou Vimeo ; null pour un autre lien (ouvert à part). */
+export function trailerEmbedUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    let id: string | null = null;
+    if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0] || null;
+    else if (host === 'youtube.com' || host === 'm.youtube.com') {
+      id = u.searchParams.get('v') || /^\/(?:embed|shorts|live)\/([^/?#]+)/.exec(u.pathname)?.[1] || null;
+    }
+    if (id && /^[\w-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const vid = /(\d{5,12})/.exec(u.pathname)?.[1];
+      if (vid) return `https://player.vimeo.com/video/${vid}?autoplay=1`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

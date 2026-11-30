@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/cn';
-import { Clapperboard } from '@/components/icons';
+import { Clapperboard, MapPin } from '@/components/icons';
 import { listingSrcSet, sizedMediaUrl } from '@/lib/marketplace';
 import {
   KINSHASA_TZ,
@@ -11,6 +11,7 @@ import {
   formatDuration,
   formatFc,
   kinshasaTime,
+  placeArea,
   sessionsCountLabel,
   type PublicFilmCard,
 } from '@/lib/cinema';
@@ -41,6 +42,7 @@ export default function FilmTicketCard({ film, eager = false }: { film: PublicFi
   const price = film.nextSession?.priceFc;
   const priceText = price ? `Dès ${formatFc(price)}` : 'Entrée libre';
   const count = sessionsCountLabel(film.sessionsCount);
+  const area = placeArea(film.place ? { ...film.place, city: null } : null) || film.place?.city || '';
 
   return (
     <Link
@@ -92,6 +94,12 @@ export default function FilmTicketCard({ film, eager = false }: { film: PublicFi
         {parts ? <span className="text-xs sm:text-sm font-semibold text-primary-solid first-letter:uppercase">{parts.when}</span> : null}
         <h3 className="font-display text-base sm:text-lg font-semibold leading-snug line-clamp-2">{film.title}</h3>
         {meta ? <span className="text-xs sm:text-sm text-muted line-clamp-1">{meta}</span> : null}
+        {area ? (
+          <span className="flex items-center gap-1 text-xs sm:text-sm text-muted min-w-0">
+            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{area}</span>
+          </span>
+        ) : null}
         <div className="mt-auto pt-2.5 border-t border-border/70 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
           <span className="text-sm sm:text-base font-semibold tabular-nums">{priceText}</span>
           {count ? <span className="text-xs sm:text-sm font-semibold text-muted">{count}</span> : null}

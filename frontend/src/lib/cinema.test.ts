@@ -9,8 +9,11 @@ import {
   groupSessionsByDay,
   joinDuration,
   parseTimesInput,
+  placeArea,
+  placeMapLinks,
   sessionsCountLabel,
   splitDuration,
+  trailerEmbedUrl,
   trailerHost,
 } from './cinema.ts';
 
@@ -77,5 +80,27 @@ describe('cinema', () => {
     assert.equal(sessionsCountLabel(1), '1 séance');
     assert.equal(sessionsCountLabel(12), '12 séances');
     assert.equal(sessionsCountLabel(0), '');
+  });
+
+  it('présente le lieu et ses liens de carte', () => {
+    assert.equal(placeArea({ city: 'Kinshasa', commune: 'Gombe', neighborhood: null }), 'Gombe, Kinshasa');
+    assert.equal(placeArea({ city: 'Kinshasa', commune: 'Kinshasa', neighborhood: 'Socimat' }), 'Socimat, Kinshasa');
+    assert.equal(placeArea(null), '');
+    const withPoint = placeMapLinks({ location: 'Av. 12', city: 'Kinshasa', latitude: -4.3, longitude: 15.3 });
+    assert.equal(withPoint.google, 'https://www.google.com/maps/dir/?api=1&destination=-4.3,15.3');
+    assert.equal(withPoint.waze, 'https://waze.com/ul?ll=-4.3,15.3&navigate=yes');
+    assert.ok(withPoint.osm?.includes('mlat=-4.3'));
+    const noPoint = placeMapLinks({ location: 'Av. 12', city: 'Kinshasa', latitude: null, longitude: null });
+    assert.equal(noPoint.google, 'https://www.google.com/maps/search/?api=1&query=Av.%2012%2C%20Kinshasa');
+    assert.equal(noPoint.osm, null);
+  });
+
+  it('intègre la bande-annonce YouTube ou Vimeo', () => {
+    assert.equal(trailerEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0');
+    assert.equal(trailerEmbedUrl('https://youtu.be/dQw4w9WgXcQ?t=3'), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0');
+    assert.equal(trailerEmbedUrl('https://youtube.com/shorts/abcdefghijk'), 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&rel=0');
+    assert.equal(trailerEmbedUrl('https://vimeo.com/123456789'), 'https://player.vimeo.com/video/123456789?autoplay=1');
+    assert.equal(trailerEmbedUrl('https://example.org/x.mp4'), null);
+    assert.equal(trailerEmbedUrl(null), null);
   });
 });
