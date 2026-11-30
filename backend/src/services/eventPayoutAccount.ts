@@ -121,3 +121,15 @@ export function preserveServerOwnedEventPrep(
   }
   return out;
 }
+
+export const PAYOUT_PHONE_MISSING_ERROR =
+  'Indiquez le numéro Mobile Money sur lequel EventMaster vous reversera l’argent collecté (billetterie ou dons).';
+export const PAYOUT_PHONE_INVALID_ERROR =
+  'Numéro Mobile Money de reversement invalide : utilisez un numéro de RDC (ex. 0812345678 ou 243812345678).';
+
+/** Message d'erreur à renvoyer pour une résolution refusée, sinon null. */
+export function payoutAccountError(resolution: PayoutAccountResolution): string | null {
+  if (resolution.kind === 'missing') return PAYOUT_PHONE_MISSING_ERROR;
+  if (resolution.kind === 'invalid') return PAYOUT_PHONE_INVALID_ERROR;
+  return null;
+}

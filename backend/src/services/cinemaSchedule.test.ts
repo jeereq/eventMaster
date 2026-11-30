@@ -1,0 +1,43 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSessionDates, parseFilmInput, sessionEnd, sessionLabel } from './cinemaSchedule.ts';
+
+const now = new Date('2026-12-01T08:00:00Z');
+
+describe('cinemaSchedule', () => {
+  it('crée chaque jour les séances aux heures de Kinshasa', () => {
+    const r = buildSessionDates({ from: '2026-12-01', to: '2026-12-03', times: ['18:00', '21:00'] }, now);
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.equal(r.dates.length, 6);
+    assert.equal(r.dates[0].toISOString(), '2026-12-01T17:00:00.000Z');
+    assert.equal(r.dates[5].toISOString(), '2026-12-03T20:00:00.000Z');
+  });
+  it('ne garde que les jours choisis et ignore les séances passées', () => {
+    const r = buildSessionDates({ from: '2026-11-30', to: '2026-12-06', times: ['20:00'], weekdays: [5, 6] }, now);
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.deepEqual(r.dates.map((d) => d.toISOString().slice(0, 10)), ['2026-12-04', '2026-12-05']);
+  });
+  it('refuse une saisie invalide ou trop longue', () => {
+    assert.equal(buildSessionDates({ from: '2026-12-05', to: '2026-12-01', times: ['18:00'] }, now).ok, false);
+    assert.equal(buildSessionDates({ from: '2026-12-01', to: '2026-12-02', times: ['25:00'] }, now).ok, false);
+    assert.equal(buildSessionDates({ from: '2026-12-01', to: '2027-03-01', times: ['18:00'] }, now).ok, false);
+    assert.equal(buildSessionDates({ from: '2026-12-01', to: '2026-12-02', times: [] }, now).ok, false);
+  });
+  it('affiche l’heure locale et estime la fin', () => {
+    assert.match(sessionLabel(new Date('2026-12-01T17:00:00Z')), /18 h 00$/);
+    assert.equal(sessionEnd(new Date('2026-12-01T17:00:00Z'), 100)?.toISOString(), '2026-12-01T19:00:00.000Z');
+    assert.equal(sessionEnd(new Date(), null), null);
+  });
+  it('valide la fiche film', () => {
+    assert.equal(parseFilmInput({ title: ' ' }).ok, false);
+    assert.equal(parseFilmInput({ title: 'X', trailerUrl: 'javascript:alert(1)' }).ok, false);
+    const r = parseFilmInput({ title: ' Kinshasa Nights ', durationMin: '110', ageRating: 12, isPublished: true });
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.equal(r.film.title, 'Kinshasa Nights');
+    assert.equal(r.film.durationMin, 110);
+    assert.equal(r.film.isPublished, true);
+  });
+});

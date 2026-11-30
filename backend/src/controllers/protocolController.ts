@@ -13,7 +13,7 @@ import {
 import { deliverGuestPlacementIfEligible } from '../services/guestPlacementDeliveryService';
 import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
 
-import { alreadyCheckedInMessage } from '../services/checkInPolicy';
+import { alreadyCheckedInMessage, wrongSessionMessage } from '../services/checkInPolicy';
 import { parseOfflineCheckIns, seatLabelsByGuest } from '../services/offlineProtocolSync';
 import { parseProtocolListQuery, protocolFilterWhere, protocolSearchWhere } from '../services/protocolListQuery';
 
@@ -87,6 +87,28 @@ export async function scanGuest(req: AuthenticatedRequest, res: Response) {
 
     const guest = await loadGuestForEvent(eventId, tenantId, guestId);
     if (!guest) {
+      // Billet d'une autre séance (cinéma) ou d'un autre événement de l'organisation : on le dit clairement.
+      const elsewhere = await prisma.guest.findFirst({
+        where: { id: guestId, event: { tenantId } },
+        select: {
+          firstName: true,
+          lastName: true,
+          event: { select: { title: true, date: true, filmId: true, film: { select: { title: true } }, room: { select: { name: true } } } },
+        },
+      });
+      if (elsewhere) {
+        return res.status(409).json({
+          error: wrongSessionMessage({
+            name: `${elsewhere.firstName} ${elsewhere.lastName}`.trim(),
+            isFilmSession: Boolean(elsewhere.event.filmId),
+            // Séance : le titre du film suffit, la date et l'heure suivent dans le message.
+            title: elsewhere.event.film?.title ?? elsewhere.event.title,
+            date: elsewhere.event.date,
+            room: elsewhere.event.room?.name ?? null,
+          }),
+          code: 'WRONG_SESSION',
+        });
+      }
       return res.status(404).json({ error: 'Invité introuvable pour cet événement.' });
     }
 

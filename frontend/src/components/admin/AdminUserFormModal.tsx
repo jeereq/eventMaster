@@ -356,6 +356,10 @@ export default function AdminUserFormModal({
                 <option value="ENTERPRISE_3">Enterprise 3</option>
                 <option value="CUSTOM">Custom</option>
               </optgroup>
+              <optgroup label="Cinéma">
+                <option value="CINEMA_1">Cinéma (1 salle)</option>
+                <option value="CINEMA_3">Cinéma 3 salles</option>
+              </optgroup>
               <optgroup label="Marketplace">
                 <option value="VENUE">Salle uniquement</option>
                 <option value="SERVICE">Prestataire uniquement</option>

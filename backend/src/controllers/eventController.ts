@@ -36,22 +36,12 @@ import {
 } from '../services/collectionTerms';
 import {
   extractEventPayoutAccount,
+  payoutAccountError,
   preserveServerOwnedEventPrep,
   resolvePayoutAccountUpdate,
   type PayoutAccountResolution,
 } from '../services/eventPayoutAccount';
 import { notifyEventPayoutAccountChanged } from '../services/eventPayoutNotifications';
-
-const PAYOUT_PHONE_MISSING_ERROR =
-  'Indiquez le numéro Mobile Money sur lequel EventMaster vous reversera l’argent collecté (billetterie ou dons).';
-const PAYOUT_PHONE_INVALID_ERROR =
-  'Numéro Mobile Money de reversement invalide : utilisez un numéro de RDC (ex. 0812345678 ou 243812345678).';
-
-function payoutAccountError(resolution: PayoutAccountResolution): string | null {
-  if (resolution.kind === 'missing') return PAYOUT_PHONE_MISSING_ERROR;
-  if (resolution.kind === 'invalid') return PAYOUT_PHONE_INVALID_ERROR;
-  return null;
-}
 
 function rejectPaidTicketingIfDisabled(body: Record<string, unknown>, res: Response): boolean {
   const wantsPublic = body.isPublic === true || body.isPublic === 'true';
@@ -315,10 +305,19 @@ export async function getEvents(req: AuthenticatedRequest, res: Response) {
     }
 
     const accessible = await getAccessibleEventIds(userId, tenantId);
-    const where =
+    const base =
       accessible === 'all'
         ? { tenantId }
         : { tenantId, id: { in: accessible.length ? accessible : ['__none__'] } };
+    // Cinéma : seules les séances proches (accueil du jour) apparaissent ici ; les autres se gèrent par film.
+    const now = Date.now();
+    const where = {
+      ...base,
+      OR: [
+        { filmId: null },
+        { date: { gte: new Date(now - 6 * 3600_000), lte: new Date(now + 36 * 3600_000) } },
+      ],
+    };
 
     const events = await prisma.event.findMany({
       where,
@@ -380,7 +379,8 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
     // Check Plan / Quota before creating event (will be integrated in Phase 4, but let's add a placeholder or simple check)
     const tenant = await prisma.tenant.findUnique({
       where: { id: tenantId },
-      include: { _count: { select: { events: true } } },
+      // Les séances de cinéma ne comptent pas dans le quota d'événements.
+      include: { _count: { select: { events: { where: { filmId: null } } } } },
     });
 
     if (tenant) {

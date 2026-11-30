@@ -63,6 +63,10 @@ enum PlanType {
   SERVICE
   /** Salles + prestations (compte BOTH). */
   CATALOG
+  /** Cinéma : 1 salle (150 000 FC / mois), séances illimitées. */
+  CINEMA_1
+  /** Cinéma : jusqu’à 3 salles (300 000 FC / mois), séances illimitées. */
+  CINEMA_3
 }
 
 enum TenantAccountKind {
@@ -201,6 +205,7 @@ model Tenant {
   
   managerId     String?
   manager       User?      @relation("TenantManager", fields: [managerId], references: [id])
+  films         Film[]
 }
 
 model User {
@@ -279,6 +284,9 @@ model Event {
   tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   roomId            String?
   room              OrganizationRoom? @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  /// Cinéma : séance d'un film (une séance = un événement avec ses places et ses billets).
+  filmId                 String?
+  film                   Film?             @relation(fields: [filmId], references: [id], onDelete: SetNull)
   title             String
   description       String?
   date              DateTime
@@ -356,6 +364,7 @@ model Event {
   smsUsages   GuestSmsUsage[]
 
   @@index([tenantId, date])
+  @@index([filmId, date])
 }
 
 /** SMS envoyés par numéro et par événement (plafond MAX_SMS_PER_GUEST = 3), résiste à la suppression / recréation d'un invité. */
@@ -1799,4 +1808,28 @@ model MarketPriceReference {
   updatedAt    DateTime  @updatedAt
 
   @@index([status, slot, city])
+}
+
+/// Cinéma : un film et ses séances (chaque séance est un Event lié par filmId).
+model Film {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title       String
+  slug        String   @unique
+  synopsis    String?
+  posterUrl   String?
+  trailerUrl  String?
+  durationMin Int?
+  /// Âge minimum conseillé (ex. 12 pour « -12 ans »).
+  ageRating   Int?
+  genre       String?
+  /// Visible sur la page publique du cinéma.
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  events Event[]
+
+  @@index([tenantId])
 }

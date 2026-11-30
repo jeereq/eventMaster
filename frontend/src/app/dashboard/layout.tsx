@@ -12,7 +12,7 @@ import {
  LogOut, Loader2, ShieldCheck, Sun, Moon, BarChart3,
  Building2, FileText, Key, MessageSquare, ScanLine, Briefcase, Clock,
  PanelLeftClose, PanelLeft, Store, CalendarCheck, ScrollText, Ticket, Bell,
- Inbox, Sparkles, Heart, Rss, LayoutGrid, LineChart, User,
+ Inbox, Sparkles, Heart, Rss, LayoutGrid, LineChart, User, Clapperboard,
 } from '@/components/icons';
 import PWARestrictedScreen from '@/components/PWARestrictedScreen';
 import PWAInstallCta from '@/components/PWAInstallCta';
@@ -52,7 +52,7 @@ import {
 const NAV_ICONS: Record<NavIconName, React.ComponentType<{ className?: string }>> = {
  LayoutDashboard, BarChart3, LineChart, Calendar, Ticket, ScanLine, Mail, Store, Sparkles, Inbox,
  CalendarCheck, Building2, Briefcase, Rss, Users, CreditCard, FileText, Bell,
- Clock, Heart, LayoutGrid, MessageSquare, Key, ScrollText,
+ Clock, Heart, LayoutGrid, MessageSquare, Key, ScrollText, Clapperboard,
 };
 
 function navHrefKey(href: string, tab?: string) {

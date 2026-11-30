@@ -175,6 +175,7 @@ const BILLING_TIERS: Array<{ label: string; ids: PlanId[] }> = [
   { label: 'Essentials & Business (B2B)', ids: ['FREE', 'STANDARD'] },
   { label: 'Business Premium (B2B)', ids: ['PREMIUM_1', 'PREMIUM_2'] },
   { label: 'Agence & Enterprise (B2B)', ids: ['AGENCY', 'ENTERPRISE_1', 'ENTERPRISE_2', 'ENTERPRISE_3', 'CUSTOM'] },
+  { label: 'Cinéma', ids: ['CINEMA_1', 'CINEMA_3'] },
 ];
 
 function BillingPageInner() {
