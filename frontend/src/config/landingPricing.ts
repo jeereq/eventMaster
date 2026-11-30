@@ -23,7 +23,9 @@ export type PlanId =
   | 'CUSTOM'
   | 'VENUE'
   | 'SERVICE'
-  | 'CATALOG';
+  | 'CATALOG'
+  | 'CINEMA_1'
+  | 'CINEMA_3';
 
 export const PLAN_IDS: PlanId[] = [
   'FREE',
@@ -42,7 +44,12 @@ export const PLAN_IDS: PlanId[] = [
   'VENUE',
   'SERVICE',
   'CATALOG',
+  'CINEMA_1',
+  'CINEMA_3',
 ];
+
+/** Forfaits Cinéma : films et séances illimités ; multiplexe sur devis (Custom). */
+export const CINEMA_PLAN_IDS: PlanId[] = ['CINEMA_1', 'CINEMA_3'];
 
 export const PAID_PLAN_IDS: PlanId[] = PLAN_IDS.filter((id) => id !== 'FREE');
 
@@ -309,7 +316,7 @@ export interface LandingPlan {
   cta: string;
   ctaHref: string;
   ctaVariant: 'outline' | 'primary' | 'contact';
-  tier: 'essentials' | 'personal' | 'business' | 'premium' | 'enterprise' | 'venue' | 'service' | 'catalog';
+  tier: 'essentials' | 'personal' | 'business' | 'premium' | 'enterprise' | 'venue' | 'service' | 'catalog' | 'cinema';
   audience: PlanAudience;
   highlighted?: boolean;
   badge?: string;
@@ -496,6 +503,33 @@ export const LANDING_PLANS: LandingPlan[] = [
     highlights: ['Événements et invités sur mesure (base 60 · 3 240 / mois)', '4 essais IA · recharge de jetons', 'Salles & prestations marketplace illimitées', 'SLA 24/7 · accompagnement dédié'],
   },
   {
+    id: 'CINEMA_1',
+    ms365Name: 'Cinéma',
+    tagline: 'Une salle de cinéma : films et séances illimités, choix du siège, billet valable pour sa seule séance.',
+    monthlyPriceFc: 150000,
+    monthlyNote: 'par cinéma / mois',
+    cta: 'Vendre mes séances',
+    ctaHref: '/register?kind=ORGANIZER&intent=pro&plan=CINEMA_1',
+    ctaVariant: 'primary',
+    tier: 'cinema',
+    audience: 'B2B',
+    badge: 'Cinéma',
+    highlights: ['1 salle · séances illimitées', 'Billets hors quota d’invités', 'Ventes et entrées par séance', 'Commission de 3 à 10 % sur les billets'],
+  },
+  {
+    id: 'CINEMA_3',
+    ms365Name: 'Cinéma 3 salles',
+    tagline: 'Jusqu’à 3 salles : programmation en série, plan partagé par salle, ventes et entrées par séance.',
+    monthlyPriceFc: 300000,
+    monthlyNote: 'par cinéma / mois',
+    cta: 'Vendre mes séances',
+    ctaHref: '/register?kind=ORGANIZER&intent=pro&plan=CINEMA_3',
+    ctaVariant: 'primary',
+    tier: 'cinema',
+    audience: 'B2B',
+    highlights: ['Jusqu’à 3 salles · séances illimitées', 'Billets hors quota d’invités', 'Multiplexe au-delà : sur devis', 'Commission de 3 à 10 % sur les billets'],
+  },
+  {
     id: 'VENUE',
     ms365Name: 'Salle',
     tagline: 'Salles illimitées, éditeur 2D/3D complet — sans événements ni prestations.',
@@ -563,11 +597,14 @@ function fillVendorPlans(
     CATALOG: false,
   };
   // « Custom » reprend Enterprise Max sauf mention contraire (quotas négociés).
+  // Les forfaits Cinéma reprennent Agence (ils ne sont pas dans le tableau comparatif).
   return rows.map((row) => ({
     ...row,
     values: {
       ...vendorFallback,
       CUSTOM: row.values.ENTERPRISE_3 ?? false,
+      CINEMA_1: row.values.AGENCY ?? false,
+      CINEMA_3: row.values.AGENCY ?? false,
       ...row.values,
     } as Record<PlanId, string | boolean>,
   }));
@@ -1341,6 +1378,8 @@ export function getPlanCapabilityBadges(
       'CUSTOM',
       'VENUE',
       'CATALOG',
+      'CINEMA_1',
+      'CINEMA_3',
     ].includes(planId)
       ? 'complete'
       : ['PREMIUM_1', 'PREMIUM_2', 'AGENCY'].includes(planId)
@@ -1429,5 +1468,7 @@ export function planTierLabel(tier: LandingPlan['tier']): string {
       return 'Métier';
     case 'catalog':
       return 'Salle + métiers';
+    case 'cinema':
+      return 'Cinéma';
   }
 }

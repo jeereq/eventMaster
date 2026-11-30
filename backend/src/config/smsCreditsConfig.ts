@@ -49,6 +49,8 @@ export const DEFAULT_PLAN_SMS_INCLUDED: Record<string, number> = {
   VENUE: 0,
   SERVICE: 0,
   CATALOG: 0,
+  CINEMA_1: 200,
+  CINEMA_3: 400,
 };
 
 export const DEFAULT_SMS_CREDIT_SETTINGS: SmsCreditSettings = {

@@ -1,3 +1,4 @@
+import { getPublicFilm, listPublicFilms } from '../controllers/filmController';
 import { publicResponseCache } from '../middleware/publicResponseCache';
 import { getPublicVenueLayout } from '../controllers/venueLayoutController';
 import { Router, Request, Response } from 'express';
@@ -228,6 +229,8 @@ router.post('/views', listingViewLimiter, optionalAuth, recordListingView);
 router.get('/vendors/:slug/feed', getPublicVendorFeed);
 router.get('/activity', getPublicMarketplaceFeed);
 router.get('/events', publicResponseCache(30_000), listPublicEvents);
+router.get('/films', publicResponseCache(30_000), listPublicFilms);
+router.get('/films/:slug', publicResponseCache(10_000), getPublicFilm);
 router.get('/events/:slug', publicResponseCache(10_000), getPublicEvent);
 router.get('/events/:slug/seats', publicResponseCache(5_000), listPublicEventSeats);
 router.post('/events/:slug/check-seats', optionalAuth, checkEventSeatsAvailability);

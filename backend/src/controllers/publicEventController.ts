@@ -256,6 +256,8 @@ export async function listPublicEvents(req: Request, res: Response) {
         isPublic: true,
         isBlockedByAdmin: false,
         slug: { not: null },
+        // Les séances de cinéma ont leur propre page (films à l'affiche).
+        filmId: null,
         date: {
           gte: dateFrom || new Date(Date.now() - 12 * 60 * 60 * 1000),
           ...(dateTo ? { lte: dateTo } : {}),
@@ -357,6 +359,7 @@ export async function getPublicEvent(req: Request, res: Response) {
       where: { slug, isPublic: true, isBlockedByAdmin: false },
       include: {
         tenant: { select: { name: true } },
+        film: { select: { slug: true, title: true, durationMin: true, ageRating: true, isPublished: true } },
         posts: {
           where: { publishedOnListing: true },
           orderBy: { createdAt: 'desc' },
@@ -391,7 +394,10 @@ export async function getPublicEvent(req: Request, res: Response) {
     const remainingByZone =
       normalizeTicketPricingMode(event.ticketPricingMode) === 'by_zone' ? await zoneRemainingById(event) : undefined;
 
-    return res.json({ event: serializePublicEvent(event, donationStats, remainingByZone) });
+    const film = event.film?.isPublished
+      ? { slug: event.film.slug, title: event.film.title, durationMin: event.film.durationMin, ageRating: event.film.ageRating }
+      : null;
+    return res.json({ event: { ...serializePublicEvent(event, donationStats, remainingByZone), film } });
   } catch (error) {
     console.error('[Public events] get', error);
     return res.status(500).json({ error: 'Impossible de charger l’événement.' });
@@ -764,11 +770,12 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
     }
 
     const limits = getPlanLimitsForTenant(event.tenant.plan, event.tenant.accountKind);
-    const hasBigEventPass = event.bigEventCapacity != null;
-    const { periodGuests } = hasBigEventPass
+    // Pass Grand événement et séances de cinéma : hors quota mensuel d'invités.
+    const outOfGuestQuota = event.bigEventCapacity != null || event.filmId != null;
+    const { periodGuests } = outOfGuestQuota
       ? { periodGuests: 0 }
       : await countTenantGuestsForQuota(event.tenantId);
-    if (!hasBigEventPass && periodGuests + quantity > limits.maxGuests) {
+    if (!outOfGuestQuota && periodGuests + quantity > limits.maxGuests) {
       return res.status(403).json({ error: 'Plus de places du côté de l’organisateur (quota d’invités atteint pour la période en cours).' });
     }
 

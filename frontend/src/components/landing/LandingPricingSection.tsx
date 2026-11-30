@@ -9,6 +9,7 @@ import {
  LANDING_PLANS,
  FEATURE_COMPARISON,
  B2B_PLAN_IDS,
+ CINEMA_PLAN_IDS,
  B2C_PLAN_IDS,
  VENDOR_PLAN_IDS,
  ANNUAL_DISCOUNT_PERCENT,
@@ -177,6 +178,11 @@ export default function LandingPricingSection({
               ids: ['AGENCY', 'ENTERPRISE_1', 'ENTERPRISE_2', 'ENTERPRISE_3', 'CUSTOM'],
               description: 'Gros volumes, plusieurs salles et accompagnement dédié, vitrine incluse',
             },
+            {
+              label: 'Cinéma',
+              ids: [...CINEMA_PLAN_IDS],
+              description: 'Films et séances illimités, choix du siège, ventes par séance. Multiplexe : sur devis (Custom).',
+            },
           ];
 
  const comparisonIds: PlanId[] =
@@ -184,7 +190,7 @@ export default function LandingPricingSection({
   ? ['FREE', ...B2C_PLAN_IDS]
   : audience === 'VENDOR'
     ? ['FREE', ...VENDOR_PLAN_IDS]
-    : [...B2B_PLAN_IDS];
+    : B2B_PLAN_IDS.filter((id) => !CINEMA_PLAN_IDS.includes(id));
 
  return (
  <section id="tarifs" className="py-16 sm:py-20 bg-[#10291c] text-white scroll-mt-16">

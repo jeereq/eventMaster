@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import PublicPageShell from '@/components/PublicPageShell';
@@ -22,7 +23,7 @@ import { catalogueReturnBackLabel, getCatalogueReturn } from '@/lib/catalogueQue
 import { CLIENT_AGENDA_HREF } from '@/lib/marketplace';
 import { useAuth } from '@/context/AuthContext';
 import type { MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
-import { Ticket } from '@/components/icons';
+import { Clapperboard, Ticket } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { eventPublicPriceDisplay } from '@/lib/ticketPricing';
 import { photosFromEvent } from '@/lib/eventConfig';
@@ -191,12 +192,23 @@ function MarketplaceEventDetailInner() {
         listingKind="event"
         inquireLabel={inquireLabel}
         details={event ? (
+          <>
+          {event.film ? (
+            <Link
+              href={`/films/${event.film.slug}`}
+              className="mb-4 flex items-center gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-3 text-sm font-semibold text-foreground hover:border-primary"
+            >
+              <Clapperboard className="w-4 h-4 text-primary" />
+              Voir les autres séances de « {event.film.title} »
+            </Link>
+          ) : null}
           <EventDetailOverview
             event={event}
             onStartRoute={item ? () => startRoute(item.id) : undefined}
             onGoToCheckout={scrollToCheckout}
             posts={posts}
           />
+          </>
         ) : null}
         map={event && item ? (
           event.latitude != null && event.longitude != null ? (

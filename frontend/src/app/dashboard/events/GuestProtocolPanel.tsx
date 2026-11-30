@@ -354,8 +354,10 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
         if (fromCamera) window.setTimeout(() => setCameraActive(true), 1500);
         return;
       }
+      // Billet d'une autre séance (cinéma) ou d'un autre événement : même alerte qu'un double scan.
+      if (err?.data?.code === 'WRONG_SESSION') alertDoubleEntry();
       setMessage({ type: 'error', text: err?.data?.error || 'Scan invalide.' });
-      if (fromCamera) setCameraActive(true);
+      if (fromCamera) window.setTimeout(() => setCameraActive(true), err?.data?.code === 'WRONG_SESSION' ? 1500 : 0);
     } finally {
       setBusy(false);
     }

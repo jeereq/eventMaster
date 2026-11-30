@@ -1,0 +1,398 @@
+import { Response, Request } from 'express';
+import { prisma } from '../db';
+import { AuthenticatedRequest } from '../middleware/auth';
+import { resolveOrgAccess } from '../services/permissionsService';
+import { CINEMA_PLAN_REQUIRED_ERROR, planAllowsCinema, tenantCanPublishEvents } from '../config/plansConfig';
+import { blueprintToTablePlan } from '../services/roomLayoutService';
+import { isOnlinePaymentsEnabled } from '../services/platformSettingsService';
+import { buildCollectionTermsAcceptance } from '../services/collectionTerms';
+import { payoutAccountError, resolvePayoutAccountUpdate } from '../services/eventPayoutAccount';
+import { toPrismaJson } from '../utils/prismaJson';
+import { uniqueSlug } from '../utils/slug';
+import { buildSessionDates, parseFilmInput, sessionEnd, sessionLabel } from '../services/cinemaSchedule';
+
+/**
+ * Cinéma : fiches films et séances.
+ * Une séance est un événement public lié au film : elle reprend la billetterie, le choix de place
+ * et le contrôle d'entrée existants. Les séances ne comptent pas dans le quota d'événements.
+ */
+
+async function organizer(req: AuthenticatedRequest, res: Response) {
+  const tenantId = req.user?.tenantId;
+  const userId = req.user?.id;
+  if (!tenantId || !userId) {
+    res.status(403).json({ error: 'Organisation non identifiée.' });
+    return null;
+  }
+  const access = await resolveOrgAccess(userId, tenantId);
+  if (!access.canCreateEvents) {
+    res.status(403).json({ error: 'Vous n’avez pas la permission de gérer les films et les séances.' });
+    return null;
+  }
+  return { tenantId, userId };
+}
+
+async function ownFilm(tenantId: string, id: string) {
+  return prisma.film.findFirst({ where: { id, tenantId } });
+}
+
+const SESSION_SELECT = {
+  id: true,
+  slug: true,
+  date: true,
+  endsAt: true,
+  ticketPriceFc: true,
+  ticketsTotal: true,
+  ticketsSold: true,
+  isPublic: true,
+  room: { select: { id: true, name: true } },
+} as const;
+
+// ── Organisateur ────────────────────────────────────────────────────────────
+
+export async function listFilms(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const now = new Date();
+    const films = await prisma.film.findMany({
+      where: { tenantId: ctx.tenantId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        events: {
+          where: { date: { gte: new Date(now.getTime() - 3 * 3600_000) } },
+          select: SESSION_SELECT,
+          orderBy: { date: 'asc' },
+          take: 6,
+        },
+        _count: { select: { events: true } },
+      },
+    });
+    return res.json({ films });
+  } catch (error) {
+    console.error('[Cinéma] liste des films', error);
+    return res.status(500).json({ error: 'Impossible de charger les films.' });
+  }
+}
+
+export async function createFilm(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const parsed = parseFilmInput(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const slug = await uniqueSlug(parsed.film.title, async (s) => Boolean(await prisma.film.findUnique({ where: { slug: s } })));
+    const film = await prisma.film.create({ data: { ...parsed.film, tenantId: ctx.tenantId, slug } });
+    return res.status(201).json({ film });
+  } catch (error) {
+    console.error('[Cinéma] création du film', error);
+    return res.status(500).json({ error: 'Impossible de créer le film.' });
+  }
+}
+
+export async function updateFilm(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const existing = await ownFilm(ctx.tenantId, String(req.params.id));
+    if (!existing) return res.status(404).json({ error: 'Film introuvable.' });
+    const parsed = parseFilmInput(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const film = await prisma.film.update({ where: { id: existing.id }, data: parsed.film });
+    return res.json({ film });
+  } catch (error) {
+    console.error('[Cinéma] mise à jour du film', error);
+    return res.status(500).json({ error: 'Impossible d’enregistrer le film.' });
+  }
+}
+
+/** Supprime un film et ses séances à venir sans billet vendu ; les séances avec ventes restent. */
+export async function deleteFilm(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const existing = await ownFilm(ctx.tenantId, String(req.params.id));
+    if (!existing) return res.status(404).json({ error: 'Film introuvable.' });
+    const sold = await prisma.event.count({ where: { filmId: existing.id, ticketsSold: { gt: 0 } } });
+    if (sold > 0) {
+      return res.status(409).json({
+        error: 'Des billets ont déjà été vendus pour ce film : dépubliez-le plutôt que de le supprimer.',
+      });
+    }
+    await prisma.$transaction([
+      prisma.event.deleteMany({ where: { filmId: existing.id, tenantId: ctx.tenantId } }),
+      prisma.film.delete({ where: { id: existing.id } }),
+    ]);
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error('[Cinéma] suppression du film', error);
+    return res.status(500).json({ error: 'Impossible de supprimer le film.' });
+  }
+}
+
+/** Ventes du film, séance par séance. */
+export async function getFilmSales(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const film = await ownFilm(ctx.tenantId, String(req.params.id));
+    if (!film) return res.status(404).json({ error: 'Film introuvable.' });
+    const sessions = await prisma.event.findMany({
+      where: { filmId: film.id, tenantId: ctx.tenantId },
+      select: SESSION_SELECT,
+      orderBy: { date: 'asc' },
+    });
+    const ids = sessions.map((s) => s.id);
+    const [revenue, arrivals] = await Promise.all([
+      prisma.ticketOrder.groupBy({
+        by: ['eventId'],
+        where: { eventId: { in: ids }, status: 'PAID', NOT: { pricingZoneId: 'donation' } },
+        _sum: { amountFc: true },
+      }),
+      prisma.guest.groupBy({
+        by: ['eventId'],
+        where: { eventId: { in: ids }, checkedInAt: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    const revenueBy = new Map(revenue.map((r) => [r.eventId, r._sum.amountFc ?? 0]));
+    const arrivalsBy = new Map(arrivals.map((a) => [a.eventId, a._count._all]));
+    const rows = sessions.map((s) => ({
+      ...s,
+      label: sessionLabel(s.date),
+      revenueFc: revenueBy.get(s.id) ?? 0,
+      checkedIn: arrivalsBy.get(s.id) ?? 0,
+    }));
+    const totals = rows.reduce(
+      (t, r) => ({ sold: t.sold + r.ticketsSold, revenueFc: t.revenueFc + r.revenueFc, checkedIn: t.checkedIn + r.checkedIn }),
+      { sold: 0, revenueFc: 0, checkedIn: 0 },
+    );
+    return res.json({ film, sessions: rows, totals });
+  } catch (error) {
+    console.error('[Cinéma] ventes du film', error);
+    return res.status(500).json({ error: 'Impossible de charger les ventes.' });
+  }
+}
+
+/**
+ * Crée les séances d'un film en série sur le plan d'une salle.
+ * Corps : { roomId, from, to, times[], weekdays[], priceFc, payoutPhone?, payoutHolderName?, acceptCollectionTerms }.
+ */
+export async function createFilmSessions(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const film = await ownFilm(ctx.tenantId, String(req.params.id));
+    if (!film) return res.status(404).json({ error: 'Film introuvable.' });
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+
+    const tenant = await prisma.tenant.findUnique({ where: { id: ctx.tenantId }, select: { plan: true, pendingPlan: true } });
+    if (!tenant || !tenantCanPublishEvents(tenant.plan, tenant.pendingPlan)) {
+      return res.status(403).json({ error: 'Votre forfait ne permet pas de vendre des billets en ligne.' });
+    }
+    if (!planAllowsCinema(tenant.plan)) {
+      return res.status(403).json({ error: CINEMA_PLAN_REQUIRED_ERROR, code: 'CINEMA_PLAN_REQUIRED' });
+    }
+
+    const room = await prisma.organizationRoom.findFirst({
+      where: { id: String(body.roomId || ''), tenantId: ctx.tenantId },
+      select: { id: true, name: true, location: true, layoutBlueprint: true },
+    });
+    if (!room) return res.status(400).json({ error: 'Choisissez une salle de votre organisation.' });
+    const tablePlan = room.layoutBlueprint ? blueprintToTablePlan(room.layoutBlueprint as never) : null;
+    const seatCount = Array.isArray((tablePlan as { tables?: Array<{ capacity?: number }> } | null)?.tables)
+      ? (tablePlan as { tables: Array<{ capacity?: number }> }).tables.reduce((s, t) => s + (Number(t.capacity) || 0), 0)
+      : 0;
+    if (seatCount === 0) {
+      return res.status(400).json({ error: 'Cette salle n’a pas encore de plan avec des sièges : dessinez-le dans Salles.' });
+    }
+
+    const priceFc = Math.max(0, Math.round(Number(body.priceFc) || 0));
+    if (priceFc > 0 && !isOnlinePaymentsEnabled()) {
+      return res.status(400).json({ error: 'Le paiement en ligne est désactivé : créez des séances gratuites ou réessayez plus tard.' });
+    }
+    if (body.acceptCollectionTerms !== true && priceFc > 0) {
+      return res.status(400).json({ error: 'Acceptez les conditions de la billetterie (commission de 3 à 10 %) pour vendre des places.' });
+    }
+    const payout = resolvePayoutAccountUpdate({ body, existingEventPrep: null, willCollect: priceFc > 0, userId: ctx.userId });
+    const payoutError = payoutAccountError(payout);
+    if (payoutError) return res.status(400).json({ error: payoutError });
+
+    const schedule = buildSessionDates({
+      from: String(body.from || ''),
+      to: String(body.to || ''),
+      times: Array.isArray(body.times) ? body.times.map(String) : [],
+      weekdays: Array.isArray(body.weekdays) ? body.weekdays.map(Number) : [],
+    });
+    if (!schedule.ok) return res.status(400).json({ error: schedule.error });
+
+    // Pas deux séances du même film dans la même salle à la même heure.
+    const clashes = await prisma.event.findMany({
+      where: { filmId: film.id, roomId: room.id, date: { in: schedule.dates } },
+      select: { date: true },
+    });
+    const taken = new Set(clashes.map((c) => c.date.getTime()));
+    const dates = schedule.dates.filter((d) => !taken.has(d.getTime()));
+    if (dates.length === 0) return res.status(409).json({ error: 'Ces séances existent déjà.' });
+
+    const eventPrep = {
+      ...(priceFc > 0 ? { collectionTerms: buildCollectionTermsAcceptance(ctx.userId) } : {}),
+      ...(payout.kind === 'set' || (payout.kind === 'unchanged' && payout.account) ? { payoutAccount: payout.account } : {}),
+    };
+
+    const created: Array<{ id: string; slug: string | null; date: Date }> = [];
+    for (const date of dates) {
+      const base = `${film.title} ${sessionLabel(date)}`;
+      const slug = await uniqueSlug(base, async (s) => Boolean(await prisma.event.findUnique({ where: { slug: s }, select: { id: true } })));
+      const event = await prisma.event.create({
+        data: {
+          tenantId: ctx.tenantId,
+          filmId: film.id,
+          roomId: room.id,
+          title: `${film.title} · ${sessionLabel(date)}`,
+          description: film.synopsis,
+          date,
+          endsAt: sessionEnd(date, film.durationMin),
+          location: room.location || room.name,
+          eventKind: 'CINEMA',
+          isPublic: film.isPublished,
+          slug,
+          ticketingEnabled: true,
+          ticketPriceFc: priceFc,
+          ticketPricingMode: 'global',
+          ticketsTotal: seatCount,
+          seatSelectionEnabled: true,
+          tablePlan: toPrismaJson(tablePlan),
+          photos: film.posterUrl ? [film.posterUrl] : [],
+          eventPrep: toPrismaJson(eventPrep),
+        },
+        select: { id: true, slug: true, date: true },
+      });
+      created.push(event);
+    }
+    return res.status(201).json({
+      created: created.length,
+      skipped: schedule.dates.length - dates.length,
+      sessions: created,
+      message: `${created.length} séance${created.length > 1 ? 's' : ''} créée${created.length > 1 ? 's' : ''}.`,
+    });
+  } catch (error) {
+    console.error('[Cinéma] création des séances', error);
+    return res.status(500).json({ error: 'Impossible de créer les séances.' });
+  }
+}
+
+/** Supprime une séance sans billet vendu. */
+export async function deleteFilmSession(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await prisma.event.findFirst({
+      where: { id: String(req.params.sessionId), filmId: String(req.params.id), tenantId: ctx.tenantId },
+      select: { id: true, ticketsSold: true },
+    });
+    if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
+    const orders = await prisma.ticketOrder.count({ where: { eventId: session.id, status: { in: ['PAID', 'PENDING'] } } });
+    if (session.ticketsSold > 0 || orders > 0) {
+      return res.status(409).json({ error: 'Des billets sont vendus ou en cours de paiement pour cette séance.' });
+    }
+    await prisma.event.delete({ where: { id: session.id } });
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error('[Cinéma] suppression de la séance', error);
+    return res.status(500).json({ error: 'Impossible de supprimer la séance.' });
+  }
+}
+
+/** Publier ou dépublier un film publie ou dépublie ses séances à venir. */
+export async function setFilmPublished(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const film = await ownFilm(ctx.tenantId, String(req.params.id));
+    if (!film) return res.status(404).json({ error: 'Film introuvable.' });
+    const isPublished = (req.body as { isPublished?: unknown } | undefined)?.isPublished === true;
+    await prisma.$transaction([
+      prisma.film.update({ where: { id: film.id }, data: { isPublished } }),
+      prisma.event.updateMany({ where: { filmId: film.id, date: { gte: new Date() } }, data: { isPublic: isPublished } }),
+    ]);
+    return res.json({ ok: true, isPublished });
+  } catch (error) {
+    console.error('[Cinéma] publication du film', error);
+    return res.status(500).json({ error: 'Impossible de changer la publication.' });
+  }
+}
+
+// ── Public ──────────────────────────────────────────────────────────────────
+
+/** Page publique d'un film : ses séances à venir, jour par jour. */
+export async function getPublicFilm(req: Request, res: Response) {
+  try {
+    const film = await prisma.film.findFirst({
+      where: { slug: String(req.params.slug || ''), isPublished: true },
+      include: {
+        tenant: { select: { name: true } },
+        events: {
+          where: { date: { gte: new Date(Date.now() - 15 * 60_000) }, isPublic: true, isBlockedByAdmin: false },
+          select: SESSION_SELECT,
+          orderBy: { date: 'asc' },
+          take: 200,
+        },
+      },
+    });
+    if (!film) return res.status(404).json({ error: 'Film introuvable.' });
+    const { events, tenant, tenantId: _tenantId, ...rest } = film;
+    return res.json({
+      film: { ...rest, cinema: tenant.name },
+      sessions: events.map((s) => ({
+        id: s.id,
+        slug: s.slug,
+        date: s.date,
+        label: sessionLabel(s.date),
+        room: s.room?.name ?? null,
+        priceFc: s.ticketPriceFc,
+        remaining: s.ticketsTotal != null ? Math.max(0, s.ticketsTotal - s.ticketsSold) : null,
+      })),
+    });
+  } catch (error) {
+    console.error('[Cinéma] film public', error);
+    return res.status(500).json({ error: 'Impossible de charger le film.' });
+  }
+}
+
+/** Films à l'affiche (publiés, avec au moins une séance à venir). */
+export async function listPublicFilms(_req: Request, res: Response) {
+  try {
+    const now = new Date();
+    const films = await prisma.film.findMany({
+      where: { isPublished: true, events: { some: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false } } },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        posterUrl: true,
+        durationMin: true,
+        ageRating: true,
+        genre: true,
+        tenant: { select: { name: true } },
+        events: {
+          where: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false },
+          select: { date: true, ticketPriceFc: true },
+          orderBy: { date: 'asc' },
+          take: 1,
+        },
+      },
+      take: 60,
+    });
+    return res.json({
+      films: films.map(({ events, tenant, ...f }) => ({
+        ...f,
+        cinema: tenant.name,
+        nextSession: events[0] ? { date: events[0].date, label: sessionLabel(events[0].date), priceFc: events[0].ticketPriceFc } : null,
+      })),
+    });
+  } catch (error) {
+    console.error('[Cinéma] films à l’affiche', error);
+    return res.status(500).json({ error: 'Impossible de charger les films.' });
+  }
+}

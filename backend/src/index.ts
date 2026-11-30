@@ -5,6 +5,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { rateLimitIdentity } from './middleware/rateLimitIdentity';
 import authRoutes from './routes/authRoutes';
 import eventRoutes from './routes/eventRoutes';
+import filmRoutes from './routes/filmRoutes';
 import templateRoutes from './routes/templateRoutes';
 import rsvpRoutes from './routes/rsvpRoutes';
 import billingRoutes from './routes/billingRoutes';
@@ -125,6 +126,7 @@ app.use('/api/auth', rateLimit({
   legacyHeaders: false,
 }), authRoutes);
 app.use('/api/events', eventRoutes);
+app.use('/api/films', filmRoutes);
 app.use('/api/templates', templateRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/rsvp', rsvpRoutes);

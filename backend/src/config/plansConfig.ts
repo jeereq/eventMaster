@@ -21,7 +21,9 @@ export type PlanTypeKey =
   | 'CUSTOM'
   | 'VENUE'
   | 'SERVICE'
-  | 'CATALOG';
+  | 'CATALOG'
+  | 'CINEMA_1'
+  | 'CINEMA_3';
 
 export interface PlanDefinition {
   name: string;
@@ -76,7 +78,12 @@ export const PLAN_KEYS: PlanTypeKey[] = [
   'VENUE',
   'SERVICE',
   'CATALOG',
+  'CINEMA_1',
+  'CINEMA_3',
 ];
+
+/** Forfaits Cinéma : séances illimitées (hors quota d'événements et d'invités), multiplexe sur devis (Custom). */
+export const CINEMA_PLAN_KEYS: PlanTypeKey[] = ['CINEMA_1', 'CINEMA_3'];
 
 export const B2C_PLAN_KEYS: PlanTypeKey[] = [
   'PERSONAL_50',
@@ -415,6 +422,56 @@ export function getDefaultPlans(): PlansConfiguration {
       commercialNetwork: false,
       supportLevel: 'sla247',
     }),
+    CINEMA_1: organizerPlan({
+      name: 'Cinéma',
+      price: '150.000 FC',
+      monthlyPriceFc: 150000,
+      description:
+        'Cinéma — 1 salle : films et séances illimités, choix du siège, billet valable pour sa seule séance, ventes par séance. Commission de 3 à 10 % sur les billets.',
+      audience: 'B2B',
+      maxEvents: 4,
+      maxGuests: 300,
+      maxTemplates: 10,
+      maxRooms: 1,
+      maxServices: 9999,
+      maxOrgManagers: 5,
+      customTemplates: true,
+      mockupOcr: false,
+      protocolQr: true,
+      seatNotifications: true,
+      roomThemesFixtures: true,
+      guestPhotoAvatars: false,
+      guestAvatars: false,
+      adminReports: true,
+      roomEditorLevel: 'complete',
+      commercialNetwork: false,
+      supportLevel: 'priority',
+    }),
+    CINEMA_3: organizerPlan({
+      name: 'Cinéma 3 salles',
+      price: '300.000 FC',
+      monthlyPriceFc: 300000,
+      description:
+        'Cinéma — jusqu’à 3 salles : films et séances illimités, choix du siège, billet valable pour sa seule séance, ventes par séance. Multiplexe au-delà : sur devis.',
+      audience: 'B2B',
+      maxEvents: 8,
+      maxGuests: 600,
+      maxTemplates: 20,
+      maxRooms: 3,
+      maxServices: 9999,
+      maxOrgManagers: 10,
+      customTemplates: true,
+      mockupOcr: false,
+      protocolQr: true,
+      seatNotifications: true,
+      roomThemesFixtures: true,
+      guestPhotoAvatars: false,
+      guestAvatars: false,
+      adminReports: true,
+      roomEditorLevel: 'complete',
+      commercialNetwork: false,
+      supportLevel: 'priority',
+    }),
     VENUE: {
       name: 'Salle',
       price: '17.900 FC',
@@ -744,6 +801,16 @@ export function normalizePlanKey(planKey: string): PlanTypeKey {
 export const MONTH_DURATION_DAYS = 30;
 export const QUARTER_DURATION_DAYS = 90;
 export const YEAR_DURATION_DAYS = 365;
+
+/** Films et séances : forfaits Cinéma, ou Custom pour un multiplexe (sur devis). */
+export function planAllowsCinema(plan?: string | null): boolean {
+  if (!plan) return false;
+  const key = normalizePlanKey(plan);
+  return CINEMA_PLAN_KEYS.includes(key) || key === 'CUSTOM';
+}
+
+export const CINEMA_PLAN_REQUIRED_ERROR =
+  'Les séances de cinéma demandent le forfait Cinéma (1 salle à 150 000 FC / mois, jusqu’à 3 salles à 300 000 FC / mois). Multiplexe : sur devis.';
 
 export function isB2cPlanKey(planKey: string): boolean {
   const normalized = normalizePlanKey(planKey);

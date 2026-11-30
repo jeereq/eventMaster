@@ -12,7 +12,7 @@ export type NavIconName =
  | 'LayoutDashboard' | 'BarChart3' | 'LineChart' | 'Calendar' | 'Ticket' | 'ScanLine' | 'Mail' | 'Store'
  | 'Sparkles' | 'Inbox' | 'CalendarCheck' | 'Building2' | 'Briefcase' | 'Rss' | 'Users'
  | 'CreditCard' | 'FileText' | 'Bell' | 'Clock' | 'Heart' | 'LayoutGrid'
- | 'MessageSquare' | 'Key' | 'ScrollText';
+ | 'MessageSquare' | 'Key' | 'ScrollText' | 'Clapperboard';
 
 export interface NavItem {
  name: string;
@@ -141,6 +141,7 @@ function buildB2bOrganizerNav(opts: {
     ? [
       { name: 'Événements', href: '/dashboard/events', tourId: 'nav-events', icon: 'Calendar' as const, description: 'Créer, suivre et gérer les invités' },
       { name: 'Billetterie', href: '/dashboard/tickets', tourId: 'nav-tickets-org', icon: 'Ticket' as const, description: 'Commandes, recettes et contrôle d’accès' },
+      { name: 'Cinéma', href: '/dashboard/cinema', tourId: 'nav-cinema', icon: 'Clapperboard' as const, description: 'Films, séances en série et ventes par séance' },
      ]
     : []),
    ...(workspace.showProtocol

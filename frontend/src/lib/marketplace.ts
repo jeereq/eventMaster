@@ -1340,6 +1340,8 @@ export interface PublicEventPost {
 export interface PublicEventCard {
   /** Grand événement : file d'attente virtuelle à l'ouverture des ventes. */
   salesQueue?: boolean;
+  /** Séance de cinéma : le film (publié) dont c'est une séance. */
+  film?: { slug: string; title: string; durationMin: number | null; ageRating: number | null } | null;
   id: string;
   slug: string | null;
   title: string;

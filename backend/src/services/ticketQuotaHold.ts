@@ -33,7 +33,7 @@ const NOT_DONATION: Prisma.TicketOrderWhereInput = {
  */
 export async function createTicketOrderWithHold(input: {
   tenantId: string;
-  event: { id: string; ticketsTotal: number | null; ticketsSold: number; bigEventCapacity?: number | null };
+  event: { id: string; ticketsTotal: number | null; ticketsSold: number; bigEventCapacity?: number | null; filmId?: string | null };
   quantity: number;
   maxGuests: number;
   /** Zone tarifaire à capacité limitée (achat sans choix de place). */
@@ -43,6 +43,8 @@ export async function createTicketOrderWithHold(input: {
   data: Prisma.TicketOrderUncheckedCreateInput;
 }) {
   const cutoff = pendingHoldCutoff();
+  // Pass Grand événement et séances de cinéma : hors quota d'invités de l'organisation.
+  const outOfGuestQuota = input.event.bigEventCapacity != null || input.event.filmId != null;
   return prisma.$transaction(async (tx) => {
     // Pass Grand événement : hors quota de l'organisation, un verrou par événement suffit
     // (les ventes de deux événements ne s'attendent plus l'une l'autre).
@@ -56,7 +58,7 @@ export async function createTicketOrderWithHold(input: {
         where: {
           status: 'PENDING',
           createdAt: { gte: cutoff },
-          event: { tenantId: input.tenantId, bigEventCapacity: null },
+          event: { tenantId: input.tenantId, bigEventCapacity: null, filmId: null },
           ...NOT_DONATION,
         },
       }),
@@ -93,11 +95,11 @@ export async function createTicketOrderWithHold(input: {
     }
 
     // Pass Grand événement : billets hors quota mensuel (le stock de l'événement suffit).
-    const { periodGuests } = input.event.bigEventCapacity != null
+    const { periodGuests } = outOfGuestQuota
       ? { periodGuests: 0 }
       : await countTenantGuestsForQuota(input.tenantId);
     if (
-      input.event.bigEventCapacity == null &&
+      !outOfGuestQuota &&
       !ticketQuotaAllows({
         periodGuests,
         heldByPendingOrders: held._sum.quantity ?? 0,

@@ -29,6 +29,8 @@ const PLAN_SORT_ORDER: Record<PlanTypeKey, number> = {
   VENUE: 12,
   SERVICE: 13,
   CATALOG: 14,
+  CINEMA_1: 16,
+  CINEMA_3: 17,
 };
 
 export function rowToPlanDefinition(row: SubscriptionPlan): PlanDefinition {
