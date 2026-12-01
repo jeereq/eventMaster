@@ -15,7 +15,7 @@ import {
   Sparkles, CheckCircle2, XCircle, AlertCircle, Loader2,
   Copy, Share2, Search, RefreshCw, SlidersHorizontal,
   ClipboardList, Utensils, FileSpreadsheet, Download, LayoutGrid,
-  Building2, ScanLine, Shirt, MoreHorizontal, ExternalLink, ChevronDown, WhatsAppIcon, XBrandIcon, InstagramIcon, FacebookIcon, Clock,
+  Building2, ScanLine, Shirt, MoreHorizontal, ExternalLink, WhatsAppIcon, XBrandIcon, InstagramIcon, FacebookIcon, Clock,
 } from '@/components/icons';
 import dynamic from 'next/dynamic';
 import EventGuestGuidelinesEditor from '@/components/EventGuestGuidelinesEditor';
@@ -35,7 +35,7 @@ import {
   applyInvitationGuidelineVariables,
   formatGuestGuidelinesBlock,
 } from '@/lib/guestGuidelines';
-import { Button, StatusPill, ViewModeToggle, useViewMode, listStackClass, SkeletonEventsView, SkeletonEventDetail, SkeletonEventDetailBody, OverflowMenu, Modal, Input, Pagination, usePaginateItems, PhoneInput, usePageSize, coverFromPhotos, EmptyState, Alert, ConfirmDialog, UnderlineTabs } from '@/components/ui';
+import { Button, TicketButton, StatusPill, ViewModeToggle, useViewMode, listStackClass, SkeletonEventsView, SkeletonEventDetail, SkeletonEventDetailBody, OverflowMenu, Modal, Input, Pagination, usePaginateItems, PhoneInput, usePageSize, coverFromPhotos, EmptyState, Alert, ConfirmDialog, UnderlineTabs } from '@/components/ui';
 import EventCard from '@/components/events/EventCard';
 import { EventsHero } from '@/components/events/EventsHeader';
 import { isOpenEventTask, type EventTaskItem } from '@/lib/eventTasks';
@@ -135,7 +135,6 @@ function compareEventsByTitle(a: { title: string }, b: { title: string }): numbe
 }
 
 const EVENT_SORT_LABELS = { nearest: 'Date (proche)', farthest: 'Date (lointaine)', name: 'Nom (A–Z)' } as const;
-const EVENT_WHEN_LABELS = { ALL: 'Toutes les dates', upcoming: 'À venir', past: 'Passés' } as const;
 
 function EventsFixedOverlay({ children }: { children: React.ReactNode }) {
   if (typeof document === 'undefined') return null;
@@ -2313,15 +2312,13 @@ Merci de confirmer votre présence :
                   Quitter le desk
                 </Button>
               ) : access?.canCreateEvents && listView === 'events' ? (
-                <Button
-                  size="sm"
+                <TicketButton
                   onClick={openCreateEventModal}
                   disabled={eventsAtLimit}
                   title={eventsQuotaMsg || undefined}
-                  leftIcon={<PlusCircle className="w-4 h-4" />}
                 >
-                  Créer un événement
-                </Button>
+                  Nouvel événement
+                </TicketButton>
               ) : null
             }
           />
@@ -2348,41 +2345,7 @@ Merci de confirmer votre présence :
                   hideShare
                   actions={
                     <>
-                      <OverflowMenu
-                        align="right"
-                        triggerLabel="Filtrer par date"
-                        triggerClassName="inline-flex h-9 items-center gap-2 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm text-foreground transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                        trigger={
-                          <>
-                            <Calendar className="h-4 w-4" aria-hidden />
-                            <span>{EVENT_WHEN_LABELS[eventWhen]}</span>
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                          </>
-                        }
-                        items={(Object.keys(EVENT_WHEN_LABELS) as Array<keyof typeof EVENT_WHEN_LABELS>).map((id) => ({
-                          id,
-                          label: EVENT_WHEN_LABELS[id],
-                          selected: eventWhen === id,
-                          onSelect: () => { setEventWhen(id); setEventsListPage(1); },
-                        }))}
-                      />
-                      <OverflowMenu
-                        align="right"
-                        triggerLabel="Trier les événements"
-                        triggerClassName="inline-flex h-9 items-center gap-2 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm text-foreground transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                        trigger={
-                          <>
-                            <span>{EVENT_SORT_LABELS[eventSort]}</span>
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                          </>
-                        }
-                        items={(Object.keys(EVENT_SORT_LABELS) as Array<keyof typeof EVENT_SORT_LABELS>).map((id) => ({
-                          id,
-                          label: EVENT_SORT_LABELS[id],
-                          selected: eventSort === id,
-                          onSelect: () => { setEventSort(id); setEventsListPage(1); },
-                        }))}
-                      />
+                      {/* Dates et tri vivent dans « Filtres » : la barre garde la recherche, Filtres et la vue. */}
                       <ViewModeToggle
                         storageKey="em-view-events"
                         value={eventsViewMode}
@@ -2396,11 +2359,13 @@ Merci de confirmer votre présence :
                     ...(eventWhen !== 'ALL' ? [{ id: 'when', label: 'Dates', value: eventWhen === 'upcoming' ? 'À venir' : 'Passés' }] : []),
                     ...(eventVisibility !== 'all' ? [{ id: 'visibility', label: 'Visibilité', value: eventVisibility === 'public' ? 'Publics' : 'Privés' }] : []),
                     ...(eventEntry ? [{ id: 'entry', label: 'Entrée', value: eventEntry === 'paid' ? 'Payant' : 'Libre' }] : []),
+                    ...(eventSort !== 'nearest' ? [{ id: 'sort', label: 'Tri', value: EVENT_SORT_LABELS[eventSort] }] : []),
                   ] as CatalogueFilterChip[]}
                   onRemoveChip={(id) => {
                     if (id === 'when') setEventWhen('ALL');
                     if (id === 'visibility') setEventVisibility('all');
                     if (id === 'entry') setEventEntry('');
+                    if (id === 'sort') setEventSort('nearest');
                     setEventsListPage(1);
                   }}
                   onClearChips={() => {
@@ -2408,6 +2373,7 @@ Merci de confirmer votre présence :
                     setEventWhen('ALL');
                     setEventVisibility('all');
                     setEventEntry('');
+                    setEventSort('nearest');
                     setEventsListPage(1);
                   }}
                   resultLabel={`${filteredEventsList.length} événement${filteredEventsList.length > 1 ? 's' : ''}`}
@@ -2433,6 +2399,13 @@ Merci de confirmer votre présence :
                           ]}
                           value={eventVisibility}
                           onChange={(id) => { setEventVisibility((id as 'all' | 'public' | 'private') || 'all'); setEventsListPage(1); }}
+                        />
+                      </CatalogueFilterField>
+                      <CatalogueFilterField label="Trier par">
+                        <CatalogueChoicePills
+                          options={(Object.keys(EVENT_SORT_LABELS) as Array<keyof typeof EVENT_SORT_LABELS>).map((id) => ({ id, label: EVENT_SORT_LABELS[id] }))}
+                          value={eventSort}
+                          onChange={(id) => { setEventSort(id in EVENT_SORT_LABELS ? (id as keyof typeof EVENT_SORT_LABELS) : 'nearest'); setEventsListPage(1); }}
                         />
                       </CatalogueFilterField>
                       <CatalogueFilterField label="Entrée" hint="Événements avec billetterie payante, ou entrée libre / inscription.">
@@ -2606,14 +2579,13 @@ Merci de confirmer votre présence :
                   <h3 className="text-lg font-semibold text-foreground">Aucun événement</h3>
                   {access?.canCreateEvents && (
                     <div className="mt-6 flex justify-center">
-                      <Button
+                      <TicketButton
                         onClick={openCreateEventModal}
                         disabled={eventsAtLimit}
                         title={eventsQuotaMsg || undefined}
-                        leftIcon={<PlusCircle className="w-4 h-4" />}
                       >
                         Créer un événement
-                      </Button>
+                      </TicketButton>
                     </div>
                   )}
                 </>

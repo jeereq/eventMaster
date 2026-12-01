@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { Share, Smartphone, X } from '@/components/icons';
+import { Share, X } from '@/components/icons';
 import { isAndroidDevice, isIosDevice } from '@/lib/pwa';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import usePwaInstall from '@/hooks/usePwaInstall';
@@ -113,34 +113,6 @@ const APPLE_PATH =
 const noopSubscribe = () => () => {};
 const readPlatform = (): Platform => (isIosDevice() ? 'ios' : isAndroidDevice() ? 'android' : 'other');
 
-/** Logo de la plateforme de l’appareil : Apple sur iPhone / iPad, Android sur Android, sinon un téléphone. */
-function PlatformLogo({ className }: { className?: string }) {
-  const platform = useSyncExternalStore<Platform>(noopSubscribe, readPlatform, () => 'other');
-  if (platform === 'ios') return <BrandSvg path={APPLE_PATH} className={className} />;
-  if (platform === 'android') return <PlayLogo className={className} />;
-  return <Smartphone className={className} aria-hidden />;
-}
-
-/** Bouton d’installation au format « badge de store » : fond noir, logo de la plateforme, deux lignes. */
-function InstallBadge({ busy, onClick }: { busy: boolean; onClick: () => void }) {
-  const platform = useSyncExternalStore<Platform>(noopSubscribe, readPlatform, () => 'other');
-  const target = platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android' : null;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={busy}
-      className="inline-flex h-12 shrink-0 items-center gap-2.5 rounded-xl bg-black px-3.5 text-left text-white transition hover:bg-neutral-800 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-    >
-      <PlatformLogo className="h-6 w-6 shrink-0" />
-      <span className="flex flex-col justify-center leading-none">
-        {target ? <span className="block text-xs opacity-80 mb-0.5">Installer sur</span> : null}
-        <span className="block text-sm font-semibold">{target ?? 'Installer l’app'}</span>
-      </span>
-    </button>
-  );
-}
-
 const STORES = [
   { key: 'ios', name: 'iPhone', Logo: ({ className }: { className?: string }) => <BrandSvg path={APPLE_PATH} className={className} /> },
   { key: 'android', name: 'Android', Logo: PlayLogo },
@@ -149,11 +121,10 @@ const STORES = [
 const ROTATE_MS = 2800;
 
 /**
- * Badge d’en-tête : logo + « Installer sur » au-dessus du nom de la plateforme.
- * Sur ordinateur, défile entre iPhone (Apple) et Android (Google Play) ;
- * sur un téléphone, ne montre que sa plateforme. Sans défilement si l’utilisateur réduit les animations.
+ * Plateformes à afficher : seulement celle du téléphone, sinon iPhone (Apple) et Android (Google Play)
+ * en alternance. Sans défilement si l’utilisateur réduit les animations, ou pendant le survol.
  */
-function RotatingInstallBadge({ busy, onClick, label }: { busy: boolean; onClick: () => void; label: string }) {
+function useStoreRotation() {
   const platform = useSyncExternalStore<Platform>(noopSubscribe, readPlatform, () => 'other');
   const items = platform === 'ios' ? [STORES[0]] : platform === 'android' ? [STORES[1]] : STORES;
   const [index, setIndex] = useState(0);
@@ -167,9 +138,65 @@ function RotatingInstallBadge({ busy, onClick, label }: { busy: boolean; onClick
   }, [items.length, paused]);
 
   const current = index % items.length;
-  // Le pourcentage porte sur la pile entière : une étape = 100 % / nombre d’éléments.
-  const slide = { transform: `translateY(-${(current * 100) / items.length}%)` };
+  return {
+    items,
+    // Le pourcentage porte sur la pile entière : une étape = 100 % / nombre d’éléments.
+    slide: { transform: `translateY(-${(current * 100) / items.length}%)` },
+    hold: {
+      onMouseEnter: () => setPaused(true),
+      onMouseLeave: () => setPaused(false),
+      onFocus: () => setPaused(true),
+      onBlur: () => setPaused(false),
+    },
+  };
+}
 
+const STACK = 'flex flex-col transition-transform duration-500 ease-out motion-reduce:transition-none';
+
+/**
+ * Bouton d’installation au format « badge de store » : fond noir, logo Apple ou Google Play,
+ * « Installer sur » au-dessus de « iPhone » ou « Android ».
+ */
+function InstallBadge({ busy, onClick, label }: { busy: boolean; onClick: () => void; label: string }) {
+  const { items, slide, hold } = useStoreRotation();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={items.length === 1 ? `Installer sur ${items[0].name}` : label}
+      {...hold}
+      className="inline-flex h-12 shrink-0 items-center gap-2.5 rounded-xl bg-black px-3.5 text-left text-white transition hover:bg-neutral-800 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+    >
+      <span className="relative block h-6 w-6 shrink-0 overflow-hidden" aria-hidden>
+        <span className={STACK} style={slide}>
+          {items.map(({ key, Logo }) => (
+            <Logo key={key} className="block h-6 w-6 shrink-0" />
+          ))}
+        </span>
+      </span>
+      <span className="flex flex-col justify-center leading-none" aria-hidden>
+        <span className="block text-xs opacity-80">Installer sur</span>
+        <span className="relative mt-0.5 block h-[18px] overflow-hidden">
+          <span className={STACK} style={slide}>
+            {items.map(({ key, name }) => (
+              <span key={key} className="block h-[18px] text-[15px] font-semibold leading-[18px]">
+                {name}
+              </span>
+            ))}
+          </span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Badge d’en-tête : même contenu, en pastille claire. Sur ordinateur, défile entre iPhone et Android ;
+ * sur un téléphone, ne montre que sa plateforme.
+ */
+function RotatingInstallBadge({ busy, onClick, label }: { busy: boolean; onClick: () => void; label: string }) {
+  const { items, slide, hold } = useStoreRotation();
   return (
     <button
       type="button"
@@ -177,14 +204,11 @@ function RotatingInstallBadge({ busy, onClick, label }: { busy: boolean; onClick
       disabled={busy}
       aria-label={label}
       title="Installer l’application"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      {...hold}
       className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3 text-left text-foreground transition-colors hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:pr-4"
     >
       <span className="relative block h-5 w-5 shrink-0 overflow-hidden" aria-hidden>
-        <span className="flex flex-col transition-transform duration-500 ease-out motion-reduce:transition-none" style={slide}>
+        <span className={STACK} style={slide}>
           {items.map(({ key, Logo }) => (
             <Logo key={key} className="block h-5 w-5 shrink-0" />
           ))}
@@ -193,7 +217,7 @@ function RotatingInstallBadge({ busy, onClick, label }: { busy: boolean; onClick
       <span className="hidden flex-col leading-none sm:flex" aria-hidden>
         <span className="text-[10px] text-muted">Installer sur</span>
         <span className="relative mt-0.5 block h-4 overflow-hidden">
-          <span className="flex flex-col transition-transform duration-500 ease-out motion-reduce:transition-none" style={slide}>
+          <span className={STACK} style={slide}>
             {items.map(({ key, name }) => (
               <span key={key} className="block h-4 text-[13px] font-semibold leading-4">
                 {name}
@@ -245,7 +269,7 @@ export default function PWAInstallCta({
         aria-label="Installer l’application"
       >
         <div className="pointer-events-auto relative flex items-center gap-1 rounded-2xl border border-border bg-surface text-foreground shadow-lg p-1">
-          <InstallBadge busy={busy} onClick={() => void install()} />
+          <InstallBadge busy={busy} onClick={() => void install()} label={`Installer ${site.platformName}`} />
           <button
             type="button"
             onClick={dismissChip}
@@ -270,7 +294,7 @@ export default function PWAInstallCta({
   if (variant === 'footer') {
     return (
       <div className="space-y-2">
-        <InstallBadge busy={busy} onClick={() => void install()} />
+        <InstallBadge busy={busy} onClick={() => void install()} label={`Installer ${site.platformName}`} />
         {helpCopy ? <InstallHelp copy={helpCopy} onClose={closeHelp} /> : null}
       </div>
     );

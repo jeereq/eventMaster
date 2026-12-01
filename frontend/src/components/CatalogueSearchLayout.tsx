@@ -174,7 +174,8 @@ export default function CatalogueSearchLayout({
   aboveResults,
   renderGrid,
 }: {
-  activeNav: MarketplaceNavId;
+  /** Rubrique du marketplace à surligner. Absente : la page n’en fait pas partie, pas de barre d’onglets. */
+  activeNav?: MarketplaceNavId;
   heroTitle: string;
   heroDescription: string;
   cta: {
@@ -239,13 +240,13 @@ export default function CatalogueSearchLayout({
           city={city}
           searchOriginLabel={searchOriginLabel}
           onExit={exitMap}
-          nav={
+          nav={activeNav ? (
             <MarketplacePublicNav
               variant="rail"
               active={activeNav}
               className="bg-surface/90 border-white/25 dark:border-white/10 shadow-lg"
             />
-          }
+          ) : undefined}
           filters={renderFilters('float')}
         />
         </div>
@@ -265,12 +266,14 @@ export default function CatalogueSearchLayout({
           city={city}
           searchOriginLabel={searchOriginLabel}
           header={
-            <div className="flex items-start gap-2">
-              <MarketplacePublicNav
-                variant="rail"
-                active={activeNav}
-                className="flex-1 min-w-0 bg-surface/95 border-white/25 dark:border-white/10 shadow-lg"
-              />
+            <div className="flex items-start justify-end gap-2">
+              {activeNav ? (
+                <MarketplacePublicNav
+                  variant="rail"
+                  active={activeNav}
+                  className="flex-1 min-w-0 bg-surface/95 border-white/25 dark:border-white/10 shadow-lg"
+                />
+              ) : null}
               <button
                 type="button"
                 onClick={exitMap}
@@ -297,7 +300,7 @@ export default function CatalogueSearchLayout({
         description={heroDescription}
         tone={heroTone}
         aside={heroAside}
-        tabs={<MarketplacePublicNav variant="tabs" active={activeNav} />}
+        tabs={activeNav ? <MarketplacePublicNav variant="tabs" active={activeNav} /> : undefined}
       />
 
       <div className="page-container py-3 md:py-10 flex-1 space-y-3 md:space-y-6">

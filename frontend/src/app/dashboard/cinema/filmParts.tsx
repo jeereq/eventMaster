@@ -461,33 +461,33 @@ export function SessionsForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={submit}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <fieldset className="space-y-1.5 sm:col-span-2">
-          <legend className="text-xs font-semibold text-muted">Salle</legend>
-          <div className="flex flex-wrap gap-2">
-            {rooms.map((r) => {
-              const on = r.id === roomId;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setRoomId(r.id)}
-                  className={`min-h-[44px] rounded-[var(--radius-button)] border px-4 text-left text-sm ${
-                    on ? 'border-primary bg-primary/10 text-primary font-semibold' : 'border-border bg-surface text-foreground hover:border-primary/40'
-                  }`}
-                >
-                  {r.name}
-                  {r.capacity ? <span className="ml-1.5 text-xs font-normal text-muted">{r.capacity} places</span> : null}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-        <Input label="Horaires" value={timesRaw} onChange={(e) => setTimesRaw(e.target.value)} hint="Séparés par une virgule, heure de Kinshasa." />
+    <form className="space-y-5" onSubmit={submit}>
+      <fieldset className="space-y-1.5">
+        <legend className="text-xs font-semibold text-muted">Salle</legend>
+        <div className="flex flex-wrap gap-2">
+          {rooms.map((r) => {
+            const on = r.id === roomId;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setRoomId(r.id)}
+                className={`min-h-[44px] rounded-[var(--radius-button)] border px-4 text-left text-sm ${
+                  on ? 'border-primary bg-primary/10 text-primary font-semibold' : 'border-border bg-surface text-foreground hover:border-primary/40'
+                }`}
+              >
+                {r.name}
+                {r.capacity ? <span className="ml-1.5 text-xs font-normal text-muted">{r.capacity} places</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <div className="grid gap-4 sm:grid-cols-3">
         <Input label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <Input label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        <Input label="Horaires" value={timesRaw} onChange={(e) => setTimesRaw(e.target.value)} placeholder="18:00, 20:30" />
       </div>
       <fieldset className="space-y-1.5">
         <legend className="text-xs font-semibold text-muted">Jours</legend>
@@ -538,21 +538,17 @@ export function SessionsForm({
             <p className="text-sm text-muted">Lecture du plan de la salle…</p>
           )
         ) : (
-          <div className="max-w-xs">
-            <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={priceFc} onChange={(e) => setPriceFc(e.target.value)} hint="0 pour une séance gratuite." />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={priceFc} onChange={(e) => setPriceFc(e.target.value)} placeholder="0 = gratuit" />
           </div>
         )}
-        <p className="text-xs text-muted">Les spectateurs paient par Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney) ou carte.</p>
       </fieldset>
       {paid ? (
-        <div className="space-y-3 rounded-[var(--radius-card)] border border-border bg-surface-muted p-3">
-          <div className="flex items-start gap-2">
-            <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-            <div>
-              <p className="text-sm font-semibold text-foreground">Reversement Mobile Money</p>
-              <p className="text-xs text-muted">Le montant net (après commission) est reversé chaque nuit sur ce numéro M-Pesa, Orange Money, Airtel Money ou Afrimoney.</p>
-            </div>
-          </div>
+        <div className="space-y-3 rounded-[var(--radius-card)] border border-border bg-surface-muted p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Wallet className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+            Reversement chaque nuit
+          </p>
           {savedPayout && !changePayout ? (
             <p className="text-sm text-foreground">
               Numéro enregistré : <span className="font-semibold tabular-nums">{savedPayout.phoneMasked}</span>
@@ -567,6 +563,7 @@ export function SessionsForm({
                 national={payoutNational}
                 onCountryCodeChange={setPayoutCc}
                 onNationalChange={setPayoutNational}
+                showRecorded={false}
               />
               <Input label="Titulaire du compte (facultatif)" value={payoutHolderName} onChange={(e) => setPayoutHolderName(e.target.value)} />
             </div>
@@ -576,7 +573,7 @@ export function SessionsForm({
       {paid ? (
         <label className="flex items-start gap-2 text-sm text-foreground">
           <input type="checkbox" className="mt-1" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
-          J’accepte les conditions de la billetterie : commission de 3 à 10 % sur chaque billet vendu, reversement sur le numéro indiqué.
+          J’accepte la commission de 3 à 10 % par billet vendu.
         </label>
       ) : null}
       {error ? (

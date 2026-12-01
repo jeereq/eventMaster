@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Building2, Calendar, ChevronDown, KeyRound, Sparkles, Wine, type LucideIcon } from '@/components/icons';
+import { Building2, ChevronDown, KeyRound, Sparkles, Wine, type LucideIcon } from '@/components/icons';
 import { cn } from '@/lib/cn';
 
 export const MARKETPLACE_SECTIONS: { href: string; label: string; icon: LucideIcon }[] = [
@@ -11,7 +11,6 @@ export const MARKETPLACE_SECTIONS: { href: string; label: string; icon: LucideIc
   { href: '/marketplace/prestataires', label: 'Prestataires', icon: Sparkles },
   { href: '/marketplace/locations', label: 'Matériel', icon: KeyRound },
   { href: '/marketplace/boissons', label: 'Boissons', icon: Wine },
-  { href: '/marketplace/evenements', label: 'Événements', icon: Calendar },
 ];
 
 /**

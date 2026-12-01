@@ -9,12 +9,12 @@ import { useAuth } from '@/context/AuthContext';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { enabledMarketplaceCities } from '@/lib/platformCities';
 import {
-  Building2, Plus, Trash2, Users, UserPlus, Check, CheckCircle2,
+  Building2, Trash2, Users, UserPlus, Check, CheckCircle2,
   ChevronLeft, ChevronRight, LayoutGrid, Theater, Tent, Presentation, Edit3, Sparkles, Ruler,
   Globe, GlobeLock, Lock, Eye, AlertTriangle, AlertCircle, ExternalLink, Accessibility, Maximize2, Armchair, X, MoreHorizontal,
 } from '@/components/icons';
 import {
-  ProjectCard, StatusPill, ViewModeToggle, useViewMode, listStackClass, SkeletonRoomsView,
+  ProjectCard, TicketButton, StatusPill, ViewModeToggle, useViewMode, listStackClass, SkeletonRoomsView,
   Button, Modal, EmptyState, Alert, Input, Pagination, usePaginateItems, usePageSize, OverflowMenu,
 } from '@/components/ui';
 import CatalogueFilterBar, { CatalogueChoicePills, CatalogueFilterField, type CatalogueFilterChip } from '@/components/CatalogueFilterBar';
@@ -65,6 +65,7 @@ import { prependLayoutAction, sanitizeLayoutActions } from '@/lib/layoutActionLo
 import PlanCreationPath from '@/components/PlanCreationPath';
 import RoomLayoutsPanel, { type LayoutEditTarget } from '@/components/room/RoomLayoutsPanel';
 import LayoutThumbnailCapture from '@/components/room/LayoutThumbnailCapture';
+import { useRoomCardThumbs } from '@/components/room/useRoomCardThumbs';
 import { uploadDataUrlImage } from '@/lib/cloudinaryUpload';
 import { MAIN_LAYOUT_ID, MAIN_LAYOUT_NAME, venueLayoutsApi, type MakeMainResult, type RoomLayoutRecord } from '@/lib/venueLayoutsApi';
 import { LockedSectionCard } from '@/components/room/EditorLocks';
@@ -530,6 +531,8 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
     });
   }, [rooms, roomQuery, filterRoomType, filterVisibility, filterCity]);
   const pagedRooms = usePaginateItems(filteredRooms, roomsPage, roomsPageSize);
+  // Cartes en grille : une vue 3D de chaque salle, rendue une fois puis gardée dans le navigateur.
+  const roomThumbs = useRoomCardThumbs(roomsViewMode === 'grid' ? (pagedRooms as RoomItem[]) : []);
 
   useEffect(() => {
     setRoomsPage(1);
@@ -1714,33 +1717,28 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          {planQuota && planQuota.limits.maxRooms < 9999 && !roomsAtLimit ? (
+          {planQuota && planQuota.limits.maxRooms < 9999 ? (
             <span className="text-sm tabular-nums text-muted">
               {planQuota.usage.rooms} / {planQuota.limits.maxRooms} salle{planQuota.limits.maxRooms > 1 ? 's' : ''}
+              {roomsAtLimit ? (
+                <>
+                  {' · '}
+                  <Link href="/dashboard/billing" className="font-semibold text-primary hover:underline">Changer de forfait</Link>
+                </>
+              ) : null}
             </span>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {headerAction}
-          {rooms.length > 0 && (
-            <ViewModeToggle
-              storageKey="em-view-rooms"
-              value={roomsViewMode}
-              onChange={setRoomsViewMode}
-              columns={roomsColumns}
-              onColumnsChange={setRoomsColumns}
-            />
-          )}
           {canManage && (
-            <Button
-              type="button"
-              size="sm"
+<TicketButton
               onClick={openWizard}
               disabled={roomsAtLimit}
-              leftIcon={<Plus className="w-4 h-4" />}
+              title={roomsAtLimit ? 'Toutes les salles de votre forfait sont utilisées.' : undefined}
             >
               Nouvelle salle
-            </Button>
+            </TicketButton>
           )}
         </div>
       </div>
@@ -1768,6 +1766,16 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
               if (mode === 'grid' || mode === 'list') setRoomsViewMode(mode);
             }}
             hideViewToggle
+            hideShare
+            actions={
+              <ViewModeToggle
+                storageKey="em-view-rooms"
+                value={roomsViewMode}
+                onChange={setRoomsViewMode}
+                columns={roomsColumns}
+                onColumnsChange={setRoomsColumns}
+              />
+            }
             chips={chips}
             onRemoveChip={(id) => {
               if (id === 'roomType') setFilterRoomType('');
@@ -2809,9 +2817,7 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
           description="Créez votre première salle pour le plan de table et le staff."
           action={
             canManage && !roomsAtLimit ? (
-              <Button type="button" size="sm" onClick={openWizard} leftIcon={<Plus className="w-4 h-4" />}>
-                Créer une salle
-              </Button>
+              <TicketButton onClick={openWizard}>Créer une salle</TicketButton>
             ) : undefined
           }
         />
@@ -2918,6 +2924,93 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
                 {secondaryActions}
               </div>
             );
+
+            if (!isList) {
+              // Grille : le plan de la salle remplit la carte ; nom, type et chiffres sur un dégradé en bas,
+              // comme les cartes d'événements. Un clic ouvre la salle, le menu « ⋯ » porte les actions.
+              const stats = [
+                typeLabel,
+                facts.surface ? `${facts.surface} m²` : null,
+                facts.seats ? `${facts.seats} places` : null,
+              ].filter(Boolean).join(' · ');
+              return (
+                <article
+                  key={room.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setViewingRoom(room)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setViewingRoom(room);
+                    }
+                  }}
+                  aria-label={`Ouvrir ${room.name}`}
+                  className="group relative aspect-[4/3] cursor-pointer overflow-hidden rounded-[var(--radius-card)] border border-border bg-[#1b1b1d] text-white transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  {roomThumbs.thumbs[room.id] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={roomThumbs.thumbs[room.id]}
+                      alt=""
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] motion-reduce:transition-none"
+                    />
+                  ) : room.layoutBlueprint ? (
+                    <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.03] motion-reduce:transition-none">
+                      <RoomLayoutPreview
+                        blueprint={room.layoutBlueprint as RoomLayoutBlueprint}
+                        quality="thumb"
+                        showMeta={false}
+                        className="!space-y-0 h-full w-full [&>div]:!aspect-auto [&>div]:h-full [&>div]:!rounded-none [&>div]:!border-0 [&_.em-floor-canvas]:rounded-none [&_.em-floor-canvas]:border-0 [&_.em-floor-canvas]:h-full"
+                      />
+                    </div>
+                  ) : (
+                    <span className="absolute inset-0 flex items-center justify-center text-white/50">
+                      <Building2 className="h-8 w-8" aria-hidden />
+                    </span>
+                  )}
+                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
+                  {isPublished ? (
+                    <span className="absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">Publiée</span>
+                  ) : null}
+                  {secondaryActions || canManage ? (
+                    <div
+                      className="absolute right-2 top-2 rounded-[var(--radius-button)] bg-black/55 text-white [&_button]:text-white"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      {canManage ? (
+                        <OverflowMenu
+                          align="right"
+                          triggerLabel={`Actions pour ${room.name}`}
+                          triggerClassName={iconActionClass}
+                          trigger={<MoreHorizontal className="w-5 h-5" aria-hidden />}
+                          items={[
+                            { id: 'edit', label: 'Modifier le plan', icon: Edit3, onSelect: () => openEditLayout(room) },
+                            ...(canCatalogPublish
+                              ? [{
+                                  id: 'listing',
+                                  label: isPublished ? 'Fiche marketplace' : 'Publier',
+                                  icon: isPublished ? Globe : GlobeLock,
+                                  onSelect: () => openListing(room),
+                                }]
+                              : []),
+                            { id: 'staff', label: 'Staff', icon: UserPlus, onSelect: () => openStaffManager(room) },
+                            { id: 'delete', label: 'Supprimer', icon: Trash2, danger: true, separatorBefore: true, onSelect: () => setRoomToDelete(room) },
+                          ]}
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="absolute inset-x-0 bottom-0 p-4">
+                    <h3 className="truncate text-base font-bold leading-tight">{room.name}</h3>
+                    {stats ? <p className="mt-1 truncate text-sm tabular-nums text-white/85">{stats}</p> : null}
+                    {placeLine ? <p className="truncate text-xs text-white/65">{placeLine}</p> : null}
+                  </div>
+                </article>
+              );
+            }
 
             return (
               <ProjectCard
@@ -3103,6 +3196,22 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
           </div>
         )}
       </Modal>
+
+      {roomThumbs.pending ? (
+        <LayoutThumbnailCapture
+          key={`card-${roomThumbs.pending.id}`}
+          blueprint={roomThumbs.pending.layoutBlueprint}
+          view="perspective"
+          onCaptured={(url) => {
+            const room = roomThumbs.pending;
+            if (room) void roomThumbs.onCaptured(room, url);
+          }}
+          onFailed={() => {
+            const room = roomThumbs.pending;
+            if (room) roomThumbs.onFailed(room);
+          }}
+        />
+      ) : null}
 
       {thumbJob ? (
         <LayoutThumbnailCapture

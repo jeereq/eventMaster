@@ -178,9 +178,6 @@ export default function DashboardCinemaFilmPage() {
 
       <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5 space-y-4">
         <h3 className="text-base font-bold text-foreground">Programmer des séances</h3>
-        <p className="text-sm text-muted">
-          Chaque séance reprend le plan de la salle : les spectateurs choisissent leur siège, et le billet n’est valable que pour sa séance.
-        </p>
         <SessionsForm
           key={film.id}
           film={film}

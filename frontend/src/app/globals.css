@@ -2924,3 +2924,57 @@ select:disabled:not([multiple]):not([size]) {
 .em-film-hero {
   background-image: linear-gradient(115deg, var(--cinema-tint) 0%, color-mix(in srgb, var(--cinema-tint) 70%, black) 55%, color-mix(in srgb, var(--cinema-accent) 70%, black) 100%);
 }
+/* Fiche d'un événement (tableau de bord) : même dégradé, tiré de son affiche ou de sa photo.
+   Les couleurs du thème sont redéfinies sur la carte : textes clairs, bouton blanc. */
+.em-event-tint {
+  --foreground: #ffffff;
+  --muted: rgb(255 255 255 / 0.82);
+  --primary: #ffffff;
+  --primary-solid: #ffffff;
+  --primary-solid-hover: rgb(255 255 255 / 0.88);
+  --primary-foreground: var(--cinema-tint);
+  --surface-muted: rgb(255 255 255 / 0.18);
+  --danger: #fecdd3;
+  color: var(--foreground);
+  border-color: transparent;
+  background-image: linear-gradient(115deg, var(--cinema-tint) 0%, color-mix(in srgb, var(--cinema-tint) 70%, black) 55%, color-mix(in srgb, var(--cinema-accent) 70%, black) 100%);
+  /* Le dégradé couvre aussi la bordure transparente. */
+  background-origin: border-box;
+  transition: --cinema-tint 900ms ease, --cinema-accent 900ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .em-event-tint {
+    transition: none;
+  }
+}
+
+/* Bouton « Nouvel événement » en billet : encoches rondes sur les deux côtés et en haut / bas
+   de la perforation (à 44px, la largeur du talon « + »), découpées par un masque. */
+.em-ticket-button {
+  --notch: 7px;
+  --perf: 44px;
+  position: relative;
+  background-color: var(--primary-solid);
+  border-radius: 6px;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+.em-ticket-button:hover:not(:disabled) {
+  background-color: var(--primary-solid-hover);
+}
+.em-ticket-button::before,
+.em-ticket-button::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--perf) - 5px);
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--background);
+}
+.em-ticket-button::before { top: -5px; }
+.em-ticket-button::after { bottom: -5px; }

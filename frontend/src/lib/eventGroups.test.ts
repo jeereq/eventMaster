@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmTitleOf, groupFilmSessions, pickCurrentEvent } from './eventGroups.ts';
+import { eventCoverRotation, filmTitleOf, groupFilmSessions, pickCurrentEvent } from './eventGroups.ts';
 
 describe('eventGroups', () => {
   it('filmTitleOf : garde le titre du film', () => {
@@ -37,5 +37,27 @@ describe('eventGroups', () => {
     assert.equal(pickCurrentEvent(events.filter((e) => e.id !== 'encours'), now)?.id, 'prochain');
     assert.equal(pickCurrentEvent([{ id: 'x', date: '2026-12-01T13:00:00Z', cover: 'x.jpg' }], now)?.id, 'x');
     assert.equal(pickCurrentEvent([{ id: 'vieux', date: '2026-11-01T10:00:00Z', cover: 'v.jpg' }], now), null);
+  });
+
+  it('eventCoverRotation : en cours puis à venir, sans doublon ; les passés seulement à défaut', () => {
+    const now = new Date('2026-12-01T18:00:00Z');
+    const events = [
+      { date: '2026-12-03T10:00:00Z', cover: 'film.jpg' },
+      { date: '2026-11-28T10:00:00Z', cover: 'passe.jpg' },
+      { date: '2026-12-02T10:00:00Z', cover: 'film.jpg' },
+      { date: '2026-12-02T20:00:00Z', cover: 'gala.jpg' },
+      { date: '2026-12-01T17:00:00Z', cover: 'encours.jpg' },
+      { date: '2026-12-04T10:00:00Z', cover: null },
+    ];
+    assert.deepEqual(eventCoverRotation(events, now), ['encours.jpg', 'film.jpg', 'gala.jpg']);
+    assert.deepEqual(eventCoverRotation(events, now, 2), ['encours.jpg', 'film.jpg']);
+    assert.deepEqual(
+      eventCoverRotation([
+        { date: '2026-11-01T10:00:00Z', cover: 'ancien.jpg' },
+        { date: '2026-11-28T10:00:00Z', cover: 'recent.jpg' },
+      ], now),
+      ['recent.jpg', 'ancien.jpg'],
+    );
+    assert.deepEqual(eventCoverRotation([], now), []);
   });
 });

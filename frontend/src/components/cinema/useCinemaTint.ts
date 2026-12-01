@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { DEFAULT_CINEMA_TINT, tintFromPixels, type CinemaTint } from '@/lib/cinemaTint';
 
-const cache = new Map<string, Promise<CinemaTint>>();
+const cache = new Map<string, Promise<CinemaTint | null>>();
 
-/** Lit l'affiche en petit sur un canevas. Une affiche d'un autre site sans CORS reste illisible : teinte par défaut. */
-function readPosterTint(url: string): Promise<CinemaTint> {
+/** Lit l'affiche en petit sur un canevas. Une affiche d'un autre site sans CORS reste illisible : null. */
+function readPosterTint(url: string): Promise<CinemaTint | null> {
   const known = cache.get(url);
   if (known) return known;
-  const promise = new Promise<CinemaTint>((resolve) => {
+  const promise = new Promise<CinemaTint | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
@@ -19,14 +19,14 @@ function readPosterTint(url: string): Promise<CinemaTint> {
         canvas.width = 24;
         canvas.height = 36;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return resolve(DEFAULT_CINEMA_TINT);
+        if (!ctx) return resolve(null);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(tintFromPixels(ctx.getImageData(0, 0, canvas.width, canvas.height).data) ?? DEFAULT_CINEMA_TINT);
+        resolve(tintFromPixels(ctx.getImageData(0, 0, canvas.width, canvas.height).data));
       } catch {
-        resolve(DEFAULT_CINEMA_TINT);
+        resolve(null);
       }
     };
-    img.onerror = () => resolve(DEFAULT_CINEMA_TINT);
+    img.onerror = () => resolve(null);
     img.src = url;
   });
   cache.set(url, promise);
@@ -56,10 +56,31 @@ export function useCinemaTint(posterUrl: string | null | undefined) {
       return;
     }
     void readPosterTint(posterUrl).then((tint) => {
-      if (!cancelled) applyTint(tint);
+      if (!cancelled) applyTint(tint ?? DEFAULT_CINEMA_TINT);
     });
     return () => {
       cancelled = true;
     };
   }, [posterUrl]);
+}
+
+/**
+ * Teinte d'une affiche ou d'une photo, pour colorer un seul élément. La précédente reste le temps de
+ * lire la suivante (la transition CSS enchaîne) ; null sans image, ou si elle est illisible.
+ */
+export function usePosterTint(url: string | null | undefined): CinemaTint | null {
+  const [tint, setTint] = useState<CinemaTint | null>(null);
+
+  useEffect(() => {
+    if (!url) return;
+    let cancelled = false;
+    void readPosterTint(url).then((next) => {
+      if (!cancelled) setTint(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  return url ? tint : null;
 }

@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { coverFromPhotos } from '@/components/ui';
-import { pickCurrentEvent } from '@/lib/eventGroups';
+import { eventCoverRotation } from '@/lib/eventGroups';
 
 /** Relecture périodique : l'événement en cours change au fil de la journée. */
 const REFRESH_MS = 5 * 60_000;
+const NO_COVERS: string[] = [];
 
 interface ListedEvent {
   date: string;
@@ -15,11 +16,11 @@ interface ListedEvent {
 }
 
 /**
- * Visuel de l'événement en cours (ou du prochain) de l'organisation, pour la carte « Forfait actuel »
- * de la barre latérale. null tant que rien n'est chargé, ou s'il n'y a aucun événement avec visuel.
+ * Visuels des événements de l'organisation, pour la carte « Forfait actuel » de la barre latérale.
+ * Liste vide tant que rien n'est chargé, ou s'il n'y a aucun événement avec visuel.
  */
-export function useCurrentEventCover(enabled: boolean): string | null {
-  const [cover, setCover] = useState<string | null>(null);
+export function useEventCovers(enabled: boolean): string[] {
+  const [covers, setCovers] = useState<string[]>(NO_COVERS);
 
   useEffect(() => {
     if (!enabled) return;
@@ -29,8 +30,11 @@ export function useCurrentEventCover(enabled: boolean): string | null {
         .get('/events')
         .then((data: { events?: ListedEvent[] }) => {
           if (cancelled) return;
-          const withCover = (data.events || []).map((e) => ({ ...e, cover: coverFromPhotos(e.photos) ?? null }));
-          setCover(pickCurrentEvent(withCover)?.cover ?? null);
+          const next = eventCoverRotation(
+            (data.events || []).map((e) => ({ ...e, cover: coverFromPhotos(e.photos) ?? null })),
+          );
+          // Même liste : on garde l'ancienne, pour ne pas relancer le défilement.
+          setCovers((previous) => (previous.join('\n') === next.join('\n') ? previous : next));
         })
         .catch(() => {
           /* Visuel par défaut : rien à signaler à l'utilisateur. */
@@ -43,5 +47,5 @@ export function useCurrentEventCover(enabled: boolean): string | null {
     };
   }, [enabled]);
 
-  return enabled ? cover : null;
+  return enabled ? covers : NO_COVERS;
 }

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Home,
+  Calendar,
   Store,
   LayoutGrid,
   Sparkles,
@@ -27,13 +27,13 @@ import {
 } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { revealAndScrollToSection } from '@/lib/aiFabPlacement';
-import { motionSafeScrollBehavior } from '@/lib/prefersReducedMotion';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import usePwaInstall from '@/hooks/usePwaInstall';
 import { Button } from '@/components/ui';
 import { scrollAppToTop, tapHaptic, useMobileRouteFade } from '@/lib/mobileNative';
+import { isEventsPath } from '@/lib/publicNav';
 
 const SIMULATOR_HREF = '/simulateur';
 
@@ -47,17 +47,18 @@ export interface MobileNavItem {
 
 export const SITE_MOBILE_NAV_ITEMS: MobileNavItem[] = [
   {
-    id: 'home',
-    label: 'Accueil',
-    href: '/',
-    icon: Home,
-  },
-  {
     id: 'marketplace',
     label: 'Marketplace',
     shortLabel: 'Market',
     href: '/marketplace',
     icon: Store,
+  },
+  {
+    id: 'events',
+    label: 'Événements',
+    shortLabel: 'Agenda',
+    href: '/marketplace/evenements',
+    icon: Calendar,
   },
   {
     id: 'simulator',
@@ -124,7 +125,6 @@ const LEGAL_LINKS = [
 function isItemActive(
   itemHref: string,
   pathname: string,
-  currentHash: string,
   sheetOpen: boolean,
 ): boolean {
   if (itemHref === '#more') {
@@ -143,9 +143,6 @@ function isItemActive(
       ].some((p) => pathname === p || pathname.startsWith(`${p}/`))
     );
   }
-  if (itemHref === '/') {
-    return pathname === '/' && (!currentHash || currentHash === '#' || currentHash === '');
-  }
   if (itemHref === SIMULATOR_HREF) {
     return pathname === '/simulateur' || pathname.startsWith('/simulateur');
   }
@@ -153,7 +150,10 @@ function isItemActive(
     return pathname === '/activite' || pathname.startsWith('/activite/');
   }
   if (itemHref === '/marketplace') {
-    return pathname.startsWith('/marketplace') || pathname.startsWith('/evenements');
+    return pathname.startsWith('/marketplace') && !isEventsPath(pathname);
+  }
+  if (itemHref === '/marketplace/evenements') {
+    return isEventsPath(pathname);
   }
   return pathname === itemHref;
 }
@@ -169,20 +169,11 @@ export default function SiteMobileBottomBar({
   const { theme, toggleTheme } = useTheme();
   const { visible: showInstall, install, busy: installBusy } = usePwaInstall();
   const isBudgetBlocked = site?.studioVisibility?.budget === false;
-  const [currentHash, setCurrentHash] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    const handleHash = () => {
-      if (typeof window !== 'undefined') {
-        setCurrentHash(window.location.hash);
-      }
-    };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
     setMounted(true);
-    return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
   // Signale la barre du bas : sur mobile, elle porte déjà « Simulateur », le bouton flottant IA se masque (voir globals.css).
@@ -236,15 +227,6 @@ export default function SiteMobileBottomBar({
     if (sheetOpen) {
       setSheetOpen(false);
     }
-    if (item.href === '/' && pathname === '/') {
-      e.preventDefault();
-      window.scrollTo({ top: 0, behavior: motionSafeScrollBehavior() });
-      if (currentHash) {
-        window.history.replaceState(null, '', '/');
-        setCurrentHash('');
-      }
-      return;
-    }
     // Re-taper l'onglet courant remonte en haut, comme dans une app native.
     if (active && pathname === item.href) {
       e.preventDefault();
@@ -263,7 +245,7 @@ export default function SiteMobileBottomBar({
       >
         <div className="pointer-events-auto max-w-md mx-auto bg-surface/92 dark:bg-stage-elevated/95 backdrop-saturate-150 border border-border/80 dark:border-border-subtle/30 rounded-[1.75rem] shadow-[0_12px_36px_-6px_rgba(0,0,0,0.16),0_4px_16px_-2px_rgba(0,0,0,0.06)] dark:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] px-1 py-1 grid grid-cols-5 gap-0.5 items-end relative">
           {SITE_MOBILE_NAV_ITEMS.map((item) => {
-            const active = isItemActive(item.href, pathname, currentHash, sheetOpen);
+            const active = isItemActive(item.href, pathname, sheetOpen);
             const Icon = item.id === 'more' && sheetOpen ? X : item.icon;
             const isSimulator = item.id === 'simulator';
             const isSimulatorUpcoming = isSimulator && isBudgetBlocked;

@@ -128,3 +128,42 @@ export function looksLikeBeverageBrandOptions(options?: string): boolean {
   if (!options) return false;
   return options.split(',').some((part) => BRAND_OPTION_MARK.test(part));
 }
+
+/**
+ * Vignettes livrées avec l'application pour les marques du catalogue (photos libres de
+ * Wikimedia Commons, voir public/images/boissons/SOURCES.md). Rattachées par le nom de la marque.
+ */
+const BUNDLED_BEVERAGE_IMAGES = [
+  'primus',
+  'skol',
+  'tembo',
+  'castel',
+  'heineken',
+  'coca-cola',
+  'fanta',
+  'sprite',
+  'eau-minerale',
+  'vin-blanc',
+  'vin-rose',
+  'vin-rouge',
+  'moet-chandon',
+  'veuve-clicquot',
+] as const;
+
+function brandSlug(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Image d'une marque : celle envoyée par l'administration, sinon la vignette livrée pour cette marque. */
+export function beverageBrandImage(name: string | null | undefined, imageUrl?: string | null): string | null {
+  if (imageUrl) return imageUrl;
+  if (!name) return null;
+  const slug = brandSlug(name);
+  const match = BUNDLED_BEVERAGE_IMAGES.find((key) => slug === key || slug.startsWith(`${key}-`));
+  return match ? `/images/boissons/${match}.jpg` : null;
+}

@@ -14,6 +14,7 @@ import SiteBrandMark from '@/components/SiteBrandMark';
 import PWAInstallCta from '@/components/PWAInstallCta';
 import SiteNavMarketplaceMenu, { MARKETPLACE_SECTIONS } from '@/components/SiteNavMarketplaceMenu';
 import { revealAndScrollToSection } from '@/lib/aiFabPlacement';
+import { isEventsPath } from '@/lib/publicNav';
 
 export type SiteHeaderLink = {
   href: string;
@@ -25,14 +26,16 @@ interface SiteHeaderProps {
   className?: string;
 }
 
-/** Navigation publique : Réalisations et Plans 2D/3D restent accessibles depuis le pied de page. */
+/**
+ * Navigation publique : le logo mène à l'accueil ; Contact, Réalisations et Plans 2D/3D
+ * restent accessibles depuis le pied de page.
+ */
 const PUBLIC_LINKS: SiteHeaderLink[] = [
-  { href: '/', label: 'Accueil' },
   { href: '/marketplace', label: 'Marketplace' },
+  { href: '/marketplace/evenements', label: 'Événements' },
   { href: '/simulateur', label: 'Simulateur' },
   { href: '/modeles', label: 'Modèles' },
   { href: '/tarifs', label: 'Tarifs' },
-  { href: '/contact', label: 'Contact' },
 ];
 
 /** Liens complémentaires du menu tablette (la barre mobile du bas n'existe pas à partir de md). */
@@ -103,21 +106,17 @@ export default function SiteHeader({
     'p-2.5 min-w-11 min-h-11 flex items-center justify-center rounded-lg text-muted hover:text-foreground hover:bg-surface-muted transition active:scale-95 touch-manipulation focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary cursor-pointer';
 
   const isLinkActive = (href: string) => {
-    if (href === '/') {
-      return pathname === '/';
-    }
     if (href === '/marketplace') {
-      // Les événements publics sont un onglet de la Marketplace.
-      return pathname.startsWith('/marketplace') || pathname.startsWith('/evenements');
+      return pathname.startsWith('/marketplace') && !isEventsPath(pathname);
+    }
+    if (href === '/marketplace/evenements') {
+      return isEventsPath(pathname);
     }
     if (href === '/activite') {
       return pathname === '/activite' || pathname.startsWith('/activite/');
     }
     if (href === '/simulateur') {
       return pathname === '/simulateur' || pathname.startsWith('/simulateur');
-    }
-    if (href === '/contact') {
-      return pathname === '/contact';
     }
     if (href.startsWith('/#') && pathname === '/') {
       const hash = href.replace('/', '');

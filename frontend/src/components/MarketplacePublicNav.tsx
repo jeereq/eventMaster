@@ -2,11 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Building2, Calendar, KeyRound, Sparkles, Store, Wine } from '@/components/icons';
+import { Building2, KeyRound, Sparkles, Store, Wine } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { folderTab } from '@/components/ui/segmented';
 
-export type MarketplaceNavId = 'hub' | 'venues' | 'services' | 'rentals' | 'drinks' | 'events';
+export type MarketplaceNavId = 'hub' | 'venues' | 'services' | 'rentals' | 'drinks';
 
 export default function MarketplacePublicNav({
   active,
@@ -40,7 +40,6 @@ export default function MarketplacePublicNav({
     { id: 'services' as const, href: '/marketplace/prestataires', label: 'Prestataires', short: 'Prestataires', icon: Sparkles },
     { id: 'rentals' as const, href: '/marketplace/locations', label: 'Matériel & Équipements', short: 'Matériel', icon: KeyRound },
     { id: 'drinks' as const, href: '/marketplace/boissons', label: 'Boissons', short: 'Boissons', icon: Wine },
-    { id: 'events' as const, href: '/marketplace/evenements', label: 'Événements', short: 'Agenda', icon: Calendar },
   ];
   if (variant === 'tabs') {
     return (
@@ -108,7 +107,7 @@ export default function MarketplacePublicNav({
     <div
       className={cn(
         'gap-0.5 p-0.5 rounded-[var(--radius-button)] border border-border bg-surface-muted',
-        // Mobile : deux rangées de trois onglets, tout reste visible sans défilement caché.
+        // Mobile : deux rangées d’onglets, tout reste visible sans défilement caché.
         'grid grid-cols-3 w-full max-w-full md:inline-flex md:w-auto md:flex-wrap',
         className,
       )}

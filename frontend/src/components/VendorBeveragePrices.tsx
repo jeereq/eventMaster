@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { Alert, Badge, Button, EmptyState } from '@/components/ui';
 import { formatFc } from '@/config/landingPricing';
 import {
+  beverageBrandImage,
   BEVERAGE_KINDS,
   BEVERAGE_KIND_LABELS,
   BEVERAGE_SALE_UNITS,
@@ -242,13 +243,14 @@ export default function VendorBeveragePrices() {
         <ul className="space-y-2">
           {visible.map((brand) => {
             const draft = drafts[brand.id] || draftFromBrand(brand);
+            const brandImage = beverageBrandImage(brand.name, brand.imageUrl);
             return (
               <li key={brand.id} className="rounded-xl border border-border bg-surface p-3.5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      {brand.imageUrl ? (
-                      <img src={brand.imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover border border-border" />
+                      {brandImage ? (
+                      <img src={brandImage} alt="" width={40} height={40} loading="lazy" decoding="async" className="w-10 h-10 rounded-lg object-cover border border-border" />
                     ) : null}
                     <p className="font-semibold text-foreground">{brand.name}</p>
                       <Badge variant="default">{brand.kindLabel}</Badge>

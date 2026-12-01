@@ -3,7 +3,6 @@ import { useMessagingChannels } from '@/hooks/useMessagingChannels';
 
 import React, { useEffect, useState, useSyncExternalStore, Suspense } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { getWorkspaceModules } from '@/lib/planAccess';
@@ -18,7 +17,7 @@ import {
 import PWARestrictedScreen from '@/components/PWARestrictedScreen';
 import PWAInstallCta from '@/components/PWAInstallCta';
 import SiteBrandMark from '@/components/SiteBrandMark';
-import { useCurrentEventCover } from '@/components/dashboard/useCurrentEventCover';
+import PlanCardArtwork from '@/components/dashboard/PlanCardArtwork';
 import UserLegalGate from '@/components/UserLegalGate';
 import SupportSessionBanner from '@/components/admin/SupportSessionBanner';
 import { NotificationBell } from '@/components/CommercialNotifications';
@@ -435,9 +434,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
  const isClientAccount = tenant?.accountKind === 'CLIENT' || access?.level === 'client';
  const canOpenBilling = !isClientAccount && Boolean(access?.isOwner || access?.canViewBilling);
- // Carte « Forfait actuel » : le visuel suit l'événement en cours, la photo de calendrier sinon.
- const currentEventCover = useCurrentEventCover(Boolean(tenant && user?.role === 'USER' && !isClientAccount && canOpenBilling));
- const planCardImage = currentEventCover ?? '/images/events-hero.png';
+ // Carte « Forfait actuel » : le visuel défile parmi les événements, la photo de calendrier sinon.
+ const showPlanArtworkEvents = Boolean(tenant && user?.role === 'USER' && !isClientAccount && canOpenBilling);
  const workspace = getWorkspaceModules({
   accountKind: tenant?.accountKind,
   access,
@@ -695,17 +693,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
             ) : (
               <div className="relative mx-2.5 mb-2.5 shrink-0 overflow-hidden rounded-xl border border-border bg-surface p-3 shadow-sm">
-                {/* Visuel de l'événement en cours (ou du prochain) à droite, fondu vers le texte et le bouton. */}
-                <div aria-hidden className="pointer-events-none absolute right-0 top-0 h-[3.75rem] w-2/5 mask-l-from-35% mask-b-from-70% dark:opacity-50">
-                  <Image
-                    key={planCardImage}
-                    src={planCardImage}
-                    alt=""
-                    fill
-                    unoptimized
-                    className={cn('select-none object-cover', currentEventCover ? 'object-[center_25%]' : 'object-[85%_center]')}
-                  />
-                </div>
+                <PlanCardArtwork enabled={showPlanArtworkEvents} />
                 <div className="relative min-w-0">
                   <p className="text-[13px] text-muted">Forfait actuel</p>
                   <p className="truncate text-[15px] font-semibold text-foreground">{tenantPlanLabel}</p>

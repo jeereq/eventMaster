@@ -45,6 +45,30 @@ export function groupFilmSessions<T extends GroupableEvent>(events: T[]): EventL
 const ONGOING_WITHOUT_END_MS = 6 * 3600_000;
 
 /**
+ * Visuels à faire défiler sur la carte « Forfait actuel » : l'événement en cours, puis les suivants
+ * par date, chaque visuel une seule fois (les séances d'un film partagent leur affiche).
+ * S'il n'y a rien à venir, les derniers événements passés, du plus récent au plus ancien.
+ */
+export function eventCoverRotation<T extends { date: string; endsAt?: string | null; cover?: string | null }>(
+  events: T[],
+  now: Date = new Date(),
+  max = 8,
+): string[] {
+  const t = now.getTime();
+  const dated = events.flatMap((e) => {
+    const start = new Date(e.date).getTime();
+    if (!e.cover || Number.isNaN(start)) return [];
+    const end = e.endsAt ? new Date(e.endsAt).getTime() : start + ONGOING_WITHOUT_END_MS;
+    return [{ cover: e.cover, start, end }];
+  });
+  const ongoing = dated.filter((e) => e.start <= t && t < e.end).sort((a, b) => b.start - a.start);
+  const upcoming = dated.filter((e) => e.start > t).sort((a, b) => a.start - b.start);
+  const current = [...ongoing, ...upcoming];
+  const list = current.length > 0 ? current : [...dated].sort((a, b) => b.start - a.start);
+  return [...new Set(list.map((e) => e.cover))].slice(0, max);
+}
+
+/**
  * Événement à mettre en avant : celui en cours s'il y en a un, sinon le prochain à venir.
  * Seuls comptent ceux qui ont un visuel ; null s'il n'en reste aucun.
  */

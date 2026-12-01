@@ -12,7 +12,7 @@ export default function MarketplaceCatalogueSkeleton({
   description,
   label = 'Chargement du marketplace',
 }: {
-  active: MarketplaceNavId;
+  active?: MarketplaceNavId;
   title: string;
   description?: string;
   label?: string;
@@ -24,7 +24,7 @@ export default function MarketplaceCatalogueSkeleton({
         tone="deep"
         title={title}
         description={description}
-        tabs={<MarketplacePublicNav variant="tabs" active={active} />}
+        tabs={active ? <MarketplacePublicNav variant="tabs" active={active} /> : undefined}
       />
       <div className="page-container py-3 md:py-10 flex-1 space-y-3 md:space-y-6">
         <div
