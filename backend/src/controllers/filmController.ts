@@ -15,7 +15,10 @@ import {
 } from '../services/eventPayoutAccount';
 import { toPrismaJson } from '../utils/prismaJson';
 import { uniqueSlug } from '../utils/slug';
-import { buildSessionDates, parseFilmInput, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
+import { buildSessionDates, parseFilmInput, parseSessionUpdate, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
+import { parseCancelRequest, refundStatusLabel } from '../services/ticketRefundPolicy';
+import { refreshPendingRefunds, refundTicketOrder, retryTicketRefund } from '../services/ticketRefundService';
+import { sendRealEmail } from '../services/notificationService';
 import { applyCinemaZones, parseCinemaZones, seatRowsFromTables, zonesFromSessionPlan, type PlanTableLite } from '../services/cinemaZones';
 import {
   coordinatesFromMapsLink,
@@ -172,7 +175,8 @@ export async function updateFilm(req: AuthenticatedRequest, res: Response) {
     // Le film est le modèle de ses séances : titre, résumé, affiche, heure de fin et publication
     // sont recopiés sur les séances à venir (les séances passées gardent leur historique).
     const upcoming = await prisma.event.findMany({
-      where: { filmId: existing.id, tenantId: ctx.tenantId, date: { gte: new Date() } },
+      // Les séances annulées (billetterie fermée) ne sont plus touchées.
+      where: { filmId: existing.id, tenantId: ctx.tenantId, date: { gte: new Date() }, ticketingEnabled: true },
       select: { id: true, date: true },
     });
     const [film] = await prisma.$transaction([
@@ -242,8 +246,17 @@ export async function getFilmSales(req: AuthenticatedRequest, res: Response) {
     ]);
     const revenueBy = new Map(revenue.map((r) => [r.eventId, r._sum.amountFc ?? 0]));
     const arrivalsBy = new Map(arrivals.map((a) => [a.eventId, a._count._all]));
+    const preps = await prisma.event.findMany({ where: { id: { in: ids } }, select: { id: true, eventPrep: true } });
+    const cancelledBy = new Map(preps.map((p) => [p.id, sessionCancellation(p.eventPrep)]));
+    const refundsOpen = await prisma.ticketRefund.groupBy({
+      by: ['eventId', 'status'],
+      where: { eventId: { in: ids } },
+      _count: { _all: true },
+    });
     const rows = sessions.map((s) => ({
       ...s,
+      cancellation: cancelledBy.get(s.id) ?? null,
+      refunds: Object.fromEntries(refundsOpen.filter((r) => r.eventId === s.id).map((r) => [r.status, r._count._all])),
       label: sessionLabel(s.date),
       revenueFc: revenueBy.get(s.id) ?? 0,
       checkedIn: arrivalsBy.get(s.id) ?? 0,
@@ -256,6 +269,265 @@ export async function getFilmSales(req: AuthenticatedRequest, res: Response) {
   } catch (error) {
     console.error('[Cinéma] ventes du film', error);
     return res.status(500).json({ error: 'Impossible de charger les ventes.' });
+  }
+}
+
+/** Annulation enregistrée dans `eventPrep.cancellation` (clé gérée par le serveur). */
+function sessionCancellation(eventPrep: unknown): { at: string; reason: string; refund: string } | null {
+  const prep = eventPrep && typeof eventPrep === 'object' ? (eventPrep as Record<string, unknown>) : null;
+  const c = prep?.cancellation;
+  if (!c || typeof c !== 'object') return null;
+  const r = c as Record<string, unknown>;
+  return { at: String(r.at || ''), reason: String(r.reason || ''), refund: String(r.refund || '') };
+}
+
+async function ownSession(tenantId: string, filmId: string, sessionId: string) {
+  return prisma.event.findFirst({
+    where: { id: sessionId, filmId, tenantId },
+    select: {
+      id: true,
+      date: true,
+      roomId: true,
+      ticketsSold: true,
+      ticketPricingMode: true,
+      eventPrep: true,
+      title: true,
+      film: { select: { id: true, title: true, durationMin: true, synopsis: true, posterUrl: true } },
+      tenant: { select: { name: true } },
+    },
+  });
+}
+
+function maskPhone(phone: string | null): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  return digits.length <= 4 ? digits : `•••${digits.slice(-4)}`;
+}
+
+/** Billets d'une séance (payés ou remboursés), avec l'état de leur remboursement. */
+export async function listSessionOrders(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await ownSession(ctx.tenantId, String(req.params.id), String(req.params.sessionId));
+    if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
+    await refreshPendingRefunds(session.id);
+    const orders = await prisma.ticketOrder.findMany({
+      where: { eventId: session.id, status: { in: ['PAID', 'REFUNDED'] }, NOT: { pricingZoneId: 'donation' } },
+      select: {
+        id: true,
+        buyerName: true,
+        buyerEmail: true,
+        buyerPhone: true,
+        quantity: true,
+        amountFc: true,
+        status: true,
+        paidAt: true,
+        paymentProvider: true,
+        refunds: {
+          select: { id: true, status: true, method: true, amountFc: true, lastMessage: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        guests: { select: { checkedInAt: true } },
+      },
+      orderBy: { paidAt: 'desc' },
+      take: 500,
+    });
+    return res.json({
+      orders: orders.map((o) => {
+        const refund = o.refunds[0] || null;
+        return {
+          id: o.id,
+          buyerName: o.buyerName,
+          buyerEmail: o.buyerEmail,
+          buyerPhone: maskPhone(o.buyerPhone),
+          quantity: o.quantity,
+          amountFc: o.amountFc,
+          status: o.status,
+          paidAt: o.paidAt,
+          paidBy: o.paymentProvider === 'flexpay_mobile' ? 'Mobile Money' : o.paymentProvider ? 'Carte' : null,
+          checkedIn: o.guests.some((g) => g.checkedInAt),
+          refund: refund ? { ...refund, label: refundStatusLabel(refund.status) } : null,
+        };
+      }),
+    });
+  } catch (error) {
+    console.error('[Cinéma] billets de la séance', error);
+    return res.status(500).json({ error: 'Impossible de charger les billets.' });
+  }
+}
+
+/** Rembourse un billet d'une séance (à la demande de l'organisateur). */
+export async function refundSessionOrder(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await ownSession(ctx.tenantId, String(req.params.id), String(req.params.sessionId));
+    if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const reason = String(body.reason || '').trim().slice(0, 300) || null;
+    const result = await refundTicketOrder({
+      orderId: String(req.params.orderId),
+      eventId: session.id,
+      tenantId: ctx.tenantId,
+      actorId: ctx.userId,
+      reason,
+      phone: typeof body.phone === 'string' ? body.phone : null,
+    });
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.json({ refund: { ...result.refund, label: refundStatusLabel(result.refund.status) }, note: result.why });
+  } catch (error) {
+    console.error('[Cinéma] remboursement', error);
+    return res.status(500).json({ error: 'Impossible de rembourser ce billet.' });
+  }
+}
+
+/** Relance un remboursement Mobile Money refusé, éventuellement vers un autre numéro. */
+export async function retrySessionRefund(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await ownSession(ctx.tenantId, String(req.params.id), String(req.params.sessionId));
+    if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone : null;
+    const result = await retryTicketRefund({ refundId: String(req.params.refundId), tenantId: ctx.tenantId, phone });
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.json({ refund: { ...result.refund, label: refundStatusLabel(result.refund.status) } });
+  } catch (error) {
+    console.error('[Cinéma] relance du remboursement', error);
+    return res.status(500).json({ error: 'Impossible de relancer le remboursement.' });
+  }
+}
+
+/**
+ * Annule une séance : plus de vente, billets désactivés, spectateurs prévenus, et selon le choix
+ * remboursement de tous les billets payés.
+ */
+export async function cancelFilmSession(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await ownSession(ctx.tenantId, String(req.params.id), String(req.params.sessionId));
+    if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
+    if (sessionCancellation(session.eventPrep)) return res.status(409).json({ error: 'Cette séance est déjà annulée.' });
+    const parsed = parseCancelRequest(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+
+    const prep = session.eventPrep && typeof session.eventPrep === 'object' ? (session.eventPrep as Record<string, unknown>) : {};
+    await prisma.$transaction([
+      prisma.event.update({
+        where: { id: session.id },
+        data: {
+          isPublic: false,
+          ticketingEnabled: false,
+          eventPrep: toPrismaJson({
+            ...prep,
+            cancellation: { at: new Date().toISOString(), by: ctx.userId, reason: parsed.reason, refund: parsed.refund },
+          }),
+        },
+      }),
+      // Paiements pas encore confirmés : abandonnés, places relâchées.
+      prisma.ticketOrder.updateMany({ where: { eventId: session.id, status: 'PENDING' }, data: { status: 'CANCELLED' } }),
+      prisma.seatHold.deleteMany({ where: { eventId: session.id } }),
+    ]);
+
+    const paid = await prisma.ticketOrder.findMany({
+      where: { eventId: session.id, status: 'PAID', NOT: { pricingZoneId: 'donation' } },
+      select: { id: true, buyerName: true, buyerEmail: true },
+    });
+    const summary = { orders: paid.length, mobileMoney: 0, manual: 0, failed: 0 };
+    if (parsed.refund === 'all') {
+      for (const o of paid) {
+        const r = await refundTicketOrder({
+          orderId: o.id,
+          eventId: session.id,
+          tenantId: ctx.tenantId,
+          actorId: ctx.userId,
+          reason: parsed.reason,
+          cancelled: true,
+        });
+        if (!r.ok || r.refund.status === 'FAILED') summary.failed += 1;
+        else if (r.refund.method === 'MANUAL') summary.manual += 1;
+        else summary.mobileMoney += 1;
+      }
+    } else {
+      // Sans remboursement (séance gratuite, ou arrangement avec les spectateurs) : billets désactivés et message.
+      await prisma.guest.updateMany({ where: { eventId: session.id, ticketOrderId: { not: null } }, data: { rsvp: 'DECLINED' } });
+      const title = session.film?.title || session.title;
+      for (const o of paid) {
+        void sendRealEmail(
+          o.buyerEmail,
+          `Séance annulée — ${title}`,
+          `Bonjour ${o.buyerName},\n\nLa séance « ${session.title} » est annulée.\nRaison : ${parsed.reason}\n\nVotre billet n’est plus valable. Pour toute question, contactez ${session.tenant.name}.`,
+        ).catch(() => undefined);
+      }
+    }
+    return res.json({ ok: true, summary });
+  } catch (error) {
+    console.error('[Cinéma] annulation de la séance', error);
+    return res.status(500).json({ error: 'Impossible d’annuler la séance.' });
+  }
+}
+
+/** Modifie une séance : date et heure, prix (prix unique), visibilité. Les spectateurs sont prévenus d'un changement d'horaire. */
+export async function updateFilmSession(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await ownSession(ctx.tenantId, String(req.params.id), String(req.params.sessionId));
+    if (!session || !session.film) return res.status(404).json({ error: 'Séance introuvable.' });
+    if (sessionCancellation(session.eventPrep)) return res.status(409).json({ error: 'Une séance annulée ne se modifie plus.' });
+    const parsed = parseSessionUpdate(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+
+    const data: Record<string, unknown> = {};
+    const moved = parsed.date && parsed.date.getTime() !== session.date.getTime() ? parsed.date : null;
+    if (moved) {
+      const clash = await prisma.event.findFirst({
+        where: { filmId: session.film.id, roomId: session.roomId, date: moved, NOT: { id: session.id } },
+        select: { id: true },
+      });
+      if (clash) return res.status(409).json({ error: 'Une séance de ce film existe déjà à cette heure dans cette salle.' });
+      const fields = sessionFieldsFromFilm(session.film, moved);
+      data.date = moved;
+      data.title = fields.title;
+      data.endsAt = fields.endsAt;
+    }
+    if (parsed.priceFc != null) {
+      if (session.ticketPricingMode === 'by_zone') {
+        return res.status(400).json({ error: 'Cette séance a des prix par zone : recréez-la pour changer la grille.' });
+      }
+      if (parsed.priceFc > 0 && !isOnlinePaymentsEnabled()) {
+        return res.status(400).json({ error: 'Le paiement en ligne est désactivé.' });
+      }
+      data.ticketPriceFc = parsed.priceFc;
+    }
+    if (parsed.isPublic != null) data.isPublic = parsed.isPublic;
+    if (Object.keys(data).length === 0) return res.json({ ok: true, notified: 0 });
+
+    await prisma.event.update({ where: { id: session.id }, data });
+
+    let notified = 0;
+    if (moved) {
+      const buyers = await prisma.ticketOrder.findMany({
+        where: { eventId: session.id, status: 'PAID', NOT: { pricingZoneId: 'donation' } },
+        select: { buyerName: true, buyerEmail: true },
+      });
+      const when = sessionLabel(moved);
+      for (const b of buyers) {
+        notified += 1;
+        void sendRealEmail(
+          b.buyerEmail,
+          `Nouvel horaire — ${session.film.title}`,
+          `Bonjour ${b.buyerName},\n\nLa séance de « ${session.film.title} » prévue ${sessionLabel(session.date)} est déplacée ${when}.\nVotre billet et votre siège restent valables pour ce nouvel horaire.\n\nSi ce nouvel horaire ne vous convient pas, contactez ${session.tenant.name} pour un remboursement.`,
+        ).catch(() => undefined);
+      }
+    }
+    return res.json({ ok: true, notified });
+  } catch (error) {
+    console.error('[Cinéma] modification de la séance', error);
+    return res.status(500).json({ error: 'Impossible de modifier la séance.' });
   }
 }
 
@@ -404,6 +676,9 @@ export async function deleteFilmSession(req: AuthenticatedRequest, res: Response
     if (session.ticketsSold > 0 || orders > 0) {
       return res.status(409).json({ error: 'Des billets sont vendus ou en cours de paiement pour cette séance.' });
     }
+    // Les remboursements gardent leur historique : une séance remboursée s'annule, elle ne se supprime pas.
+    const refunds = await prisma.ticketRefund.count({ where: { eventId: session.id } });
+    if (refunds > 0) return res.status(409).json({ error: 'Des billets de cette séance ont été remboursés : elle reste dans l’historique.' });
     await prisma.event.delete({ where: { id: session.id } });
     return res.json({ ok: true });
   } catch (error) {
@@ -495,7 +770,7 @@ export async function setFilmPublished(req: AuthenticatedRequest, res: Response)
     const isPublished = (req.body as { isPublished?: unknown } | undefined)?.isPublished === true;
     await prisma.$transaction([
       prisma.film.update({ where: { id: film.id }, data: { isPublished } }),
-      prisma.event.updateMany({ where: { filmId: film.id, date: { gte: new Date() } }, data: { isPublic: isPublished } }),
+      prisma.event.updateMany({ where: { filmId: film.id, date: { gte: new Date() }, ticketingEnabled: true }, data: { isPublic: isPublished } }),
     ]);
     return res.json({ ok: true, isPublished });
   } catch (error) {

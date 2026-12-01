@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireActiveLicense } from '../middleware/auth';
 import {
+  cancelFilmSession,
   createFilm,
   createFilmSessions,
   deleteFilm,
@@ -8,9 +9,13 @@ import {
   getFilmSales,
   getRoomSeatRows,
   listFilms,
+  listSessionOrders,
   readMapsLink,
+  refundSessionOrder,
+  retrySessionRefund,
   setFilmPublished,
   updateCinemaPlace,
+  updateFilmSession,
   updateFilm,
 } from '../controllers/filmController';
 
@@ -32,5 +37,10 @@ router.put('/:id/publication', setFilmPublished);
 router.get('/:id/sales', getFilmSales);
 router.post('/:id/sessions', createFilmSessions);
 router.delete('/:id/sessions/:sessionId', deleteFilmSession);
+router.put('/:id/sessions/:sessionId', updateFilmSession);
+router.post('/:id/sessions/:sessionId/cancel', cancelFilmSession);
+router.get('/:id/sessions/:sessionId/orders', listSessionOrders);
+router.post('/:id/sessions/:sessionId/orders/:orderId/refund', refundSessionOrder);
+router.post('/:id/sessions/:sessionId/refunds/:refundId/retry', retrySessionRefund);
 
 export default router;

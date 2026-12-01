@@ -13,6 +13,7 @@ import { ExternalLink, ImagePlus, Plus, Trash2, Wallet } from '@/components/icon
 import { eventPublicHref } from '@/lib/safeAppPath';
 import { uploadImageFile } from '@/lib/cloudinaryUpload';
 import ZonePricingEditor from '@/components/cinema/ZonePricingEditor';
+import SessionManagePanel from '@/components/cinema/SessionManagePanel';
 import {
   AGE_OPTIONS,
   GENRE_SUGGESTIONS,
@@ -43,6 +44,10 @@ interface SalesRow extends FilmSessionRow {
   label: string;
   revenueFc: number;
   checkedIn: number;
+  ticketPricingMode?: string | null;
+  cancellation: { at: string; reason: string; refund: string } | null;
+  /** Remboursements par statut (PENDING, SUCCESS, FAILED, MANUAL). */
+  refunds?: Record<string, number>;
 }
 
 export interface FilmDraft {
@@ -596,10 +601,22 @@ export function SessionsForm({
 
 // ── Ventes par séance ─────────────────────────────────────────────────────────
 
+function refundSummary(refunds?: Record<string, number>) {
+  if (!refunds) return '';
+  const parts = [
+    refunds.SUCCESS ? `${refunds.SUCCESS} remboursé${refunds.SUCCESS > 1 ? 's' : ''}` : '',
+    refunds.PENDING ? `${refunds.PENDING} en cours` : '',
+    refunds.MANUAL ? `${refunds.MANUAL} manuel${refunds.MANUAL > 1 ? 's' : ''}` : '',
+    refunds.FAILED ? `${refunds.FAILED} échoué${refunds.FAILED > 1 ? 's' : ''}` : '',
+  ].filter(Boolean);
+  return parts.length ? `Remboursements : ${parts.join(', ')}` : '';
+}
+
 export function SalesTable({ film, reloadKey, onChanged }: { film: OrganizerFilm; reloadKey: number; onChanged: (msg: Msg) => void }) {
   const [rows, setRows] = useState<SalesRow[] | null>(null);
   const [totals, setTotals] = useState<{ sold: number; revenueFc: number; checkedIn: number } | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   // Heure du dernier chargement : les séances terminées depuis plus de 3 h sont masquées par défaut.
   const [loadedAt, setLoadedAt] = useState(0);
@@ -668,9 +685,16 @@ export function SalesTable({ film, reloadKey, onChanged }: { film: OrganizerFilm
             {group.sessions.map((row) => {
               const rate = fillRate(row);
               return (
-                <li key={row.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+                <li key={row.id} className="p-3 text-sm">
+                  <div className={`flex flex-wrap items-center gap-3 ${row.cancellation ? 'opacity-70' : ''}`}>
                   <span className="w-14 font-semibold tabular-nums">{kinshasaTime(row.date)}</span>
                   <span className="min-w-24 text-muted">{row.room?.name || ''}</span>
+                  {row.cancellation ? (
+                    <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-semibold text-danger">Annulée</span>
+                  ) : !row.isPublic ? (
+                    <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold text-muted">Masquée</span>
+                  ) : null}
+                  {refundSummary(row.refunds) ? <span className="text-xs text-muted">{refundSummary(row.refunds)}</span> : null}
                   <span className="flex-1 min-w-40">
                     <span className="tabular-nums">{row.ticketsSold} / {row.ticketsTotal ?? '∞'}</span>
                     <span className="ml-2 inline-block h-1.5 w-24 rounded-full bg-surface-muted align-middle">
@@ -688,12 +712,35 @@ export function SalesTable({ film, reloadKey, onChanged }: { film: OrganizerFilm
                         <Button size="sm" variant="ghost"><ExternalLink className="w-4 h-4" /></Button>
                       </a>
                     ) : null}
-                    {row.ticketsSold === 0 ? (
+                    <Button
+                      size="sm"
+                      variant={openId === row.id ? 'primary' : 'secondary'}
+                      onClick={() => setOpenId(openId === row.id ? null : row.id)}
+                      aria-expanded={openId === row.id}
+                    >
+                      Gérer
+                    </Button>
+                    {row.ticketsSold === 0 && !Object.keys(row.refunds || {}).length ? (
                       <Button size="sm" variant="ghost" onClick={() => remove(row)} aria-label="Supprimer la séance">
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     ) : null}
                   </span>
+                  </div>
+                  {openId === row.id ? (
+                    <div className="mt-3">
+                      <SessionManagePanel
+                        key={row.id}
+                        filmId={film.id}
+                        session={row}
+                        onDone={(msg) => {
+                          onChanged(msg);
+                          if (msg.type === 'success') setOpenId(null);
+                          void load();
+                        }}
+                      />
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

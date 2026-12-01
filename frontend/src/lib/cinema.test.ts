@@ -7,6 +7,7 @@ import {
   nextSessionLabel,
   wallFilms,
   type OrganizerFilm,
+  cancelSummaryText,
   countPlannedSessions,
   defaultRowZones,
   defaultZones,
@@ -19,6 +20,7 @@ import {
   groupSessionsByDay,
   joinDuration,
   mpaRating,
+  kinshasaDayAndTime,
   parseTimesInput,
   placeArea,
   placeMapLinks,
@@ -201,5 +203,17 @@ describe('mpaRating', () => {
   it('ne renvoie rien pour un film tous publics', () => {
     assert.equal(mpaRating(null), null);
     assert.equal(mpaRating(0), null);
+  });
+
+  it('prépare la modification et résume l’annulation', () => {
+    // 19:30 UTC = 20:30 à Kinshasa
+    assert.deepEqual(kinshasaDayAndTime('2026-12-05T19:30:00.000Z'), { day: '2026-12-05', time: '20:30' });
+    assert.deepEqual(kinshasaDayAndTime('2026-12-05T23:30:00.000Z'), { day: '2026-12-06', time: '00:30' });
+    assert.equal(cancelSummaryText({ orders: 0, mobileMoney: 0, manual: 0, failed: 0 }, 'all'), 'Séance annulée. Aucun billet n’était vendu.');
+    assert.equal(
+      cancelSummaryText({ orders: 3, mobileMoney: 2, manual: 1, failed: 0 }, 'all'),
+      'Séance annulée : 2 remboursements Mobile Money en cours, 1 à rembourser par EventMaster.',
+    );
+    assert.equal(cancelSummaryText({ orders: 2, mobileMoney: 0, manual: 0, failed: 0 }, 'none'), 'Séance annulée. 2 acheteurs prévenus, sans remboursement.');
   });
 });

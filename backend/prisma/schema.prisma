@@ -512,6 +512,7 @@ model TicketOrder {
   createdAt               DateTime  @default(now())
   guests                  Guest[]
   seatHolds               SeatHold[]
+  refunds                 TicketRefund[]
 
   @@index([eventId, status])
   @@index([buyerEmail])
@@ -606,6 +607,39 @@ model CommercialPayoutTransfer {
  * Reversement FlexPay Pay Out du net d'un événement (billetterie + dons) vers l'organisation.
  * Pas de relation Prisma : l'historique financier survit à la suppression de l'événement.
  */
+/**
+ * Remboursement d'un billet (séance annulée, geste commercial…). Mobile Money : renvoyé au
+ * spectateur par FlexPay Pay Out et confirmé par « Check transaction ». Carte ou numéro absent :
+ * MANUAL, à rembourser par l'équipe EventMaster. La commande passe à REFUNDED dès la demande.
+ */
+model TicketRefund {
+  id                       String      @id @default(uuid())
+  orderId                  String
+  order                    TicketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  eventId                  String
+  tenantId                 String
+  amountFc                 Int
+  /** MOBILE_MONEY | MANUAL */
+  method                   String
+  phone                    String?
+  /** PENDING | SUCCESS | FAILED | MANUAL */
+  status                   String      @default("PENDING")
+  reason                   String?
+  flexPayReference         String      @unique
+  flexPayOrderNumber       String?     @unique
+  flexPayProviderReference String?
+  lastMessage              String?
+  initiatedByUserId        String
+  settledAt                DateTime?
+  createdAt                DateTime    @default(now())
+  updatedAt                DateTime    @updatedAt
+
+  @@index([orderId])
+  @@index([eventId])
+  @@index([tenantId])
+  @@index([status])
+}
+
 model EventPayoutTransfer {
   id                       String    @id @default(uuid())
   eventId                  String
