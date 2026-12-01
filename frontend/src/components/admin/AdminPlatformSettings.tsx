@@ -1152,9 +1152,10 @@ export default function AdminPlatformSettings({
                   />
                 </div>
                 <p className="text-xs text-muted md:col-span-2">
-                  Sans credentials, les paiements FlexPay sont simulés. Env :{' '}
-                  <code className="font-mono text-xs">FLEXPAY_CARD_TOKEN</code>,{' '}
-                  <code className="font-mono text-xs">FLEXPAY_CARD_MERCHANT</code>.
+                  Mobile Money et carte passent par l’API corporate FlexPay. Sans token ni code marchand,
+                  les paiements en ligne sont refusés. Les variables d’environnement{' '}
+                  <code className="font-mono text-xs">FLEXPAY_TOKEN</code> et{' '}
+                  <code className="font-mono text-xs">FLEXPAY_MERCHANT</code> priment sur ces champs.
                 </p>
               </div>
             )}
