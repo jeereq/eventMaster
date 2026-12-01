@@ -355,3 +355,34 @@ export function seatsByZone(rows: SeatRow[], rowZones: Record<string, string>): 
   }
   return out;
 }
+
+/** Date (AAAA-MM-JJ) et heure (HH:MM) d'une séance à l'heure de Kinshasa, pour le formulaire de modification. */
+export function kinshasaDayAndTime(iso: string): { day: string; time: string } {
+  return { day: kinshasaDayKey(iso), time: kinshasaTime(iso).replace(/\s/g, '').replace('h', ':') };
+}
+
+export interface SessionOrderRow {
+  id: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string | null;
+  quantity: number;
+  amountFc: number;
+  status: 'PAID' | 'REFUNDED' | string;
+  paidAt: string | null;
+  paidBy: string | null;
+  checkedIn: boolean;
+  refund: { id: string; status: string; method: string; amountFc: number; lastMessage: string | null; label: string } | null;
+}
+
+/** Résumé d'une annulation renvoyé par le serveur, en une phrase. */
+export function cancelSummaryText(s: { orders: number; mobileMoney: number; manual: number; failed: number }, refund: 'all' | 'none'): string {
+  if (s.orders === 0) return 'Séance annulée. Aucun billet n’était vendu.';
+  if (refund === 'none') return `Séance annulée. ${s.orders} acheteur${s.orders > 1 ? 's' : ''} prévenu${s.orders > 1 ? 's' : ''}, sans remboursement.`;
+  const parts = [
+    s.mobileMoney ? `${s.mobileMoney} remboursement${s.mobileMoney > 1 ? 's' : ''} Mobile Money en cours` : '',
+    s.manual ? `${s.manual} à rembourser par EventMaster` : '',
+    s.failed ? `${s.failed} refusé${s.failed > 1 ? 's' : ''} (à relancer)` : '',
+  ].filter(Boolean);
+  return `Séance annulée : ${parts.join(', ')}.`;
+}

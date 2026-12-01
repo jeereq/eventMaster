@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSessionDates, parseFilmInput, sessionEnd, sessionFieldsFromFilm, sessionLabel } from './cinemaSchedule.ts';
+import { buildSessionDates, parseFilmInput, parseSessionUpdate, sessionEnd, sessionFieldsFromFilm, sessionLabel } from './cinemaSchedule.ts';
 
 const now = new Date('2026-12-01T08:00:00Z');
 
@@ -48,5 +48,22 @@ describe('cinemaSchedule', () => {
     assert.deepEqual(f.photos, ['https://x.org/a.jpg']);
     assert.equal(f.endsAt?.toISOString(), '2026-12-04T19:00:00.000Z');
     assert.deepEqual(sessionFieldsFromFilm({ title: 'X', synopsis: null, posterUrl: null, durationMin: null }, date).photos, []);
+  });
+
+  it('lit la modification d’une séance', () => {
+    const now = new Date('2026-12-01T10:00:00Z');
+    const ok = parseSessionUpdate({ day: '2026-12-05', time: '20:30', priceFc: '12000', isPublic: false }, now);
+    assert.ok(ok.ok);
+    if (ok.ok) {
+      // 20:30 à Kinshasa = 19:30 UTC
+      assert.equal(ok.date?.toISOString(), '2026-12-05T19:30:00.000Z');
+      assert.equal(ok.priceFc, 12000);
+      assert.equal(ok.isPublic, false);
+    }
+    const none = parseSessionUpdate({}, now);
+    assert.deepEqual(none, { ok: true, date: null, priceFc: null, isPublic: null });
+    assert.equal(parseSessionUpdate({ day: '2026-11-30', time: '20:00' }, now).ok, false);
+    assert.equal(parseSessionUpdate({ day: '2026-12-05', time: '25:00' }, now).ok, false);
+    assert.equal(parseSessionUpdate({ priceFc: -5 }, now).ok, false);
   });
 });
