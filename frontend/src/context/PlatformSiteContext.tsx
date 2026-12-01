@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SITE_CONTACT } from '@/config/siteContent';
 import { applyBrandToDocument } from '@/lib/brandTheme';
 import { resolveUsdExchangeRateCdf, sanitizeEnabledCities } from '@/lib/platformCities';
@@ -138,81 +138,138 @@ function apiBase() {
 }
 
 const SITE_REFRESH_MIN_MS = 120_000;
-let lastSiteRefreshAt = 0;
+const SITE_RETRY_DELAYS_MS = [3_000, 10_000, 30_000];
+const SITE_CACHE_KEY = 'em-public-site-v1';
+
+/** Derniers réglages publics reçus du serveur, pour afficher tout de suite les bons moyens de connexion. */
+function readCachedSite(): Partial<PublicSiteConfig> | null {
+  try {
+    const raw = window.localStorage.getItem(SITE_CACHE_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    return data && typeof data === 'object' ? (data as Partial<PublicSiteConfig>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedSite(data: Partial<PublicSiteConfig>) {
+  try {
+    window.localStorage.setItem(SITE_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    /* stockage indisponible : sans conséquence */
+  }
+}
+
+function normalizeSite(data: Partial<PublicSiteConfig>): PublicSiteConfig {
+  const notificationChannels =
+    Array.isArray(data.notificationChannels) && data.notificationChannels.length > 0
+      ? (data.notificationChannels as Array<'EMAIL' | 'WHATSAPP' | 'SMS' | 'PUSH'>)
+      : DEFAULT_PUBLIC_SITE.notificationChannels;
+  const enabledChannels = new Set<string>(notificationChannels);
+  const otpMethods = authOtpMethodOptions(sanitizeAuthOtpChannels(data.authOtpChannels)).filter((m) =>
+    enabledChannels.has(m),
+  );
+  return {
+    ...DEFAULT_PUBLIC_SITE,
+    ...data,
+    usdExchangeRateCdf: resolveUsdExchangeRateCdf(data.usdExchangeRateCdf, DEFAULT_PUBLIC_SITE.usdExchangeRateCdf),
+    enabledCities: sanitizeEnabledCities(data.enabledCities),
+    // Un canal désactivé sur la plateforme n’est jamais proposé pour les codes de validation.
+    authOtpChannels: otpMethods.length > 0 ? methodsToAuthOtpChannels(otpMethods) : 'EMAIL',
+    notificationChannels,
+    aiTokenPriceCdf: Number(data.aiTokenPriceCdf) > 0
+      ? Math.round(Number(data.aiTokenPriceCdf))
+      : DEFAULT_PUBLIC_SITE.aiTokenPriceCdf,
+    aiTokenMinPurchaseCdf: Number(data.aiTokenMinPurchaseCdf) > 0
+      ? Math.round(Number(data.aiTokenMinPurchaseCdf))
+      : DEFAULT_PUBLIC_SITE.aiTokenMinPurchaseCdf,
+    welcomeAiGrants: sanitizeWelcomeAiGrants(data.welcomeAiGrants),
+    audioNotifications: sanitizeAudioNotifications(data.audioNotifications),
+    subscriptionDiscountAccess: {
+      enabled: data.subscriptionDiscountAccess?.enabled !== false,
+      periodStart: data.subscriptionDiscountAccess?.periodStart ?? null,
+      periodEnd: data.subscriptionDiscountAccess?.periodEnd ?? null,
+    },
+    donationsAccess: data.donationsAccess || DEFAULT_DONATIONS_ACCESS,
+  };
+}
+
+function applySiteToDocument(next: PublicSiteConfig) {
+  if (next.brandPrimary || next.brandAccent) {
+    applyBrandToDocument({
+      primary: next.brandPrimary || undefined,
+      accent: next.brandAccent || next.brandPrimary || undefined,
+    });
+  } else {
+    applyBrandToDocument(null);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('em-brand-applied'));
+  }
+
+  if (typeof document !== 'undefined' && next.platformName) {
+    document.title = document.title.includes('—')
+      ? document.title.replace(/^[^—]+/, next.platformName)
+      : document.title;
+  }
+}
+
+async function fetchPublicSite(): Promise<Partial<PublicSiteConfig> | null> {
+  try {
+    const res = await fetch(`${apiBase()}/public/site`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    return (await res.json()) as Partial<PublicSiteConfig>;
+  } catch {
+    return null;
+  }
+}
 
 export function PlatformSiteProvider({ children }: { children: React.ReactNode }) {
   const [site, setSite] = useState<PublicSiteConfig>(DEFAULT_PUBLIC_SITE);
   const [ready, setReady] = useState(false);
 
-  const refresh = async (force = false) => {
+  const applySite = useCallback((next: PublicSiteConfig) => {
+    setSite(next);
+    applySiteToDocument(next);
+  }, []);
+
+  const lastRefreshAt = useRef(0);
+  const refreshRun = useRef(0);
+
+  const refresh = useCallback(async (force = false): Promise<void> => {
     const now = Date.now();
-    if (!force && lastSiteRefreshAt > 0 && now - lastSiteRefreshAt < SITE_REFRESH_MIN_MS) {
+    if (!force && lastRefreshAt.current > 0 && now - lastRefreshAt.current < SITE_REFRESH_MIN_MS) {
       return;
     }
-    lastSiteRefreshAt = now;
-    try {
-      const res = await fetch(`${apiBase()}/public/site`, { cache: 'no-store' });
-      if (!res.ok) throw new Error('site fetch failed');
-      const data = (await res.json()) as Partial<PublicSiteConfig>;
-      const notificationChannels =
-        Array.isArray(data.notificationChannels) && data.notificationChannels.length > 0
-          ? (data.notificationChannels as Array<'EMAIL' | 'WHATSAPP' | 'SMS' | 'PUSH'>)
-          : DEFAULT_PUBLIC_SITE.notificationChannels;
-      const enabledChannels = new Set<string>(notificationChannels);
-      const otpMethods = authOtpMethodOptions(sanitizeAuthOtpChannels(data.authOtpChannels)).filter((m) =>
-        enabledChannels.has(m),
-      );
-      const next: PublicSiteConfig = {
-        ...DEFAULT_PUBLIC_SITE,
-        ...data,
-        usdExchangeRateCdf: resolveUsdExchangeRateCdf(data.usdExchangeRateCdf, DEFAULT_PUBLIC_SITE.usdExchangeRateCdf),
-        enabledCities: sanitizeEnabledCities(data.enabledCities),
-        // Un canal désactivé sur la plateforme n’est jamais proposé pour les codes de validation.
-        authOtpChannels: otpMethods.length > 0 ? methodsToAuthOtpChannels(otpMethods) : 'EMAIL',
-        notificationChannels,
-        aiTokenPriceCdf: Number(data.aiTokenPriceCdf) > 0
-          ? Math.round(Number(data.aiTokenPriceCdf))
-          : DEFAULT_PUBLIC_SITE.aiTokenPriceCdf,
-        aiTokenMinPurchaseCdf: Number(data.aiTokenMinPurchaseCdf) > 0
-          ? Math.round(Number(data.aiTokenMinPurchaseCdf))
-          : DEFAULT_PUBLIC_SITE.aiTokenMinPurchaseCdf,
-        welcomeAiGrants: sanitizeWelcomeAiGrants(data.welcomeAiGrants),
-        audioNotifications: sanitizeAudioNotifications(data.audioNotifications),
-        subscriptionDiscountAccess: {
-          enabled: data.subscriptionDiscountAccess?.enabled !== false,
-          periodStart: data.subscriptionDiscountAccess?.periodStart ?? null,
-          periodEnd: data.subscriptionDiscountAccess?.periodEnd ?? null,
-        },
-        donationsAccess: data.donationsAccess || DEFAULT_DONATIONS_ACCESS,
-      };
-      setSite(next);
-
-      if (next.brandPrimary || next.brandAccent) {
-        applyBrandToDocument({
-          primary: next.brandPrimary || undefined,
-          accent: next.brandAccent || next.brandPrimary || undefined,
-        });
-      } else {
-        applyBrandToDocument(null);
+    lastRefreshAt.current = now;
+    const run = ++refreshRun.current;
+    // Serveur injoignable (réveil du serveur, réseau) : on garde les derniers réglages connus et on
+    // réessaie, au lieu de retomber sur les réglages par défaut (e-mail seul).
+    for (let attempt = 0; attempt <= SITE_RETRY_DELAYS_MS.length; attempt++) {
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, SITE_RETRY_DELAYS_MS[attempt - 1]));
+        if (run !== refreshRun.current) return;
       }
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('em-brand-applied'));
+      const data = await fetchPublicSite();
+      if (run !== refreshRun.current) return;
+      if (data) {
+        applySite(normalizeSite(data));
+        writeCachedSite(data);
+        setReady(true);
+        return;
       }
-
-      if (typeof document !== 'undefined' && next.platformName) {
-        document.title = document.title.includes('—')
-          ? document.title.replace(/^[^—]+/, next.platformName)
-          : document.title;
-      }
-    } catch {
-      setSite(DEFAULT_PUBLIC_SITE);
-    } finally {
-      setReady(true);
+      if (attempt >= 1) setReady(true);
     }
-  };
+  }, [applySite]);
 
   useEffect(() => {
-    void refresh(true);
+    const cached = readCachedSite();
+    // Réglages déjà connus sur cet appareil : affichés tout de suite, puis rafraîchis.
+    const first = cached ? Promise.resolve().then(() => {
+      applySite(normalizeSite(cached));
+      setReady(true);
+    }) : Promise.resolve();
+    void first.then(() => refresh(true));
     const onUpdated = () => void refresh(true);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh(false);
@@ -222,14 +279,15 @@ export function PlatformSiteProvider({ children }: { children: React.ReactNode }
     return () => {
       window.removeEventListener('em-platform-settings-updated', onUpdated);
       document.removeEventListener('visibilitychange', onVisible);
+      refreshRun.current += 1;
     };
-  }, []);
+  }, [applySite, refresh]);
 
   useEffect(() => {
     syncAudioNotificationSettings(site.audioNotifications);
   }, [site.audioNotifications]);
 
-  const value = useMemo(() => ({ site, ready, refresh }), [site, ready]);
+  const value = useMemo(() => ({ site, ready, refresh: () => refresh(true) }), [site, ready, refresh]);
 
   return (
     <PlatformSiteContext.Provider value={value}>
