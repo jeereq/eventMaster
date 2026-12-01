@@ -10,7 +10,14 @@ import type { IdentifierMode } from '@/components/ui';
 import { DEFAULT_PHONE_COUNTRY_CODE } from '@/lib/phone';
 import { safeAppPath, isClientReturnPath } from '@/lib/safeAppPath';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
-import { authOtpMethodOptions, defaultPhoneAuthOtpMethod, phoneAuthOtpMethods, type PhoneAuthOtpMethod } from '@/lib/authOtpChannels';
+import {
+  defaultPhoneAuthOtpMethod,
+  effectiveIdentifierMode,
+  effectivePhoneMethod,
+  phoneAuthOtpMethods,
+  type PhoneAuthOtpMethod,
+} from '@/lib/authOtpChannels';
+import AuthChannelsPlaceholder from '@/components/AuthChannelsPlaceholder';
 
 /** Identifiants préremplis en développement (frontend/.env.local), jamais en production. */
 const DEV_LOGIN =
@@ -44,7 +51,7 @@ export default function LoginPage() {
 
 function LoginPageContent() {
   const { login } = useAuth();
-  const { site } = usePlatformSite();
+  const { site, ready } = usePlatformSite();
   const authChannels = site.authOtpChannels;
   const searchParams = useSearchParams();
   const nextPath = safeAppPath(searchParams.get('next'));
@@ -53,10 +60,12 @@ function LoginPageContent() {
     ? `/register?kind=CLIENT&next=${encodeURIComponent(nextPath)}`
     : '/register';
 
-  const defaultMode: IdentifierMode =
-    !authOtpMethodOptions(authChannels).includes('EMAIL') ? 'phone' : 'email';
-  const [mode, setMode] = useState<IdentifierMode>(DEV_LOGIN.email ? 'email' : defaultMode);
-  const [phoneMethod, setPhoneMethod] = useState<PhoneAuthOtpMethod>(() => defaultPhoneAuthOtpMethod(authChannels));
+  // Les réglages de la plateforme peuvent arriver après le premier affichage : le mode et le canal
+  // affichés sont toujours ramenés à ceux qui y sont ouverts.
+  const [chosenMode, setMode] = useState<IdentifierMode>('email');
+  const [chosenPhoneMethod, setPhoneMethod] = useState<PhoneAuthOtpMethod>(() => defaultPhoneAuthOtpMethod(authChannels));
+  const mode = effectiveIdentifierMode(chosenMode, authChannels);
+  const phoneMethod = effectivePhoneMethod(chosenPhoneMethod, authChannels);
   const [email, setEmail] = useState(DEV_LOGIN.email);
   const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [phoneNational, setPhoneNational] = useState('');
@@ -87,12 +96,14 @@ function LoginPageContent() {
       title={isClientFlow ? 'Vos billets et vos demandes.' : 'Heureux de vous revoir.'}
       cardTitle="Connexion"
       cardSubtitle={
-        <>
-          Nouveau ici ?{' '}
-          <Link href={registerHref} className="font-semibold text-[#6ee6b6] hover:underline">
-            Créer un compte gratuit
-          </Link>
-        </>
+        ready && !site.allowRegistration ? undefined : (
+          <>
+            Nouveau ici ?{' '}
+            <Link href={registerHref} className="font-semibold text-[#6ee6b6] hover:underline">
+              Créer un compte gratuit
+            </Link>
+          </>
+        )
       }
       description={
         isClientFlow
@@ -103,6 +114,7 @@ function LoginPageContent() {
         {error && <Alert variant="error" className="mb-5">{error}</Alert>}
 
         <form className="space-y-5" onSubmit={handleSubmit}>
+          {!ready ? <AuthChannelsPlaceholder /> : (
           <IdentifierInput
             mode={mode}
             onModeChange={setMode}
@@ -120,6 +132,7 @@ function LoginPageContent() {
             customPhoneHint=""
             showPhoneRecorded={false}
           />
+          )}
 
           <PasswordInput
             id="password"

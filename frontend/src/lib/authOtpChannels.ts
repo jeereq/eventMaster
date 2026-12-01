@@ -160,3 +160,21 @@ export function authOtpChannelsLabel(channels: AuthOtpChannels): string {
   };
   return opts.map((m) => labels[m]).join(' ou ') + ' (au choix)';
 }
+
+/**
+ * Mode d'identification réellement affiché : si le mode choisi n'est pas ouvert sur la plateforme
+ * (réglages arrivés après le premier affichage), on bascule sur celui qui l'est.
+ */
+export function effectiveIdentifierMode(mode: 'email' | 'phone', channels: AuthOtpChannels = 'BOTH'): 'email' | 'phone' {
+  const allowsEmail = authOtpMethodOptions(channels).includes('EMAIL');
+  const allowsPhone = phoneAuthOtpMethods(channels).length > 0;
+  if (mode === 'email' && !allowsEmail && allowsPhone) return 'phone';
+  if (mode === 'phone' && !allowsPhone) return 'email';
+  return mode;
+}
+
+/** Canal téléphone affiché : celui choisi s'il est ouvert, sinon le canal par défaut de la plateforme. */
+export function effectivePhoneMethod(method: PhoneAuthOtpMethod | undefined, channels: AuthOtpChannels = 'BOTH'): PhoneAuthOtpMethod {
+  const methods = phoneAuthOtpMethods(channels);
+  return method && methods.includes(method) ? method : defaultPhoneAuthOtpMethod(channels);
+}

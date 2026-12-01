@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { api } from '@/lib/api';
 import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
 import { Button, Alert, IdentifierInput, identifierValue } from '@/components/ui';
@@ -8,54 +8,31 @@ import type { IdentifierMode } from '@/components/ui';
 import { DEFAULT_PHONE_COUNTRY_CODE } from '@/lib/phone';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import {
-  authOtpMethodOptions,
-  defaultAuthOtpMethod,
   defaultPhoneAuthOtpMethod,
-  phoneAuthOtpMethods,
+  effectiveIdentifierMode,
+  effectivePhoneMethod,
   type AuthOtpMethod,
   type PhoneAuthOtpMethod,
 } from '@/lib/authOtpChannels';
+import AuthChannelsPlaceholder from '@/components/AuthChannelsPlaceholder';
 
 export default function AskResetPasswordPage() {
-  const { site } = usePlatformSite();
+  const { site, ready } = usePlatformSite();
   const authChannels = site.authOtpChannels;
-  const allowsEmail = authOtpMethodOptions(authChannels).includes('EMAIL');
-  const allowedPhoneMethods = phoneAuthOtpMethods(authChannels);
 
-  const initialMode: IdentifierMode = !allowsEmail && allowedPhoneMethods.length > 0 ? 'phone' : 'email';
-  const [mode, setMode] = useState<IdentifierMode>(initialMode);
+  // Réglages de la plateforme arrivés après le premier affichage : mode et canal affichés sont
+  // toujours ramenés à ceux qui y sont ouverts.
+  const [chosenMode, setMode] = useState<IdentifierMode>('email');
+  const [chosenPhoneMethod, setPhoneMethod] = useState<PhoneAuthOtpMethod>(() => defaultPhoneAuthOtpMethod(authChannels));
+  const mode = effectiveIdentifierMode(chosenMode, authChannels);
+  const phoneMethod = effectivePhoneMethod(chosenPhoneMethod, authChannels);
+  const method: AuthOtpMethod = mode === 'phone' ? phoneMethod : 'EMAIL';
   const [email, setEmail] = useState('');
   const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [phoneNational, setPhoneNational] = useState('');
-  const [method, setMethod] = useState<AuthOtpMethod>(() => {
-    if (initialMode === 'phone') {
-      return defaultPhoneAuthOtpMethod(authChannels);
-    }
-    return defaultAuthOtpMethod(authChannels);
-  });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (mode === 'phone') {
-      const pMethods = phoneAuthOtpMethods(authChannels);
-      if (!pMethods.includes(method as PhoneAuthOtpMethod)) {
-        setMethod(defaultPhoneAuthOtpMethod(authChannels));
-      }
-    } else {
-      setMethod('EMAIL');
-    }
-  }, [authChannels, mode]);
-
-  const handleModeChange = (next: IdentifierMode) => {
-    setMode(next);
-    if (next === 'phone') {
-      setMethod(defaultPhoneAuthOtpMethod(authChannels));
-    } else {
-      setMethod('EMAIL');
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,9 +82,10 @@ export default function AskResetPasswordPage() {
           </div>
         ) : (
           <form className="space-y-5" onSubmit={handleSubmit}>
+            {!ready ? <AuthChannelsPlaceholder /> : (
             <IdentifierInput
               mode={mode}
-              onModeChange={handleModeChange}
+              onModeChange={setMode}
               email={email}
               onEmailChange={setEmail}
               countryCode={phoneCountryCode}
@@ -115,11 +93,12 @@ export default function AskResetPasswordPage() {
               onCountryCodeChange={setPhoneCountryCode}
               onNationalChange={setPhoneNational}
               authChannels={authChannels}
-              selectedPhoneMethod={method === 'SMS' ? 'SMS' : 'WHATSAPP'}
-              onPhoneMethodChange={(next) => setMethod(next)}
+              selectedPhoneMethod={phoneMethod}
+              onPhoneMethodChange={setPhoneMethod}
               channelModes
               label="Recevoir le lien par"
             />
+            )}
 
             <Button type="submit" fullWidth size="lg" loading={loading}>
               {method === 'WHATSAPP'

@@ -696,8 +696,12 @@ function RegisterPageContent() {
                 error={referralError || undefined}
               />
 
-              {/* ─── CHOIX DE MÉTHODE DE VALIDATION OTP ─── */}
-              {canChooseOtpChannel ? (
+              {/* ─── CHOIX DE MÉTHODE DE VALIDATION OTP (selon les réglages de la plateforme) ─── */}
+              {!ready ? (
+                <div className="h-16 rounded-[var(--radius-button)] bg-surface-muted animate-pulse" aria-busy="true">
+                  <span className="sr-only">Chargement des moyens de confirmation</span>
+                </div>
+              ) : canChooseOtpChannel ? (
  <MethodToggle
                   label="Recevoir le code de confirmation"
  value={verificationMethod}
