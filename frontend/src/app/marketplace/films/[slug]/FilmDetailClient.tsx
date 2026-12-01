@@ -1,15 +1,18 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import AgeBadge from '@/components/cinema/AgeBadge';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import PublicPageShell from '@/components/PublicPageShell';
 import { Alert } from '@/components/ui';
-import { ArrowLeft, Armchair, Clapperboard, Clock, ExternalLink, MapPin, Play, Ticket, X } from '@/components/icons';
+import { ArrowLeft, Clapperboard, ExternalLink, MapPin, Play, Ticket, X } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
+import { useCinemaTint } from '@/components/cinema/useCinemaTint';
 import {
+  dayChip,
   formatDuration,
   formatFc,
   groupSessionsByDay,
@@ -73,14 +76,15 @@ export default function FilmDetailClient() {
   const prices = sessions.map((s) => s.priceFc || 0);
   const minPrice = prices.length ? Math.min(...prices) : null;
   const next = sessions.find((s) => s.remaining !== 0) || null;
+  useCinemaTint(film?.posterUrl);
 
   const chips = film
-    ? [formatDuration(film.durationMin), film.genre, film.ageRating ? `${film.ageRating} ans et +` : 'Tous publics'].filter(Boolean)
+    ? [formatDuration(film.durationMin), film.genre, film.ageRating ? null : 'Tous publics'].filter(Boolean)
     : [];
 
   return (
     <PublicPageShell faqHref="/faq">
-      <div className="page-container w-full max-w-6xl pt-4 pb-16 sm:pt-8">
+      <div data-cinema-tint className="page-container w-full max-w-6xl pt-4 pb-16 sm:pt-8">
         <Link href="/marketplace/evenements" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
           <ArrowLeft className="w-4 h-4" /> Événements et cinéma
         </Link>
@@ -90,40 +94,39 @@ export default function FilmDetailClient() {
 
         {film ? (
           <div className="space-y-6">
-            {/* En-tête : affiche sur fond flouté, comme le haut des cartes « billet » */}
-            <header className="relative overflow-hidden rounded-2xl bg-[#1f4a33] text-white">
-              {film.posterUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={film.posterUrl} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl" />
-              ) : null}
-              <span aria-hidden className="absolute inset-0 bg-gradient-to-r from-black/60 via-black/35 to-black/10" />
-              <div className="relative flex flex-col gap-5 p-4 sm:flex-row sm:items-end sm:gap-7 sm:p-7">
+            {/* En-tête aux couleurs de l'affiche du film. */}
+            <header className="em-film-hero relative overflow-hidden rounded-2xl text-white">
+              <div className="relative flex flex-col gap-5 p-4 sm:flex-row sm:items-end sm:gap-8 sm:p-8">
                 {film.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={film.posterUrl}
                     alt={`Affiche de ${film.title}`}
-                    className="aspect-[2/3] w-32 shrink-0 rounded-xl object-cover shadow-2xl ring-1 ring-white/20 sm:w-48"
+                    className="aspect-[2/3] w-36 shrink-0 rounded-xl object-cover shadow-[0_30px_60px_-24px_rgba(0,0,0,.9)] sm:w-52"
                   />
                 ) : (
-                  <div className="flex aspect-[2/3] w-32 shrink-0 items-center justify-center rounded-xl bg-white/10 sm:w-48">
+                  <div className="flex aspect-[2/3] w-36 shrink-0 items-center justify-center rounded-xl bg-white/10 sm:w-52">
                     <Clapperboard className="w-10 h-10 opacity-60" />
                   </div>
                 )}
                 <div className="min-w-0 space-y-3">
-                  <p className="font-display text-xs uppercase tracking-[0.16em] text-amber-200">{film.cinema}</p>
-                  <h1 className="font-display text-3xl font-bold leading-tight sm:text-4xl">{film.title}</h1>
-                  <ul className="flex flex-wrap gap-2" aria-label="Informations">
+                  <h1 className="font-display text-balance text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">{film.title}</h1>
+                  <ul className="flex flex-wrap items-center gap-2" aria-label="Informations">
+                    {film.ageRating ? (
+                      <li>
+                        <AgeBadge age={film.ageRating} size="md" />
+                      </li>
+                    ) : null}
                     {chips.map((c) => (
-                      <li key={c} className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold backdrop-blur-sm">{c}</li>
+                      <li key={c} className="flex items-center rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold">{c}</li>
                     ))}
                   </ul>
                   {place ? (
                     <p className="flex items-start gap-1.5 text-sm text-white/90">
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                       <span>
-                        {place.location}
-                        {area ? <span className="text-white/70"> · {area}</span> : null}
+                        <span className="font-semibold">{film.cinema}</span>
+                        <span className="text-white/75"> · {[place.location, area].filter(Boolean).join(' · ')}</span>
                       </span>
                     </p>
                   ) : null}
@@ -199,57 +202,65 @@ export default function FilmDetailClient() {
                       <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:px-0" role="tablist" aria-label="Jour">
                         {days.map((d) => {
                           const on = d.day === current?.day;
+                          const chip = dayChip(d.sessions[0].date);
                           return (
                             <button
                               key={d.day}
                               type="button"
                               role="tab"
                               aria-selected={on}
+                              aria-label={`${d.label}, ${d.sessions.length} séance${d.sessions.length > 1 ? 's' : ''}`}
                               onClick={() => setDay(d.day)}
                               className={cn(
-                                'min-h-[44px] shrink-0 rounded-full border px-4 text-sm capitalize transition',
-                                on ? 'border-primary bg-primary text-primary-foreground font-semibold' : 'border-border bg-surface text-foreground hover:border-primary/40',
+                                'flex min-h-14 min-w-[4.75rem] shrink-0 flex-col items-center justify-center rounded-2xl border px-3 py-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                                on ? 'border-transparent text-white' : 'border-border bg-surface text-foreground hover:border-foreground/30',
                               )}
+                              style={on ? { backgroundColor: 'var(--cinema-accent)' } : undefined}
                             >
-                              {d.label}
-                              <span className={cn('ml-1.5 text-xs', on ? 'opacity-80' : 'text-muted')}>{d.sessions.length}</span>
+                              <span className={cn('text-xs first-letter:uppercase', on ? 'text-white/85' : 'text-muted')}>{chip.short}</span>
+                              <span className="text-base font-bold tabular-nums">{chip.date}</span>
                             </button>
                           );
                         })}
                       </div>
-                      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">
                         {current?.sessions.map((s) => {
                           const full = s.remaining === 0;
                           const few = !full && s.remaining != null && s.remaining <= 20;
                           const body = (
-                            <>
-                              <span className="flex items-center justify-between gap-2">
-                                <span className="font-display text-2xl font-bold tabular-nums text-primary-solid">{kinshasaTime(s.date)}</span>
-                                {s.room ? <span className="truncate text-xs text-muted">{s.room}</span> : null}
+                            // Billet : l'heure à gauche, le prix et les places à droite, séparés par une perforation.
+                            <span className="flex items-stretch">
+                              <span className="flex min-w-0 flex-1 flex-col justify-center px-4 py-3">
+                                <span className="font-display text-2xl font-extrabold leading-none tabular-nums text-[#f6d58c]">{kinshasaTime(s.date)}</span>
+                                {s.room ? <span className="mt-1.5 truncate text-xs text-white/70">{s.room}</span> : null}
                               </span>
-                              <span className="mt-2 flex items-baseline justify-between gap-2 border-t border-dashed border-border pt-2">
-                                <span className="text-sm font-semibold tabular-nums">
+                              <span aria-hidden className="relative w-0 border-l-2 border-dashed border-white/25">
+                                <span className="absolute -left-[9px] -top-2 h-4 w-4 rounded-full bg-background" />
+                                <span className="absolute -bottom-2 -left-[9px] h-4 w-4 rounded-full bg-background" />
+                              </span>
+                              <span className="flex shrink-0 flex-col items-end justify-center gap-1 px-4 py-3 text-right">
+                                <span className="text-sm font-bold tabular-nums">
                                   {full ? 'Complet' : s.priceFc ? `${s.zoned ? 'Dès ' : ''}${formatFc(s.priceFc)}` : 'Gratuit'}
                                 </span>
                                 {few ? (
-                                  <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Plus que {s.remaining}</span>
+                                  <span className="text-xs font-semibold text-[#f6d58c]">Plus que {s.remaining}</span>
                                 ) : !full && s.remaining != null ? (
-                                  <span className="inline-flex items-center gap-1 text-xs text-muted">
-                                    <Armchair className="h-3.5 w-3.5" aria-hidden /> {s.remaining}
+                                  <span className="text-xs tabular-nums text-white/70">
+                                    {s.remaining} place{s.remaining > 1 ? 's' : ''}
                                   </span>
                                 ) : null}
                               </span>
-                            </>
+                            </span>
                           );
                           return (
                             <li key={s.id}>
                               {full || !s.slug ? (
-                                <div className="rounded-2xl border border-border bg-surface-muted p-3 opacity-60">{body}</div>
+                                <div className="em-film-ticket overflow-hidden rounded-2xl text-white opacity-45 grayscale">{body}</div>
                               ) : (
                                 <Link
                                   href={eventPublicHref(s.slug)}
                                   aria-label={`Séance de ${kinshasaTime(s.date)}, choisir mon siège`}
-                                  className="block rounded-2xl border border-border bg-surface p-3 transition hover:border-primary/40 hover:shadow-[0_12px_28px_-18px_rgba(16,41,28,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                  className="em-film-ticket block overflow-hidden rounded-2xl text-white shadow-[0_14px_30px_-18px_rgba(0,0,0,.7)] transition hover:-translate-y-0.5 hover:shadow-[0_20px_36px_-18px_rgba(0,0,0,.8)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                                 >
                                   {body}
                                 </Link>
@@ -258,9 +269,7 @@ export default function FilmDetailClient() {
                           );
                         })}
                       </ul>
-                      <p className="flex items-center gap-1.5 text-xs text-muted">
-                        <Clock className="h-3.5 w-3.5" aria-hidden /> Choisissez une heure, puis votre siège sur le plan de la salle, et payez par Mobile Money ou carte.
-                      </p>
+                      <p className="text-xs text-muted">Touchez une heure pour choisir votre siège, puis payez par Mobile Money ou carte.</p>
                     </>
                   )}
                 </section>
@@ -279,7 +288,7 @@ export default function FilmDetailClient() {
                     ) : null}
                     <div className="space-y-3 p-4">
                       <div>
-                        <h2 id="film-place" className="text-xs font-bold uppercase tracking-[0.08em] text-muted">Où voir le film</h2>
+                        <h2 id="film-place" className="font-display text-lg font-semibold text-foreground">Où voir le film</h2>
                         <p className="mt-1 font-semibold text-foreground">{film.cinema}</p>
                         <p className="text-sm text-foreground">{place.location}</p>
                         {area ? <p className="text-xs text-muted">{area}</p> : null}

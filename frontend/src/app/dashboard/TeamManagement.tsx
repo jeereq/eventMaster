@@ -74,12 +74,13 @@ const OTP_CHOICES: { id: AuthOtpMethod; label: string }[] = [
 ];
 
 /**
- * Colonnes d'une ligne (écran large) : personne, rôle, détails, date, actions.
+ * Colonnes d'une ligne en liste large : personne, rôle, détails, date, actions.
+ * La largeur mesurée est celle de la section, pas de l'écran, car la barre latérale prend de la place.
  * Toutes les lignes partagent la même grille pour que les deux listes restent alignées ;
  * la colonne d'actions s'élargit seulement s'il y a un code à renvoyer.
  */
-const ROW_GRID = 'md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,12rem)_9rem_2.75rem]';
-const ROW_GRID_WITH_RESEND = 'md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,12rem)_9rem_12rem]';
+const ROW_GRID = '@4xl:grid-cols-[minmax(0,1fr)_7rem_minmax(0,12rem)_9rem_2.75rem]';
+const ROW_GRID_WITH_RESEND = '@4xl:grid-cols-[minmax(0,1fr)_7rem_minmax(0,12rem)_9rem_12rem]';
 
 const iconActionClass =
   'inline-flex items-center justify-center min-h-11 min-w-11 p-2 text-muted hover:text-foreground hover:bg-surface-muted rounded-[var(--radius-button)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
@@ -370,19 +371,25 @@ export default function TeamManagement() {
             >
               {member.email}
             </a>
-            <p className="mt-0.5 text-xs text-muted md:hidden">
+            <p className="mt-0.5 text-xs text-muted @4xl:hidden">
               {withDots([roleName(member), ...details, dateLabel])}
             </p>
           </div>
         </div>
 
-        <p className="hidden text-sm text-foreground md:block">{roleName(member)}</p>
-        <p className="hidden min-w-0 truncate text-sm text-muted md:block">
+        <p className="hidden text-sm text-foreground @4xl:block">{roleName(member)}</p>
+        <p className="hidden min-w-0 truncate text-sm text-muted @4xl:block">
           {details.length ? withDots(details) : null}
         </p>
-        <p className="hidden text-sm text-muted md:block">{dateLabel}</p>
+        <p className="hidden text-sm text-muted @4xl:block">{dateLabel}</p>
 
-        <div className="flex items-center justify-end gap-1">
+        <div
+          className={cn(
+            'flex items-center justify-end gap-1',
+            /* Liste étroite : le renvoi du code passe sous le nom, qui garde toute la largeur. */
+            pending && canManageTeam && 'col-span-full justify-between pl-9 @md:col-span-1 @md:justify-end @md:pl-0',
+          )}
+        >
           {pending && canManageTeam ? (
             <Button
               type="button"
@@ -414,7 +421,7 @@ export default function TeamManagement() {
               ]}
             />
           ) : (
-            <span className="hidden w-11 md:block" aria-hidden />
+            <span className="hidden w-11 @4xl:block" aria-hidden />
           )}
         </div>
       </li>
@@ -481,7 +488,7 @@ export default function TeamManagement() {
       ) : (
         <>
           {pendingMembers.length > 0 && (
-            <section aria-labelledby="team-pending-title">
+            <section aria-labelledby="team-pending-title" className="@container">
               <h2 id="team-pending-title" className="text-sm font-semibold text-foreground">
                 Invitations en attente <span className="font-normal text-muted tabular-nums">{pendingMembers.length}</span>
               </h2>
@@ -491,7 +498,7 @@ export default function TeamManagement() {
             </section>
           )}
 
-          <section aria-labelledby="team-members-title">
+          <section aria-labelledby="team-members-title" className="@container">
             <h2 id="team-members-title" className="text-sm font-semibold text-foreground">
               Membres <span className="font-normal text-muted tabular-nums">{activeMembers.length}</span>
             </h2>

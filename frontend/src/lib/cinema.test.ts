@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildProgramme,
+  dayChip,
+  directVideoUrl,
+  nextSessionLabel,
+  wallFilms,
+  type OrganizerFilm,
   countPlannedSessions,
   defaultRowZones,
   defaultZones,
@@ -12,6 +18,7 @@ import {
   formatFc,
   groupSessionsByDay,
   joinDuration,
+  mpaRating,
   parseTimesInput,
   placeArea,
   placeMapLinks,
@@ -119,5 +126,80 @@ describe('cinema', () => {
     assert.equal(reused.r2, 'standard');
     assert.deepEqual(expandRowZones(rows.slice(0, 1), { r0: 'confort' }), { t0: 'confort', u0: 'confort' });
     assert.deepEqual(seatsByZone(rows, auto), { standard: 40, confort: 20 });
+  });
+
+  it('wallFilms : films publiés d’abord, brouillons ensuite', () => {
+    const films = [
+      { id: 'a', isPublished: false },
+      { id: 'b', isPublished: true },
+      { id: 'c', isPublished: false },
+      { id: 'd', isPublished: true },
+    ];
+    assert.deepEqual(wallFilms(films).map((f) => f.id), ['b', 'd', 'a', 'c']);
+  });
+
+  it('nextSessionLabel : prochaine séance à venir, en heure de Kinshasa', () => {
+    const now = new Date('2026-12-02T09:00:00Z');
+    assert.equal(nextSessionLabel([{ date: '2026-12-02T19:30:00Z' }, { date: '2026-12-02T08:00:00Z' }], now), 'Aujourd’hui 20:30');
+    assert.equal(nextSessionLabel([{ date: '2026-12-03T15:00:00Z' }], now), 'Demain 16:00');
+    assert.equal(nextSessionLabel([{ date: '2026-12-05T18:00:00Z' }], now), 'sam. 5 déc. 19:00');
+    assert.equal(nextSessionLabel([{ date: '2026-12-01T18:00:00Z' }], now), null);
+    assert.equal(nextSessionLabel(undefined, now), null);
+  });
+
+  it('buildProgramme : range les séances à venir par jour puis par film', () => {
+    const session = (id: string, date: string) => ({
+      id, slug: null, date, ticketPriceFc: 5000, ticketsTotal: 100, ticketsSold: 0, isPublic: true, room: null,
+    });
+    const film = (id: string, title: string, dates: string[]): OrganizerFilm => ({
+      id, slug: id, title, synopsis: null, posterUrl: null, trailerUrl: null, durationMin: 90, ageRating: null,
+      genre: null, isPublished: true, events: dates.map((d, i) => session(`${id}-${i}`, d)), _count: { events: dates.length },
+    });
+    // Kinshasa = UTC+1 : le 2 décembre à 10 h locales.
+    const now = new Date('2026-12-02T09:00:00Z');
+    const days = buildProgramme(
+      [
+        film('a', 'Tard', ['2026-12-02T19:00:00Z', '2026-12-02T16:00:00Z', '2026-12-05T17:00:00Z']),
+        film('b', 'Tôt', ['2026-12-02T13:00:00Z', '2026-12-03T13:00:00Z', '2026-12-01T13:00:00Z']),
+      ],
+      now,
+    );
+    assert.deepEqual(days.map((d) => d.day), ['2026-12-02', '2026-12-03', '2026-12-05']);
+    assert.deepEqual(days.map((d) => d.label), ['Aujourd’hui', 'Demain', 'samedi 5 décembre']);
+    assert.deepEqual(days.map((d) => d.short), ['Auj.', 'Dem.', 'sam.']);
+    assert.deepEqual(days.map((d) => d.date), ['2 déc.', '3 déc.', '5 déc.']);
+    assert.deepEqual(days[0].films.map((f) => f.title), ['Tôt', 'Tard']);
+    assert.deepEqual(days[0].films[1].sessions.map((s) => s.id), ['a-1', 'a-0']);
+    assert.equal(days[0].sessionCount, 3);
+    assert.equal(buildProgramme([film('c', 'Limite', ['2026-12-02T19:00:00Z', '2026-12-03T19:00:00Z'])], now, 1).length, 1);
+    assert.deepEqual(buildProgramme([], now), []);
+  });
+
+  it('dayChip : aujourd’hui, demain, puis le jour de la semaine', () => {
+    const now = new Date('2026-12-02T09:00:00Z');
+    assert.deepEqual(dayChip('2026-12-02T19:00:00Z', now), { short: 'Auj.', date: '2 déc.' });
+    assert.deepEqual(dayChip('2026-12-03T19:00:00Z', now), { short: 'Dem.', date: '3 déc.' });
+    assert.deepEqual(dayChip('2026-12-05T19:00:00Z', now), { short: 'sam.', date: '5 déc.' });
+  });
+
+  it('directVideoUrl : seulement un fichier vidéo direct', () => {
+    assert.equal(directVideoUrl('http://localhost:3011/videos/a.mp4'), 'http://localhost:3011/videos/a.mp4');
+    assert.equal(directVideoUrl('https://cdn.exemple.cd/b.WEBM?v=2'), 'https://cdn.exemple.cd/b.WEBM?v=2');
+    assert.equal(directVideoUrl('https://www.youtube.com/watch?v=abcdef123'), null);
+    assert.equal(directVideoUrl('javascript:alert(1).mp4'), null);
+    assert.equal(directVideoUrl(null), null);
+  });
+});
+
+describe('mpaRating', () => {
+  it('convertit les âges de la fiche film en classification américaine', () => {
+    assert.equal(mpaRating(10), 'PG');
+    assert.equal(mpaRating(12), 'PG-13');
+    assert.equal(mpaRating(16), 'R');
+    assert.equal(mpaRating(18), 'NC-17');
+  });
+  it('ne renvoie rien pour un film tous publics', () => {
+    assert.equal(mpaRating(null), null);
+    assert.equal(mpaRating(0), null);
   });
 });

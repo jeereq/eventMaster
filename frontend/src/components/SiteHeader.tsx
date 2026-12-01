@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -42,11 +42,25 @@ const TABLET_EXTRA_LINKS: SiteHeaderLink[] = [
   { href: '/faq', label: 'FAQ' },
 ];
 
+/**
+ * Prévient React une fois, juste après le montage : il relit alors l'instantané client (true)
+ * et réaffiche l'en-tête avec le compte. Pendant l'hydratation, l'instantané serveur (false) s'applique.
+ */
+function subscribeAfterMount(onChange: () => void) {
+  const timer = window.setTimeout(onChange, 0);
+  return () => window.clearTimeout(timer);
+}
+
 export default function SiteHeader({
   variant = 'landing',
   className,
 }: SiteHeaderProps) {
-  const { user } = useAuth();
+  const { user: storedUser } = useAuth();
+  // Le compte est relu depuis le navigateur après le premier rendu : tant que la page s'hydrate,
+  // l'en-tête montre la même version que le serveur (déconnecté), sinon React signale un décalage
+  // sur les pages dont le contenu s'hydrate après la session (fiche film, événement…).
+  const hydrated = useSyncExternalStore(subscribeAfterMount, () => true, () => false);
+  const user = hydrated ? storedUser : null;
   const { theme, toggleTheme } = useTheme();
   const { site } = usePlatformSite();
   const pathname = usePathname();

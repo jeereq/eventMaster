@@ -88,6 +88,8 @@ import {
 } from '@/lib/rsvpFormFields';
 import RsvpFieldTypeEditor from '@/components/RsvpFieldTypeEditor';
 import EventDeleteDialog from '@/components/EventDeleteDialog';
+import FilmSessionsCard from '@/components/events/FilmSessionsCard';
+import { groupFilmSessions } from '@/lib/eventGroups';
 
 const EventConfigForm = dynamic(() => import('@/components/EventConfigForm'), { ssr: false });
 const TablePlanner = dynamic(() => import('./TablePlanner'), { ssr: false });
@@ -168,6 +170,8 @@ interface EventItem {
   neighborhood?: string | null;
   placeLabel?: string | null;
   eventKind?: string | null;
+  /** Séance de cinéma : film dont elle fait partie. */
+  filmId?: string | null;
   clientName?: string | null;
   estimatedGuests?: number | null;
   dayOfContactName?: string | null;
@@ -742,7 +746,7 @@ function EventsPageInner() {
   const modeParam = searchParams.get('mode');
   const viewParam = searchParams.get('view');
   const tabParam = searchParams.get('tab');
-  const { mode: eventsViewMode, setViewMode: setEventsViewMode, columns: eventsColumns, setGridColumns: setEventsColumns, gridClassName: eventsGridClass } = useViewMode('em-view-events', 'grid', 3);
+  const { mode: eventsViewMode, setViewMode: setEventsViewMode, columns: eventsColumns, setGridColumns: setEventsColumns, gridClassName: eventsGridClass } = useViewMode('em-view-events', 'grid', 4);
   const [eventsListPage, setEventsListPage] = useState(1);
   const [guestsListPage, setGuestsListPage] = useState(1);
   const [eventsPageSize, setEventsPageSize] = usePageSize('org-events', 8);
@@ -1045,7 +1049,9 @@ function EventsPageInner() {
       || (eventEntry === 'free' && !paid);
     return matchesSearch && matchesWhen && matchesVisibility && matchesEntry;
   }).sort(eventSort === 'name' ? compareEventsByTitle : eventSort === 'farthest' ? compareEventsFarthest : compareEventsByDate);
-  const paginatedEventsList = usePaginateItems(filteredEventsList, eventsListPage, eventsPageSize);
+  // Cinéma : une carte par film, ses séances en boutons d'heure, au lieu d'une carte par séance.
+  const groupedEventsList = useMemo(() => groupFilmSessions(filteredEventsList), [filteredEventsList]);
+  const paginatedEventsList = usePaginateItems(groupedEventsList, eventsListPage, eventsPageSize);
   const sortedFilteredGuests = useMemo(() => {
     const rsvpOrder: Record<string, number> = { PENDING: 0, ACCEPTED: 1, DECLINED: 2 };
     const byName = (a: GuestItem, b: GuestItem) =>
@@ -2635,7 +2641,21 @@ Merci de confirmer votre présence :
               </Button>
             </div>
           ) : (
-            paginatedEventsList.map((event) => {
+            paginatedEventsList.map((item) => {
+              if (item.kind === 'film') {
+                const first = item.sessions[0];
+                return (
+                  <FilmSessionsCard
+                    key={item.key}
+                    title={item.title}
+                    coverUrl={coverFromPhotos(first.photos)}
+                    sessions={item.sessions}
+                    layout={eventsViewMode}
+                    onOpenSession={(id) => router.push(eventDashboardHref(id, { tab: protocolDesk ? 'protocol' : undefined, protocol: protocolDesk }))}
+                  />
+                );
+              }
+              const event = item.event;
               const dateLabel = new Date(event.date).toLocaleDateString('fr-FR', {
                 month: 'short',
                 day: 'numeric',
@@ -2687,7 +2707,7 @@ Merci de confirmer votre présence :
         <Pagination
           page={eventsListPage}
           pageSize={eventsPageSize}
-          total={filteredEventsList.length}
+          total={groupedEventsList.length}
           onPageChange={setEventsListPage}
           onPageSizeChange={setEventsPageSize}
           itemLabel="événements"

@@ -31,6 +31,7 @@ export function useDashboardTitle(): { title: string } {
     if (pathname.startsWith('/dashboard/templates')) return isPersonal ? 'Faire-part' : 'Modèles';
     if (pathname.startsWith('/dashboard/analytics')) return 'Statistiques';
     if (pathname.startsWith('/dashboard/billing')) return 'Forfait';
+    if (pathname.startsWith('/dashboard/cinema')) return 'Cinéma';
     if (pathname.startsWith('/dashboard/invoices')) return 'Factures';
     if (pathname.startsWith('/dashboard/rooms')) return isPersonal ? 'Plans de salle' : 'Salles';
     if (pathname.startsWith('/dashboard/team')) return isPersonal ? 'Co-organisateurs' : 'Équipe';
@@ -108,7 +109,7 @@ export default function DashboardTopBar({ accountMenu }: { accountMenu?: React.R
   const { title } = useDashboardTitle();
 
   return (
-    <header className="hidden md:block sticky top-0 z-30 shrink-0 border-b border-border bg-surface/95 isolate">
+    <header className="em-dash-topbar hidden md:block sticky top-0 z-30 shrink-0 border-b border-border bg-surface/95 isolate">
       {/* 4.75rem = marge haute du menu (0.75rem) + bloc marque (4rem) : les deux traits du haut restent alignés. */}
       <div className="em-auth-container h-[4.75rem] flex items-center justify-between gap-4">
         <h1 className="em-dash-title min-w-0 text-base lg:text-lg font-semibold text-foreground truncate leading-tight">{title}</h1>

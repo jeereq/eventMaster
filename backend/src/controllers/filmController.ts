@@ -129,7 +129,7 @@ export async function listFilms(req: AuthenticatedRequest, res: Response) {
           where: { date: { gte: new Date(now.getTime() - 3 * 3600_000) } },
           select: SESSION_SELECT,
           orderBy: { date: 'asc' },
-          take: 6,
+          take: 40,
         },
         _count: { select: { events: true } },
       },
