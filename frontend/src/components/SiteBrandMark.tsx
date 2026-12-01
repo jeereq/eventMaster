@@ -11,7 +11,10 @@ import {
   BRAND_LOGO_VIEWBOX,
 } from '@/lib/brandLogo';
 
-/** Logo EventMaster (pétales verts + étoile menthe), version détourée. */
+/**
+ * Logo EventMaster (pétales verts + étoile menthe), version détourée. Les couleurs passent par
+ * --brand-logo-petals et --brand-logo-star : l'onglet Cinéma les remplace par la teinte du film.
+ */
 export function BrandLogoIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -21,8 +24,8 @@ export function BrandLogoIcon({ className }: { className?: string }) {
       className={className}
       aria-hidden="true"
     >
-      <path d={BRAND_LOGO_PATH_PETALS} fill={BRAND_LOGO_DARK} />
-      <path d={BRAND_LOGO_PATH_STAR} fill={BRAND_LOGO_MINT} />
+      <path d={BRAND_LOGO_PATH_PETALS} style={{ fill: `var(--brand-logo-petals, ${BRAND_LOGO_DARK})` }} />
+      <path d={BRAND_LOGO_PATH_STAR} style={{ fill: `var(--brand-logo-star, ${BRAND_LOGO_MINT})` }} />
     </svg>
   );
 }

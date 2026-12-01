@@ -18,14 +18,18 @@ interface Props {
   blueprint: RoomLayoutBlueprint;
   onCaptured: (dataUrl: string) => void;
   onFailed: () => void;
+  /** « perspective » : salle vue de face en hauteur, murs entiers (vignettes des cartes). */
+  view?: 'plan' | 'perspective';
 }
 
 /**
  * Rend la salle hors écran puis en tire une image (même procédé que le plan imprimé des invités).
  * Réessaie tant que la scène 3D n'est pas prête.
  */
-export default function LayoutThumbnailCapture({ blueprint, onCaptured, onFailed }: Props) {
+export default function LayoutThumbnailCapture({ blueprint, onCaptured, onFailed, view = 'plan' }: Props) {
   const captureRef = useRef<RoomWebGLCaptureApi>(null);
+  // Cartes en 4:3 : la vue en perspective est prise au même format pour ne rien rogner.
+  const captureWidth = view === 'perspective' ? Math.round((CAPTURE_HEIGHT_PX * 4) / 3) : CAPTURE_WIDTH_PX;
   const onCapturedRef = useRef(onCaptured);
   const onFailedRef = useRef(onFailed);
 
@@ -44,9 +48,10 @@ export default function LayoutThumbnailCapture({ blueprint, onCaptured, onFailed
         showUplights: base.metadata.showUplights ?? true,
         showDecorPlants: base.metadata.showDecorPlants ?? true,
         renderQuality: 'showcase' as const,
+        ...(view === 'perspective' ? { depthAmount: 76, dollhouseView: false } : null),
       },
     };
-  }, [blueprint]);
+  }, [blueprint, view]);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,7 +83,7 @@ export default function LayoutThumbnailCapture({ blueprint, onCaptured, onFailed
   return (
     <div
       className="pointer-events-none fixed overflow-hidden opacity-0"
-      style={{ left: OFFSCREEN_LEFT_PX, top: 0, width: CAPTURE_WIDTH_PX, height: CAPTURE_HEIGHT_PX }}
+      style={{ left: OFFSCREEN_LEFT_PX, top: 0, width: captureWidth, height: CAPTURE_HEIGHT_PX }}
       aria-hidden
     >
       <RoomWebGLViewer
@@ -89,7 +94,7 @@ export default function LayoutThumbnailCapture({ blueprint, onCaptured, onFailed
         readOnly
         previewMode
         hideMusic
-        className="h-[600px] w-[960px]"
+        className="h-full w-full"
       />
     </div>
   );

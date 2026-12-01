@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import AgeBadge from '@/components/cinema/AgeBadge';
 import Link from 'next/link';
 import { cn } from '@/lib/cn';
 import { Clapperboard, MapPin } from '@/components/icons';
@@ -38,7 +39,7 @@ function nextSessionParts(iso: string | null | undefined) {
  */
 export default function FilmTicketCard({ film, eager = false }: { film: PublicFilmCard; eager?: boolean }) {
   const parts = nextSessionParts(film.nextSession?.date);
-  const meta = [film.genre, formatDuration(film.durationMin), film.ageRating ? `${film.ageRating}+` : 'Tous publics']
+  const meta = [film.genre, formatDuration(film.durationMin), film.ageRating ? null : 'Tous publics']
     .filter(Boolean)
     .join(' · ');
   const price = film.nextSession?.priceFc;
@@ -89,6 +90,7 @@ export default function FilmTicketCard({ film, eager = false }: { film: PublicFi
               <Clapperboard aria-hidden className="h-7 w-7 opacity-60" />
             </span>
           )}
+          <AgeBadge age={film.ageRating} className="absolute right-1.5 top-1.5 shadow-md" />
         </div>
 
         <div className="relative flex h-full flex-col justify-between p-3 pr-0 sm:p-3.5 sm:pr-0">

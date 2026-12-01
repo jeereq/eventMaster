@@ -135,6 +135,7 @@ export default function OrgTicketingView({
   const [actingGuestId, setActingGuestId] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const activeFilterCount =
+    (!eventId && selectedEventId !== 'all' ? 1 : 0) +
     (typeFilter !== 'ALL' ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0) + (checkInFilter !== 'ALL' ? 1 : 0);
 
 
@@ -358,21 +359,6 @@ export default function OrgTicketingView({
             className="w-full h-11 pl-9 pr-3 rounded-xl border border-border bg-surface text-xs text-foreground placeholder:text-muted focus:ring-2 focus:ring-primary/30"
           />
         </div>
-        {!eventId && eventsList.length > 0 && (
-          <select
-            value={selectedEventId}
-            onChange={(e) => setSelectedEventId(e.target.value)}
-            aria-label="Événement"
-            className="h-11 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/50 max-w-[14rem]"
-          >
-            <option value="all">Tous les événements</option>
-            {eventsList.map((ev) => (
-              <option key={ev.id} value={ev.id}>
-                {ev.title}{ev.ticketPricingMode === 'by_zone' ? '' : ev.ticketPriceFc ? ` (${formatFc(ev.ticketPriceFc)})` : ''}
-              </option>
-            ))}
-          </select>
-        )}
         <button
           type="button"
           onClick={() => setFiltersOpen((open) => !open)}
@@ -407,6 +393,22 @@ export default function OrgTicketingView({
 
       {filtersOpen ? (
         <div id="org-ticketing-filters" className="flex flex-wrap items-center gap-2">
+          {/* L'événement suivi se choisit avec les autres filtres : la barre garde la recherche, Filtres et l'actualisation. */}
+            {!eventId && eventsList.length > 0 && (
+            <select
+              value={selectedEventId}
+              onChange={(e) => setSelectedEventId(e.target.value)}
+              aria-label="Événement"
+              className="h-11 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/50 max-w-[14rem]"
+            >
+              <option value="all">Tous les événements</option>
+              {eventsList.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.title}{ev.ticketPricingMode === 'by_zone' ? '' : ev.ticketPriceFc ? ` (${formatFc(ev.ticketPriceFc)})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}

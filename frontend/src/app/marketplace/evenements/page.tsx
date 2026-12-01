@@ -181,7 +181,6 @@ function MarketplaceEventsPageInner() {
 
   return (
     <CatalogueSearchLayout
-      activeNav="events"
       heroTitle="Sortir près de chez vous"
       heroDescription="Concerts, conférences et galas. Payez en Mobile Money et présentez votre pass QR à l’entrée."
       heroAside={(
@@ -316,7 +315,6 @@ export default function MarketplaceEventsPage() {
   return (
     <Suspense fallback={(
       <MarketplaceCatalogueSkeleton
-        active="events"
         title="Événements ouverts au public"
         description="Concerts, galas, conférences… Inscrivez-vous ou achetez un billet. Vue grille, liste ou carte — comme les salles et prestataires."
         label="Chargement des événements"

@@ -24,5 +24,7 @@ export function isAndroidDevice(): boolean {
 
 export function isIosDevice(): boolean {
   if (typeof window === 'undefined') return false;
-  return /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+  const ua = window.navigator.userAgent;
+  // iPadOS se présente comme un Mac : on le reconnaît à l’écran tactile.
+  return /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && window.navigator.maxTouchPoints > 1);
 }

@@ -125,11 +125,10 @@ function MarketplaceHubPageInner() {
   return (
     <CatalogueSearchLayout
       activeNav={
-        applied.kind === 'event' ? 'events'
-          : applied.kind === 'service' ? 'services'
-            : applied.kind === 'rental' ? 'rentals'
-              : applied.kind === 'venue' ? 'venues'
-                : 'hub'
+        applied.kind === 'service' ? 'services'
+          : applied.kind === 'rental' ? 'rentals'
+            : applied.kind === 'venue' ? 'venues'
+              : 'hub'
       }
       heroTitle="Marketplace"
       heroDescription="Salles, prestataires, matériel, boissons, événements et cinéma."

@@ -2814,3 +2814,167 @@ select:disabled:not([multiple]):not([size]) {
 [data-ui="sober"] {
   --font-weight-medium: 500;
 }
+
+/* Onglet Cinéma : salle obscure, teintée par l'affiche du film présenté.
+   La coque du tableau de bord (dashboard/layout.tsx) porte `.dark.em-cinema` sur cette seule adresse :
+   barre latérale, en-tête et page changent ensemble, et les variantes sombres des composants s'activent.
+   Fonds en gris neutres ; la couleur vient de --cinema-tint (ton profond des dégradés) et de
+   --cinema-accent (boutons), posées par useCinemaTint d'après l'affiche, rouge velours par défaut.
+   Contrastes sur --surface : texte 15:1, texte secondaire 8:1, or 10:1 ; blanc sur --cinema-accent ≥ 4.5:1 visé. */
+@property --cinema-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: hsl(350 62% 16%);
+}
+@property --cinema-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: hsl(350 62% 32%);
+}
+.dark.em-cinema {
+  color-scheme: dark;
+  --background: #0e0e10;
+  --foreground: #f4f4f5;
+  --surface: #17171a;
+  --surface-muted: #212125;
+  --border: #303036;
+  --border-subtle: #3c3c43;
+  --primary: #f0c15c;
+  --primary-hover: #f6d58c;
+  --primary-solid: var(--cinema-accent);
+  --primary-solid-hover: color-mix(in srgb, var(--cinema-accent) 82%, black);
+  --primary-foreground: #ffffff;
+  --brand-accent: #f0c15c;
+  --muted: #b4b4bc;
+  --sidebar: #0e0e10;
+  --card-hover: #1e1e22;
+  --danger: #fb7185;
+  --shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--foreground);
+  transition: --cinema-tint 900ms ease, --cinema-accent 900ms ease;
+}
+/* Fiche publique d'un film : même teinte tirée de l'affiche, sur la page claire du site. */
+[data-cinema-tint] {
+  transition: --cinema-tint 900ms ease, --cinema-accent 900ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dark.em-cinema,
+  [data-cinema-tint] {
+    transition: none;
+  }
+}
+.em-cinema :is(.bg-primary, .hover\:bg-primary:hover) {
+  background-color: var(--primary-solid);
+}
+/* Fond de la page et de la coque de l'onglet Cinéma : presque noir, neutre. */
+.em-cinema #main-content,
+.dark.em-cinema {
+  background-color: #0e0e10;
+}
+/* Barre latérale : la teinte du film en haut, fondue vers le noir. */
+.em-cinema aside {
+  background-image: linear-gradient(to bottom, var(--cinema-tint), color-mix(in srgb, var(--cinema-tint) 40%, #0e0e10) 38%, #0e0e10 75%);
+  border-color: #303036;
+}
+/* En-tête du tableau de bord (ordinateur et téléphone) : la teinte du film depuis la gauche,
+   comme la barre latérale, fondue vers le noir à droite. */
+.em-cinema .em-dash-topbar {
+  background-color: #0e0e10;
+  background-image: linear-gradient(to right, var(--cinema-tint), color-mix(in srgb, var(--cinema-tint) 45%, #0e0e10) 45%, #0e0e10 85%);
+  border-color: color-mix(in srgb, var(--cinema-tint) 55%, #303036);
+}
+/* Sur ordinateur, l'en-tête flotte comme la barre latérale : même marge, mêmes coins arrondis, bordure complète. */
+@media (min-width: 768px) {
+  .em-cinema header.em-dash-topbar {
+    top: 0.75rem;
+    margin: 0.75rem 0.75rem 0 0;
+    border-width: 1px;
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  }
+  /* Bande de fond au-dessus de l'en-tête collé : le contenu qui défile disparaît sous elle
+     au lieu de rester visible dans la marge du haut. */
+  .em-cinema header.em-dash-topbar::before {
+    content: '';
+    position: absolute;
+    left: -1px;
+    right: calc(-0.75rem - 1px);
+    bottom: 100%;
+    height: calc(0.75rem + 1px);
+    background-color: #0e0e10;
+    pointer-events: none;
+  }
+}
+/* Logo aux couleurs du film : pétales dans la teinte éclaircie, étoile presque blanche. */
+.em-cinema {
+  --brand-logo-petals: color-mix(in srgb, var(--cinema-accent) 60%, white);
+  --brand-logo-star: color-mix(in srgb, var(--cinema-accent) 22%, white);
+}
+/* Fonds en dégradé teintés, partagés par le programme, les billets et la page d'un film. */
+.em-cinema-band {
+  background-image: linear-gradient(to right, var(--cinema-tint), color-mix(in srgb, var(--cinema-tint) 45%, var(--surface)) 55%, var(--surface));
+}
+.em-cinema-ticket {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--cinema-tint) 85%, white 6%), color-mix(in srgb, var(--cinema-tint) 35%, var(--surface-muted)));
+}
+/* Billet de séance sur la fiche publique d'un film : la teinte du film en dégradé, texte clair. */
+.em-film-ticket {
+  background-image: linear-gradient(135deg, var(--cinema-accent), var(--cinema-tint));
+}
+.em-film-hero {
+  background-image: linear-gradient(115deg, var(--cinema-tint) 0%, color-mix(in srgb, var(--cinema-tint) 70%, black) 55%, color-mix(in srgb, var(--cinema-accent) 70%, black) 100%);
+}
+/* Fiche d'un événement (tableau de bord) : même dégradé, tiré de son affiche ou de sa photo.
+   Les couleurs du thème sont redéfinies sur la carte : textes clairs, bouton blanc. */
+.em-event-tint {
+  --foreground: #ffffff;
+  --muted: rgb(255 255 255 / 0.82);
+  --primary: #ffffff;
+  --primary-solid: #ffffff;
+  --primary-solid-hover: rgb(255 255 255 / 0.88);
+  --primary-foreground: var(--cinema-tint);
+  --surface-muted: rgb(255 255 255 / 0.18);
+  --danger: #fecdd3;
+  color: var(--foreground);
+  border-color: transparent;
+  background-image: linear-gradient(115deg, var(--cinema-tint) 0%, color-mix(in srgb, var(--cinema-tint) 70%, black) 55%, color-mix(in srgb, var(--cinema-accent) 70%, black) 100%);
+  /* Le dégradé couvre aussi la bordure transparente. */
+  background-origin: border-box;
+  transition: --cinema-tint 900ms ease, --cinema-accent 900ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .em-event-tint {
+    transition: none;
+  }
+}
+
+/* Bouton « Nouvel événement » en billet : encoches rondes sur les deux côtés et en haut / bas
+   de la perforation (à 44px, la largeur du talon « + »), découpées par un masque. */
+.em-ticket-button {
+  --notch: 7px;
+  --perf: 44px;
+  position: relative;
+  background-color: var(--primary-solid);
+  border-radius: 6px;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+.em-ticket-button:hover:not(:disabled) {
+  background-color: var(--primary-solid-hover);
+}
+.em-ticket-button::before,
+.em-ticket-button::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--perf) - 5px);
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--background);
+}
+.em-ticket-button::before { top: -5px; }
+.em-ticket-button::after { bottom: -5px; }

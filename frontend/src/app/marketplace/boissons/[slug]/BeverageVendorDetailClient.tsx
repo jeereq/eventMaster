@@ -13,6 +13,7 @@ import ClientAuthChoice from '@/components/ClientAuthChoice';
 import { Button, Skeleton } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import {
+  beverageBrandImage,
   BEVERAGE_KIND_LABELS,
   BEVERAGE_KINDS,
   BEVERAGE_SALE_UNIT_LABELS,
@@ -219,6 +220,7 @@ function VendorDrinksPage() {
                   <ul className="space-y-3">
                     {group.offers.map((offer) => {
                       const packs = packCountOf(quantities[offer.id] || '');
+                      const offerImage = beverageBrandImage(offer.brandName, offer.imageUrl);
                       return (
                         <li key={offer.id} id={`offre-${offer.id}`}>
                           <article className={cn(
@@ -226,8 +228,8 @@ function VendorDrinksPage() {
                             offer.id === focusOfferId ? 'border-primary' : 'border-border',
                           )}>
                             <div className="w-16 h-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                              {offer.imageUrl ? (
-                                <img src={offer.imageUrl} alt="" width={128} height={128} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                              {offerImage ? (
+                                <img src={offerImage} alt="" width={128} height={128} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-muted">
                                   <Wine className="w-5 h-5" aria-hidden="true" />

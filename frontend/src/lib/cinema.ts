@@ -119,6 +119,19 @@ export function kinshasaDayLabel(iso: string): string {
   );
 }
 
+/** Libellés d'un jour pour un sélecteur en deux lignes : « Auj. » / « Dem. » / « mer. », puis « 2 déc. ». */
+export function dayChip(iso: string, now: Date = new Date()): { short: string; date: string } {
+  const day = kinshasaDayKey(iso);
+  const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', { timeZone: KINSHASA_TZ, ...o }).format(new Date(iso));
+  const short =
+    day === kinshasaDayKey(now.toISOString())
+      ? 'Auj.'
+      : day === kinshasaDayKey(new Date(now.getTime() + 86_400_000).toISOString())
+        ? 'Dem.'
+        : fmt({ weekday: 'short' });
+  return { short, date: fmt({ day: 'numeric', month: 'short' }) };
+}
+
 /** Regroupe les séances par jour (heure de Kinshasa), jours et heures dans l'ordre. */
 export function groupSessionsByDay<T extends { date: string }>(sessions: T[]): Array<{ day: string; label: string; sessions: T[] }> {
   const byDay = new Map<string, T[]>();
@@ -185,6 +198,18 @@ export const AGE_OPTIONS: Array<{ value: number | null; label: string }> = [
   { value: 18, label: '18 ans et +' },
 ];
 
+/**
+ * Classification américaine (MPA) d'un âge minimum de la fiche film :
+ * 10 → PG, 12 → PG-13, 16 → R, 18 → NC-17. Sans âge (tous publics) : rien.
+ */
+export function mpaRating(age: number | null | undefined): 'PG' | 'PG-13' | 'R' | 'NC-17' | null {
+  if (!age || age <= 0) return null;
+  if (age >= 18) return 'NC-17';
+  if (age >= 16) return 'R';
+  if (age >= 12) return 'PG-13';
+  return 'PG';
+}
+
 export const GENRE_SUGGESTIONS = [
   'Action',
   'Animation',
@@ -225,6 +250,11 @@ export function trailerHost(url: string): 'youtube' | 'vimeo' | null {
 }
 
 /** Fiche publique d'un film, dans la marketplace. */
+/** Page d'un film dans le tableau de bord (fiche, séances, ventes). */
+export function cinemaFilmHref(id: string): string {
+  return `/dashboard/cinema/${encodeURIComponent(id)}`;
+}
+
 export function filmPublicHref(slug: string): string {
   return `/marketplace/films/${encodeURIComponent(slug)}`;
 }
@@ -270,6 +300,21 @@ export function placeMapLinks(place: Pick<CinemaPlace, 'location' | 'city' | 'la
 }
 
 /** Lecteur intégré de la bande-annonce YouTube ou Vimeo ; null pour un autre lien (ouvert à part). */
+/**
+ * Bande-annonce en fichier vidéo direct (.mp4, .webm, .mov) : elle peut tourner en fond, muette,
+ * dans le bandeau du film. Renvoie l'adresse, ou null pour un lien YouTube, Vimeo ou une page.
+ */
+export function directVideoUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url, 'http://localhost');
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return /\.(mp4|webm|mov)$/i.test(u.pathname) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export function trailerEmbedUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
@@ -354,6 +399,99 @@ export function seatsByZone(rows: SeatRow[], rowZones: Record<string, string>): 
     if (zone) out[zone] = (out[zone] || 0) + row.seats;
   }
   return out;
+}
+
+/** Films du mur « À l'affiche » : publiés d'abord, brouillons ensuite, ordre d'origine conservé. */
+export function wallFilms<T extends { isPublished: boolean }>(films: T[]): T[] {
+  return [...films.filter((f) => f.isPublished), ...films.filter((f) => !f.isPublished)];
+}
+
+/** Prochaine séance d'un film : « Aujourd’hui 20:30 », « Demain 16:00 », « mer. 2 déc. 19:00 » ; null s'il n'y en a pas. */
+export function nextSessionLabel(sessions: { date: string }[] | undefined, now: Date = new Date()): string | null {
+  const next = [...(sessions || [])]
+    .filter((s) => new Date(s.date).getTime() >= now.getTime())
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!next) return null;
+  const day = kinshasaDayKey(next.date);
+  const time = kinshasaTime(next.date);
+  if (day === kinshasaDayKey(now.toISOString())) return `Aujourd’hui ${time}`;
+  if (day === kinshasaDayKey(new Date(now.getTime() + 86_400_000).toISOString())) return `Demain ${time}`;
+  const short = new Intl.DateTimeFormat('fr-FR', { timeZone: KINSHASA_TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(
+    new Date(next.date),
+  );
+  return `${short} ${time}`;
+}
+
+export interface ProgrammeFilm {
+  id: string;
+  title: string;
+  posterUrl: string | null;
+  durationMin: number | null;
+  genre: string | null;
+  ageRating: number | null;
+  isPublished: boolean;
+  sessions: FilmSessionRow[];
+}
+
+export interface ProgrammeDay {
+  /** Jour à Kinshasa, AAAA-MM-JJ. */
+  day: string;
+  /** « Aujourd’hui », « Demain », puis « vendredi 4 décembre ». */
+  label: string;
+  /** Pour le sélecteur de jours : « Auj. », « Dem. », puis « ven. ». */
+  short: string;
+  /** Pour le sélecteur de jours : « 4 déc. ». */
+  date: string;
+  films: ProgrammeFilm[];
+  sessionCount: number;
+}
+
+/**
+ * Programme du cinéma : séances d'aujourd'hui et des jours suivants, rangées par jour puis par film
+ * (le film qui passe le plus tôt d'abord). Les séances des jours passés sont écartées.
+ */
+export function buildProgramme(films: OrganizerFilm[], now: Date = new Date(), maxDays = 7): ProgrammeDay[] {
+  const today = kinshasaDayKey(now.toISOString());
+  const tomorrow = kinshasaDayKey(new Date(now.getTime() + 86_400_000).toISOString());
+  const days = new Map<string, Map<string, ProgrammeFilm>>();
+  for (const film of films) {
+    for (const session of film.events || []) {
+      const day = kinshasaDayKey(session.date);
+      if (day < today) continue;
+      let byFilm = days.get(day);
+      if (!byFilm) days.set(day, (byFilm = new Map()));
+      let entry = byFilm.get(film.id);
+      if (!entry) {
+        entry = {
+          id: film.id,
+          title: film.title,
+          posterUrl: film.posterUrl,
+          durationMin: film.durationMin,
+          genre: film.genre,
+          ageRating: film.ageRating,
+          isPublished: film.isPublished,
+          sessions: [],
+        };
+        byFilm.set(film.id, entry);
+      }
+      entry.sessions.push(session);
+    }
+  }
+  return [...days.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, maxDays)
+    .map(([day, byFilm]) => {
+      const list = [...byFilm.values()];
+      for (const f of list) f.sessions.sort((a, b) => a.date.localeCompare(b.date));
+      list.sort((a, b) => a.sessions[0].date.localeCompare(b.sessions[0].date) || a.title.localeCompare(b.title));
+      return {
+        day,
+        label: day === today ? 'Aujourd’hui' : day === tomorrow ? 'Demain' : kinshasaDayLabel(list[0].sessions[0].date),
+        ...dayChip(list[0].sessions[0].date, now),
+        films: list,
+        sessionCount: list.reduce((n, f) => n + f.sessions.length, 0),
+      };
+    });
 }
 
 /** Date (AAAA-MM-JJ) et heure (HH:MM) d'une séance à l'heure de Kinshasa, pour le formulaire de modification. */

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Minimize2, Store, Wallet } from '@/components/icons';
+import { Check, Minimize2, Store, Wallet } from '@/components/icons';
 import { api } from '@/lib/api';
 import {
   Alert,
@@ -9,7 +9,6 @@ import {
   EmptyState,
   Input,
   Modal,
-  OverflowMenu,
   Pagination,
   UnderlineTabs,
   usePaginateItems,
@@ -524,30 +523,11 @@ function ClientMarketplaceInner() {
     </div>
   );
 
-  const kindMenu = (
-    <OverflowMenu
-      align="left"
-      triggerLabel="Type de fiche"
-      triggerClassName="inline-flex h-10 items-center gap-2 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm text-foreground transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-      trigger={
-        <>
-          <span>{KIND_FILTER_OPTIONS.find((item) => item.id === applied.kind)?.label ?? 'Tous'}</span>
-          <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-        </>
-      }
-      items={KIND_FILTER_OPTIONS.map((item) => ({
-        id: item.id,
-        label: item.label,
-        selected: applied.kind === item.id,
-        onSelect: () => selectKind(item.id),
-      }))}
-    />
-  );
-
   const exploreFilterBar = (variant: 'card' | 'float' | 'plain') => (
     <CatalogueFilterBar
       variant={variant}
-      topSlot={variant === 'plain' ? kindMenu : kindPills}
+      // Sur grand écran, le type de fiche se choisit dans « Filtres » (barre : recherche, Filtres, vue).
+      topSlot={variant === 'plain' ? undefined : kindPills}
       hideViewToggle={variant === 'float'}
       compactToggle={variant === 'float'}
       hideShare={variant === 'float'}
@@ -580,7 +560,7 @@ function ClientMarketplaceInner() {
       modalTitle={catalogueKindFilterTitle(draft.kind, 'Filtrer le marketplace')}
       filters={
         <CatalogueEntityFilterFields
-          showKind={false}
+          showKind={variant === 'plain'}
           value={draft}
           extras={draft}
           error={filterError}

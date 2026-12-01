@@ -27,7 +27,9 @@ import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { KpiCard, CARD_SHADOW } from '@/components/dashboard/KpiCard';
-import { EVENT_KIND_LABELS, isEventKindId } from '@/lib/eventConfig';
+import AlternatingTile from '@/components/events/AlternatingTile';
+import { usePosterTint } from '@/components/cinema/useCinemaTint';
+import { EVENT_KIND_LABELS, eventImages, isEventKindId } from '@/lib/eventConfig';
 import { eventDashboardHref, eventsListHref } from '@/lib/eventRoutes';
 import { taskDueState, type EventTaskStatus } from '@/lib/eventTasks';
 import type { WorkspaceStats } from '@/components/WorkspaceStatsOverview';
@@ -40,6 +42,7 @@ export interface BoardEvent {
   updatedAt?: string | null;
   location?: string | null;
   eventKind?: string | null;
+  photos?: unknown;
   placeLabel?: string | null;
   room?: { name?: string | null } | null;
   ticketingEnabled?: boolean;
@@ -126,6 +129,28 @@ function kindIcon(kind?: string | null): React.ComponentType<{ className?: strin
     default:
       return CalendarDays;
   }
+}
+
+/** Petite image ronde d’un événement dans la liste ; son icône de type si l’image ne charge pas. */
+function EventThumb({ event, active }: { event: BoardEvent; active: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const src = eventImages(event.photos, event.eventKind)[0];
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'w-11 h-11 overflow-hidden rounded-full flex items-center justify-center shrink-0 border',
+        active ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-surface border-border text-muted',
+      )}
+    >
+      {src && !broken ? (
+        // eslint-disable-next-line @next/next/no-img-element -- les photos viennent d’hébergeurs variés.
+        <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} className="h-full w-full object-cover object-[center_25%]" />
+      ) : (
+        React.createElement(kindIcon(event.eventKind), { className: 'w-[18px] h-[18px]' })
+      )}
+    </span>
+  );
 }
 
 function plural(n: number, word: string): string {
@@ -324,6 +349,8 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
     [visible, selectedId],
   );
   const selectedKey = selected ? detailKey(selected) : null;
+  /** La fiche prend les couleurs de l’image de l’événement affiché. */
+  const tint = usePosterTint(selected ? eventImages(selected.photos, selected.eventKind)[0] : null);
 
   useEffect(() => {
     if (!selected || !selectedKey || requested.current.has(selectedKey)) return;
@@ -529,7 +556,6 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
                 {visible.map((e) => {
                   const days = daysUntil(e.date);
                   const active = selected?.id === e.id;
-                  const KindIcon = kindIcon(e.eventKind);
                   return (
                     <li key={e.id}>
                       <button
@@ -545,15 +571,7 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
                             : 'bg-surface-muted/70 hover:bg-surface-muted',
                         )}
                       >
-                        <span
-                          className={cn(
-                            'w-10 h-10 rounded-full flex items-center justify-center shrink-0 border',
-                            active ? 'bg-primary/10 border-primary/25 text-primary' : 'bg-surface border-border text-muted',
-                          )}
-                          aria-hidden
-                        >
-                          <KindIcon className="w-[18px] h-[18px]" />
-                        </span>
+                        <EventThumb event={e} active={active} />
                         <span className="min-w-0">
                           <span className="block text-xs text-muted tabular-nums">{formatDay(e.date)}</span>
                           <span className="block text-[15px] font-semibold text-foreground truncate">{e.title}</span>
@@ -571,9 +589,13 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
               {selected ? (
                 <article
                   ref={detailRef}
-                  className="scroll-mt-4 md:scroll-mt-20 rounded-[24px] border border-border bg-surface p-4 sm:p-5 lg:sticky lg:top-20 grid grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)] gap-4 sm:gap-5 items-center"
+                  style={tint ? ({ '--cinema-tint': tint.tint, '--cinema-accent': tint.accent } as React.CSSProperties) : undefined}
+                  className={cn(
+                    'scroll-mt-4 md:scroll-mt-20 rounded-[24px] border border-border bg-surface p-4 sm:p-5 lg:sticky lg:top-20 grid grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)] gap-4 sm:gap-5 items-center',
+                    tint && 'em-event-tint',
+                  )}
                 >
-                  <CountdownBlock date={selected.date} />
+                  <CountdownTile key={selected.id} event={selected} />
                   <div className="min-w-0 space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                       <div className="min-w-0">
@@ -619,23 +641,32 @@ function formatHour(date: string): string {
   return new Date(date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 
-/** Bloc vert du compte à rebours : « dans 3 j », « Jour J » ou « il y a 2 j », puis la date courte. */
-function CountdownBlock({ date }: { date: string }) {
-  const days = daysUntil(date);
+/**
+ * Bloc vert du compte à rebours (« dans 3 j », « Jour J » ou « il y a 2 j », puis la date courte),
+ * en alternance avec l’image de l’événement.
+ */
+function CountdownTile({ event }: { event: BoardEvent }) {
+  const days = daysUntil(event.date);
   const top = days > 0 ? 'dans' : days < 0 ? 'il y a' : null;
   const big = days === 0 ? 'Jour J' : `${Math.abs(days)} j`;
-  const short = new Date(date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const short = new Date(event.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
   return (
-    <div
-      className={cn(
-        'self-start sm:self-stretch rounded-[18px] flex flex-col items-center justify-center text-center px-2 py-4',
+    <AlternatingTile
+      className="min-h-[7.5rem] self-start rounded-[18px] sm:self-stretch"
+      frontClassName={cn(
+        'flex flex-col items-center justify-center text-center px-2 py-4',
         days < 0 ? 'bg-surface-muted text-muted' : 'bg-primary/10 text-primary',
       )}
-    >
-      {top ? <span className="text-xs">{top}</span> : null}
-      <span className="text-[28px] sm:text-[32px] font-semibold leading-tight tabular-nums">{big}</span>
-      <span className="text-xs">{short}</span>
-    </div>
+      frontLabel={[top, big, short].filter(Boolean).join(' ')}
+      images={eventImages(event.photos, event.eventKind)}
+      front={
+        <>
+          {top ? <span className="text-xs">{top}</span> : null}
+          <span className="whitespace-nowrap text-[22px] sm:text-[32px] font-semibold leading-tight tabular-nums">{big}</span>
+          <span className="text-xs">{short}</span>
+        </>
+      }
+    />
   );
 }
 

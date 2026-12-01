@@ -53,6 +53,21 @@ export const TICKETED_EVENT_KINDS: readonly EventKindId[] = ['CONCERT', 'FESTIVA
 export const isTicketedEventKind = (kind: string | null | undefined): boolean =>
   Boolean(kind) && (TICKETED_EVENT_KINDS as readonly string[]).includes(kind as string);
 
+/**
+ * Images d’un événement : ses photos (quatre au plus, sans les vidéos), sinon la photo de son type.
+ */
+export function eventImages(photos: unknown, kind?: string | null): string[] {
+  const own = (Array.isArray(photos) ? photos : [])
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      return item && typeof item === 'object' && 'url' in item ? String((item as { url?: unknown }).url || '').trim() : '';
+    })
+    .filter((url) => url && !/\.(mp4|webm|mov)(\?|$)/i.test(url));
+  if (own.length > 0) return [...new Set(own)].slice(0, 4);
+  const known = (EVENT_KIND_IDS as readonly string[]).includes(kind ?? '') ? (kind as EventKindId) : 'OTHER';
+  return [kindPhotoUrl(known)];
+}
+
 export const EVENT_KINDS_SIMPLE: EventKindId[] = ['WEDDING', 'BIRTHDAY', 'BAPTISM', 'OTHER'];
 export const EVENT_KINDS_PRO: EventKindId[] = [...EVENT_KIND_IDS];
 

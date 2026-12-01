@@ -37,6 +37,7 @@ export { default as ConfirmDialog } from './ConfirmDialog';
 export { default as PageHeader } from './PageHeader';
 export { default as SoberUi, useSoberUi } from './SoberUi';
 export { default as PageHero } from './PageHero';
+export { default as TicketButton } from './TicketButton';
 export { default as EmptyState } from './EmptyState';
 export { default as Badge } from './Badge';
 export { default as Breadcrumbs } from './Breadcrumbs';

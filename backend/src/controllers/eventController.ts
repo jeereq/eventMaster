@@ -266,6 +266,8 @@ const EVENT_LIST_SELECT = {
   commune: true,
   neighborhood: true,
   eventKind: true,
+  /** Séance de cinéma : la liste regroupe les séances d'un même film sur une carte. */
+  filmId: true,
   clientName: true,
   estimatedGuests: true,
   dayOfContactName: true,

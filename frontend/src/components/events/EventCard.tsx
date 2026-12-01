@@ -60,6 +60,53 @@ export default function EventCard({
 }: EventCardProps) {
   const isGrid = layout === 'grid';
   const hasCover = Boolean(coverUrl);
+
+  if (isGrid && coverUrl) {
+    // Grille avec visuel : même format que les cartes de film (visuel plein cadre en hauteur,
+    // titre et date sur un dégradé sombre en bas), pour une grille homogène.
+    return (
+      <article
+        role="button"
+        tabIndex={0}
+        onClick={onOpen}
+        title={[roomName, location].filter(Boolean).join(' · ') || undefined}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
+        className="group relative aspect-[2/3] cursor-pointer overflow-hidden rounded-[var(--radius-card)] border border-border bg-[#141416] text-white transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={coverUrl}
+          alt={`Visuel de ${title}`}
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover object-[center_30%] transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none"
+        />
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black via-black/80 to-transparent" />
+        <div className={cn('absolute inset-x-0 bottom-0 space-y-1 p-3', actions && 'pr-14')}>
+          <h3 className="line-clamp-2 text-base font-bold leading-tight">{title}</h3>
+          <p className="text-sm tabular-nums">
+            <time className="font-semibold text-[#f0c15c]">{dateLabel}</time>
+            {timing ? <span className={cn('ml-2 text-xs', past ? 'text-white/60' : 'text-white/85')}>{timing}</span> : null}
+          </p>
+        </div>
+        {actions ? (
+          <div
+            className="absolute bottom-2 right-2 rounded-[var(--radius-button)] bg-black/50 text-white [&_button]:text-white"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {actions}
+          </div>
+        ) : null}
+      </article>
+    );
+  }
   const details = [
     kindLabel,
     guests && guests > 0 ? `${guests} invité${guests > 1 ? 's' : ''}` : null,

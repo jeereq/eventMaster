@@ -17,6 +17,7 @@ import {
 import PWARestrictedScreen from '@/components/PWARestrictedScreen';
 import PWAInstallCta from '@/components/PWAInstallCta';
 import SiteBrandMark from '@/components/SiteBrandMark';
+import PlanCardArtwork from '@/components/dashboard/PlanCardArtwork';
 import UserLegalGate from '@/components/UserLegalGate';
 import SupportSessionBanner from '@/components/admin/SupportSessionBanner';
 import { NotificationBell } from '@/components/CommercialNotifications';
@@ -433,6 +434,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
  const isClientAccount = tenant?.accountKind === 'CLIENT' || access?.level === 'client';
  const canOpenBilling = !isClientAccount && Boolean(access?.isOwner || access?.canViewBilling);
+ // Carte « Forfait actuel » : le visuel défile parmi les événements, la photo de calendrier sinon.
+ const showPlanArtworkEvents = Boolean(tenant && user?.role === 'USER' && !isClientAccount && canOpenBilling);
  const workspace = getWorkspaceModules({
   accountKind: tenant?.accountKind,
   access,
@@ -588,14 +591,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  >
  <TourProvider>
   <NotificationInboxProvider>
-      <div className="h-dvh max-h-dvh min-h-0 overflow-hidden flex flex-col bg-background md:bg-surface text-foreground">
+      {/* Onglet Cinéma : toute la coque (barre latérale, en-tête) prend les couleurs de la salle obscure. */}
+      <div
+        className={cn(
+          'h-dvh max-h-dvh min-h-0 overflow-hidden flex flex-col bg-background md:bg-surface text-foreground',
+          pathname.startsWith('/dashboard/cinema') && 'dark em-cinema',
+        )}
+      >
       <SupportSessionBanner />
       <div
         className="flex-1 min-h-0 flex flex-col md:flex-row"
         style={{ ['--em-sidebar-width' as string]: sidebarCollapsed ? '5.25rem' : '16.75rem' }}
       >
         {/* Header mobile */}
-        <header className="md:hidden bg-surface/95 border-b border-border px-3 flex items-center justify-between fixed inset-x-0 top-0 z-40 pt-[env(safe-area-inset-top,0px)]">
+        <header className="em-dash-topbar md:hidden bg-surface/95 border-b border-border px-3 flex items-center justify-between fixed inset-x-0 top-0 z-40 pt-[env(safe-area-inset-top,0px)]">
           <div className="h-12 w-full flex items-center justify-between">
             <div className="flex items-center gap-2 min-w-0">
               <SiteBrandMark href="/dashboard" showLabel={false} />
@@ -683,15 +692,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </Tooltip>
               </div>
             ) : (
-              <div className="mx-2.5 mb-2.5 shrink-0 rounded-xl border border-border bg-surface p-3 shadow-sm">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <Sparkles className="w-4 h-4" aria-hidden />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] text-muted">Forfait actuel</p>
-                    <p className="truncate text-[15px] font-semibold text-foreground">{tenantPlanLabel}</p>
-                  </div>
+              <div className="relative mx-2.5 mb-2.5 shrink-0 overflow-hidden rounded-xl border border-border bg-surface p-3 shadow-sm">
+                <PlanCardArtwork enabled={showPlanArtworkEvents} />
+                <div className="relative min-w-0">
+                  <p className="text-[13px] text-muted">Forfait actuel</p>
+                  <p className="truncate text-[15px] font-semibold text-foreground">{tenantPlanLabel}</p>
                 </div>
                 <Link
                   href="/dashboard/billing"
