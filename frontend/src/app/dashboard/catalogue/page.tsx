@@ -105,6 +105,15 @@ function parsePlanPrepView(params: URLSearchParams): PlanPrepView {
   return raw === 'ai' || raw === 'final' ? raw : 'manual';
 }
 
+/** Titre de la grille de résultats d'Explorer selon le type choisi. */
+function resultsHeading(kind: CatalogueKind): string {
+  if (kind === 'venue') return 'Salles';
+  if (kind === 'service') return 'Prestataires';
+  if (kind === 'rental') return 'Matériel & Équipements';
+  if (kind === 'event') return 'Événements';
+  return 'Tout le marketplace';
+}
+
 /** Anciens studios du simulateur : leurs équivalents vivent dans Modèles et Salles. */
 const LEGACY_STUDIO_ROUTES: Record<string, string> = {
   invite: '/dashboard/templates',
@@ -320,6 +329,18 @@ function ClientMarketplaceInner() {
   const visible = items;
   const pagedVisible = usePaginateItems(visible, page, pageSize);
 
+  /** Nombre de fiches par type, pour les onglets rapides (connu seulement quand tout est chargé : « Tous »). */
+  const kindCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: visible.length, venue: 0, service: 0, rental: 0, event: 0 };
+    for (const item of visible) {
+      if (item.kind === 'venue') counts.venue += 1;
+      else if (item.kind === 'event') counts.event += 1;
+      else if (isServiceRentalCategory(item.category)) counts.rental += 1;
+      else counts.service += 1;
+    }
+    return counts;
+  }, [visible]);
+
   const favoriteItems = useMemo(
     () => favoriteRows.map(favoriteToCatalogueItem),
     [favoriteRows],
@@ -525,6 +546,48 @@ function ClientMarketplaceInner() {
     </div>
   );
 
+  /** Onglets rapides sous la barre de recherche : changer de type sans ouvrir « Filtres ». */
+  const kindTabs = (
+    <div
+      role="tablist"
+      aria-label="Type de fiches"
+      className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none]"
+    >
+      {KIND_FILTER_OPTIONS.map((item) => {
+        const isSelected = applied.kind === item.id;
+        const count = applied.kind === 'all' && !loading ? kindCounts[item.id] : isSelected && !loading ? visible.length : null;
+        if (applied.kind === 'all' && item.id !== 'all' && count === 0) return null;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            onClick={() => selectKind(item.id)}
+            className={cn(
+              'inline-flex h-8 sm:h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 sm:px-3.5 text-xs sm:text-[13px] font-semibold transition touch-manipulation cursor-pointer',
+              isSelected
+                ? 'border-primary bg-primary text-white shadow-sm'
+                : 'border-border bg-surface text-muted hover:border-primary/40 hover:text-foreground',
+            )}
+          >
+            {item.label}
+            {count != null ? (
+              <span
+                className={cn(
+                  'min-w-5 rounded-full px-1.5 text-center text-[11px] font-bold tabular-nums leading-5',
+                  isSelected ? 'bg-white/20 text-white' : 'bg-surface-muted text-muted',
+                )}
+              >
+                {count}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   const exploreFilterBar = (variant: 'card' | 'float' | 'plain') => (
     <CatalogueFilterBar
       variant={variant}
@@ -652,8 +715,9 @@ function ClientMarketplaceInner() {
 
       {tab === 'explore' && !immersiveExplore ? (
           <>
-            <div className="sticky top-0 md:top-14 z-10 -mx-1 px-1 py-1 bg-background/90">
+            <div className="sticky top-0 md:top-14 z-10 -mx-1 px-1 py-1 space-y-2 bg-background/90 backdrop-blur-sm">
               {exploreFilterBar('plain')}
+              {kindTabs}
             </div>
 
             {loading ? (
@@ -678,6 +742,14 @@ function ClientMarketplaceInner() {
                 {/* Séances de cinéma : les films à l'affiche en tête (sans filtre, ou filtre Événements), comme sur la marketplace publique. */}
                 {(applied.kind === 'all' || applied.kind === 'event') && !searchQ.trim() ? (
                   <FilmsStrip hrefFor={dashboardFilmHref} />
+                ) : null}
+                {visible.length > 0 ? (
+                  <h2 className="flex flex-wrap items-baseline gap-x-2 pt-1 font-display text-xl font-semibold tracking-[-0.01em] text-foreground sm:text-2xl">
+                    {resultsHeading(applied.kind)}
+                    <span className="text-sm font-normal text-muted">
+                      · {visible.length} fiche{visible.length > 1 ? 's' : ''}
+                    </span>
+                  </h2>
                 ) : null}
                 <CatalogueResults
                   items={pagedVisible}
