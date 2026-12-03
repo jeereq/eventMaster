@@ -1434,6 +1434,11 @@ export function dashboardEventHref(slug: string) {
   return `/dashboard/catalogue/evenements/${slug}`;
 }
 
+/** Fiche d'un film à l'affiche dans l'espace connecté (Explorer). */
+export function dashboardFilmHref(slug: string) {
+  return `/dashboard/catalogue/films/${encodeURIComponent(slug)}`;
+}
+
 export function withDashboardListingHref(item: CatalogueItem): CatalogueItem {
   if (item.kind === 'event') {
     return { ...item, href: dashboardEventHref(item.slug) };

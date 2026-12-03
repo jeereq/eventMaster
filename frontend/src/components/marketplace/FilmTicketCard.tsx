@@ -37,7 +37,16 @@ function nextSessionParts(iso: string | null | undefined) {
  * Carte « billet » d'un film à l'affiche : même langage que EventTicketCard (pastille de date,
  * souche pointillée, prix en pied de carte, même format paysage), avec l'affiche entière à droite.
  */
-export default function FilmTicketCard({ film, eager = false }: { film: PublicFilmCard; eager?: boolean }) {
+export default function FilmTicketCard({
+  film,
+  eager = false,
+  href,
+}: {
+  film: PublicFilmCard;
+  eager?: boolean;
+  /** Lien de la carte ; par défaut la fiche publique du film. */
+  href?: string;
+}) {
   const parts = nextSessionParts(film.nextSession?.date);
   const meta = [film.genre, formatDuration(film.durationMin), film.ageRating ? null : 'Tous publics']
     .filter(Boolean)
@@ -49,7 +58,7 @@ export default function FilmTicketCard({ film, eager = false }: { film: PublicFi
 
   return (
     <Link
-      href={filmPublicHref(film.slug)}
+      href={href || filmPublicHref(film.slug)}
       className={cn(
         'group flex h-full flex-col rounded-2xl border border-border bg-surface overflow-hidden text-foreground transition',
         'hover:border-primary/40 hover:shadow-[0_12px_28px_-18px_rgba(16,41,28,0.45)]',

@@ -3,13 +3,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import AgeBadge from '@/components/cinema/AgeBadge';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import PublicPageShell from '@/components/PublicPageShell';
 import { Alert } from '@/components/ui';
 import { ArrowLeft, Clapperboard, ExternalLink, MapPin, Play, Ticket, X } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
+import { dashboardEventHref } from '@/lib/marketplace';
+import { getCatalogueReturn } from '@/lib/catalogueQuery';
 import { useCinemaTint } from '@/components/cinema/useCinemaTint';
 import {
   dayChip,
@@ -35,9 +37,17 @@ function osmEmbedUrl(lat: number, lng: number): string {
 const MAP_LINK_CLASS =
   'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border px-3 text-xs font-semibold text-foreground hover:bg-surface-muted';
 
+/** Hors du tableau de bord, la fiche vit dans la coque publique (en-tête, pied de page). */
+function Shell({ dashboard, children }: { dashboard: boolean; children: React.ReactNode }) {
+  return dashboard ? <>{children}</> : <PublicPageShell faqHref="/faq">{children}</PublicPageShell>;
+}
+
 /** Fiche publique d'un film : affiche, infos, lieu sur la carte, puis séances par jour. Un clic sur l'heure mène au choix du siège. */
-export default function FilmDetailClient() {
+export default function FilmDetailClient({ dashboard = false }: { dashboard?: boolean } = {}) {
   const params = useParams();
+  const router = useRouter();
+  // Dans l'espace connecté (Explorer), on reste dans le tableau de bord : retour au catalogue, séances en version dashboard.
+  const sessionHref = (sessionSlug: string) => (dashboard ? dashboardEventHref(sessionSlug) : eventPublicHref(sessionSlug));
   const slug = String(params.slug || '');
   const [film, setFilm] = useState<PublicFilm | null>(null);
   const [sessions, setSessions] = useState<PublicFilmSession[]>([]);
@@ -83,10 +93,19 @@ export default function FilmDetailClient() {
     : [];
 
   return (
-    <PublicPageShell faqHref="/faq">
-      <div data-cinema-tint className="page-container w-full max-w-6xl pt-4 pb-16 sm:pt-8">
-        <Link href="/marketplace/evenements" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
-          <ArrowLeft className="w-4 h-4" /> Événements et cinéma
+    <Shell dashboard={dashboard}>
+      <div data-cinema-tint className={cn('w-full max-w-6xl pb-16', dashboard ? 'mx-auto' : 'page-container pt-4 sm:pt-8')}>
+        <Link
+          href={dashboard ? '/dashboard/catalogue' : '/marketplace/evenements'}
+          onClick={(e) => {
+            if (!dashboard) return;
+            // Retrouve les filtres d'Explorer laissés avant d'ouvrir le film.
+            e.preventDefault();
+            router.push(getCatalogueReturn('/dashboard/catalogue', '/dashboard'));
+          }}
+          className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground"
+        >
+          <ArrowLeft className="w-4 h-4" /> {dashboard ? 'Explorer' : 'Événements et cinéma'}
         </Link>
 
         {loading ? <div className="h-72 animate-pulse rounded-2xl bg-surface-muted" /> : null}
@@ -258,7 +277,7 @@ export default function FilmDetailClient() {
                                 <div className="em-film-ticket overflow-hidden rounded-2xl text-white opacity-45 grayscale">{body}</div>
                               ) : (
                                 <Link
-                                  href={eventPublicHref(s.slug)}
+                                  href={sessionHref(s.slug)}
                                   aria-label={`Séance de ${kinshasaTime(s.date)}, choisir mon siège`}
                                   className="em-film-ticket block overflow-hidden rounded-2xl text-white shadow-[0_14px_30px_-18px_rgba(0,0,0,.7)] transition hover:-translate-y-0.5 hover:shadow-[0_20px_36px_-18px_rgba(0,0,0,.8)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                                 >
@@ -316,6 +335,6 @@ export default function FilmDetailClient() {
           </div>
         ) : null}
       </div>
-    </PublicPageShell>
+    </Shell>
   );
 }
