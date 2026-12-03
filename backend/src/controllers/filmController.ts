@@ -502,8 +502,15 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
       data.title = fields.title;
       data.endsAt = fields.endsAt;
     }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    // Retour au prix unique depuis des prix par zone : le prix est alors obligatoire.
+    const toGlobal = body.pricingMode === 'global' && session.ticketPricingMode === 'by_zone';
+    if (toGlobal) {
+      if (parsed.priceFc == null) return res.status(400).json({ error: 'Indiquez le prix unique de la place.' });
+      data.ticketPricingMode = 'global';
+    }
     if (parsed.priceFc != null) {
-      if (session.ticketPricingMode === 'by_zone') {
+      if (session.ticketPricingMode === 'by_zone' && !toGlobal) {
         return res.status(400).json({ error: 'Cette séance a des prix par zone : changez les prix dans la grille des zones.' });
       }
       if (parsed.priceFc > 0 && !isOnlinePaymentsEnabled()) {
@@ -514,11 +521,10 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
     if (parsed.isPublic != null) data.isPublic = parsed.isPublic;
 
     // Nouvelle grille de prix par zone (prix des zones et zone de chaque rangée).
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    // Une séance au prix unique peut passer aux prix par zone : la grille remplace alors le prix unique.
     const rezone = body.zones !== undefined;
-    if (rezone && session.ticketPricingMode !== 'by_zone') {
-      return res.status(400).json({ error: 'Cette séance a un prix unique : changez-le dans le champ Prix.' });
-    }
+    if (rezone && toGlobal) return res.status(400).json({ error: 'Choisissez prix unique ou prix par zone, pas les deux.' });
+    if (rezone && parsed.priceFc != null) delete data.ticketPriceFc;
     if (rezone && !isOnlinePaymentsEnabled()) {
       return res.status(400).json({ error: 'Le paiement en ligne est désactivé.' });
     }
@@ -536,7 +542,7 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
         if (!next.ok) return next;
         await tx.event.update({
           where: { id: session.id },
-          data: { ...data, tablePlan: toPrismaJson(next.plan), ticketPriceFc: next.minPriceFc },
+          data: { ...data, tablePlan: toPrismaJson(next.plan), ticketPriceFc: next.minPriceFc, ticketPricingMode: 'by_zone' },
         });
         return { ok: true as const, plan: current?.tablePlan };
       });
@@ -549,7 +555,6 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
             filmId: session.film.id,
             roomId: session.roomId,
             tenantId: ctx.tenantId,
-            ticketPricingMode: 'by_zone',
             date: { gte: new Date() },
             NOT: { id: session.id },
           },
@@ -563,7 +568,10 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
             if (!samePlanTables(cur?.tablePlan, result.plan)) return false;
             const next = rezoneSessionPlan(cur?.tablePlan, body.zones, body.tableZones);
             if (!next.ok) return false;
-            await tx.event.update({ where: { id: other.id }, data: { tablePlan: toPrismaJson(next.plan), ticketPriceFc: next.minPriceFc } });
+            await tx.event.update({
+              where: { id: other.id },
+              data: { tablePlan: toPrismaJson(next.plan), ticketPriceFc: next.minPriceFc, ticketPricingMode: 'by_zone' },
+            });
             return true;
           });
           if (done) seriesUpdated += 1;
@@ -766,15 +774,14 @@ export async function getSessionPricing(req: AuthenticatedRequest, res: Response
       select: { id: true, roomId: true, filmId: true, tablePlan: true, ticketPricingMode: true },
     });
     if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
-    if (session.ticketPricingMode !== 'by_zone') return res.status(400).json({ error: 'Cette séance a un prix unique.' });
     const tables = (((session.tablePlan as { tables?: PlanTableLite[] } | null)?.tables || []) as PlanTableLite[]);
-    const pricing = zonesFromSessionPlan(session.tablePlan);
+    // Séance au prix unique : pas encore de grille, le formulaire en propose une.
+    const pricing = session.ticketPricingMode === 'by_zone' ? zonesFromSessionPlan(session.tablePlan) : null;
     const siblings = await prisma.event.findMany({
       where: {
         filmId: session.filmId,
         roomId: session.roomId,
         tenantId: ctx.tenantId,
-        ticketPricingMode: 'by_zone',
         date: { gte: new Date() },
         NOT: { id: session.id },
       },

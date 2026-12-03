@@ -6,6 +6,8 @@ import { Alert, Button, Input } from '@/components/ui';
 import ZonePricingEditor from '@/components/cinema/ZonePricingEditor';
 import {
   cancelSummaryText,
+  defaultRowZones,
+  defaultZones,
   expandRowZones,
   formatFc,
   kinshasaDayAndTime,
@@ -95,7 +97,11 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
   const [isPublic, setIsPublic] = useState(session.isPublic);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const zoned = session.ticketPricingMode === 'by_zone';
+  const wasZoned = session.ticketPricingMode === 'by_zone';
+  // Le type de prix peut changer : prix unique → prix par zone, ou l'inverse.
+  const [mode, setMode] = useState<'global' | 'by_zone'>(wasZoned ? 'by_zone' : 'global');
+  const zoned = mode === 'by_zone';
+  const modeChanged = zoned !== wasZoned;
   const moved = day !== initial.day || time !== initial.time;
 
   // Séance par zone : la grille (prix des zones, zone de chaque rangée) se modifie ici.
@@ -104,19 +110,26 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
   const [gridError, setGridError] = useState('');
   const [applyToSeries, setApplyToSeries] = useState(false);
   useEffect(() => {
-    if (!zoned) return;
+    if (!zoned || grid) return;
     let cancelled = false;
     api
       .get(`${base}/pricing`)
       .then((data) => {
         if (cancelled) return;
         const rows = (data?.rows || []) as SeatRow[];
-        const zones: ZoneDraft[] = ((data?.zones || []) as Array<{ id: string; name: string; priceFc: number; color: string }>).map((z) => ({
+        let zones: ZoneDraft[] = ((data?.zones || []) as Array<{ id: string; name: string; priceFc: number; color: string }>).map((z) => ({
           id: z.id,
           name: z.name,
           priceFc: String(z.priceFc),
           color: z.color,
         }));
+        if (zones.length === 0) {
+          // Séance au prix unique : grille proposée (deux zones, le fond de la salle en Confort).
+          zones = defaultZones();
+          setGrid({ rows, zones, rowZones: defaultRowZones(rows, zones), siblings: Number(data?.upcomingSiblings || 0) });
+          setInitialGrid({ zones: [], rowZones: {} });
+          return;
+        }
         const rowZones = rowZonesFromTableZones(rows, (data?.tableZones || {}) as Record<string, string>, zones);
         setGrid({ rows, zones, rowZones, siblings: Number(data?.upcomingSiblings || 0) });
         setInitialGrid({ zones, rowZones });
@@ -127,7 +140,7 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
     return () => {
       cancelled = true;
     };
-  }, [base, zoned]);
+  }, [base, zoned, grid]);
   const gridChanged = Boolean(grid && initialGrid && zoneGridChanged(initialGrid, grid));
 
   const save = async (e: React.FormEvent) => {
@@ -137,9 +150,10 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
     try {
       const data = await api.put(base, {
         ...(moved ? { day, time } : {}),
-        ...(!zoned && Number(price) !== (session.ticketPriceFc ?? 0) ? { priceFc: Number(price) || 0 } : {}),
+        ...(!zoned && (modeChanged || Number(price) !== (session.ticketPriceFc ?? 0)) ? { priceFc: Number(price) || 0 } : {}),
+        ...(!zoned && modeChanged ? { pricingMode: 'global' } : {}),
         ...(isPublic !== session.isPublic ? { isPublic } : {}),
-        ...(zoned && grid && gridChanged
+        ...(zoned && grid && (gridChanged || modeChanged)
           ? {
               zones: grid.zones.map((z) => ({ id: z.id, name: z.name, priceFc: Number(z.priceFc) || 0, color: z.color })),
               tableZones: expandRowZones(grid.rows, grid.rowZones),
@@ -164,6 +178,25 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
 
   return (
     <form className="space-y-3" onSubmit={save}>
+      <div className="inline-flex rounded-[var(--radius-button)] border border-border bg-surface p-1" role="radiogroup" aria-label="Type de prix">
+        {([
+          ['global', 'Prix unique'],
+          ['by_zone', 'Prix par zone'],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={mode === value}
+            onClick={() => setMode(value)}
+            className={`min-h-[40px] rounded-[calc(var(--radius-button)-2px)] px-4 text-sm ${
+              mode === value ? 'bg-surface-muted font-semibold text-foreground shadow-sm' : 'text-muted'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Input label="Date" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
         <Input label="Heure" type="time" value={time} onChange={(e) => setTime(e.target.value)} hint="Heure de Kinshasa." />
@@ -185,10 +218,10 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
                 onZones={(zones) => setGrid((g) => (g ? { ...g, zones } : g))}
                 onRowZones={(rowZones) => setGrid((g) => (g ? { ...g, rowZones } : g))}
               />
-              {gridChanged && session.ticketsSold > 0 ? (
+              {(gridChanged || modeChanged) && session.ticketsSold > 0 ? (
                 <p className="text-xs text-muted">Les billets déjà vendus gardent le prix payé. Les nouveaux prix valent pour les prochains achats.</p>
               ) : null}
-              {gridChanged && grid.siblings > 0 ? (
+              {(gridChanged || modeChanged) && grid.siblings > 0 ? (
                 <label className="flex items-start gap-2 text-sm text-foreground">
                   <input type="checkbox" className="mt-1" checked={applyToSeries} onChange={(e) => setApplyToSeries(e.target.checked)} />
                   Appliquer aussi aux {grid.siblings} autre{grid.siblings > 1 ? 's' : ''} séance{grid.siblings > 1 ? 's' : ''} à venir de ce film dans cette salle
