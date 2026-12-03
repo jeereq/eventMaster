@@ -119,3 +119,41 @@ export function zonesFromSessionPlan(tablePlan: unknown): { zones: CinemaZone[];
   }
   return { zones, tableZones };
 }
+
+/**
+ * Nouvelle grille de prix pour une séance déjà créée : zones et zone de chaque rangée remplacées,
+ * le reste du plan (sièges déjà pris, positions) reste tel quel. Le prix affiché « à partir de »
+ * de la séance devient celui de la zone la moins chère.
+ */
+export function rezoneSessionPlan(
+  tablePlan: unknown,
+  rawZones: unknown,
+  rawTableZones: unknown,
+): { ok: true; plan: Record<string, unknown>; minPriceFc: number } | { ok: false; error: string } {
+  if (!tablePlan || typeof tablePlan !== 'object') return { ok: false, error: 'Le plan de cette séance est introuvable.' };
+  const plan = tablePlan as { tables?: Array<Record<string, unknown>> };
+  const tables = (Array.isArray(plan.tables) ? plan.tables : []).filter(
+    (t): t is Record<string, unknown> & { id: string } => Boolean(t) && typeof t.id === 'string',
+  );
+  const lite: PlanTableLite[] = tables.map((t) => ({
+    id: t.id,
+    name: typeof t.name === 'string' ? t.name : undefined,
+    x: Number(t.x) || 0,
+    y: Number(t.y) || 0,
+    capacity: Number(t.capacity) || 0,
+  }));
+  const zoning = parseCinemaZones(rawZones, rawTableZones, lite);
+  if (!zoning.ok) return zoning;
+  const next = applyCinemaZones({ ...(tablePlan as Record<string, unknown>), tables } as { tables: Array<{ id: string }> }, zoning.zones, zoning.tableZones);
+  return { ok: true, plan: next as unknown as Record<string, unknown>, minPriceFc: Math.min(...zoning.zones.map((z) => z.priceFc)) };
+}
+
+/** Même plan de salle (mêmes éléments) : la grille d'une séance peut être reprise telle quelle par l'autre. */
+export function samePlanTables(a: unknown, b: unknown): boolean {
+  const ids = (p: unknown) => {
+    const list = p && typeof p === 'object' ? (p as { tables?: Array<{ id?: unknown }> }).tables : null;
+    return (Array.isArray(list) ? list : []).map((t) => String(t?.id ?? '')).sort().join('|');
+  };
+  const left = ids(a);
+  return left.length > 0 && left === ids(b);
+}
