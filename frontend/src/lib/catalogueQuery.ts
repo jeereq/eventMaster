@@ -35,8 +35,8 @@ function returnKeyFor(href: string): string | null {
 
 export function isCatalogueDetailPath(pathname: string): boolean {
   return (
-    /^\/marketplace\/(salles|prestataires|locations|evenements)\/[^/]+$/.test(pathname)
-    || /^\/dashboard\/catalogue\/(salles|prestataires|locations|evenements)\/[^/]+$/.test(pathname)
+    /^\/marketplace\/(salles|prestataires|locations|evenements|films)\/[^/]+$/.test(pathname)
+    || /^\/dashboard\/catalogue\/(salles|prestataires|locations|evenements|films)\/[^/]+$/.test(pathname)
   );
 }
 

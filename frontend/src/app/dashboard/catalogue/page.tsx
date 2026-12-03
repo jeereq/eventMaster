@@ -23,6 +23,7 @@ import { useCatalogueView } from '@/components/CatalogueViewToggle';
 import MarketplaceLocationsMap from '@/components/MarketplaceLocationsMap';
 import { CatalogueFocusStage, CatalogueImmersiveStage } from '@/components/CatalogueSearchLayout';
 import CatalogueMobileExplore from '@/components/CatalogueMobileExplore';
+import FilmsStrip from '@/components/marketplace/FilmsStrip';
 import useIsMobile from '@/hooks/useIsMobile';
 import {
   EMPTY_CATALOGUE_GEO,
@@ -30,6 +31,7 @@ import {
   catalogueGeoChips,
   catalogueItemToMapMarker,
   clearCatalogueGeoChip,
+  dashboardFilmHref,
   resolveCatalogueGeo,
   withDashboardListingHref,
   type CatalogueGeoState,
@@ -673,6 +675,10 @@ function ClientMarketplaceInner() {
               )
             ) : (
               <div className="space-y-3">
+                {/* Séances de cinéma : les films à l'affiche en tête (sans filtre, ou filtre Événements), comme sur la marketplace publique. */}
+                {(applied.kind === 'all' || applied.kind === 'event') && !searchQ.trim() ? (
+                  <FilmsStrip hrefFor={dashboardFilmHref} />
+                ) : null}
                 <CatalogueResults
                   items={pagedVisible}
                   mode={mode === 'list' ? 'list' : 'grid'}

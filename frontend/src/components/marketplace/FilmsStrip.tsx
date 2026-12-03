@@ -7,7 +7,7 @@ import { type PublicFilmCard } from '@/lib/cinema';
 import FilmTicketCard from './FilmTicketCard';
 
 /** Rangée « Au cinéma » au-dessus des événements de la marketplace : rien s'il n'y a pas de film à l'affiche. */
-export default function FilmsStrip() {
+export default function FilmsStrip({ hrefFor }: { hrefFor?: (slug: string) => string } = {}) {
   const [films, setFilms] = useState<PublicFilmCard[]>([]);
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function FilmsStrip() {
             key={f.id}
             className="w-[calc((100%-0.75rem)/2)] shrink-0 snap-start sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] xl:w-[calc((100%-3.75rem)/4)]"
           >
-            <FilmTicketCard film={f} eager={i < 2} />
+            <FilmTicketCard film={f} eager={i < 2} href={hrefFor?.(f.slug)} />
           </li>
         ))}
       </ul>
