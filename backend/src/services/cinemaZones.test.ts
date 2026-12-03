@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCinemaZones, parseCinemaZones, seatRowsFromTables, zonesFromSessionPlan } from './cinemaZones.ts';
+import { applyCinemaZones, parseCinemaZones, rezoneSessionPlan, samePlanTables, seatRowsFromTables, zonesFromSessionPlan } from './cinemaZones.ts';
 
 const tables = [
   { id: 'r2', name: 'B', x: 10, y: 20, capacity: 12 },
@@ -54,5 +54,48 @@ describe('cinemaZones', () => {
     const back = zonesFromSessionPlan(plan);
     assert.deepEqual(back?.tableZones, { r1: 'std', r2: 'vip' });
     assert.equal(zonesFromSessionPlan({ tables: [] }), null);
+  });
+
+  it('change la grille d’une séance déjà créée sans toucher aux sièges pris', () => {
+    const zones = [
+      { id: 'std', name: 'Standard', priceFc: 8000, color: '#2563eb' },
+      { id: 'vip', name: 'Confort', priceFc: 15000, color: '#d97706' },
+    ];
+    const session = {
+      roomName: 'Salle 1',
+      pricingZones: zones,
+      tables: [
+        { id: 'r1', name: 'A', x: 50, y: 10, capacity: 2, pricingZoneId: 'std', seats: { 0: 'guest-1', 1: null } },
+        { id: 'r2', name: 'B', x: 50, y: 20, capacity: 2, pricingZoneId: 'vip', seats: { 0: null, 1: null } },
+      ],
+    };
+    const next = rezoneSessionPlan(
+      session,
+      [
+        { id: 'std', name: 'Standard', priceFc: 6000, color: '#2563eb' },
+        { id: 'vip', name: 'Confort', priceFc: 20000, color: '#d97706' },
+      ],
+      { r1: 'vip', r2: 'std' },
+    );
+    assert.ok(next.ok);
+    if (next.ok) {
+      assert.equal(next.minPriceFc, 6000);
+      assert.equal(next.plan.roomName, 'Salle 1');
+      const back = zonesFromSessionPlan(next.plan);
+      assert.deepEqual(back?.tableZones, { r1: 'vip', r2: 'std' });
+      assert.deepEqual(back?.zones.map((z) => z.priceFc), [6000, 20000]);
+      const t1 = (next.plan.tables as Array<{ id: string; seats: Record<string, string | null> }>)[0];
+      assert.equal(t1.seats[0], 'guest-1');
+    }
+    // Le plan de départ n'est pas modifié.
+    assert.equal(session.tables[0].pricingZoneId, 'std');
+    assert.equal(rezoneSessionPlan(session, [zones[0]], {}).ok, false);
+    assert.equal(rezoneSessionPlan(null, zones, {}).ok, false);
+  });
+
+  it('reconnaît deux séances sur le même plan', () => {
+    assert.equal(samePlanTables({ tables: [{ id: 'a' }, { id: 'b' }] }, { tables: [{ id: 'b' }, { id: 'a' }] }), true);
+    assert.equal(samePlanTables({ tables: [{ id: 'a' }] }, { tables: [{ id: 'a' }, { id: 'c' }] }), false);
+    assert.equal(samePlanTables({ tables: [] }, { tables: [] }), false);
   });
 });

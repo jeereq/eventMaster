@@ -3,11 +3,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Alert, Button, Input } from '@/components/ui';
+import ZonePricingEditor from '@/components/cinema/ZonePricingEditor';
 import {
   cancelSummaryText,
+  expandRowZones,
   formatFc,
   kinshasaDayAndTime,
+  rowZonesFromTableZones,
+  zoneGridChanged,
+  type SeatRow,
   type SessionOrderRow,
+  type ZoneDraft,
 } from '@/lib/cinema';
 
 type Tab = 'edit' | 'tickets' | 'cancel';
@@ -92,6 +98,38 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
   const zoned = session.ticketPricingMode === 'by_zone';
   const moved = day !== initial.day || time !== initial.time;
 
+  // Séance par zone : la grille (prix des zones, zone de chaque rangée) se modifie ici.
+  const [grid, setGrid] = useState<{ rows: SeatRow[]; zones: ZoneDraft[]; rowZones: Record<string, string>; siblings: number } | null>(null);
+  const [initialGrid, setInitialGrid] = useState<{ zones: ZoneDraft[]; rowZones: Record<string, string> } | null>(null);
+  const [gridError, setGridError] = useState('');
+  const [applyToSeries, setApplyToSeries] = useState(false);
+  useEffect(() => {
+    if (!zoned) return;
+    let cancelled = false;
+    api
+      .get(`${base}/pricing`)
+      .then((data) => {
+        if (cancelled) return;
+        const rows = (data?.rows || []) as SeatRow[];
+        const zones: ZoneDraft[] = ((data?.zones || []) as Array<{ id: string; name: string; priceFc: number; color: string }>).map((z) => ({
+          id: z.id,
+          name: z.name,
+          priceFc: String(z.priceFc),
+          color: z.color,
+        }));
+        const rowZones = rowZonesFromTableZones(rows, (data?.tableZones || {}) as Record<string, string>, zones);
+        setGrid({ rows, zones, rowZones, siblings: Number(data?.upcomingSiblings || 0) });
+        setInitialGrid({ zones, rowZones });
+      })
+      .catch((err) => {
+        if (!cancelled) setGridError(errorText(err, 'Impossible de lire les prix de la séance.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [base, zoned]);
+  const gridChanged = Boolean(grid && initialGrid && zoneGridChanged(initialGrid, grid));
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -101,12 +139,22 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
         ...(moved ? { day, time } : {}),
         ...(!zoned && Number(price) !== (session.ticketPriceFc ?? 0) ? { priceFc: Number(price) || 0 } : {}),
         ...(isPublic !== session.isPublic ? { isPublic } : {}),
+        ...(zoned && grid && gridChanged
+          ? {
+              zones: grid.zones.map((z) => ({ id: z.id, name: z.name, priceFc: Number(z.priceFc) || 0, color: z.color })),
+              tableZones: expandRowZones(grid.rows, grid.rowZones),
+              applyToSeries: applyToSeries && grid.siblings > 0,
+            }
+          : {}),
       });
       const n = Number(data?.notified || 0);
-      onDone({
-        type: 'success',
-        text: n > 0 ? `Séance modifiée. ${n} acheteur${n > 1 ? 's' : ''} prévenu${n > 1 ? 's' : ''} du nouvel horaire par e-mail.` : 'Séance modifiée.',
-      });
+      const series = Number(data?.seriesUpdated || 0);
+      const parts = [
+        'Séance modifiée.',
+        n > 0 ? `${n} acheteur${n > 1 ? 's' : ''} prévenu${n > 1 ? 's' : ''} du nouvel horaire par e-mail.` : '',
+        series > 0 ? `Nouveaux prix appliqués aussi à ${series} autre${series > 1 ? 's' : ''} séance${series > 1 ? 's' : ''}.` : '',
+      ].filter(Boolean);
+      onDone({ type: 'success', text: parts.join(' ') });
     } catch (err) {
       setError(errorText(err, 'Modification impossible.'));
     } finally {
@@ -119,12 +167,39 @@ function EditForm({ base, session, onDone }: { base: string; session: ManagedSes
       <div className="grid gap-3 sm:grid-cols-3">
         <Input label="Date" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
         <Input label="Heure" type="time" value={time} onChange={(e) => setTime(e.target.value)} hint="Heure de Kinshasa." />
-        {zoned ? (
-          <p className="self-end pb-2 text-xs text-muted">Prix par zone : pour changer la grille, créez une nouvelle série.</p>
-        ) : (
+        {zoned ? null : (
           <Input label="Prix de la place (FC)" type="number" min={0} step={500} value={price} onChange={(e) => setPrice(e.target.value)} />
         )}
       </div>
+      {zoned ? (
+        <fieldset className="space-y-3">
+          <legend className="text-xs font-semibold text-muted">Prix par zone</legend>
+          {gridError ? (
+            <Alert variant="error">{gridError}</Alert>
+          ) : grid ? (
+            <>
+              <ZonePricingEditor
+                rows={grid.rows}
+                zones={grid.zones}
+                rowZones={grid.rowZones}
+                onZones={(zones) => setGrid((g) => (g ? { ...g, zones } : g))}
+                onRowZones={(rowZones) => setGrid((g) => (g ? { ...g, rowZones } : g))}
+              />
+              {gridChanged && session.ticketsSold > 0 ? (
+                <p className="text-xs text-muted">Les billets déjà vendus gardent le prix payé. Les nouveaux prix valent pour les prochains achats.</p>
+              ) : null}
+              {gridChanged && grid.siblings > 0 ? (
+                <label className="flex items-start gap-2 text-sm text-foreground">
+                  <input type="checkbox" className="mt-1" checked={applyToSeries} onChange={(e) => setApplyToSeries(e.target.checked)} />
+                  Appliquer aussi aux {grid.siblings} autre{grid.siblings > 1 ? 's' : ''} séance{grid.siblings > 1 ? 's' : ''} à venir de ce film dans cette salle
+                </label>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-sm text-muted">Lecture des prix de la séance…</p>
+          )}
+        </fieldset>
+      ) : null}
       <label className="flex items-center gap-2 text-sm text-foreground">
         <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
         En vente sur la marketplace

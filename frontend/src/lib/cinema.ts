@@ -391,6 +391,31 @@ export function expandRowZones(rows: SeatRow[], rowZones: Record<string, string>
   return out;
 }
 
+/**
+ * Zone de chaque rangée d'une séance déjà créée, à partir de la zone de chaque élément du plan :
+ * la zone du premier élément de la rangée qui en a une, sinon la première zone.
+ */
+export function rowZonesFromTableZones(rows: SeatRow[], tableZones: Record<string, string>, zones: ZoneDraft[]): Record<string, string> {
+  const ids = new Set(zones.map((z) => z.id));
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    out[row.key] = row.tableIds.map((id) => tableZones[id]).find((z) => z && ids.has(z)) || zones[0]?.id || '';
+  }
+  return out;
+}
+
+/** La grille a-t-elle changé (zones, noms, prix, couleur ou zone d'une rangée) ? */
+export function zoneGridChanged(
+  before: { zones: ZoneDraft[]; rowZones: Record<string, string> },
+  after: { zones: ZoneDraft[]; rowZones: Record<string, string> },
+): boolean {
+  const zoneKey = (zones: ZoneDraft[]) => JSON.stringify(zones.map((z) => [z.id, z.name.trim(), Number(z.priceFc) || 0, z.color]));
+  if (zoneKey(before.zones) !== zoneKey(after.zones)) return true;
+  const keys = new Set([...Object.keys(before.rowZones), ...Object.keys(after.rowZones)]);
+  for (const k of keys) if ((before.rowZones[k] || '') !== (after.rowZones[k] || '')) return true;
+  return false;
+}
+
 /** Places par zone (pour l'aperçu sous le plan). */
 export function seatsByZone(rows: SeatRow[], rowZones: Record<string, string>): Record<string, number> {
   const out: Record<string, number> = {};

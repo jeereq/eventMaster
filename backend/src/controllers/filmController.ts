@@ -19,7 +19,15 @@ import { buildSessionDates, parseFilmInput, parseSessionUpdate, sessionFieldsFro
 import { parseCancelRequest, refundStatusLabel } from '../services/ticketRefundPolicy';
 import { refreshPendingRefunds, refundTicketOrder, retryTicketRefund } from '../services/ticketRefundService';
 import { sendRealEmail } from '../services/notificationService';
-import { applyCinemaZones, parseCinemaZones, seatRowsFromTables, zonesFromSessionPlan, type PlanTableLite } from '../services/cinemaZones';
+import {
+  applyCinemaZones,
+  parseCinemaZones,
+  rezoneSessionPlan,
+  samePlanTables,
+  seatRowsFromTables,
+  zonesFromSessionPlan,
+  type PlanTableLite,
+} from '../services/cinemaZones';
 import {
   coordinatesFromMapsLink,
   googleMapsHref,
@@ -496,7 +504,7 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
     }
     if (parsed.priceFc != null) {
       if (session.ticketPricingMode === 'by_zone') {
-        return res.status(400).json({ error: 'Cette séance a des prix par zone : recréez-la pour changer la grille.' });
+        return res.status(400).json({ error: 'Cette séance a des prix par zone : changez les prix dans la grille des zones.' });
       }
       if (parsed.priceFc > 0 && !isOnlinePaymentsEnabled()) {
         return res.status(400).json({ error: 'Le paiement en ligne est désactivé.' });
@@ -504,9 +512,67 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
       data.ticketPriceFc = parsed.priceFc;
     }
     if (parsed.isPublic != null) data.isPublic = parsed.isPublic;
-    if (Object.keys(data).length === 0) return res.json({ ok: true, notified: 0 });
 
-    await prisma.event.update({ where: { id: session.id }, data });
+    // Nouvelle grille de prix par zone (prix des zones et zone de chaque rangée).
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rezone = body.zones !== undefined;
+    if (rezone && session.ticketPricingMode !== 'by_zone') {
+      return res.status(400).json({ error: 'Cette séance a un prix unique : changez-le dans le champ Prix.' });
+    }
+    if (rezone && !isOnlinePaymentsEnabled()) {
+      return res.status(400).json({ error: 'Le paiement en ligne est désactivé.' });
+    }
+    if (Object.keys(data).length === 0 && !rezone) return res.json({ ok: true, notified: 0 });
+
+    let seriesUpdated = 0;
+    let seriesSkipped = 0;
+    if (rezone) {
+      // Le plan de la séance porte aussi les sièges réservés : on le relit verrouillé pour ne pas
+      // écraser une réservation faite entre-temps.
+      const result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${session.id} FOR UPDATE`;
+        const current = await tx.event.findUnique({ where: { id: session.id }, select: { tablePlan: true } });
+        const next = rezoneSessionPlan(current?.tablePlan, body.zones, body.tableZones);
+        if (!next.ok) return next;
+        await tx.event.update({
+          where: { id: session.id },
+          data: { ...data, tablePlan: toPrismaJson(next.plan), ticketPriceFc: next.minPriceFc },
+        });
+        return { ok: true as const, plan: current?.tablePlan };
+      });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+
+      // Même grille pour les autres séances à venir de ce film dans cette salle (même plan).
+      if (body.applyToSeries === true) {
+        const others = await prisma.event.findMany({
+          where: {
+            filmId: session.film.id,
+            roomId: session.roomId,
+            tenantId: ctx.tenantId,
+            ticketPricingMode: 'by_zone',
+            date: { gte: new Date() },
+            NOT: { id: session.id },
+          },
+          select: { id: true, eventPrep: true },
+        });
+        for (const other of others) {
+          if (sessionCancellation(other.eventPrep)) continue;
+          const done = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${other.id} FOR UPDATE`;
+            const cur = await tx.event.findUnique({ where: { id: other.id }, select: { tablePlan: true } });
+            if (!samePlanTables(cur?.tablePlan, result.plan)) return false;
+            const next = rezoneSessionPlan(cur?.tablePlan, body.zones, body.tableZones);
+            if (!next.ok) return false;
+            await tx.event.update({ where: { id: other.id }, data: { tablePlan: toPrismaJson(next.plan), ticketPriceFc: next.minPriceFc } });
+            return true;
+          });
+          if (done) seriesUpdated += 1;
+          else seriesSkipped += 1;
+        }
+      }
+    } else {
+      await prisma.event.update({ where: { id: session.id }, data });
+    }
 
     let notified = 0;
     if (moved) {
@@ -524,7 +590,7 @@ export async function updateFilmSession(req: AuthenticatedRequest, res: Response
         ).catch(() => undefined);
       }
     }
-    return res.json({ ok: true, notified });
+    return res.json({ ok: true, notified, seriesUpdated, seriesSkipped });
   } catch (error) {
     console.error('[Cinéma] modification de la séance', error);
     return res.status(500).json({ error: 'Impossible de modifier la séance.' });
@@ -684,6 +750,45 @@ export async function deleteFilmSession(req: AuthenticatedRequest, res: Response
   } catch (error) {
     console.error('[Cinéma] suppression de la séance', error);
     return res.status(500).json({ error: 'Impossible de supprimer la séance.' });
+  }
+}
+
+/**
+ * Grille de prix d'une séance par zone : rangées de son plan, zones, zone de chaque rangée,
+ * et nombre d'autres séances à venir de ce film dans la même salle (pour « appliquer à la série »).
+ */
+export async function getSessionPricing(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ctx = await organizer(req, res);
+    if (!ctx) return;
+    const session = await prisma.event.findFirst({
+      where: { id: String(req.params.sessionId), filmId: String(req.params.id), tenantId: ctx.tenantId },
+      select: { id: true, roomId: true, filmId: true, tablePlan: true, ticketPricingMode: true },
+    });
+    if (!session) return res.status(404).json({ error: 'Séance introuvable.' });
+    if (session.ticketPricingMode !== 'by_zone') return res.status(400).json({ error: 'Cette séance a un prix unique.' });
+    const tables = (((session.tablePlan as { tables?: PlanTableLite[] } | null)?.tables || []) as PlanTableLite[]);
+    const pricing = zonesFromSessionPlan(session.tablePlan);
+    const siblings = await prisma.event.findMany({
+      where: {
+        filmId: session.filmId,
+        roomId: session.roomId,
+        tenantId: ctx.tenantId,
+        ticketPricingMode: 'by_zone',
+        date: { gte: new Date() },
+        NOT: { id: session.id },
+      },
+      select: { eventPrep: true },
+    });
+    return res.json({
+      rows: seatRowsFromTables(tables),
+      zones: pricing?.zones || [],
+      tableZones: pricing?.tableZones || {},
+      upcomingSiblings: siblings.filter((s) => !sessionCancellation(s.eventPrep)).length,
+    });
+  } catch (error) {
+    console.error('[Cinéma] grille de prix de la séance', error);
+    return res.status(500).json({ error: 'Impossible de lire les prix de la séance.' });
   }
 }
 

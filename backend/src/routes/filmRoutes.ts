@@ -8,6 +8,7 @@ import {
   deleteFilmSession,
   getFilmSales,
   getRoomSeatRows,
+  getSessionPricing,
   listFilms,
   listSessionOrders,
   readMapsLink,
@@ -38,6 +39,7 @@ router.get('/:id/sales', getFilmSales);
 router.post('/:id/sessions', createFilmSessions);
 router.delete('/:id/sessions/:sessionId', deleteFilmSession);
 router.put('/:id/sessions/:sessionId', updateFilmSession);
+router.get('/:id/sessions/:sessionId/pricing', getSessionPricing);
 router.post('/:id/sessions/:sessionId/cancel', cancelFilmSession);
 router.get('/:id/sessions/:sessionId/orders', listSessionOrders);
 router.post('/:id/sessions/:sessionId/orders/:orderId/refund', refundSessionOrder);

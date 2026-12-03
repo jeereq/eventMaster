@@ -12,7 +12,9 @@ import {
   defaultRowZones,
   defaultZones,
   expandRowZones,
+  rowZonesFromTableZones,
   seatsByZone,
+  zoneGridChanged,
   filmPublicHref,
   fillRate,
   formatDuration,
@@ -128,6 +130,17 @@ describe('cinema', () => {
     assert.equal(reused.r2, 'standard');
     assert.deepEqual(expandRowZones(rows.slice(0, 1), { r0: 'confort' }), { t0: 'confort', u0: 'confort' });
     assert.deepEqual(seatsByZone(rows, auto), { standard: 40, confort: 20 });
+  });
+
+  it('relit la grille d’une séance et repère un changement', () => {
+    const rows = ['A', 'B'].map((l, i) => ({ key: `r${i}`, label: l, seats: 10, tableIds: [`t${i}`, `u${i}`] }));
+    const zones = defaultZones();
+    const rowZones = rowZonesFromTableZones(rows, { t0: 'confort', u1: 'inconnue' }, zones);
+    assert.deepEqual(rowZones, { r0: 'confort', r1: 'standard' });
+    const before = { zones, rowZones };
+    assert.equal(zoneGridChanged(before, { zones: zones.map((z) => ({ ...z })), rowZones: { ...rowZones } }), false);
+    assert.equal(zoneGridChanged(before, { zones, rowZones: { ...rowZones, r1: 'confort' } }), true);
+    assert.equal(zoneGridChanged(before, { zones: zones.map((z, i) => (i === 0 ? { ...z, priceFc: '9000' } : z)), rowZones }), true);
   });
 
   it('wallFilms : films publiés d’abord, brouillons ensuite', () => {
