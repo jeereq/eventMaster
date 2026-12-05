@@ -11,6 +11,8 @@ import {
   getSessionPricing,
   listFilms,
   listSessionOrders,
+  lookupFilmDetails,
+  lookupFilms,
   readMapsLink,
   refundSessionOrder,
   retrySessionRefund,
@@ -32,6 +34,9 @@ router.post('/', createFilm);
 router.put('/place', updateCinemaPlace);
 router.post('/maps-link', readMapsLink);
 router.get('/rooms/:roomId/rows', getRoomSeatRows);
+// Préremplissage de la fiche depuis le web (TMDB ou Wikidata).
+router.get('/lookup', lookupFilms);
+router.get('/lookup/:source/:id', lookupFilmDetails);
 router.put('/:id', updateFilm);
 router.delete('/:id', deleteFilm);
 router.put('/:id/publication', setFilmPublished);
