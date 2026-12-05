@@ -92,3 +92,62 @@ export function pickCurrentEvent<T extends { date: string; endsAt?: string | nul
   }
   return ongoing ?? next;
 }
+
+/** Filtre « Dates » de la liste des événements. */
+export type EventDateFilter = '' | 'today' | 'tomorrow' | 'week' | 'month' | 'upcoming' | 'past' | 'custom';
+
+export const EVENT_DATE_FILTER_LABELS: Record<Exclude<EventDateFilter, ''>, string> = {
+  today: "Aujourd'hui",
+  tomorrow: 'Demain',
+  week: '7 prochains jours',
+  month: 'Ce mois-ci',
+  upcoming: 'À venir',
+  past: 'Passés',
+  custom: 'Période',
+};
+
+export function isEventDateFilter(id: string): id is EventDateFilter {
+  return id === '' || id in EVENT_DATE_FILTER_LABELS;
+}
+
+/** Jour local au format AAAA-MM-JJ (même format qu'un champ <input type="date">). */
+export function localDayKey(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * L'événement (ou la séance) tombe-t-il dans le filtre de dates choisi ?
+ * « Période » : du jour `from` au jour `to` inclus, l'une ou l'autre borne pouvant manquer.
+ */
+export function matchesEventDateFilter(
+  iso: string,
+  filter: EventDateFilter,
+  range: { from?: string; to?: string } = {},
+  now: Date = new Date(),
+): boolean {
+  if (!filter) return true;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return false;
+  const day = localDayKey(date);
+  const today = localDayKey(now);
+  const plusDays = (n: number) => localDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+  switch (filter) {
+    case 'today':
+      return day === today;
+    case 'tomorrow':
+      return day === plusDays(1);
+    case 'week':
+      return day >= today && day <= plusDays(6);
+    case 'month':
+      return day.slice(0, 7) === today.slice(0, 7);
+    case 'upcoming':
+      return date.getTime() >= now.getTime();
+    case 'past':
+      return date.getTime() < now.getTime();
+    case 'custom':
+      return (!range.from || day >= range.from) && (!range.to || day <= range.to);
+    default:
+      return true;
+  }
+}

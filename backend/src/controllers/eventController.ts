@@ -311,15 +311,20 @@ export async function getEvents(req: AuthenticatedRequest, res: Response) {
       accessible === 'all'
         ? { tenantId }
         : { tenantId, id: { in: accessible.length ? accessible : ['__none__'] } };
-    // Cinéma : seules les séances proches (accueil du jour) apparaissent ici ; les autres se gèrent par film.
+    // Cinéma : par défaut, seules les séances proches (accueil du jour) sont renvoyées, pour les écrans
+    // qui n'ont besoin que de l'actualité. La liste des événements demande ?scope=all : toutes les séances,
+    // regroupées par film côté interface et filtrables par date.
     const now = Date.now();
-    const where = {
-      ...base,
-      OR: [
-        { filmId: null },
-        { date: { gte: new Date(now - 6 * 3600_000), lte: new Date(now + 36 * 3600_000) } },
-      ],
-    };
+    const where =
+      req.query.scope === 'all'
+        ? base
+        : {
+            ...base,
+            OR: [
+              { filmId: null },
+              { date: { gte: new Date(now - 6 * 3600_000), lte: new Date(now + 36 * 3600_000) } },
+            ],
+          };
 
     const events = await prisma.event.findMany({
       where,

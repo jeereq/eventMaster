@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventCoverRotation, filmTitleOf, groupFilmSessions, pickCurrentEvent } from './eventGroups.ts';
+import { eventCoverRotation, filmTitleOf, groupFilmSessions, matchesEventDateFilter, pickCurrentEvent } from './eventGroups.ts';
 
 describe('eventGroups', () => {
   it('filmTitleOf : garde le titre du film', () => {
@@ -59,5 +59,38 @@ describe('eventGroups', () => {
       ['recent.jpg', 'ancien.jpg'],
     );
     assert.deepEqual(eventCoverRotation([], now), []);
+  });
+});
+
+describe('matchesEventDateFilter', () => {
+  const now = new Date(2026, 11, 5, 13, 0); // sam. 5 déc. 2026, 13 h (heure locale)
+  const at = (d: number, h = 12, m = 11) => new Date(2026, m, d, h, 0).toISOString();
+
+  it('sans filtre : tout passe', () => {
+    assert.equal(matchesEventDateFilter(at(1), '', {}, now), true);
+  });
+
+  it("aujourd'hui, demain, 7 prochains jours, ce mois-ci", () => {
+    assert.equal(matchesEventDateFilter(at(5, 9), 'today', {}, now), true);
+    assert.equal(matchesEventDateFilter(at(6), 'today', {}, now), false);
+    assert.equal(matchesEventDateFilter(at(6, 22), 'tomorrow', {}, now), true);
+    assert.equal(matchesEventDateFilter(at(5, 8), 'week', {}, now), true);
+    assert.equal(matchesEventDateFilter(at(11), 'week', {}, now), true);
+    assert.equal(matchesEventDateFilter(at(12), 'week', {}, now), false);
+    assert.equal(matchesEventDateFilter(at(4), 'week', {}, now), false);
+    assert.equal(matchesEventDateFilter(at(31), 'month', {}, now), true);
+    assert.equal(matchesEventDateFilter(at(1, 12, 0), 'month', {}, now), false);
+  });
+
+  it('à venir / passés : par rapport à maintenant', () => {
+    assert.equal(matchesEventDateFilter(at(5, 14), 'upcoming', {}, now), true);
+    assert.equal(matchesEventDateFilter(at(5, 12), 'past', {}, now), true);
+  });
+
+  it('période : bornes incluses, chacune facultative', () => {
+    assert.equal(matchesEventDateFilter(at(10), 'custom', { from: '2026-12-10', to: '2026-12-10' }, now), true);
+    assert.equal(matchesEventDateFilter(at(9), 'custom', { from: '2026-12-10' }, now), false);
+    assert.equal(matchesEventDateFilter(at(20), 'custom', { to: '2026-12-15' }, now), false);
+    assert.equal(matchesEventDateFilter(at(20), 'custom', {}, now), true);
   });
 });
