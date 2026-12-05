@@ -4,8 +4,11 @@ import { getGeminiApiKey, getGeminiTextModel } from './geminiJsonClient';
 import { getOpenAiApiKey } from './openaiJsonClient';
 import { loadPlatformSettings } from './platformSettingsService';
 import { serviceCategoryLabel } from '../utils/publicVenue';
-import { channelSource, defaultMarketUnit, isReferenceChannel, type ReferenceChannel } from './marketPriceStats.ts';
+import { channelSource, defaultMarketUnit, isReferenceChannel, referenceChannel, referenceRefreshDays, type ReferenceChannel } from './marketPriceStats.ts';
 import {
+  chunkSlots,
+  crossCheckProposals,
+  keepRecentProposals,
   researchEnginePlan,
   extractResearchJson,
   keepSocialSources,
@@ -30,6 +33,10 @@ const SERVICE_SLOTS = Object.values(ServiceCategory) as string[];
 export const MARKET_SLOTS = ['venue', ...SERVICE_SLOTS];
 const MAX_SLOTS_PER_RUN = 12;
 const TIMEOUT_MS = 120_000;
+/** Lignes par requête : peu de lignes par requête laisse à l’IA le temps de faire plusieurs recherches pour chacune. */
+const SLOTS_PER_BATCH = 3;
+/** Requêtes envoyées en même temps à un moteur. */
+const BATCH_PARALLEL = 3;
 
 export function marketSlotLabel(slot: string): string {
   if (slot === 'venue') return 'Salle de réception';
@@ -58,6 +65,7 @@ function researchPrompt(city: string, slots: string[], usdRate: number, guestHin
     return `- ${slot} : ${marketSlotLabel(slot)} (${unit})`;
   });
   const today = new Date().toISOString().slice(0, 10);
+  const year = new Date().getFullYear();
   const cityWord = city || 'Kinshasa';
   const where = channel === 'facebook'
     ? `Tu cherches UNIQUEMENT sur des pages et publications Facebook publiques (requêtes du type « site:facebook.com traiteur ${cityWord} prix ») : pages de traiteurs, salles, décorateurs, DJ, loueurs de matériel, groupes publics d’annonces, Marketplace. Chaque source doit être une URL facebook.com.`
@@ -67,8 +75,10 @@ function researchPrompt(city: string, slots: string[], usdRate: number, guestHin
   const system = [
     'Tu es analyste des prix de l’événementiel en République démocratique du Congo.',
     where,
-    `Nous sommes le ${today}. Privilégie les prix des 12 derniers mois et ignore ceux de plus de 2 ans.`,
-    'Croise au moins deux sources par ligne quand c’est possible ; la fourchette basse et haute reflète l’écart entre les sources, le prix typique la valeur la plus fréquente.',
+    `Nous sommes le ${today}. Les prix doivent être À JOUR : cherche d’abord les publications des 6 derniers mois, puis des 12 derniers mois ; ignore tout prix de plus de 2 ans.`,
+    `Fais plusieurs recherches par ligne (au moins trois) : avec « ${year} » et « ${year - 1} » dans la requête, avec les mots « prix », « tarif », « devis », « promo » ou « à partir de », avec le nom de la ville et, si utile, d’une commune.`,
+    'Pour chaque source, donne la date de publication (AAAA-MM). Si une page affiche un prix récent et un ancien, garde le récent.',
+    'Croise au moins deux sources par ligne quand c’est possible ; la fourchette basse et haute reflète l’écart entre les sources, le prix typique la valeur la plus fréquente parmi les sources les plus récentes.',
     'Un prix au mètre, à l’heure ou par article est ramené au prix par invité ou au forfait pour l’événement de référence, et tu l’expliques dans rationale.',
     'Tu n’inventes jamais un prix. Si tu ne trouves pas de source fiable pour une ligne, tu l’omets.',
     'Tu réponds uniquement avec un objet JSON, sans texte autour.',
@@ -130,7 +140,14 @@ async function askGemini(system: string, user: string, preferredModel?: string):
   }
 }
 
-async function askOpenAi(system: string, user: string, preferredModel?: string): Promise<AiAnswer> {
+/** Domaines imposés à la recherche OpenAI pour un réseau social : les résultats ne viennent que de ce réseau. */
+function channelDomains(channel: ResearchChannel): string[] | null {
+  if (channel === 'facebook') return ['facebook.com', 'fb.com'];
+  if (channel === 'instagram') return ['instagram.com'];
+  return null;
+}
+
+async function askOpenAi(system: string, user: string, preferredModel?: string, opts: { city?: string; channel?: ResearchChannel } = {}): Promise<AiAnswer> {
   const key = getOpenAiApiKey();
   if (!key) fail(503, 'OPENAI_API_KEY manquante.');
   const model = (preferredModel || process.env.OPENAI_RESEARCH_MODEL || process.env.OPENAI_MODEL || 'gpt-4o').trim();
@@ -145,7 +162,13 @@ async function askOpenAi(system: string, user: string, preferredModel?: string):
         model,
         instructions: system,
         input: user,
-        tools: [{ type: 'web_search' }],
+        tools: [{
+          type: 'web_search',
+          // Plus de pages lues par recherche, résultats localisés en RDC et, pour Facebook ou Instagram, limités à ce réseau.
+          search_context_size: 'high',
+          user_location: { type: 'approximate', country: 'CD', ...(opts.city ? { city: opts.city } : {}) },
+          ...(opts.channel && channelDomains(opts.channel) ? { filters: { allowed_domains: channelDomains(opts.channel) } } : {}),
+        }],
       }),
     });
     const payload = (await response.json().catch(() => ({}))) as {
@@ -194,10 +217,31 @@ function cleanChannelProposals(answer: AiAnswer, slots: string[], usdRate: numbe
     .filter((proposal) => proposal.sources.length > 0);
 }
 
+/** Exécute des tâches avec au plus `limit` en même temps, et garde l’ordre des résultats. */
+async function runLimited<T>(tasks: Array<() => Promise<T>>, limit: number): Promise<Array<PromiseSettledResult<T>>> {
+  const results: Array<PromiseSettledResult<T>> = new Array(tasks.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = { status: 'fulfilled', value: await tasks[index]() };
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return results;
+}
+
 /**
- * Interroge d’abord le modèle choisi dans les paramètres IA de la plateforme (Gemini avec Google Search,
- * ou OpenAI avec la recherche web), puis l’autre fournisseur pour les lignes encore sans prix.
- * Deux moteurs de recherche couvrent plus de pages qu’un seul.
+ * Recherche la plus poussée possible :
+ * - les lignes sont envoyées par petits lots en parallèle, pour que l’IA fasse plusieurs recherches par ligne ;
+ * - les deux moteurs (Gemini avec Google Search, OpenAI avec la recherche web) cherchent TOUTES les lignes,
+ *   le modèle choisi dans les paramètres IA d’abord ; quand les deux trouvent, la fourchette est recoupée ;
+ * - les pages de plus de 2 ans sont écartées.
  */
 async function searchPrices(
   city: string,
@@ -207,28 +251,41 @@ async function searchPrices(
   channel: ResearchChannel,
   chosenModel?: string,
 ): Promise<{ proposals: ResearchProposal[]; model: string }> {
-  let proposals: ResearchProposal[] = [];
-  const models: string[] = [];
-  let lastError: Error | null = null;
-  for (const step of researchEnginePlan(chosenModel)) {
-    const available = step.engine === 'gemini' ? getGeminiApiKey() : getOpenAiApiKey();
-    if (!available) continue;
-    const missing = slots.filter((slot) => !proposals.some((item) => item.slot === slot));
-    if (!missing.length) break;
-    try {
-      const { system, user } = researchPrompt(city, missing, usdRate, guestHint, channel);
+  const steps = researchEnginePlan(chosenModel)
+    .filter((step) => (step.engine === 'gemini' ? getGeminiApiKey() : getOpenAiApiKey()));
+  const batches = chunkSlots(slots, SLOTS_PER_BATCH);
+  const perEngine = await Promise.all(steps.map(async (step) => {
+    const settled = await runLimited(batches.map((batch) => async () => {
+      const { system, user } = researchPrompt(city, batch, usdRate, guestHint, channel);
       const answer = step.engine === 'gemini'
         ? await askGemini(system, user, step.model)
-        : await askOpenAi(system, user, step.model);
-      proposals = mergeProposals(proposals, cleanProposals(answer, missing, usdRate, channel));
-      models.push(answer.model);
-    } catch (error) {
-      lastError = error as Error;
-      console.warn(`[marketPrices] ${step.engine === 'gemini' ? 'Gemini' : 'OpenAI'} a échoué :`, lastError.message);
+        : await askOpenAi(system, user, step.model, { city, channel });
+      return { answer, proposals: cleanProposals(answer, batch, usdRate, channel) };
+    }), BATCH_PARALLEL);
+    let proposals: ResearchProposal[] = [];
+    let model = '';
+    let error: Error | null = null;
+    for (const result of settled) {
+      if (result.status === 'fulfilled') {
+        proposals = mergeProposals(proposals, result.value.proposals);
+        model = model || result.value.answer.model;
+      } else {
+        error = result.reason as Error;
+        console.warn(`[marketPrices] ${step.engine === 'gemini' ? 'Gemini' : 'OpenAI'} a échoué :`, error?.message);
+      }
     }
+    return { proposals: keepRecentProposals(proposals), model, error };
+  }));
+  const answered = perEngine.filter((row) => row.model);
+  if (!answered.length) {
+    const lastError = perEngine.map((row) => row.error).filter(Boolean).pop();
+    fail(502, lastError?.message || 'La recherche web n’a rien renvoyé.');
   }
-  if (!models.length) fail(502, lastError?.message || 'La recherche web n’a rien renvoyé.');
-  return { proposals, model: models.join(' + ') };
+  const proposals = answered.slice(1).reduce(
+    (acc, row) => crossCheckProposals(acc, row.proposals),
+    answered[0].proposals,
+  );
+  return { proposals, model: answered.map((row) => row.model).join(' + ') };
 }
 
 /** Une seule recherche à la fois par ville et canal ; au plus deux en parallèle sur le serveur. */
@@ -345,4 +402,82 @@ export async function researchMissingMarketPrices(input: {
     console.warn('[marketPrices] recherche en direct impossible :', (error as Error)?.message);
     return 0;
   }
+}
+
+/**
+ * Relance en arrière-plan la recherche des prix devenus anciens, sans faire attendre le simulateur.
+ * Chaque ligne n’est relancée qu’une fois par jour au plus. Ne lève jamais d’erreur.
+ */
+export function refreshStaleMarketPrices(input: {
+  city: string;
+  slots: string[];
+  channel: ResearchChannel;
+  guestHint?: number;
+}): void {
+  if (!getGeminiApiKey() && !getOpenAiApiKey()) return;
+  const now = Date.now();
+  const slots = parseMarketSlots(input.slots).filter((slot) => {
+    const at = lastAttempt.get(`${input.city}|${input.channel}|${slot}`);
+    return !at || now - at > RETRY_AFTER_MS;
+  }).slice(0, MAX_SLOTS_PER_RUN);
+  if (!slots.length || inflight.has(`${input.city}|${input.channel}`) || inflight.size >= MAX_PARALLEL) return;
+  for (const slot of slots) lastAttempt.set(`${input.city}|${input.channel}|${slot}`, now);
+  void researchMarketPrices({ city: input.city, slots, channel: input.channel, guestHint: input.guestHint })
+    .catch((error) => console.warn('[marketPrices] rafraîchissement impossible :', (error as Error)?.message));
+}
+
+const REFRESH_TICK_MS = 6 * 60 * 60 * 1000;
+let refreshTimer: NodeJS.Timeout | null = null;
+
+/**
+ * Passe de rafraîchissement : reprend les prix trouvés en ligne plus anciens que MARKET_PRICE_REFRESH_DAYS
+ * (30 jours par défaut), ville par ville et canal par canal (web, Facebook, Instagram).
+ * Les prix relus par un Super Admin ne sont pas écrasés ici : ils suivent la règle des 6 mois du simulateur.
+ */
+export async function refreshStaleMarketPricesOnce(now: Date = new Date()): Promise<number> {
+  const days = referenceRefreshDays();
+  if (days <= 0 || (!getGeminiApiKey() && !getOpenAiApiKey())) return 0;
+  const before = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const rows = await prisma.marketPriceReference.findMany({
+    where: { status: 'APPROVED', reviewedById: null, reviewedAt: { lt: before } },
+    select: { slot: true, city: true, source: true },
+    orderBy: { reviewedAt: 'asc' },
+    take: 200,
+  });
+  const groups = new Map<string, { city: string; channel: ResearchChannel; slots: string[] }>();
+  for (const row of rows) {
+    const channel = referenceChannel(row.source);
+    // Ligne déjà retentée dans les dernières 24 h sans nouveau prix : on attend avant de la relancer.
+    const at = lastAttempt.get(`${row.city}|${channel}|${row.slot}`);
+    if (at && now.getTime() - at < RETRY_AFTER_MS) continue;
+    const key = `${row.city}|${channel}`;
+    const group = groups.get(key) || { city: row.city, channel, slots: [] };
+    if (!group.slots.includes(row.slot)) group.slots.push(row.slot);
+    groups.set(key, group);
+  }
+  let refreshed = 0;
+  // Un groupe à la fois, pour ne pas saturer les moteurs ni bloquer les recherches lancées depuis le simulateur.
+  for (const group of groups.values()) {
+    const slots = group.slots.slice(0, MAX_SLOTS_PER_RUN);
+    for (const slot of slots) lastAttempt.set(`${group.city}|${group.channel}|${slot}`, now.getTime());
+    try {
+      const result = await researchMarketPrices({ city: group.city, slots, channel: group.channel });
+      refreshed += result.proposals.length;
+    } catch (error) {
+      console.warn(`[marketPrices] rafraîchissement ${group.city || 'RDC'} / ${group.channel} :`, (error as Error)?.message);
+    }
+  }
+  if (refreshed) console.log(`[marketPrices] ${refreshed} prix en ligne remis à jour.`);
+  return refreshed;
+}
+
+export function startMarketPriceRefreshWorker(): void {
+  if (refreshTimer || referenceRefreshDays() <= 0) return;
+  const tick = () => {
+    void refreshStaleMarketPricesOnce().catch((error) => console.warn('[marketPrices] passe de rafraîchissement :', (error as Error)?.message));
+  };
+  // Première passe quelques minutes après le démarrage, puis toutes les 6 heures.
+  setTimeout(tick, 5 * 60 * 1000).unref?.();
+  refreshTimer = setInterval(tick, REFRESH_TICK_MS);
+  refreshTimer.unref?.();
 }

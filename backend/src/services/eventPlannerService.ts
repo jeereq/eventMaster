@@ -13,8 +13,8 @@ import {
   type SlotPriority,
 } from './eventPlanBrief';
 import { loadMarketPriceBook, type MarketPriceBook } from './marketPriceEstimates';
-import { researchChannelLabel, researchMissingMarketPrices } from './marketPriceResearchService';
-import { isReferenceChannel, marketEstimateAmount, marketEstimateSlug, parsePriceSource, REFERENCE_MAX_AGE_DAYS, type PriceSource, type MarketEstimateCheck, type MarketEstimatePriced, type MarketPriceStat, type MarketSourceLink } from './marketPriceStats.ts';
+import { refreshStaleMarketPrices, researchChannelLabel, researchMissingMarketPrices } from './marketPriceResearchService';
+import { isReferenceChannel, marketEstimateAmount, marketEstimateSlug, parsePriceSource, priceFreshness, type PriceSource, type MarketEstimateCheck, type MarketEstimatePriced, type MarketPriceStat, type MarketSourceLink } from './marketPriceStats.ts';
 import { foldText } from './budgetCatalogSearch.ts';
 import { beverageBudgetAmount, parseBudgetSimulationScope, parseWantedBrandIds, parseWantedDrinkLines, parseWantedSaleUnits, rentalBudgetAmount, type BeverageFocusBrand, type BudgetSimulationScope, type WantedSaleUnit } from './eventBudgetCost';
 
@@ -817,25 +817,24 @@ export async function buildEventPlanProposals(body: Record<string, unknown> & {
   // Source « Tout » : on cherche sur le web ; web, Facebook ou Instagram : sur ce canal.
   if (marketBook && priceSource !== 'app') {
     const book = marketBook;
-    const maxAgeMs = REFERENCE_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
-    const needsPrice = (slot: string) => {
-      const stat = book.get(slot);
-      if (!stat) return true;
-      if (stat.source !== 'reference' || !stat.reviewedAt) return false;
-      return Date.now() - new Date(stat.reviewedAt).getTime() > maxAgeMs;
-    };
     const wanted = [
       ...(input.includeVenue !== 'no' && (externalOnly || !rankedVenues.length) ? ['venue'] : []),
       ...serviceSlots
         .map((slot) => slot.category as string)
         .filter((slot) => externalOnly || !rankedServices.some((service) => service.category === slot)),
     ];
-    const missingSlots = [...new Set(wanted)].filter(needsPrice);
+    const channel = isReferenceChannel(priceSource) ? priceSource : 'web';
+    const uniqueWanted = [...new Set(wanted)];
+    const missingSlots = uniqueWanted.filter((slot) => priceFreshness(book.get(slot)) === 'missing');
+    // Prix connus mais anciens : on les garde pour cette simulation et on relance la recherche en arrière-plan,
+    // pour que la suivante ait des données à jour sans faire attendre celle-ci.
+    const staleSlots = uniqueWanted.filter((slot) => priceFreshness(book.get(slot)) === 'stale');
+    if (staleSlots.length) refreshStaleMarketPrices({ city, slots: staleSlots, channel, guestHint: guests || undefined });
     if (missingSlots.length) {
       const found = await researchMissingMarketPrices({
         city,
         slots: missingSlots,
-        channel: isReferenceChannel(priceSource) ? priceSource : 'web',
+        channel,
         guestHint: guests || undefined,
       });
       if (found > 0) {
