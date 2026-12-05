@@ -1,6 +1,6 @@
 export type UserRole = 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER';
 export type OrgRole = 'MANAGER' | 'PROTOCOL' | 'COMMERCIAL' | null;
-export type VerificationMethod = 'EMAIL' | 'WHATSAPP';
+export type VerificationMethod = 'EMAIL' | 'WHATSAPP' | 'SMS';
 
 export interface User {
   id: string;

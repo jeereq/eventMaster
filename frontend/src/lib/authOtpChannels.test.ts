@@ -18,3 +18,14 @@ describe('moyens de connexion selon la plateforme', () => {
     assert.equal(effectivePhoneMethod(undefined, 'BOTH'), 'WHATSAPP');
   });
 });
+
+describe('canal annoncé pour le code reçu', () => {
+  it('garde le SMS annoncé par le serveur, même si les réglages ne sont pas encore chargés', async () => {
+    const { parseOtpMethod } = await import('./authOtpChannels.ts');
+    assert.equal(parseOtpMethod('SMS'), 'SMS');
+    assert.equal(parseOtpMethod('whatsapp'), 'WHATSAPP');
+    assert.equal(parseOtpMethod('EMAIL'), 'EMAIL');
+    assert.equal(parseOtpMethod(null), null);
+    assert.equal(parseOtpMethod('FAX'), null);
+  });
+});

@@ -13,7 +13,10 @@ export default function VerifyOtpScreen() {
   const { verifyOtp, resendOtp } = useAuth();
   const params = useLocalSearchParams<{ email?: string; method?: string }>();
   const email = params.email ?? '';
-  const method = (params.method === 'WHATSAPP' ? 'WHATSAPP' : 'EMAIL') as VerificationMethod;
+  // Canal par lequel le serveur a réellement envoyé le code (SMS compris).
+  const method: VerificationMethod =
+    params.method === 'WHATSAPP' || params.method === 'SMS' ? params.method : 'EMAIL';
+  const channelText = method === 'WHATSAPP' ? 'sur WhatsApp' : method === 'SMS' ? 'par SMS' : 'par e-mail';
 
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
@@ -57,7 +60,7 @@ export default function VerifyOtpScreen() {
   return (
     <Screen
       title="Validation du compte"
-      subtitle={`Saisissez le code OTP reçu par ${method === 'WHATSAPP' ? 'WhatsApp' : 'e-mail'}.`}
+      subtitle={`Saisissez le code OTP reçu ${channelText}.`}
     >
       {error ? <Alert variant="error" message={error} /> : null}
       {info ? <Alert variant="success" message={info} /> : null}
