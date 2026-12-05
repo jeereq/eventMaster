@@ -25,6 +25,8 @@ import {
   Square,
   ChevronRight,
   ChevronLeft,
+  ChevronUp,
+  ChevronDown,
   Dices,
   Eye,
   Clapperboard,
@@ -5575,6 +5577,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   const avatarSeatView = avatarViewer && stageSpace ? seatViewQuality(avatarViewer, stageSpace.center) : null;
   // Plan miniature des places : ouvert d'office sur ordinateur, à la demande sur téléphone.
   const [seatMapPref, setSeatMapPref] = useState<boolean | null>(null);
+  // Carte « Vous voyez la salle depuis cette place » réduite à une ligne, pour dégager la vue.
+  const [avatarCardCollapsed, setAvatarCardCollapsed] = useState(false);
   const seatMapOpen = seatMapPref ?? !touchScreen;
 
   const lookAtStage = useCallback((viewer: SimulatedGuest | null) => {
@@ -6220,7 +6224,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       <GestureFeedback targetRef={viewerRootRef} reduceMotion={reduceMotion} />
       {avatarActive ? (
         <>
-          {seatMapOpen && avatarViewers.length > 1 ? (
+          {seatMapOpen && !avatarCardCollapsed && avatarViewers.length > 1 ? (
             <AvatarSeatMap
               widthM={blueprint.canvas?.widthM ?? 20}
               heightM={blueprint.canvas?.heightM ?? 16}
@@ -6241,7 +6245,10 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           </div>
           <div className="absolute bottom-2 left-2 right-2 z-30 flex justify-center pointer-events-none">
             <div
-              className="pointer-events-auto w-full max-w-[34rem] rounded-2xl border border-border/70 bg-background/92 p-2 text-foreground shadow-lg dark:bg-surface-elevated/92"
+              className={cn(
+                'pointer-events-auto rounded-2xl border border-border/70 bg-background/92 p-2 text-foreground shadow-lg dark:bg-surface-elevated/92',
+                avatarCardCollapsed ? 'w-auto max-w-full' : 'w-full max-w-[34rem]',
+              )}
               role="group"
               aria-label="Vue à la place d’un invité"
             >
@@ -6250,13 +6257,13 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
                   <Eye className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-muted leading-4">
+                  <p className={cn('text-xs text-muted leading-4', avatarCardCollapsed && 'sr-only')}>
                     {simulatedGuests.length > 0 ? 'Vous voyez la salle comme cet invité' : 'Vous voyez la salle depuis cette place'}
                   </p>
                   <p className="truncate text-sm font-semibold leading-5" aria-live="polite">
                     {avatarViewer ? avatarLabel : 'Aucune place dans cette salle'}
                   </p>
-                  {avatarSeatView ? (
+                  {avatarSeatView && !avatarCardCollapsed ? (
                     <p className="flex items-center gap-1.5 text-xs leading-4 text-muted">
                       <span
                         className="h-2 w-2 shrink-0 rounded-full"
@@ -6269,11 +6276,22 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
                     </p>
                   ) : null}
                 </div>
-                {avatarList.length > 0 && avatarIndex >= 0 ? (
+                {avatarList.length > 0 && avatarIndex >= 0 && !avatarCardCollapsed ? (
                   <span className="shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-muted">
                     {avatarIndex + 1} / {avatarList.length}
                   </span>
                 ) : null}
+                {/* Réduire la carte pour profiter de la vue (et de l'écran) ; la rouvrir d'un geste. */}
+                <button
+                  type="button"
+                  onClick={() => setAvatarCardCollapsed((c) => !c)}
+                  aria-expanded={!avatarCardCollapsed}
+                  title={avatarCardCollapsed ? 'Ouvrir la carte' : 'Réduire la carte'}
+                  aria-label={avatarCardCollapsed ? 'Ouvrir la carte de la place' : 'Réduire la carte de la place'}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-muted hover:text-foreground"
+                >
+                  {avatarCardCollapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
                 <button
                   type="button"
                   onClick={exitAvatarView}
@@ -6284,6 +6302,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {avatarCardCollapsed ? null : (
+              <>
               {avatarSeatAction ? (
                 <button
                   type="button"
@@ -6384,6 +6404,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
                   </button>
                 </span>
               </div>
+              </>
+              )}
             </div>
           </div>
         </>
