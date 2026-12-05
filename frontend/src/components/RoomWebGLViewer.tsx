@@ -35,6 +35,8 @@ import {
   Check,
 } from '@/components/icons';
 import * as THREE from 'three';
+import { ActiveScreenTrailerContext, ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
+import { pickVideoScreens } from '@/lib/screenTrailer';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import {
   RoomLayoutBlueprint,
@@ -3164,6 +3166,9 @@ function FixtureMesh({
     kind === 'homeFurniture' ? HOME_FURNITURE_META[homeStyle ?? 'bed']?.heightM ?? 1 :
     0.35;
   const stairSteps = Math.max(3, Math.min(24, steps ?? (kind === 'stairs' ? 6 : 1)));
+  // Vidéo des écrans (bande-annonce de la séance, clip de la musique) : seuls les écrans désignés la reçoivent.
+  const screenTrailer = React.useContext(ScreenTrailerContext);
+  const activeTrailer = kind === 'screen' && screenTrailer && fixtureId != null && screenTrailer.targetFixtureIds.includes(fixtureId) ? screenTrailer : null;
 
 
   const map = useMemo(() => {
@@ -3317,7 +3322,8 @@ function FixtureMesh({
       ) : kind === 'speaker' ? (
         <SpeakerMesh style={resolveSpeakerStyle(speakerStyle)} w={w} d={d} color={color} selected={selected} />
       ) : kind === 'screen' ? (
-        screenKind === 'cinemaScreen' ? (
+        <ActiveScreenTrailerContext.Provider value={activeTrailer}>
+        {screenKind === 'cinemaScreen' ? (
           <CinemaScreenMesh
             w={w}
             ratio={screenRatio ?? '21:9'}
@@ -3380,7 +3386,8 @@ function FixtureMesh({
           />
         ) : (
           <ScreenMesh w={w} heightM={height} selected={selected} imageUrl={imageUrl} imageCrop={imageCrop} />
-        )
+        )}
+        </ActiveScreenTrailerContext.Provider>
       ) : kind === 'podium' || kind === 'stage' ? (
         <group>
           <EventStage
@@ -5484,8 +5491,26 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       ? 'Invités 3D non inclus dans votre forfait.'
       : null;
   const handleMusicPlayback = useCallback((state: RoomMusicPlayback) => {
-    setMusicPlayback((cur) => (cur.playing === state.playing && cur.bpm === state.bpm ? cur : state));
+    setMusicPlayback((cur) => (cur.playing === state.playing && cur.bpm === state.bpm && cur.video === state.video ? cur : state));
   }, []);
+  // Le clip de la musique passe, sans le son, sur les écrans de la salle (sinon la vidéo posée par la page).
+  const pageScreenVideo = React.useContext(ScreenTrailerContext);
+  const musicScreenIds = useMemo(() => pickVideoScreens(blueprint.fixtures), [blueprint.fixtures]);
+  const musicVideo = musicPlayback.video ?? null;
+  const screenVideo = useMemo<ScreenTrailerState | null>(() => {
+    if (!musicPlaying || !musicVideo || musicScreenIds.length === 0) return pageScreenVideo;
+    if (musicVideo.kind === 'youtube') {
+      return {
+        url: `https://www.youtube.com/watch?v=${encodeURIComponent(musicVideo.videoId)}`,
+        startSec: musicVideo.startSec,
+        loop: false,
+        muted: true,
+        playing: true,
+        targetFixtureIds: musicScreenIds,
+      };
+    }
+    return { url: musicVideo.url, localFile: true, master: musicVideo.media, muted: true, playing: true, targetFixtureIds: musicScreenIds };
+  }, [musicPlaying, musicVideo, musicScreenIds, pageScreenVideo]);
 
   // ───────────── Vue à la place d’un invité : la salle vue par les yeux d’un avatar ─────────────
   const simulatedGuests = useMemo(() => {
@@ -6085,6 +6110,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         />
       ) : null}
 
+      <ScreenTrailerContext.Provider value={screenVideo}>
       <Canvas
         shadows
         style={{ touchAction: 'none' }}
@@ -6172,6 +6198,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           ) : null}
         </Suspense>
       </Canvas>
+      </ScreenTrailerContext.Provider>
       {/* Retours de déplacement sobres : disque sous le doigt, pastille de zoom. */}
       <GestureFeedback targetRef={viewerRootRef} reduceMotion={reduceMotion} />
       {avatarActive ? (

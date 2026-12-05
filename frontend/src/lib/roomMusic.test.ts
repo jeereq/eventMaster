@@ -7,6 +7,7 @@ import {
   availableMusicSourceModes,
   danceRateForBpm,
   isPlayableAudioFile,
+  isPlayableVideoFile,
   listMusicEmitters,
   musicDanceFill,
   musicGainAt,
@@ -133,6 +134,12 @@ describe('playlists et fichiers', () => {
     assert.equal(isPlayableAudioFile({ name: 'rumba.M4A', type: '' }), true);
     assert.equal(isPlayableAudioFile({ name: 'photo.jpg', type: 'image/jpeg' }), false);
     assert.equal(isPlayableAudioFile({ name: 'long.wav', type: 'audio/wav', size: 200 * 1024 * 1024 }), false);
+  });
+  it('clips vidéo acceptés pour les écrans', () => {
+    assert.equal(isPlayableVideoFile({ name: 'clip.mp4', type: 'video/mp4', size: 300e6 }), true);
+    assert.equal(isPlayableVideoFile({ name: 'clip.MOV', type: '' }), true);
+    assert.equal(isPlayableVideoFile({ name: 'chanson.mp3', type: 'audio/mpeg' }), false);
+    assert.equal(isPlayableVideoFile({ name: 'film.mkv', type: 'video/x-matroska' }), false);
   });
   it('titre propre à partir du nom de fichier', () => {
     assert.equal(trackTitleFromFileName('01_ma_chanson.mp3'), '01 ma chanson');
