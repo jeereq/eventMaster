@@ -2,6 +2,8 @@ export type SharePayload = {
   title: string;
   text?: string;
   url?: string;
+  /** Sans partage natif (ordinateur) : copie le texte avec le lien, pas le lien seul. */
+  copyText?: boolean;
 };
 
 const INTERNAL_QUERY_KEYS = [
@@ -68,6 +70,7 @@ function mapInternalPathToPublic(pathname: string, hash = ''): string {
     ['/dashboard/catalogue/prestataires', '/marketplace/prestataires'],
     ['/dashboard/catalogue/locations', '/marketplace/locations'],
     ['/dashboard/catalogue/evenements', '/marketplace/evenements'],
+    ['/dashboard/catalogue/films', '/marketplace/films'],
   ];
   for (const [from, to] of exact) {
     if (path === from || path === `${from}/`) return to;
@@ -78,6 +81,7 @@ function mapInternalPathToPublic(pathname: string, hash = ''): string {
     ['/dashboard/catalogue/prestataires/', '/marketplace/prestataires/'],
     ['/dashboard/catalogue/locations/', '/marketplace/locations/'],
     ['/dashboard/catalogue/evenements/', '/marketplace/evenements/'],
+    ['/dashboard/catalogue/films/', '/marketplace/films/'],
   ];
   for (const [from, to] of prefixes) {
     if (path.startsWith(from)) return `${to}${path.slice(from.length)}`;
@@ -205,7 +209,7 @@ export async function shareOrCopy(payload: SharePayload): Promise<'shared' | 'co
   }
 
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(url);
+    await navigator.clipboard.writeText(payload.copyText && payload.text?.trim() ? `${text}\n${url}` : url);
     return 'copied';
   }
 

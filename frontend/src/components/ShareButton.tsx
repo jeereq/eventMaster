@@ -12,11 +12,19 @@ export default function ShareButton({
   label = 'Partager',
   variant = 'icon',
   className,
+  copyText = false,
+  copiedLabel = 'Lien copié',
+  showLabel = false,
 }: {
   title: string;
   text?: string;
   url?: string;
   label?: string;
+  /** Sans partage natif : copie le texte (ex. la liste des séances) avec le lien. */
+  copyText?: boolean;
+  copiedLabel?: string;
+  /** Libellé visible aussi sur téléphone (variante button). */
+  showLabel?: boolean;
   variant?: 'icon' | 'button' | 'fab';
   className?: string;
 }) {
@@ -28,6 +36,7 @@ export default function ShareButton({
         title,
         text,
         url: url || canonicalShareUrl(),
+        copyText,
       });
       if (result === 'copied') {
         setCopied(true);
@@ -39,7 +48,7 @@ export default function ShareButton({
   };
 
   const icon = copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />;
-  const caption = copied ? 'Lien copié' : label;
+  const caption = copied ? copiedLabel : label;
   const copiedClass = 'bg-primary-solid text-primary-foreground border-primary-solid';
 
   if (variant === 'button') {
@@ -58,7 +67,7 @@ export default function ShareButton({
         aria-label={caption}
       >
         {icon}
-        <span className="hidden sm:inline">{caption}</span>
+        <span className={showLabel ? 'inline' : 'hidden sm:inline'}>{caption}</span>
       </button>
     );
   }

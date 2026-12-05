@@ -14,6 +14,7 @@ import { eventPublicHref } from '@/lib/safeAppPath';
 import { uploadImageFile } from '@/lib/cloudinaryUpload';
 import ZonePricingEditor from '@/components/cinema/ZonePricingEditor';
 import SessionManagePanel from '@/components/cinema/SessionManagePanel';
+import ShareButton from '@/components/ShareButton';
 import {
   AGE_OPTIONS,
   GENRE_SUGGESTIONS,
@@ -893,6 +894,17 @@ export function SalesTable({ film, reloadKey, onChanged }: { film: OrganizerFilm
                       <a href={eventPublicHref(row.slug)} target="_blank" rel="noreferrer" className="inline-flex" aria-label="Page de vente">
                         <Button size="sm" variant="ghost"><ExternalLink className="w-4 h-4" /></Button>
                       </a>
+                    ) : null}
+                    {row.slug && row.isPublic && !row.cancellation ? (
+                      // Lien de la séance : on arrive directement sur le choix de la place.
+                      <ShareButton
+                        variant="button"
+                        label="Partager"
+                        title={`${film.title} · ${row.label}`}
+                        text={`🎬 ${film.title} · ${row.label}${row.room?.name ? ` · ${row.room.name}` : ''}\nChoisissez votre place :`}
+                        url={eventPublicHref(row.slug)}
+                        className="min-h-9"
+                      />
                     ) : null}
                     <Button
                       size="sm"

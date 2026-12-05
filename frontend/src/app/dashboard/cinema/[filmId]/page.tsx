@@ -10,6 +10,8 @@ import { Alert, Button } from '@/components/ui';
 import { ArrowLeft, Clapperboard, ExternalLink, Trash2 } from '@/components/icons';
 import { filmPublicHref, formatDuration, type OrganizerFilm } from '@/lib/cinema';
 import { useCinemaTint } from '@/components/cinema/useCinemaTint';
+import ShareButton from '@/components/ShareButton';
+import { filmSessionsShareText } from '@/lib/filmShare';
 import {
   EMPTY_DRAFT,
   FilmForm,
@@ -58,6 +60,10 @@ export default function DashboardCinemaFilmPage() {
   const film = films?.find((f) => f.id === filmId) || null;
   const draft = useMemo(() => (film ? draftFrom(film) : EMPTY_DRAFT), [film]);
   useCinemaTint(film?.posterUrl);
+  const shareSessions = useMemo(
+    () => (film?.events || []).map((e) => ({ date: e.date, hidden: !e.isPublic })),
+    [film],
+  );
 
   if (user?.role !== 'USER' || !tenant) return null;
   if (!access?.canCreateEvents) {
@@ -161,6 +167,33 @@ export default function DashboardCinemaFilmPage() {
                 <a href={filmPublicHref(film.slug)} target="_blank" rel="noreferrer" className="inline-flex">
                   <Button size="sm" variant="secondary" leftIcon={<ExternalLink className="w-4 h-4" />}>Page publique</Button>
                 </a>
+              ) : null}
+              {film.isPublished ? (
+                <>
+                  <ShareButton
+                    variant="button"
+                    showLabel
+                    label="Partager le film"
+                    title={film.title}
+                    text={film.title}
+                    url={filmPublicHref(film.slug)}
+                    className="min-h-9"
+                  />
+                  {shareSessions.length ? (
+                    // Toutes les séances à venir en un message (WhatsApp, SMS), avec le lien de la fiche pour réserver.
+                    <ShareButton
+                      variant="button"
+                      showLabel
+                      copyText
+                      label="Partager toutes les séances"
+                      copiedLabel="Séances copiées"
+                      title={`${film.title} : les séances`}
+                      text={filmSessionsShareText({ title: film.title, cinema: tenant?.name }, shareSessions)}
+                      url={filmPublicHref(film.slug)}
+                      className="min-h-9"
+                    />
+                  ) : null}
+                </>
               ) : null}
               <Button size="sm" variant="ghost" onClick={() => setEditing((v) => !v)}>
                 {editing ? 'Fermer' : 'Modifier'}

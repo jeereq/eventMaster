@@ -14,9 +14,12 @@ import { dashboardEventHref } from '@/lib/marketplace';
 import { catalogueReturnBackLabel, getCatalogueReturn } from '@/lib/catalogueQuery';
 import { useCinemaTint } from '@/components/cinema/useCinemaTint';
 import { formatEventPrice } from '@/lib/eventCurrency';
+import ShareButton from '@/components/ShareButton';
+import { filmSessionsShareText } from '@/lib/filmShare';
 import { splitGenres } from '@/lib/filmFilters';
 import {
   dayChip,
+  filmPublicHref,
   formatDuration,
   groupSessionsByDay,
   kinshasaTime,
@@ -104,6 +107,8 @@ export default function FilmDetailClient({
     formatEventPrice(s.priceFc, s.currency, s.rate);
   const next = sessions.find((s) => s.remaining !== 0) || null;
   useCinemaTint(film?.posterUrl);
+  // Toujours le lien public de la fiche, même depuis Explorer.
+  const shareUrl = film ? filmPublicHref(film.slug) : undefined;
   const backHref = dashboard ? '/dashboard/catalogue' : '/marketplace/evenements';
   // Libellé de la liste d'origine (Films, Événements, Explorer…), lu côté navigateur.
   const storedLabel = useSyncExternalStore(
@@ -205,6 +210,15 @@ export default function FilmDetailClient({
                         </a>
                       )
                     ) : null}
+                    <ShareButton
+                      variant="button"
+                      showLabel
+                      label="Partager le film"
+                      title={film.title}
+                      text={[film.title, film.cinema, area].filter(Boolean).join(' · ')}
+                      url={shareUrl}
+                      className="min-h-11 border-white/40 bg-transparent px-4 text-sm text-white hover:bg-white/10"
+                    />
                   </div>
                 </div>
               </div>
@@ -232,10 +246,25 @@ export default function FilmDetailClient({
                 ) : null}
 
                 <section id="film-sessions" className="scroll-mt-24 space-y-3" aria-labelledby="film-sessions-title">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 id="film-sessions-title" className="font-display text-lg font-semibold text-foreground">Séances</h2>
-                    {next ? (
-                      <span className="text-sm text-muted first-letter:uppercase">Prochaine : {next.label}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-baseline gap-x-3">
+                      <h2 id="film-sessions-title" className="font-display text-lg font-semibold text-foreground">Séances</h2>
+                      {next?.label ? (
+                        <span className="text-sm text-muted first-letter:uppercase">Prochaine : {next.label}</span>
+                      ) : null}
+                    </div>
+                    {days.length > 0 ? (
+                      // Toutes les séances à venir en un message, avec le lien de la fiche pour réserver.
+                      <ShareButton
+                        variant="button"
+                        showLabel
+                        copyText
+                        label="Partager toutes les séances"
+                        copiedLabel="Séances copiées"
+                        title={`${film.title} : les séances`}
+                        text={filmSessionsShareText({ title: film.title, cinema: film.cinema, place: area }, sessions)}
+                        url={shareUrl}
+                      />
                     ) : null}
                   </div>
                   {days.length === 0 ? (
