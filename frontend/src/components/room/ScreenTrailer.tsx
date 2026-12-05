@@ -31,10 +31,15 @@ export type ScreenTrailerState = {
   restartKey?: number;
   /** Lumières de la salle baissées pendant la vidéo, comme au cinéma (oui par défaut). */
   dimHouseLights?: boolean;
+  /** Part de lumière gardée quand elles sont baissées (0 = noir, 1 = rien ne change). */
+  dimLevel?: number;
 };
 
 /** Part de l'exposition gardée quand on baisse les lumières de la salle. */
 export const HOUSE_LIGHTS_DIMMED = 0.2;
+
+/** Salle de cinéma pendant le film : presque noire, seuls l'écran et les balisages éclairent. */
+export const CINEMA_DARK_LEVEL = 0.03;
 
 export const ScreenTrailerContext = createContext<ScreenTrailerState | null>(null);
 
@@ -301,7 +306,7 @@ export function ScreenSpill({ width, height, live, strength = 1 }: { width: numb
     if (!l || !v) return;
     l.color.copy(v.color);
     // Image sombre = salle sombre ; scène claire = la salle s'illumine.
-    l.intensity = strength * (1.2 + 7.5 * v.lum);
+    l.intensity = strength * (0.4 + 3.2 * v.lum);
   });
   if (!live) return null;
   return (
@@ -325,11 +330,12 @@ export function HouseLightsExposure({ exposure }: { exposure: number }) {
   const invalidate = useThree((st) => st.invalidate);
   const video = useContext(ScreenTrailerContext);
   const dim = Boolean(video?.playing && video.dimHouseLights !== false);
-  const target = dim ? HOUSE_LIGHTS_DIMMED : 1;
+  const target = dim ? Math.max(0, Math.min(1, video?.dimLevel ?? HOUSE_LIGHTS_DIMMED)) : 1;
   const level = useRef(1);
   const lights = useRef<DimmableLight[]>([]);
   const scan = useRef(10);
   const envBase = useRef<number | null>(null);
+  const bgBase = useRef<THREE.Color | null>(null);
 
   useEffect(() => {
     get().gl.toneMappingExposure = exposure;
@@ -366,6 +372,13 @@ export function HouseLightsExposure({ exposure }: { exposure: number }) {
       if (envBase.current === null || cur === 1) envBase.current = scene.environmentIntensity;
       scene.environmentIntensity = envBase.current * next;
     }
+    // Fond de la scène (ciel, couleur unie) : il s'éteint avec la salle.
+    if (scene.background instanceof THREE.Color) {
+      if (bgBase.current === null || cur === 1) bgBase.current = scene.background.clone();
+      scene.background.copy(bgBase.current).multiplyScalar(Math.max(next, 0.08));
+    }
+    // Exposition : les surfaces encore éclairées baissent aussi (l'écran n'y est pas soumis).
+    state.gl.toneMappingExposure = exposure * (0.45 + 0.55 * next);
   });
   return null;
 }

@@ -373,7 +373,7 @@ export async function getPublicEvent(req: Request, res: Response) {
       where: { slug, isPublic: true, isBlockedByAdmin: false },
       include: {
         tenant: { select: { name: true } },
-        film: { select: { slug: true, title: true, durationMin: true, ageRating: true, trailerUrl: true, isPublished: true } },
+        film: { select: { slug: true, title: true, durationMin: true, ageRating: true, trailerUrl: true, posterUrl: true, isPublished: true } },
         posts: {
           where: { publishedOnListing: true },
           orderBy: { createdAt: 'desc' },
@@ -416,6 +416,7 @@ export async function getPublicEvent(req: Request, res: Response) {
           ageRating: event.film.ageRating,
           // Lue sur l'écran de la salle pendant le choix des places.
           trailerUrl: event.film.trailerUrl,
+          posterUrl: event.film.posterUrl,
         }
       : null;
     return res.json({ event: { ...serializePublicEvent(event, donationStats, remainingByZone), film } });

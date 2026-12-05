@@ -1075,6 +1075,7 @@ export default function EventTicketCheckoutForm({
                       activeTableId={activeTableId}
                       onActiveTableChange={setActiveTableId}
                       trailerUrl={event.film?.trailerUrl ?? null}
+                      screenImageUrl={event.coverUrl || event.film?.posterUrl || null}
                       hideUnavailableSeats={hideTakenSeats}
                       lightingPreset={resolveLightingFromProgram(
                         normalizeEventProgram(event.eventProgram),

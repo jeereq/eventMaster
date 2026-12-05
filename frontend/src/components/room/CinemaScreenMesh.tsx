@@ -127,7 +127,7 @@ export function CinemaScreenMesh({
         )}
       </mesh>
       <group position={[0, bottom + sh / 2, edgeZ * 0.5]}>
-        <ScreenSpill width={sw} height={sh} live={live} />
+        <ScreenSpill width={sw} height={sh} live={live} strength={0.7} />
       </group>
       {embedded ? (
         <group position={[0, bottom + sh / 2, 0.02]}>
@@ -177,8 +177,8 @@ export function CinemaScreenMesh({
         </group>
       ) : null}
 
-      {/* Lumière renvoyée par l’image vers les premiers rangs */}
-      {powered ? (
+      {/* Lumière renvoyée par l’image vers les premiers rangs (pendant une vidéo, c'est l'image elle-même qui éclaire) */}
+      {powered && !live ? (
         <>
           <pointLight userData={SCREEN_LIGHT} position={[0, bottom + sh * 0.5, 2.5]} intensity={6} distance={sw * 2.2} decay={1.6} color="#ffc9a0" />
           <pointLight userData={SCREEN_LIGHT} position={[0, bottom + sh * 0.6, sw * 0.6]} intensity={3} distance={sw * 2.5} decay={1.6} color="#8fa2ff" />
