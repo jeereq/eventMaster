@@ -319,6 +319,8 @@ interface RoomWebGLViewerProps {
   onWalkthroughComplete?: () => void;
   /** Places déjà prises (billetterie) — chaises non cliquables. */
   blockedSeats?: Array<{ tableId: string; seatIndex: number }>;
+  /** Billetterie cinéma : les places déjà prises ne sont pas dessinées (fauteuil retiré). */
+  hideBlockedSeats?: boolean;
   /** Coupe la boucle de rendu (onglet Identité, panneau masqué). */
   paused?: boolean;
   /** Arrivée cinématique de la caméra au premier affichage (désactivée pour les captures). */
@@ -3954,6 +3956,7 @@ function SceneContent({
   orbitControlsRef,
   reduceMotion = false,
   blockedSeats = [],
+  hideBlockedSeats = false,
   cameraTargetPose,
   onCameraTargetArrived,
   dollhouse = false,
@@ -4822,6 +4825,7 @@ function SceneContent({
             ignoreId: item.id,
           });
           const chairBlocked = (blockedByTable.get(item.id) ?? []).includes(0);
+          if (chairBlocked && hideBlockedSeats) return null;
           return (
             <group key={item.id} position={[0, storyElev, 0]}>
             <FreeChairMesh
@@ -4933,6 +4937,7 @@ function SceneContent({
                       .filter((s) => s.kind === 'row' && s.id === item.id && typeof s.seatIndex === 'number')
                       .map((s) => s.seatIndex as number)}
                     blockedSeatIndices={blockedByTable.get(item.id)}
+                    hiddenSeatIndices={hideBlockedSeats ? blockedByTable.get(item.id) : undefined}
                     onSelectSeat={(seatIndex, mods) =>
                       onSelect(
                         { kind: 'row', id: item.id, seatIndex },
@@ -4995,7 +5000,11 @@ function SceneContent({
             selectedSeatIndices={selected
               .filter((s) => s.kind === 'table' && s.id === item.id && typeof s.seatIndex === 'number')
               .map((s) => s.seatIndex as number)}
-            hiddenSeatIndices={item.hiddenSeatIndices}
+            hiddenSeatIndices={
+              hideBlockedSeats && blockedByTable.has(item.id)
+                ? [...(item.hiddenSeatIndices ?? []), ...(blockedByTable.get(item.id) ?? [])]
+                : item.hiddenSeatIndices
+            }
             blockedSeatIndices={blockedByTable.get(item.id)}
             customWidthM={item.customWidthM}
             customDepthM={item.customDepthM}
@@ -5136,6 +5145,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   onWalkthroughComplete,
   paused = false,
   blockedSeats = [],
+  hideBlockedSeats = false,
   introFlyIn = false,
   introView: introViewProp,
   introReplayKey = 0,
@@ -6169,6 +6179,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             onWalkthroughComplete={onWalkthroughComplete}
             orbitControlsRef={orbitControlsRef}
             blockedSeats={blockedSeats}
+            hideBlockedSeats={hideBlockedSeats}
             cameraTargetPose={cameraTargetPose}
             onCameraTargetArrived={() => {
               setCameraTargetPose(null);

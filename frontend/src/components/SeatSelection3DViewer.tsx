@@ -75,6 +75,8 @@ export interface SeatSelection3DViewerProps {
   onActiveTableChange?: (tableId: string | null) => void;
   /** Séance de cinéma : bande-annonce du film, lue sur l'écran de la salle. */
   trailerUrl?: string | null;
+  /** Séance de cinéma : les places déjà réservées disparaissent de la salle 3D et de la liste. */
+  hideUnavailableSeats?: boolean;
   className?: string;
 }
 
@@ -183,6 +185,7 @@ export default function SeatSelection3DViewer({
   activeTableId,
   onActiveTableChange,
   trailerUrl = null,
+  hideUnavailableSeats = false,
   className = '',
 }: SeatSelection3DViewerProps) {
   const [internalFocusedTableId, setInternalFocusedTableId] = useState<string | null>(null);
@@ -460,6 +463,7 @@ export default function SeatSelection3DViewer({
       {/* Grille de sièges de la table */}
       <div className="grid grid-cols-3 @md:grid-cols-4 @3xl:grid-cols-6 gap-2">
         {activeTable.seats.map((seat) => {
+          if (hideUnavailableSeats && !seat.available) return null;
           const isSelected = selectedSeats.some(
             (s) => s.tableId === seat.tableId && s.seatIndex === seat.seatIndex
           );
@@ -660,6 +664,7 @@ export default function SeatSelection3DViewer({
           selectedTableIds={tablesWithSelection}
           selectedSeats={selectedSeats}
           blockedSeats={blockedSeats}
+          hideBlockedSeats={hideUnavailableSeats}
           onSelectTable={(tableId) => setFocusedTableId(tableId)}
           onSelectSeat={onToggleSeat}
           seatView={seatView}

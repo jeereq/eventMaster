@@ -308,6 +308,8 @@ export default function EventTicketCheckoutForm({
     [zoneStep, seats, activeSeatZone],
   );
   const pickingZone = zoneStep && !activeSeatZone;
+  // Séance de cinéma : les places déjà réservées disparaissent du plan 2D et de la salle 3D.
+  const hideTakenSeats = Boolean(event.film);
 
   const selectedZone = useMemo(
     () => pricingZones.find((z) => z.id === selectedZoneId) ?? null,
@@ -1055,6 +1057,7 @@ export default function EventTicketCheckoutForm({
                       activeTableId={activeTableId}
                       onActiveTableChange={setActiveTableId}
                       trailerUrl={event.film?.trailerUrl ?? null}
+                      hideUnavailableSeats={hideTakenSeats}
                       lightingPreset={resolveLightingFromProgram(
                         normalizeEventProgram(event.eventProgram),
                         new Date(),
@@ -1079,6 +1082,7 @@ export default function EventTicketCheckoutForm({
                       onSelect={(tableId, seatIndex) => toggleSeat(tableId, seatIndex)}
                       zoneColorById={zoneColorById}
                       showZonePricing={zonePricing}
+                      hideUnavailableSeats={hideTakenSeats}
                       height={420}
                       fullscreenSummary={{ count: selectedSeats.length, totalFc }}
                     />
