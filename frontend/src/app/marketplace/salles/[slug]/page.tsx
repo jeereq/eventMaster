@@ -1,5 +1,9 @@
 import type { Metadata } from 'next';
-import { venueMetadata } from '@/lib/listingMetadata';
+import { notFound } from 'next/navigation';
+import { fetchPublicResult, isMissing, venueMetadata } from '@/lib/listingMetadata';
+import type { PublicVenue } from '@/lib/marketplace';
+import { breadcrumbLd, venueLd } from '@/lib/structuredData';
+import JsonLd from '@/components/JsonLd';
 import VenueDetailClient from './VenueDetailClient';
 
 type Props = { params: Promise<{ slug: string }> };
@@ -10,6 +14,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return venueMetadata(slug);
 }
 
-export default function MarketplaceVenueDetailPage() {
-  return <VenueDetailClient />;
+/** Fiche rendue côté serveur (contenu lisible par les moteurs), puis rafraîchie dans le navigateur. */
+export default async function MarketplaceVenueDetailPage({ params }: Props) {
+  const { slug } = await params;
+  const result = await fetchPublicResult<PublicVenue>(`/public/venues/${encodeURIComponent(slug)}`);
+  if (isMissing(result)) notFound();
+  const venue = result.data;
+  const path = `/marketplace/salles/${slug}`;
+  return (
+    <>
+      {venue ? (
+        <JsonLd
+          data={[
+            venueLd(venue, path),
+            breadcrumbLd([
+              { name: 'Marketplace', path: '/marketplace' },
+              { name: 'Salles', path: '/marketplace/salles' },
+              { name: (venue.headline || venue.name).trim(), path },
+            ]),
+          ]}
+        />
+      ) : null}
+      <VenueDetailClient initial={venue} />
+    </>
+  );
 }

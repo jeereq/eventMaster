@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import { serviceMetadata } from '@/lib/listingMetadata';
-import ServiceDetailClient from '../../prestataires/[slug]/ServiceDetailClient';
+import ServiceDetailServer from '../../prestataires/[slug]/ServiceDetailServer';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -10,6 +11,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return serviceMetadata(slug, '/marketplace/locations');
 }
 
-export default function MarketplaceRentalDetailPage() {
-  return <ServiceDetailClient />;
+export default async function MarketplaceRentalDetailPage({ params }: Props) {
+  const { slug } = await params;
+  return (await ServiceDetailServer({ slug, section: 'locations' })) ?? notFound();
 }

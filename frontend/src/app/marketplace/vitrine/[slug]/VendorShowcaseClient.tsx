@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowDown, ArrowLeft, Check, MapPin, Share2, Store, Users } from '@/components/icons';
@@ -21,7 +21,7 @@ import {
 import { ratingLabel, type RatingSummary } from '@/lib/marketplaceReviews';
 import type { PublicService, PublicVenue } from '@/lib/marketplace';
 
-type PublicVendor = {
+export type PublicVendor = {
   id: string;
   slug: string;
   displayName: string;
@@ -57,12 +57,16 @@ function StatTile({ value, label }: { value: React.ReactNode; label: string }) {
 }
 
 /** Vitrine publique : toutes les salles, prestations, réalisations et avis d'un prestataire. */
-export default function VendorShowcaseClient() {
+export default function VendorShowcaseClient({
+  initial = null,
+}: { initial?: { vendor: PublicVendor; rating: RatingSummary | null } | null } = {}) {
   const params = useParams();
   const slug = String(params.slug || '');
-  const [vendor, setVendor] = useState<PublicVendor | null>(null);
-  const [rating, setRating] = useState<RatingSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [vendor, setVendor] = useState<PublicVendor | null>(initial?.vendor ?? null);
+  const [rating, setRating] = useState<RatingSummary | null>(initial?.rating ?? null);
+  const [loading, setLoading] = useState(!initial);
+  // Vitrine déjà rendue par le serveur : le premier chargement la met à jour sans écran d'attente.
+  const quietRef = useRef(Boolean(initial));
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -70,7 +74,9 @@ export default function VendorShowcaseClient() {
     let cancelled = false;
     async function load() {
       if (!slug) return;
-      setLoading(true);
+      const quiet = quietRef.current;
+      quietRef.current = false;
+      if (!quiet) setLoading(true);
       setError('');
       try {
         const [data, reviews] = await Promise.all([
@@ -81,7 +87,7 @@ export default function VendorShowcaseClient() {
         setVendor(data as PublicVendor);
         setRating((reviews as { summary?: RatingSummary } | null)?.summary ?? null);
       } catch (err: unknown) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Prestataire introuvable.');
+        if (!cancelled && !quiet) setError(err instanceof Error ? err.message : 'Prestataire introuvable.');
       } finally {
         if (!cancelled) setLoading(false);
       }

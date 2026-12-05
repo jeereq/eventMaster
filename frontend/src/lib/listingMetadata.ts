@@ -7,6 +7,8 @@
  * Module serveur uniquement : aucune dépendance aux helpers client (`lib/api`, `lib/marketplace`).
  */
 import type { Metadata } from 'next';
+import { cache } from 'react';
+import { notFound } from 'next/navigation';
 import { apiBaseUrl, fetchPublicSiteSnapshot } from '@/lib/publicSiteServer';
 
 const FETCH_TIMEOUT_MS = 4000;
@@ -14,18 +16,41 @@ const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
 const DESCRIPTION_MAX = 180;
 
-/** GET JSON sur l’API publique. Renvoie `null` en cas d’erreur (jamais d’exception). */
-export async function fetchPublicJson<T>(path: string): Promise<T | null> {
+/**
+ * Durée de cache des données publiques côté serveur (secondes). Les pages restent servies vite
+ * même si l'API dort ; la fiche se met à jour dans le navigateur juste après l'affichage.
+ */
+export const PUBLIC_DATA_REVALIDATE = 120;
+
+export type PublicFetchResult<T> = { data: T | null; status: number };
+
+/**
+ * GET JSON sur l’API publique, avec le statut HTTP (0 = réseau ou délai dépassé).
+ * Mémorisé pour la requête : `generateMetadata` et la page partagent le même appel.
+ */
+export const fetchPublicResult = cache(async function fetchPublicResult<T>(
+  path: string,
+): Promise<PublicFetchResult<T>> {
   try {
     const res = await fetch(`${apiBaseUrl()}${path}`, {
-      cache: 'no-store',
+      next: { revalidate: PUBLIC_DATA_REVALIDATE },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    if (!res.ok) return { data: null, status: res.status };
+    return { data: (await res.json()) as T, status: res.status };
   } catch {
-    return null;
+    return { data: null, status: 0 };
   }
+}) as <T>(path: string) => Promise<PublicFetchResult<T>>;
+
+/** GET JSON sur l’API publique. Renvoie `null` en cas d’erreur (jamais d’exception). */
+export async function fetchPublicJson<T>(path: string): Promise<T | null> {
+  return (await fetchPublicResult<T>(path)).data;
+}
+
+/** Vrai seulement quand l'API confirme que la fiche n'existe pas (pas sur un délai dépassé). */
+export function isMissing(result: PublicFetchResult<unknown>): boolean {
+  return result.status === 404 || result.status === 410;
 }
 
 function clip(value: string | null | undefined, max = DESCRIPTION_MAX): string {
@@ -40,7 +65,24 @@ function formatFc(amount: number | null | undefined): string | null {
 }
 
 function locationLine(parts: Array<string | null | undefined>): string {
-  return parts.filter((part): part is string => Boolean(part && part.trim())).join(' · ');
+  const seen = new Set<string>();
+  return parts
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .filter((part) => {
+      const key = part.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .join(' · ');
+}
+
+/** « Ngaliema, Kinshasa » ; une seule fois quand la commune porte le nom de la ville. */
+export function placeLabel(commune?: string | null, city?: string | null): string {
+  const c = (commune || '').trim();
+  const v = (city || '').trim();
+  if (c && v && c.toLowerCase() !== v.toLowerCase()) return `${c}, ${v}`;
+  return v || c;
 }
 
 function isVideoUrl(url: string): boolean {
@@ -96,9 +138,12 @@ async function buildListingMetadata({
   const site = await fetchPublicSiteSnapshot();
   const fullTitle = `${title} — ${site.platformName}`;
   const desc = clip(description) || site.description;
-  const images = image
-    ? [{ url: image, width: OG_WIDTH, height: OG_HEIGHT, alt: title }]
-    : undefined;
+  // Sans photo : image de partage générique du site (sinon WhatsApp n'affiche aucun visuel).
+  const images = [
+    image
+      ? { url: image, width: OG_WIDTH, height: OG_HEIGHT, alt: title }
+      : { url: '/opengraph-image', width: OG_WIDTH, height: OG_HEIGHT, alt: site.platformName },
+  ];
 
   return {
     title: fullTitle,
@@ -112,23 +157,29 @@ async function buildListingMetadata({
       url: path,
       title: fullTitle,
       description: desc,
-      ...(images ? { images } : {}),
+      images,
     },
     twitter: {
-      card: images ? 'summary_large_image' : 'summary',
+      card: 'summary_large_image',
       title: fullTitle,
       description: desc,
-      ...(images ? { images: images.map((img) => img.url) } : {}),
+      images: images.map((img) => img.url),
     },
   };
 }
 
-function notFoundMetadata(label: string, path: string): Promise<Metadata> {
+/**
+ * Fiche absente ou API injoignable.
+ * - L'API confirme l'absence (404) : vraie page 404 (`notFound()`), que les moteurs retirent de l'index.
+ * - Délai dépassé ou erreur serveur (API en veille) : métadonnées génériques SANS noindex,
+ *   pour ne jamais désindexer une fiche valide à cause d'un démarrage lent de l'API.
+ */
+function notFoundMetadata(label: string, path: string, status = 404): Promise<Metadata> {
+  if (status === 404 || status === 410) notFound();
   return buildListingMetadata({
-    title: `${label} introuvable`,
-    description: 'Cette fiche n’est plus disponible. Découvrez les autres offres du marketplace.',
+    title: label,
+    description: 'Salles, prestataires, matériel et événements en RDC sur le marketplace EventMaster.',
     path,
-    noIndex: true,
   });
 }
 
@@ -152,8 +203,8 @@ type VenueShare = {
 
 export async function venueMetadata(slug: string): Promise<Metadata> {
   const path = `/marketplace/salles/${slug}`;
-  const venue = await fetchPublicJson<VenueShare>(`/public/venues/${encodeURIComponent(slug)}`);
-  if (!venue?.name) return notFoundMetadata('Salle', path);
+  const { data: venue, status } = await fetchPublicResult<VenueShare>(`/public/venues/${encodeURIComponent(slug)}`);
+  if (!venue?.name) return notFoundMetadata('Salle', path, status);
 
   const price = formatFc(venue.priceFromFc);
   const facts = locationLine([
@@ -161,11 +212,13 @@ export async function venueMetadata(slug: string): Promise<Metadata> {
     venue.capacity ? `${venue.capacity} personnes` : null,
     price ? `dès ${price}${venue.priceUnitLabel ? ` ${venue.priceUnitLabel}` : ''}` : null,
   ]);
-  const pitch = clip(venue.headline || venue.description, 110);
 
+  // Même nom que le titre affiché sur la fiche (accroche), puis le lieu : « Salle Show Buzz à Ngaliema, Kinshasa ».
+  const displayName = (venue.headline || venue.name).trim();
+  const where = placeLabel(venue.commune, venue.city);
   return buildListingMetadata({
-    title: venue.name,
-    description: [facts, pitch].filter(Boolean).join('. '),
+    title: where ? `${displayName} à ${where}` : displayName,
+    description: [facts, clip(venue.description, 110)].filter(Boolean).join('. '),
     path,
     image: shareImageUrl(venue.coverUrl, venue.photos),
   });
@@ -195,11 +248,11 @@ export async function serviceMetadata(
   slug: string,
   basePath: '/marketplace/prestataires' | '/marketplace/locations',
 ): Promise<Metadata> {
-  const service = await fetchPublicJson<ServiceShare>(`/public/services/${encodeURIComponent(slug)}`);
+  const { data: service, status } = await fetchPublicResult<ServiceShare>(`/public/services/${encodeURIComponent(slug)}`);
   const isRental = Boolean(service?.category?.startsWith('RENTAL_'));
   const canonicalBase = service ? (isRental ? '/marketplace/locations' : '/marketplace/prestataires') : basePath;
   const path = `${canonicalBase}/${slug}`;
-  if (!service?.title) return notFoundMetadata(isRental ? 'Offre' : 'Prestation', path);
+  if (!service?.title) return notFoundMetadata(isRental ? 'Offre' : 'Prestation', path, status);
 
   const amount = service.promoActive && service.promoPriceFc ? service.promoPriceFc : service.priceFromFc;
   const price = formatFc(amount);
@@ -210,8 +263,12 @@ export async function serviceMetadata(
   ]);
 
   return buildListingMetadata({
-    title: service.orgName ? `${service.title} · ${service.orgName}` : service.title,
-    description: [facts, clip(service.description, 110)].filter(Boolean).join('. '),
+    title: service.city ? `${service.title} à ${service.city}` : service.title,
+    description: [
+      facts,
+      service.orgName ? `Par ${service.orgName}` : null,
+      clip(service.description, 100),
+    ].filter(Boolean).join('. '),
     path,
     image: shareImageUrl(service.coverUrl, service.photos),
   });
@@ -252,9 +309,9 @@ function formatEventDate(iso: string | null | undefined): string | null {
 
 export async function eventMetadata(slug: string): Promise<Metadata> {
   const path = `/marketplace/evenements/${slug}`;
-  const data = await fetchPublicJson<{ event?: EventShare }>(`/public/events/${encodeURIComponent(slug)}`);
+  const { data, status } = await fetchPublicResult<{ event?: EventShare }>(`/public/events/${encodeURIComponent(slug)}`);
   const event = data?.event;
-  if (!event?.title) return notFoundMetadata('Événement', path);
+  if (!event?.title) return notFoundMetadata('Événement', path, status);
 
   const price = formatFc(event.priceFromFc ?? event.ticketPriceFc);
   const ticketLine = event.soldOut
@@ -285,11 +342,11 @@ type BeverageVendorShare = {
 
 export async function beverageVendorMetadata(slug: string): Promise<Metadata> {
   const path = `/marketplace/boissons/${slug}`;
-  const data = await fetchPublicJson<BeverageVendorShare>(
+  const { data, status } = await fetchPublicResult<BeverageVendorShare>(
     `/public/beverage-vendors/${encodeURIComponent(slug)}`,
   );
   const vendor = data?.vendor;
-  if (!vendor?.displayName) return notFoundMetadata('Vendeur', path);
+  if (!vendor?.displayName) return notFoundMetadata('Vendeur', path, status);
 
   const offerCount = data?.offers?.length ?? 0;
   const facts = locationLine([
@@ -321,8 +378,8 @@ type VendorShare = {
 /** Aperçu de partage de la vitrine : nom, ville, métiers et première photo. */
 export async function vendorMetadata(slug: string): Promise<Metadata> {
   const path = `/marketplace/vitrine/${slug}`;
-  const vendor = await fetchPublicJson<VendorShare>(`/public/vendors/${encodeURIComponent(slug)}`);
-  if (!vendor?.displayName) return notFoundMetadata('Prestataire', path);
+  const { data: vendor, status } = await fetchPublicResult<VendorShare>(`/public/vendors/${encodeURIComponent(slug)}`);
+  if (!vendor?.displayName) return notFoundMetadata('Prestataire', path, status);
   const trades = Array.from(new Set((vendor.services || []).map((s) => s.categoryLabel).filter(Boolean))).slice(0, 3);
   const facts = locationLine([
     trades.length ? trades.join(', ') : null,
@@ -335,5 +392,50 @@ export async function vendorMetadata(slug: string): Promise<Metadata> {
     description: [facts, clip(vendor.bio, 110)].filter(Boolean).join('. '),
     path,
     image: shareImageUrl(first?.coverUrl, first?.photos),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Films                                                               */
+/* ------------------------------------------------------------------ */
+
+type FilmShare = {
+  film?: {
+    title: string;
+    synopsis?: string | null;
+    posterUrl?: string | null;
+    durationMin?: number | null;
+    genre?: string | null;
+    cinema?: string | null;
+    place?: { city?: string | null; commune?: string | null } | null;
+  };
+  sessions?: Array<{ date?: string | null; priceFc?: number | null; remaining?: number | null }>;
+};
+
+/** Aperçu de partage d'un film : titre, cinéma, ville, prochaine séance, prix et affiche. */
+export async function filmMetadata(slug: string): Promise<Metadata> {
+  const path = `/marketplace/films/${slug}`;
+  const { data, status } = await fetchPublicResult<FilmShare>(`/public/films/${encodeURIComponent(slug)}`);
+  const film = data?.film;
+  if (!film?.title) return notFoundMetadata('Film', path, status);
+
+  const city = film.place?.city || null;
+  const sessions = data?.sessions || [];
+  const next = sessions.find((s) => s.remaining !== 0) || sessions[0] || null;
+  const prices = sessions.map((s) => s.priceFc || 0).filter((n) => n > 0);
+  const price = formatFc(prices.length ? Math.min(...prices) : null);
+  const facts = locationLine([
+    film.cinema,
+    placeLabel(film.place?.commune, city),
+    next?.date ? `Prochaine séance ${formatEventDate(next.date)}` : null,
+    price ? `billets dès ${price}` : null,
+  ]);
+  const extras = locationLine([film.genre, film.durationMin ? `${film.durationMin} min` : null]);
+
+  return buildListingMetadata({
+    title: city ? `${film.title} au cinéma à ${city}` : `${film.title} au cinéma`,
+    description: [facts, extras, clip(film.synopsis, 90)].filter(Boolean).join('. '),
+    path,
+    image: shareImageUrl(film.posterUrl, null),
   });
 }

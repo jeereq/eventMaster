@@ -30,12 +30,14 @@ import { goToListingInquire } from '@/lib/listingInquire';
 import { listingPublicUrl } from '@/lib/share';
 import VenueImmersiveViewer from '@/components/venue/VenueImmersiveViewer';
 
-export default function MarketplaceVenueDetailPage() {
+export default function MarketplaceVenueDetailPage({ initial = null }: { initial?: PublicVenue | null } = {}) {
   const params = useParams();
   const slug = params.slug as string;
   const mapRef = useRef<MarketplaceMapHandle>(null);
-  const [venue, setVenue] = useState<PublicVenue | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [venue, setVenue] = useState<PublicVenue | null>(initial);
+  const [loading, setLoading] = useState(!initial);
+  // Fiche déjà rendue par le serveur : le premier chargement la met à jour sans repasser par l'écran d'attente.
+  const quietRef = useRef(Boolean(initial));
   const [error, setError] = useState('');
   const [photoIndex, setPhotoIndex] = useState(0);
   const [pickedDate, setPickedDate] = useState('');
@@ -48,7 +50,9 @@ export default function MarketplaceVenueDetailPage() {
     let cancelled = false;
     async function load() {
       if (!slug) return;
-      setLoading(true);
+      const quiet = quietRef.current;
+      quietRef.current = false;
+      if (!quiet) setLoading(true);
       setError('');
       try {
         const data = await api.get(`/public/venues/${encodeURIComponent(slug)}`);
@@ -57,7 +61,7 @@ export default function MarketplaceVenueDetailPage() {
           trackListingView('venue', data?.slug);
         }
       } catch (err: unknown) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Salle introuvable.');
+        if (!cancelled && !quiet) setError(err instanceof Error ? err.message : 'Salle introuvable.');
       } finally {
         if (!cancelled) setLoading(false);
       }

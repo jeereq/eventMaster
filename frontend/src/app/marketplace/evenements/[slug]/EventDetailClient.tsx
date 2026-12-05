@@ -11,7 +11,6 @@ import EventTicketCheckoutForm from '@/components/EventTicketCheckoutForm';
 import ListingMapPanel from '@/components/ListingMapPanel';
 import EventDetailOverview from '@/components/marketplace/EventDetailOverview';
 import { formatEventPrice } from '@/lib/eventCurrency';
-import { SkeletonListingDetail } from '@/components/ui';
 import {
   catalogueItemToMapMarker,
   eventToCatalogueItem,
@@ -64,7 +63,7 @@ function PublicFeedPost({ post }: { post: PublicEventPost }) {
   );
 }
 
-function MarketplaceEventDetailInner() {
+function MarketplaceEventDetailInner({ initial }: { initial: PublicEventCard | null }) {
   const params = useParams();
   const slug = params.slug as string;
   const { tenant, access } = useAuth();
@@ -73,8 +72,10 @@ function MarketplaceEventDetailInner() {
   const returnScope = isClient ? '/dashboard' : '/marketplace';
   const [backHref, setBackHref] = useState(defaultBackHref);
   const mapRef = useRef<MarketplaceMapHandle>(null);
-  const [event, setEvent] = useState<PublicEventCard | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [event, setEvent] = useState<PublicEventCard | null>(initial);
+  const [loading, setLoading] = useState(!initial);
+  // Fiche déjà rendue par le serveur : le premier chargement la met à jour sans repasser par l'écran d'attente.
+  const quietRef = useRef(Boolean(initial));
   const [error, setError] = useState('');
   const [photoIndex, setPhotoIndex] = useState(0);
   const [tab, setTab] = useState<MarketplaceFormTab>('details');
@@ -90,13 +91,15 @@ function MarketplaceEventDetailInner() {
     let cancelled = false;
     (async () => {
       if (!slug) return;
-      setLoading(true);
+      const quiet = quietRef.current;
+      quietRef.current = false;
+      if (!quiet) setLoading(true);
       setError('');
       try {
         const data = await api.get(`/public/events/${encodeURIComponent(slug)}`);
         if (!cancelled) setEvent(data.event);
       } catch (err: unknown) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Événement introuvable.');
+        if (!cancelled && !quiet) setError(err instanceof Error ? err.message : 'Événement introuvable.');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -246,18 +249,8 @@ function MarketplaceEventDetailInner() {
   );
 }
 
-export default function MarketplaceEventDetailPage() {
-  return (
-    <Suspense
-      fallback={
-        <PublicPageShell faqHref="/faq" mobileFooterPad>
-          <div className="page-container pt-4 pb-24 sm:pt-8 lg:py-10">
-            <SkeletonListingDetail />
-          </div>
-        </PublicPageShell>
-      }
-    >
-      <MarketplaceEventDetailInner />
-    </Suspense>
-  );
+export default function MarketplaceEventDetailPage({ initial = null }: { initial?: PublicEventCard | null } = {}) {
+  // Rendu complet côté serveur (la page lit déjà les paramètres d'URL) : pas de frontière Suspense
+  // ici, sinon le HTML commence par l'écran d'attente et la liste arrive dans un bloc masqué.
+  return <MarketplaceEventDetailInner initial={initial} />;
 }

@@ -1,82 +1,22 @@
-'use client';
+import { fetchPublicJson } from '@/lib/listingMetadata';
+import type { PublicFilmCard } from '@/lib/cinema';
+import { itemListLd } from '@/lib/structuredData';
+import JsonLd from '@/components/JsonLd';
+import FilmsCatalogueClient from './FilmsCatalogueClient';
 
-import React, { Suspense } from 'react';
-import CatalogueSearchLayout from '@/components/CatalogueSearchLayout';
-import MarketplaceCatalogueSkeleton from '@/components/MarketplaceCatalogueSkeleton';
-import { Clapperboard } from '@/components/icons';
-import { FilmDayChips, FilmGroupedGrid, useFilmsCatalogue } from '@/components/marketplace/FilmsCatalogue';
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-/** Films à l'affiche : même page que les autres catalogues (en-tête, barre de filtres, grille, liste, carte). */
-function PublicFilmsPageInner() {
-  const c = useFilmsCatalogue();
+/** Films à l'affiche rendus côté serveur : affiches et liens vers les fiches présents dans le HTML. */
+export default async function PublicFilmsPage({ searchParams }: Props) {
+  await searchParams;
+  const data = await fetchPublicJson<{ films?: PublicFilmCard[] }>('/public/films');
+  const films = data?.films ?? null;
   return (
-    <CatalogueSearchLayout
-      heroTitle="Au cinéma"
-      heroDescription="Films à l’affiche et leurs séances à Kinshasa. Choisissez votre place, payez en Mobile Money et présentez votre billet QR à l’entrée."
-      heroAside={(
-        <span className="inline-flex items-center gap-2 rounded-full bg-[#0b5e48] px-3.5 py-2 text-sm text-white">
-          <Clapperboard className="w-4 h-4 text-[#6ee6b6]" aria-hidden />
-          Horaires à l’heure de Kinshasa
-        </span>
-      )}
-      aboveResults={c.mode === 'grid' || c.mode === 'list' ? (
-        <FilmDayChips
-          value={c.applied.day}
-          onChange={(day) => c.applyFilters({ ...c.applied, day })}
-          facets={c.facets}
-          now={c.now}
-        />
+    <>
+      {films?.length ? (
+        <JsonLd data={itemListLd(films.map((f) => ({ name: f.title, path: `/marketplace/films/${encodeURIComponent(f.slug)}` })))} />
       ) : null}
-      renderGrid={(visible) => (
-        <FilmGroupedGrid
-          items={visible}
-          rowsBySlug={c.rowsBySlug}
-          withDay={Boolean(c.applied.day)}
-          now={c.now}
-          grouped={c.applied.sort === 'next' && !c.applied.proximity}
-        />
-      )}
-      mode={c.mode}
-      onViewChange={c.setView}
-      gridCols={c.gridCols}
-      items={c.items}
-      markers={c.markers}
-      loading={c.loading}
-      error={c.error}
-      emptyTitle="Aucun film"
-      emptyDescription={c.films.length ? 'Essayez un autre jour ou retirez un filtre.' : 'Aucun film à l’affiche pour le moment.'}
-      page={c.page}
-      pageSize={c.pageSize}
-      onPageChange={c.setPage}
-      onPageSizeChange={c.setPageSize}
-      itemLabel="films"
-      searchCenter={c.searchCenter}
-      radiusKm={c.searchCenter ? c.applied.radiusKm : 0}
-      city={c.applied.city}
-      searchOriginLabel={c.applied.proximity === 'around' ? 'Vous êtes ici' : 'Lieu de recherche'}
-      cta={{
-        title: 'Vous gérez un cinéma ?',
-        description: 'Publiez vos films et vendez les places en ligne.',
-        primaryHref: '/register?kind=ORGANIZER&intent=pro',
-        primaryLabel: 'Créer un compte organisateur',
-        secondaryHref: '/contact',
-        secondaryLabel: 'Nous contacter',
-      }}
-      renderFilters={c.renderFilters}
-    />
-  );
-}
-
-export default function PublicFilmsPage() {
-  return (
-    <Suspense fallback={(
-      <MarketplaceCatalogueSkeleton
-        title="Au cinéma"
-        description="Films à l’affiche et leurs séances à Kinshasa."
-        label="Chargement des films"
-      />
-    )}>
-      <PublicFilmsPageInner />
-    </Suspense>
+      <FilmsCatalogueClient initial={films} />
+    </>
   );
 }

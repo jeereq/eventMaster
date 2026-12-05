@@ -46,22 +46,31 @@ function Shell({ dashboard, children }: { dashboard: boolean; children: React.Re
 }
 
 /** Fiche publique d'un film : affiche, infos, lieu sur la carte, puis séances par jour. Un clic sur l'heure mène au choix du siège. */
-export default function FilmDetailClient({ dashboard = false }: { dashboard?: boolean } = {}) {
+export default function FilmDetailClient({
+  dashboard = false,
+  initial = null,
+}: { dashboard?: boolean; initial?: { film: PublicFilm; sessions: PublicFilmSession[] } | null } = {}) {
   const params = useParams();
   const router = useRouter();
   // Dans l'espace connecté (Explorer), on reste dans le tableau de bord : retour au catalogue, séances en version dashboard.
   const sessionHref = (sessionSlug: string) => (dashboard ? dashboardEventHref(sessionSlug) : eventPublicHref(sessionSlug));
   const slug = String(params.slug || '');
-  const [film, setFilm] = useState<PublicFilm | null>(null);
-  const [sessions, setSessions] = useState<PublicFilmSession[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [film, setFilm] = useState<PublicFilm | null>(initial?.film ?? null);
+  const [sessions, setSessions] = useState<PublicFilmSession[]>(initial?.sessions ?? []);
+  const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState('');
   // Jour choisi dans la liste des films (?jour=AAAA-MM-JJ) : la fiche s'ouvre sur ses horaires.
-  const [day, setDay] = useState<string | null>(() =>
-    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('jour'),
-  );
+  // Lu après l'hydratation : le HTML serveur (sans ?jour) et le premier rendu navigateur restent identiques.
+  const [day, setDay] = useState<string | null>(null);
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('jour');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronisation unique avec l'URL au montage
+    if (fromUrl) setDay(fromUrl);
+  }, []);
   const [trailerOpen, setTrailerOpen] = useState(false);
 
+  // Fiche déjà rendue par le serveur : le rafraîchissement n'affiche pas d'erreur s'il échoue.
+  const hadInitial = Boolean(initial);
   useEffect(() => {
     let cancelled = false;
     api
@@ -72,7 +81,7 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
         setSessions(data.sessions || []);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Film introuvable.');
+        if (!cancelled && !hadInitial) setError(err instanceof Error ? err.message : 'Film introuvable.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -80,7 +89,7 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, hadInitial]);
 
   const days = useMemo(() => groupSessionsByDay(sessions), [sessions]);
   const current = days.find((d) => d.day === day) || days[0] || null;

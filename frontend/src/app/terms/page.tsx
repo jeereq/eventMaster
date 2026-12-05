@@ -1,3 +1,4 @@
+import { publicPageMetadata } from '@/lib/pageMetadata';
 import Link from 'next/link';
 import { ChannelText, IfChannel } from '@/components/ChannelText';
 import { LegalPageShell, Section } from '@/components/LegalPageShell';
@@ -11,11 +12,11 @@ import {
   DONATIONS_RETENTION_PERCENT,
 } from '@/config/legalConfig';
 
-export const metadata = {
-  title: 'Conditions d\'utilisation — EventMaster',
-  description:
-    'Conditions générales d\'utilisation de la plateforme EventMaster, intégrant la billetterie multi-zone, les dons solidaires, les paiements sécurisés, le Studio IA et la modélisation de plans de salle.',
-};
+export const metadata = publicPageMetadata(
+  'Conditions d\'utilisation',
+  'Conditions générales d\'utilisation de la plateforme EventMaster, intégrant la billetterie multi-zone, les dons solidaires, les paiements sécurisés, le Studio IA et la modélisation de plans de salle.',
+  '/terms',
+);
 
 export default function TermsPage() {
   return (

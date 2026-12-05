@@ -51,23 +51,6 @@ export function getMetadataBase(): URL {
   return new URL('https://eventmaster.itmafrica.com');
 }
 
-/** Origine réelle de la requête (partage WhatsApp / Facebook), sinon env. */
-export async function resolveMetadataBase(): Promise<URL> {
-  try {
-    const { headers } = await import('next/headers');
-    const h = await headers();
-    const host = (h.get('x-forwarded-host') || h.get('host') || '').split(',')[0].trim();
-    if (host) {
-      const proto =
-        h.get('x-forwarded-proto') || (host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https');
-      return new URL(`${proto}://${host}`);
-    }
-  } catch {
-    /* hors requête HTTP */
-  }
-  return getMetadataBase();
-}
-
 function clip(value: string, max: number): string {
   const t = value.replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
@@ -85,7 +68,8 @@ export async function fetchPublicSiteSnapshot(): Promise<PublicSiteSnapshot> {
   };
   try {
     const res = await fetch(`${apiBaseUrl()}/public/site`, {
-      cache: 'no-store',
+      // Réglages de marque : changent rarement, gardés 5 min pour que les pages publiques restent en cache.
+      next: { revalidate: 300 },
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return fallback;
