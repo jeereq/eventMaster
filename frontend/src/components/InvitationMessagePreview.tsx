@@ -90,7 +90,10 @@ export default function InvitationMessagePreview({
   primary = '#31714c',
   accent = '#6ee6b6',
   guidelinesBlock,
+  eventTitle,
 }: {
+  /** Titre de l’événement : le SMS envoyé est un texte fixe qui le cite. */
+  eventTitle?: string;
   subject: string;
   body: string;
   whatsappBody?: string;
@@ -145,13 +148,8 @@ export default function InvitationMessagePreview({
     [body, whatsappBody, orgName, guidelinesBlock],
   );
 
-  const smsText = useMemo(() => {
-    const raw = (whatsappBody || body || '').replace(/<[^>]*>?/gm, '').trim();
-    const cleanLines = raw.split('\n').filter(Boolean);
-    const firstFew = cleanLines.slice(0, 2).join(' ');
-    const preview = firstFew.length > 90 ? `${firstFew.slice(0, 87)}...` : firstFew;
-    return `Bonjour Marie, ${preview || 'vous êtes invité(e) à l’événement.'}\nConfirmez votre présence : https://eventmaster.cd/rsvp/demo`;
-  }, [body, whatsappBody]);
+  // Même texte que celui envoyé par le serveur (invitationController) : le SMS n’est pas personnalisable.
+  const smsText = `Bonjour Marie, vous êtes invité(e) à ${eventTitle || 'l’événement'}. Confirmez votre présence ici : https://eventmaster.cd/rsvp/demo`;
 
   const alreadyGreets = /^(bonjour|cher|chère|salut)\b/i.test(body.trim());
 
