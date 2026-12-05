@@ -320,6 +320,10 @@ model Event {
   adminBlockReason  String?
   ticketingEnabled  Boolean      @default(false)
   ticketPriceFc     Int          @default(0)
+  /** Devise imposée par l'organisateur : CDF ou USD. null = au choix du payeur. Billets, dons et paiements n'acceptent que celle-ci. */
+  currency          String?
+  /** Taux figé (FC pour 1 $) quand la devise est USD : les prix en $ restent stables même si le taux du jour change. */
+  currencyRateCdf   Int?
   /** global = prix unique ; by_zone = tarifs dans tablePlan.pricingZones */
   ticketPricingMode String       @default("global")
   ticketsTotal      Int?

@@ -10,6 +10,7 @@ import type { MarketplaceMapHandle } from '@/components/MarketplaceLocationsMap'
 import EventTicketCheckoutForm from '@/components/EventTicketCheckoutForm';
 import ListingMapPanel from '@/components/ListingMapPanel';
 import EventDetailOverview from '@/components/marketplace/EventDetailOverview';
+import { formatEventPrice } from '@/lib/eventCurrency';
 import { SkeletonListingDetail } from '@/components/ui';
 import {
   catalogueItemToMapMarker,
@@ -187,7 +188,15 @@ function MarketplaceEventDetailInner() {
         onTab={setTab}
         priceFromFc={event ? eventPublicPriceDisplay(event).amountFc : null}
         priceUnitLabel={event ? eventPublicPriceDisplay(event).unitLabel : null}
-        priceCaption={event && !event.paid ? (hasDonations ? 'Entrée libre & Dons' : 'Entrée libre') : undefined}
+        priceCaption={
+          event && !event.paid
+            ? hasDonations
+              ? 'Entrée libre & Dons'
+              : 'Entrée libre'
+            : event?.currency === 'USD' && eventPublicPriceDisplay(event).amountFc != null
+              ? formatEventPrice(eventPublicPriceDisplay(event).amountFc, 'USD', event.usdExchangeRateCdf)
+              : undefined
+        }
         hideBooking
         paymentInProgress={paymentInProgress}
         listingKind="event"

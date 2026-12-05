@@ -15,7 +15,8 @@ import {
   type FlexPayCheckResult,
   type FlexPayMetadataUpdate,
 } from '../services/flexPayCardService';
-import { parseFlexPayChargeCurrency, resolveFlexPayCharge } from '../services/flexPayChargeCurrency';
+import { resolveFlexPayCharge } from '../services/flexPayChargeCurrency';
+import { eventUsdRate, resolveEventChargeCurrency } from '../services/eventCurrency';
 import { readDonationCurrency } from '../services/donationCurrency';
 import { processFlexPayPayoutNotification } from '../services/flexPayPayoutCallbackService';
 import {
@@ -616,7 +617,7 @@ export async function retryFlexPayTicketOrder(req: Request, res: Response) {
     const orderId = String(req.params.orderId || '');
     const order = await prisma.ticketOrder.findUnique({
       where: { id: orderId },
-      include: { event: { select: { id: true, slug: true, title: true } } },
+      include: { event: { select: { id: true, slug: true, title: true, currency: true, currencyRateCdf: true } } },
     });
     if (!order) return res.status(404).json({ error: 'Commande introuvable.' });
     if (order.status === 'PAID') {
@@ -664,8 +665,8 @@ export async function retryFlexPayTicketOrder(req: Request, res: Response) {
           donationCharge ??
           resolveFlexPayCharge(
             order.amountFc,
-            parseFlexPayChargeCurrency(req.body?.currency, 'mobile'),
-            loadPlatformSettings().usdExchangeRateCdf,
+            resolveEventChargeCurrency(order.event, req.body?.currency, 'mobile'),
+            eventUsdRate(order.event, loadPlatformSettings().usdExchangeRateCdf),
           );
         const flex = await createFlexPayMobileCheckout({
           reference,
@@ -689,10 +690,18 @@ export async function retryFlexPayTicketOrder(req: Request, res: Response) {
         });
       }
 
+      // Carte : FC, sauf si l'événement impose le dollar.
+      const cardCharge =
+        donationCharge ??
+        resolveFlexPayCharge(
+          order.amountFc,
+          resolveEventChargeCurrency(order.event, null, 'card'),
+          eventUsdRate(order.event, loadPlatformSettings().usdExchangeRateCdf),
+        );
       const flex = await createFlexPayCardCheckout({
         reference,
-        amount: donationCharge?.amount ?? order.amountFc,
-        currency: donationCharge?.currency ?? 'CDF',
+        amount: cardCharge.amount,
+        currency: cardCharge.currency,
         description: `${donationCharge ? 'Don' : 'Billet'} — ${order.event.title}`.slice(0, 200),
         callbackUrl,
         approveUrl: `${apiBase}/api/public/payments/flexpay/return?kind=ticket&orderId=${order.id}&result=approve`,

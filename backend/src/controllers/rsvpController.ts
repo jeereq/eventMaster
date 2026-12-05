@@ -1,3 +1,4 @@
+import { eventImposedCurrency, eventUsdRate, withEventDonationCurrency } from '../services/eventCurrency';
 import { commissionRateForNewOrder } from '../services/eventCommissionRates';
 import { assignMultipleSeatsInTablePlan } from '../services/seatSelectionService';
 import { Request, Response } from 'express';
@@ -54,7 +55,6 @@ import {
   createFlexPayMobileCheckout,
   getPublicApiBaseUrl,
 } from '../services/flexPayCardService';
-import { resolveUsdExchangeRateCdf } from '../services/flexPayChargeCurrency';
 import {
   donationCurrencyMeta,
   resolveDonationAmount,
@@ -254,6 +254,8 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
             latitude: true,
             longitude: true,
             isPublic: true,
+            currency: true,
+            currencyRateCdf: true,
             tablePlan: true,
             eventPrep: true,
             eventProgram: true,
@@ -819,6 +821,8 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
       minAmountUsd: number;
       suggestedAmountsUsd: number[];
       usdExchangeRateCdf: number;
+      /** Devise imposée par l'organisateur (null = au choix du donateur). */
+      currency: 'CDF' | 'USD' | null;
       collectedAmountFc: number;
       collectedByCurrency: DonationCurrencyTotals;
       donorsCount: number;
@@ -853,7 +857,8 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
         suggestedAmountsFc: donationsConfig.suggestedAmountsFc || donationsAccess.defaultSuggestedAmountsFc,
         minAmountUsd: donationsConfig.minAmountUsd,
         suggestedAmountsUsd: donationsConfig.suggestedAmountsUsd,
-        usdExchangeRateCdf: resolveUsdExchangeRateCdf(loadPlatformSettings().usdExchangeRateCdf),
+        usdExchangeRateCdf: eventUsdRate(guest.event, loadPlatformSettings().usdExchangeRateCdf),
+        currency: eventImposedCurrency(guest.event),
         collectedAmountFc,
         collectedByCurrency,
         donorsCount: paidDonations.length,
@@ -1327,6 +1332,8 @@ export async function submitGuestDonation(req: Request, res: Response) {
             slug: true,
             tenantId: true,
             eventPrep: true,
+            currency: true,
+            currencyRateCdf: true,
             tenant: { select: { name: true } },
           },
         },
@@ -1349,10 +1356,10 @@ export async function submitGuestDonation(req: Request, res: Response) {
     }
 
     const donation = resolveDonationAmount({
-      body: req.body,
+      body: withEventDonationCurrency(req.body, guest.event),
       minAmountFc: donationsConfig.minAmountFc || donationsAccess.minAmountFc || 1000,
       minAmountUsd: donationsConfig.minAmountUsd,
-      usdExchangeRateCdf: loadPlatformSettings().usdExchangeRateCdf,
+      usdExchangeRateCdf: eventUsdRate(guest.event, loadPlatformSettings().usdExchangeRateCdf),
     });
     if (!donation.ok) {
       return res.status(400).json({ error: donation.error });

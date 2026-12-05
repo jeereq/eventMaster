@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/cn';
-import { formatFc } from '@/config/landingPricing';
+import { formatEventPrice } from '@/lib/eventCurrency';
 import { listingSrcSet, sizedMediaUrl, type CatalogueItem, type PublicEventCard } from '@/lib/marketplace';
 import { rememberCurrentCatalogueList } from '@/lib/catalogueQuery';
 
@@ -50,7 +50,7 @@ export default function EventTicketCard({
   const place = [event?.neighborhood, event?.commune].filter(Boolean).join(', ') || item.location;
   const city = event?.city || '';
   const priceText = item.priceFromFc != null
-    ? `${item.priceUnitLabel === 'à partir de' ? 'Dès ' : ''}${formatFc(item.priceFromFc)}`
+    ? `${item.priceUnitLabel === 'à partir de' ? 'Dès ' : ''}${formatEventPrice(item.priceFromFc, event?.currency, event?.usdExchangeRateCdf)}`
     : 'Entrée libre';
 
   return (

@@ -119,6 +119,15 @@ import {
 } from '@/lib/eventNotifications';
 import { hasValidCollectionTermsAcceptance } from '@/lib/collectionTerms';
 import { formatUsdAmount } from '@/lib/donationCurrency';
+import {
+  EVENT_CURRENCY_OPTIONS,
+  eventCurrencySymbol,
+  parseEventCurrency,
+  priceFcFromInput,
+  priceInputFromFc,
+  type EventCurrency,
+} from '@/lib/eventCurrency';
+import { resolveUsdExchangeRateCdf } from '@/lib/platformCities';
 import { addLeafletBasemap } from '@/lib/leafletLoader';
 import {
   COLLECTION_COMMISSION_MAX_PERCENT,
@@ -571,6 +580,17 @@ export default function EventConfigForm({
   );
   const onlinePaymentsEnabled = site.onlinePaymentsEnabled !== false;
 
+  // Devise imposée (null = au choix du payeur). Les prix sont saisis dans cette devise
+  // et stockés en FC ; en dollars, au taux figé de l'événement (ou au taux du jour).
+  const [eventCurrency, setEventCurrency] = useState<EventCurrency | null>(null);
+  const initialCurrency = parseEventCurrency(initialEvent?.currency);
+  const currencyRate =
+    initialCurrency === 'USD' && initialEvent?.currencyRateCdf && initialEvent.currencyRateCdf > 0
+      ? initialEvent.currencyRateCdf
+      : resolveUsdExchangeRateCdf(site.usdExchangeRateCdf);
+  /** Devise verrouillée dès qu'un billet a été vendu (le serveur refuse aussi après un don payé). */
+  const currencyLocked = Boolean(initialEvent?.ticketsSold && initialEvent.ticketsSold > 0);
+
   const [donationsEnabled, setDonationsEnabled] = useState(false);
   const [donationTargetFc, setDonationTargetFc] = useState('');
   const [donationMinAmountFc, setDonationMinAmountFc] = useState('1000');
@@ -642,6 +662,7 @@ export default function EventConfigForm({
       setIsPublic(false);
       setTicketing(false);
       setTicketPrice('');
+      setEventCurrency(null);
       setTicketPricingMode('global');
       setPricingZones([]);
       setTableZoneAssignments({});
@@ -692,11 +713,13 @@ export default function EventConfigForm({
     setLongitude(initialEvent.longitude != null ? String(initialEvent.longitude) : '');
     setIsPublic(canPublishEvents && Boolean(initialEvent.isPublic));
     setTicketing(Boolean(initialEvent.ticketingEnabled));
-    setTicketPrice(
-      initialEvent.ticketPriceFc != null && initialEvent.ticketPriceFc > 0
-        ? String(initialEvent.ticketPriceFc)
-        : '',
-    );
+    const loadedCurrency = parseEventCurrency(initialEvent.currency);
+    const loadedRate =
+      loadedCurrency === 'USD' && initialEvent.currencyRateCdf && initialEvent.currencyRateCdf > 0
+        ? initialEvent.currencyRateCdf
+        : resolveUsdExchangeRateCdf(site.usdExchangeRateCdf);
+    setEventCurrency(loadedCurrency);
+    setTicketPrice(priceInputFromFc(initialEvent.ticketPriceFc, loadedCurrency, loadedRate));
     setTicketPricingMode(normalizeTicketPricingMode(initialEvent.ticketPricingMode));
     setPricingZones(pricingZonesFromTablePlan(initialEvent.tablePlan));
 
@@ -750,7 +773,7 @@ export default function EventConfigForm({
 
     const dConfig = initialEvent.donations;
     setDonationsEnabled(Boolean(dConfig?.enabled));
-    setDonationTargetFc(dConfig?.targetAmountFc ? String(dConfig.targetAmountFc) : '');
+    setDonationTargetFc(priceInputFromFc(dConfig?.targetAmountFc, loadedCurrency, loadedRate));
     setDonationMinAmountFc(dConfig?.minAmountFc ? String(dConfig.minAmountFc) : '1000');
     setDonationCause(dConfig?.cause || '');
     setDonationSuggestedFc(
@@ -1108,6 +1131,16 @@ export default function EventConfigForm({
     }
   };
 
+  /** Change la devise imposée et convertit les montants déjà saisis (billet, objectif de dons, zones gardées en FC). */
+  const changeEventCurrency = (next: EventCurrency | null) => {
+    if (next === eventCurrency || currencyLocked) return;
+    const convert = (value: string) =>
+      priceInputFromFc(priceFcFromInput(value, eventCurrency, currencyRate), next, currencyRate);
+    setTicketPrice((prev) => convert(prev));
+    setDonationTargetFc((prev) => convert(prev));
+    setEventCurrency(next);
+  };
+
   const buildPayload = (): EventConfigPayload => {
     const publicEvent = canPublishEvents && (complete ? isPublic : Boolean(initialEvent?.isPublic));
     const paid = complete ? publicEvent && ticketing : Boolean(initialEvent?.ticketingEnabled);
@@ -1153,7 +1186,7 @@ export default function EventConfigForm({
       ticketPriceFc: complete
         ? paid
           ? ticketPricingMode === 'global'
-            ? Number(ticketPrice) || 0
+            ? priceFcFromInput(ticketPrice, eventCurrency, currencyRate)
             : 0
           : 0
         : initialEvent?.ticketPriceFc ?? 0,
@@ -1195,7 +1228,7 @@ export default function EventConfigForm({
       donations: donationsEnabled
         ? {
             enabled: true,
-            targetAmountFc: donationTargetFc ? Math.round(Number(donationTargetFc)) : null,
+            targetAmountFc: priceFcFromInput(donationTargetFc, eventCurrency, currencyRate) || null,
             minAmountFc: donationMinAmountFc ? Math.round(Number(donationMinAmountFc)) : 1000,
             cause: donationCause.trim() || null,
             suggestedAmountsFc: donationSuggestedFc
@@ -1216,6 +1249,7 @@ export default function EventConfigForm({
             suggestedAmountsFc: [],
             donorAttendancePass: true,
           },
+      currency: eventCurrency,
       acceptCollectionTerms: collectionTermsAccepted,
       payoutPhone: composeE164(payoutCc, payoutNational) || null,
       payoutHolderName: payoutHolderName.trim() || null,
@@ -1773,13 +1807,15 @@ export default function EventConfigForm({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="Objectif cible en FC (optionnel — affiche une jauge de collecte)"
+                label={`Objectif cible en ${eventCurrencySymbol(eventCurrency)} (optionnel — affiche une jauge de collecte)`}
                 type="number"
                 min={0}
+                step={eventCurrency === 'USD' ? 0.01 : 1}
                 value={donationTargetFc}
                 onChange={(e) => setDonationTargetFc(e.target.value)}
-                placeholder="ex. 10000000"
+                placeholder={eventCurrency === 'USD' ? 'ex. 5000' : 'ex. 10000000'}
               />
+              {eventCurrency !== 'USD' && (
               <Input
                 label="Montant minimum d'un don (FC)"
                 type="number"
@@ -1789,8 +1825,10 @@ export default function EventConfigForm({
                 onChange={(e) => setDonationMinAmountFc(e.target.value)}
                 placeholder="1000"
               />
+              )}
             </div>
 
+            {eventCurrency !== 'USD' && (
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-muted block">
                 Suggestions rapides de montants (FC, séparés par virgules)
@@ -1812,13 +1850,16 @@ export default function EventConfigForm({
                   ))}
               </div>
             </div>
+            )}
 
+            {eventCurrency !== 'CDF' && (
             <div className="rounded-xl border border-border bg-surface p-3 space-y-3">
               <div>
                 <p className="text-xs font-semibold text-foreground">Dons en dollars (USD)</p>
                 <p className="text-xs text-muted">
-                  Les donateurs choisissent de donner en francs ou en dollars. L&apos;objectif reste en FC :
-                  les dons en dollars y sont comptés au taux du jour.
+                  {eventCurrency === 'USD'
+                    ? 'Cet événement est en dollars : les dons ne se font qu’en dollars.'
+                    : 'Les donateurs choisissent de donner en francs ou en dollars. L’objectif reste en FC : les dons en dollars y sont comptés au taux du jour.'}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1845,6 +1886,7 @@ export default function EventConfigForm({
                 ))}
               </div>
             </div>
+            )}
 
             <label className="flex items-start gap-2.5 text-xs text-foreground cursor-pointer pt-1">
               <input
@@ -2466,6 +2508,59 @@ export default function EventConfigForm({
               </div>
             )}
 
+            {collectsMoney && (
+              <div className="rounded-2xl border border-border bg-surface p-3.5 sm:p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <Wallet className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-sm font-semibold text-foreground" id="event-currency-label">
+                      Devise de l’événement
+                    </p>
+                    <p className="text-xs text-muted leading-relaxed">
+                      Choisissez une devise obligatoire : billets, tarifs, dons et paiements (Mobile Money comme carte) se feront
+                      uniquement dans celle-ci.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-labelledby="event-currency-label">
+                  {EVENT_CURRENCY_OPTIONS.map((opt) => {
+                    const selected = eventCurrency === opt.id;
+                    return (
+                      <button
+                        key={opt.id ?? 'free'}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={currencyLocked && !selected}
+                        onClick={() => changeEventCurrency(opt.id)}
+                        className={cn(
+                          'min-h-11 p-2.5 rounded-xl border text-left transition flex flex-col gap-0.5',
+                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                          'disabled:opacity-50 disabled:cursor-not-allowed',
+                          selected
+                            ? 'border-primary bg-primary/5 ring-2 ring-primary/30'
+                            : 'border-border bg-surface hover:bg-surface-muted',
+                        )}
+                      >
+                        <span className="flex items-center justify-between gap-2 text-xs font-bold text-foreground">
+                          {opt.label}
+                          {selected && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                        </span>
+                        <span className="text-xs text-muted">{opt.hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted">
+                  {currencyLocked
+                    ? 'Des billets ont déjà été vendus : la devise ne peut plus changer.'
+                    : eventCurrency === 'USD'
+                      ? `Taux retenu pour cet événement : 1 $ = ${currencyRate.toLocaleString('fr-FR')} FC (figé à l’enregistrement). La devise ne pourra plus changer après le premier paiement.`
+                      : 'La devise ne pourra plus changer après le premier paiement.'}
+                </p>
+              </div>
+            )}
+
             {complete && isPublic ? (
               <>
                 {/* SOUS-ONGLET 1 : Billetterie & Tarifs */}
@@ -2572,12 +2667,13 @@ export default function EventConfigForm({
                           {ticketPricingMode === 'global' ? (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                               <Input
-                                label="Prix du billet (FC)"
+                                label={`Prix du billet (${eventCurrencySymbol(eventCurrency)})`}
                                 type="number"
                                 min={0}
+                                step={eventCurrency === 'USD' ? 0.01 : 1}
                                 value={ticketPrice}
                                 onChange={(e) => setTicketPrice(e.target.value)}
-                                placeholder="ex. 25000"
+                                placeholder={eventCurrency === 'USD' ? 'ex. 10' : 'ex. 25000'}
                                 required
                               />
                               <Input
@@ -2607,6 +2703,8 @@ export default function EventConfigForm({
                                 roomName={selectedRoom?.name}
                                 lightingPreset={roomPreviewLighting}
                                 onOpenRoomPicker={() => setTab('place')}
+                                currency={eventCurrency}
+                                usdRate={currencyRate}
                               />
 
                               <Input

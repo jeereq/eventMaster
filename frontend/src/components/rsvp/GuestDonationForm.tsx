@@ -16,6 +16,7 @@ import {
   RefreshCw,
 } from '@/components/icons';
 import { formatFc } from '@/config/landingPricing';
+import { formatEventPrice } from '@/lib/eventCurrency';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { Button, Input, Alert } from '@/components/ui';
@@ -51,17 +52,21 @@ export default function GuestDonationForm({
   onDonationSuccess,
   className,
 }: GuestDonationFormProps) {
-  const [currency, setCurrency] = useState<DonationCurrency>('CDF');
+  // Devise imposée par l'organisateur : pas de choix pour le donateur.
+  const imposedCurrency = donations.currency === 'USD' || donations.currency === 'CDF' ? donations.currency : null;
+  const [currency, setCurrency] = useState<DonationCurrency>(imposedCurrency ?? 'CDF');
   const { min: minAmount, suggested: suggestedList } = resolveDonationOptions(donations, currency);
   const rate = donations.usdExchangeRateCdf || 0;
   const fmt = (amount: number) => formatDonationAmount(amount, currency);
 
   const [selectedAmount, setSelectedAmount] = useState<number>(suggestedList[0] || minAmount);
   const [customAmount, setCustomAmount] = useState<string>('');
-  const [confirmedCurrency, setConfirmedCurrency] = useState<DonationCurrency>('CDF');
+  const [confirmedCurrency, setConfirmedCurrency] = useState<DonationCurrency>(imposedCurrency ?? 'CDF');
+  const fmtTotal = (amountFc: number | null | undefined) =>
+    imposedCurrency ? formatEventPrice(amountFc, imposedCurrency, rate) : formatFc(amountFc);
 
   const handleCurrencyChange = (next: DonationCurrency) => {
-    if (next === currency) return;
+    if (next === currency || imposedCurrency) return;
     const opts = resolveDonationOptions(donations, next);
     setCurrency(next);
     setSelectedAmount(opts.suggested[0] || opts.min);
@@ -251,11 +256,11 @@ export default function GuestDonationForm({
           <div className="space-y-1 pt-1">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-bold text-foreground tabular-nums">
-                {formatFc(donations.collectedAmountFc)}
+                {fmtTotal(donations.collectedAmountFc)}
               </span>
               <span className="text-muted tabular-nums text-right">
-                Objectif : {formatFc(donations.targetAmountFc)}
-                {rate > 0 ? ` (≈ ${formatDonationAmount(fcToUsd(donations.targetAmountFc, rate), 'USD')})` : ''}
+                Objectif : {fmtTotal(donations.targetAmountFc)}
+                {rate > 0 && !imposedCurrency ? ` (≈ ${formatDonationAmount(fcToUsd(donations.targetAmountFc, rate), 'USD')})` : ''}
               </span>
             </div>
             <div
@@ -271,7 +276,7 @@ export default function GuestDonationForm({
                 style={{ width: `${Math.min(100, Math.max(3, donations.progressPercent || 0))}%` }}
               />
             </div>
-            {donations.collectedByCurrency?.USD?.count ? (
+            {donations.collectedByCurrency?.USD?.count && !imposedCurrency ? (
               <p className="text-xs text-muted">
                 Reçu : {formatDonationTotals(donations.collectedByCurrency)}
                 {' '}(les dollars sont comptés au taux du jour dans la jauge)
@@ -282,7 +287,17 @@ export default function GuestDonationForm({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <DonationCurrencyToggle value={currency} onChange={handleCurrencyChange} rate={rate} />
+        {imposedCurrency ? (
+          <p className="text-xs text-muted">
+            L’organisateur a fixé la devise de cet événement : votre don est versé en{' '}
+            <strong className="text-foreground">
+              {imposedCurrency === 'USD' ? 'dollars américains (USD)' : 'francs congolais (CDF)'}
+            </strong>
+            .
+          </p>
+        ) : (
+          <DonationCurrencyToggle value={currency} onChange={handleCurrencyChange} rate={rate} />
+        )}
 
         {/* Choix des montants suggérés */}
         <div className="space-y-1.5">

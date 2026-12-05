@@ -10,7 +10,13 @@ import {
   TICKETING_ZONE_PRESETS,
   isLightHexColor,
 } from '@/lib/ticketPricing';
-import { formatFc } from '@/config/landingPricing';
+import {
+  eventCurrencySymbol,
+  formatEventPrice,
+  priceFcFromInput,
+  priceInputFromFc,
+  type EventCurrency,
+} from '@/lib/eventCurrency';
 import RoomLayoutPreview, { type RoomPreviewQuality } from '@/components/RoomLayoutPreview';
 import SeatSelectionPlanCanvas, { type SeatSelectionPlanCanvasProps } from '@/components/SeatSelectionPlanCanvas';
 import { PlanViewToggle, type PlanViewMode } from '@/components/PlanViewChrome';
@@ -44,6 +50,10 @@ export interface PublicEventZoneStudio3DProps {
   roomName?: string;
   lightingPreset?: LightingPreset;
   onOpenRoomPicker?: () => void;
+  /** Devise imposée de l'événement : prix saisis et affichés dans celle-ci (stockés en FC). */
+  currency?: EventCurrency | null;
+  /** Taux FC pour 1 $ de l'événement. */
+  usdRate?: number;
 }
 
 export default function PublicEventZoneStudio3D({
@@ -57,7 +67,10 @@ export default function PublicEventZoneStudio3D({
   roomName,
   lightingPreset = 'dusk',
   onOpenRoomPicker,
+  currency = null,
+  usdRate,
 }: PublicEventZoneStudio3DProps) {
+  const formatPrice = (amountFc: number) => formatEventPrice(amountFc, currency, usdRate);
   const [paintZoneId, setPaintZoneId] = useState<string | null>(pricingZones[0]?.id ?? null);
   const [quality, setQuality] = useState<RoomPreviewQuality>('standard');
   const [showAutoDistributeMenu, setShowAutoDistributeMenu] = useState(false);
@@ -285,7 +298,7 @@ export default function PublicEventZoneStudio3D({
                   setPaintZoneId(newZones[0]?.id ?? null);
                 }}
                 className="px-2.5 py-1 rounded-md text-xs font-semibold border border-border bg-surface hover:bg-surface-muted text-foreground transition shadow-2xs flex items-center gap-1.5"
-                title={`${preset.description} (${preset.zones.map((z) => `${z.name} ${formatFc(z.priceFc)}`).join(' · ')})`}
+                title={`${preset.description} (${preset.zones.map((z) => `${z.name} ${formatPrice(z.priceFc)}`).join(' · ')})`}
               >
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: preset.zones[0].color }} />
                 <span>{preset.badge}</span>
@@ -318,14 +331,15 @@ export default function PublicEventZoneStudio3D({
                   }
                 />
                 <Input
-                  label="Prix (FC)"
+                  label={`Prix (${eventCurrencySymbol(currency)})`}
                   type="number"
                   min={0}
-                  value={zone.priceFc > 0 ? String(zone.priceFc) : ''}
+                  step={currency === 'USD' ? 0.01 : 1}
+                  value={priceInputFromFc(zone.priceFc, currency, usdRate)}
                   onChange={(e) =>
                     onUpdatePricingZones(
                       pricingZones.map((z, i) =>
-                        i === index ? { ...z, priceFc: Number(e.target.value) || 0 } : z
+                        i === index ? { ...z, priceFc: priceFcFromInput(e.target.value, currency, usdRate) } : z
                       )
                     )
                   }
@@ -376,7 +390,7 @@ export default function PublicEventZoneStudio3D({
               />
               <span className="truncate max-w-[120px]">{stat.zone.name}</span>
               <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {stat.zone.priceFc > 0 ? formatFc(stat.zone.priceFc) : '0 FC'}
+                {formatPrice(stat.zone.priceFc)}
               </span>
               <span className="text-xs text-muted tabular-nums">
                 ({stat.seatCount} pl.)
@@ -530,7 +544,7 @@ export default function PublicEventZoneStudio3D({
           <div className="flex items-center gap-2">
             <span className="text-muted">Recettes potentielles :</span>
             <span className="text-sm font-extrabold text-foreground tabular-nums">
-              {formatFc(ticketingSummary.totalRevenueFc)}
+              {formatPrice(ticketingSummary.totalRevenueFc)}
             </span>
           </div>
           <div className="flex items-center gap-2 text-muted tabular-nums text-xs">
@@ -552,7 +566,7 @@ export default function PublicEventZoneStudio3D({
                 width: `${stat.percentageOfSeats}%`,
                 backgroundColor: stat.zone.color || '#c4a35a',
               }}
-              title={`${stat.zone.name} : ${stat.seatCount} places (${stat.percentageOfSeats}%) · ${formatFc(stat.totalRevenueFc)}`}
+              title={`${stat.zone.name} : ${stat.seatCount} places (${stat.percentageOfSeats}%) · ${formatPrice(stat.totalRevenueFc)}`}
               className="h-full transition-all"
             />
           ))}
