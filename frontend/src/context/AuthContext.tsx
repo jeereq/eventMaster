@@ -66,11 +66,20 @@ interface Tenant {
   pendingPlan?: PlanId | null;
 }
 
+export interface ResendOtpResult {
+  message: string;
+  /** Canal réellement utilisé (peut différer du canal demandé en cas de repli sur l’e-mail). */
+  verificationMethod?: AuthOtpMethod;
+  destination?: string;
+}
+
 interface RegisterResult {
   message: string;
   requiresVerification?: boolean;
   email?: string;
   verificationMethod?: AuthOtpMethod;
+  /** Destination masquée du code (numéro ou e-mail). */
+  destination?: string;
   welcomeTokens?: {
     granted: boolean;
     offer: string;
@@ -146,7 +155,7 @@ interface AuthContextType {
     plan?: string,
   ) => Promise<RegisterResult>;
   verifyOtp: (email: string, otp: string, options?: { next?: string | null }) => Promise<void>;
-  resendOtp: (email: string, verificationMethod?: AuthOtpMethod) => Promise<string>;
+  resendOtp: (email: string, verificationMethod?: AuthOtpMethod) => Promise<ResendOtpResult>;
   logout: () => void;
   sessionExpired: boolean;
   refreshBilling: () => Promise<void>;
@@ -365,7 +374,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       if (error?.data?.notVerified && error?.data?.email) {
         const nextQ = safeAppPath(options?.next) ? `&next=${encodeURIComponent(safeAppPath(options?.next)!)}` : '';
-        router.push(`/verify-otp?email=${encodeURIComponent(error.data.email as string)}&method=${error.data.verificationMethod || 'EMAIL'}&from=login${nextQ}`);
+        const toQ = error.data.destination ? `&to=${encodeURIComponent(error.data.destination as string)}` : '';
+        router.push(`/verify-otp?email=${encodeURIComponent(error.data.email as string)}&method=${error.data.verificationMethod || 'EMAIL'}${toQ}&from=login${nextQ}`);
         return;
       }
       throw error;
@@ -412,6 +422,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         requiresVerification: data.requiresVerification,
         email: data.email,
         verificationMethod: data.verificationMethod,
+        destination: data.destination as string | undefined,
         welcomeTokens: data.welcomeTokens,
       };
     } catch (error) {
@@ -454,7 +465,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resendOtp = async (email: string, verificationMethod?: AuthOtpMethod) => {
     const data = await api.post('/auth/resend-otp', { email, verificationMethod });
-    return data.message as string;
+    return {
+      message: data.message as string,
+      verificationMethod: data.verificationMethod as AuthOtpMethod | undefined,
+      destination: data.destination as string | undefined,
+    };
   };
 
   const updateUserAndTenant = (updatedUser: User, updatedTenant: Tenant | null) => {

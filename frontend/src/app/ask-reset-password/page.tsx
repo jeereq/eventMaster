@@ -11,6 +11,7 @@ import {
   defaultPhoneAuthOtpMethod,
   effectiveIdentifierMode,
   effectivePhoneMethod,
+  parseOtpMethod,
   type AuthOtpMethod,
   type PhoneAuthOtpMethod,
 } from '@/lib/authOtpChannels';
@@ -28,6 +29,7 @@ export default function AskResetPasswordPage() {
   const phoneMethod = effectivePhoneMethod(chosenPhoneMethod, authChannels);
   const method: AuthOtpMethod = mode === 'phone' ? phoneMethod : 'EMAIL';
   const [email, setEmail] = useState('');
+  const [sentVia, setSentVia] = useState<AuthOtpMethod>('EMAIL');
   const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [phoneNational, setPhoneNational] = useState('');
   const [error, setError] = useState('');
@@ -48,7 +50,11 @@ export default function AskResetPasswordPage() {
     try {
       const deliveryMethod = mode === 'phone' ? method : 'EMAIL';
       const response = await api.post('/auth/forgot-password', { email: identifier, method: deliveryMethod });
-      setSuccess(response.message || 'Si le compte existe, un lien de réinitialisation a été envoyé.');
+      setSentVia(parseOtpMethod(response.method) ?? deliveryMethod);
+      setSuccess(
+        response.message ||
+          `Si le compte existe, un lien de réinitialisation a été envoyé ${deliveryMethod === 'WHATSAPP' ? 'sur WhatsApp' : deliveryMethod === 'SMS' ? 'par SMS' : 'par e-mail'}.`,
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue lors de la demande de réinitialisation.');
     } finally {
@@ -72,7 +78,9 @@ export default function AskResetPasswordPage() {
           <div className="space-y-4">
             <Alert variant="success" title="Demande envoyée !">{success}</Alert>
             <p className="text-sm text-muted">
-              Rien reçu après quelques minutes ? Vérifiez les courriers indésirables ou{' '}
+              {sentVia === 'EMAIL'
+                ? 'Rien reçu après quelques minutes ? Vérifiez les courriers indésirables ou'
+                : `Rien reçu après quelques minutes ? Vérifiez ${sentVia === 'WHATSAPP' ? 'vos discussions WhatsApp' : 'vos SMS'} et le numéro saisi, ou`}{' '}
               <button type="button" onClick={() => setSuccess('')} className="font-semibold text-primary hover:underline">
                 renvoyez le lien
               </button>

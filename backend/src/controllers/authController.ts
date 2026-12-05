@@ -92,6 +92,14 @@ function otpFallbackNotice(requested: VerificationMethod, sentVia: VerificationM
   return ` L'envoi par ${otpChannelLabel(requested)} a échoué : le code vous a été envoyé par e-mail à la place.`;
 }
 
+/** Message de confirmation du lien de réinitialisation, selon le canal réellement utilisé. */
+function resetLinkSentMessage(requested: VerificationMethod, sentVia: VerificationMethod): string {
+  const via = sentVia === 'WHATSAPP' ? 'sur WhatsApp' : `par ${otpChannelLabel(sentVia)}`;
+  const base = `Si le compte existe, un lien de réinitialisation a été envoyé ${via}.`;
+  if (requested === sentVia) return base;
+  return `${base} L'envoi par ${otpChannelLabel(requested)} a échoué : le lien est parti par e-mail à la place.`;
+}
+
 function publicUser(user: {
   id: string;
   email: string;
@@ -297,6 +305,7 @@ export async function register(req: Request, res: Response) {
         + otpFallbackNotice(method, sentVia),
       requiresVerification: true,
       verificationMethod: sentVia,
+      destination,
       email: result.user.email,
       user: publicUser(result.user),
       tenant: formatTenantResponse(result.tenant),
@@ -441,6 +450,7 @@ export async function resendOtp(req: Request, res: Response) {
             ? `Un nouveau code OTP a été envoyé par SMS (${destination}).`
             : `Un nouveau code OTP a été envoyé par e-mail (${destination}).${otpFallbackNotice(method, sentVia)}`,
       verificationMethod: sentVia,
+      destination,
     });
   } catch (error: any) {
     console.error('Erreur resendOtp:', error);
@@ -483,18 +493,16 @@ export async function login(req: Request, res: Response) {
     }
 
     if (!user.isEmailVerified && user.role !== 'SUPER_ADMIN' && user.role !== 'COMMERCIAL') {
-      const pendingMethod = resolveAuthOtpMethod(user.verificationMethod || defaultAuthOtpMethod());
-      const methodLabel =
-        pendingMethod === 'WHATSAPP'
-          ? 'WhatsApp'
-          : pendingMethod === 'SMS'
-            ? 'SMS'
-            : 'e-mail';
+      // Canal par lequel le dernier code est réellement parti (aligné sur le repli e-mail à l'envoi).
+      const pendingMethod = user.verificationMethod || resolveAuthOtpMethod(defaultAuthOtpMethod());
+      const pendingByPhone = (pendingMethod === 'WHATSAPP' || pendingMethod === 'SMS') && Boolean(user.phone);
+      const deliveredMethod: VerificationMethod = pendingByPhone ? (pendingMethod as VerificationMethod) : 'EMAIL';
       return res.status(403).json({
-        error: `Votre compte n'est pas encore validé. Saisissez le code OTP reçu par ${methodLabel}.`,
+        error: `Votre compte n'est pas encore validé. Saisissez le code OTP reçu ${deliveredMethod === 'WHATSAPP' ? 'sur WhatsApp' : `par ${otpChannelLabel(deliveredMethod)}`}.`,
         notVerified: true,
         email: user.email,
-        verificationMethod: pendingMethod,
+        verificationMethod: deliveredMethod,
+        destination: pendingByPhone && user.phone ? maskPhone(user.phone) : maskEmail(user.email),
       });
     }
 
@@ -716,7 +724,9 @@ export async function forgotPassword(req: Request, res: Response) {
     });
 
     if (!user) {
-      return res.json({ message: 'Si le compte existe, un lien de réinitialisation a été envoyé.' });
+      // Même réponse qu'un compte existant, pour ne pas révéler les adresses inscrites.
+      const requested = resolveAuthOtpMethod(method) as VerificationMethod;
+      return res.json({ message: resetLinkSentMessage(requested, requested), method: requested });
     }
 
     const methodCheck = assertAuthOtpMethodAllowed(method);
@@ -786,7 +796,11 @@ export async function forgotPassword(req: Request, res: Response) {
       await sendRealEmail(user.email, emailSubject, emailText, emailHtml);
     }
 
-    return res.json({ message: 'Si le compte existe, un lien de réinitialisation a été envoyé.' });
+    const sentVia: VerificationMethod = sentByPhone ? (resolvedMethod as VerificationMethod) : 'EMAIL';
+    return res.json({
+      message: resetLinkSentMessage(resolvedMethod as VerificationMethod, sentVia),
+      method: sentVia,
+    });
   } catch (error: any) {
     console.error('Erreur forgotPassword:', error);
     return res.status(500).json({ error: 'Erreur interne du serveur lors de la demande de réinitialisation' });

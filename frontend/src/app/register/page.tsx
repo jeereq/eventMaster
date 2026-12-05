@@ -422,8 +422,9 @@ function RegisterPageContent() {
  if (res.requiresVerification && res.email) {
         const nextQ = targetNextPath ? `&next=${encodeURIComponent(targetNextPath)}` : '';
         const welcomeQ = res.welcomeTokens?.offer === 'error' ? '&welcome=failed' : '';
+        const toQ = res.destination ? `&to=${encodeURIComponent(res.destination)}` : '';
         router.push(
-          `/verify-otp?email=${encodeURIComponent(res.email)}&method=${res.verificationMethod || verificationMethod}${nextQ}${welcomeQ}`,
+          `/verify-otp?email=${encodeURIComponent(res.email)}&method=${res.verificationMethod || verificationMethod}${toQ}${nextQ}${welcomeQ}`,
         );
  return;
  }

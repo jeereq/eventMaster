@@ -120,6 +120,12 @@ export function phoneFieldHint(channels: AuthOtpChannels = 'BOTH', requested?: A
   return 'Indicatif pays + numéro national (sans le 0).';
 }
 
+/** Lit un canal de code (« EMAIL », « WHATSAPP », « SMS ») ; `null` si la valeur n’en est pas un. */
+export function parseOtpMethod(value: unknown): AuthOtpMethod | null {
+  const raw = String(value || '').trim().toUpperCase();
+  return raw === 'EMAIL' || raw === 'WHATSAPP' || raw === 'SMS' ? raw : null;
+}
+
 export function resolveAuthOtpMethodFromSite(
   requested: unknown,
   channels: AuthOtpChannels = 'BOTH',

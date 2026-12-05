@@ -13,6 +13,7 @@ import {
   allowsAuthOtpChoice,
   authOtpMethodOptions,
   resolveAuthOtpMethodFromSite,
+  parseOtpMethod,
   type AuthOtpMethod,
 } from '@/lib/authOtpChannels';
 
@@ -25,13 +26,19 @@ function VerifyOtpForm() {
 
  const initialEmail = searchParams.get('email') || '';
  const methodFromUrl = searchParams.get('method');
- const methodLocked = Boolean(methodFromUrl);
- const initialMethod = resolveAuthOtpMethodFromSite(methodFromUrl, authChannels);
+ // Canal annoncé par le serveur (celui par lequel le code est réellement parti) : il fait foi,
+ // même avant l’arrivée des réglages de la plateforme (valeur par défaut « e-mail seul »).
+ const sentMethodFromUrl = parseOtpMethod(methodFromUrl);
+ const methodLocked = Boolean(sentMethodFromUrl);
+ const initialMethod = sentMethodFromUrl ?? resolveAuthOtpMethodFromSite(methodFromUrl, authChannels);
  const fromLogin = searchParams.get('from') === 'login';
  const welcomeFailed = searchParams.get('welcome') === 'failed';
 
  const [email] = useState(initialEmail);
  const [verificationMethod, setVerificationMethod] = useState<AuthOtpMethod>(initialMethod);
+ // Destination masquée (numéro ou e-mail) renvoyée par le serveur.
+ const [destination, setDestination] = useState(searchParams.get('to') || '');
+ const sentByPhone = verificationMethod === 'WHATSAPP' || verificationMethod === 'SMS';
  const [digits, setDigits] = useState(['', '', '', '', '', '']);
  const [error, setError] = useState('');
  const [success, setSuccess] = useState('');
@@ -40,12 +47,9 @@ function VerifyOtpForm() {
  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
  useEffect(() => {
-   setVerificationMethod((prev) =>
-     methodLocked
-       ? resolveAuthOtpMethodFromSite(methodFromUrl, authChannels)
-       : resolveAuthOtpMethodFromSite(prev, authChannels),
-   );
- }, [authChannels, methodLocked, methodFromUrl]);
+   if (methodLocked) return;
+   setVerificationMethod((prev) => resolveAuthOtpMethodFromSite(prev, authChannels));
+ }, [authChannels, methodLocked]);
 
  useEffect(() => {
  if (email) inputRefs.current[0]?.focus();
@@ -104,8 +108,11 @@ function VerifyOtpForm() {
  setError('');
  setSuccess('');
  try {
- const msg = await resendOtp(email, verificationMethod);
- setSuccess(msg);
+ const sent = await resendOtp(email, verificationMethod);
+ setSuccess(sent.message);
+ const sentVia = parseOtpMethod(sent.verificationMethod);
+ if (sentVia) setVerificationMethod(sentVia);
+ setDestination(sent.destination || '');
  setDigits(['', '', '', '', '', '']);
  inputRefs.current[0]?.focus();
  } catch (err: unknown) {
@@ -166,8 +173,15 @@ function VerifyOtpForm() {
  )}
  </div>
  <p className="text-sm text-muted">
- Code envoyé {verificationMethod === 'WHATSAPP' ? 'sur WhatsApp' : verificationMethod === 'SMS' ? 'par SMS' : 'par e-mail'} à{' '}
- <span className="font-semibold text-foreground dark:text-foreground">{email}</span>
+ Code envoyé {verificationMethod === 'WHATSAPP' ? 'sur WhatsApp' : verificationMethod === 'SMS' ? 'par SMS' : 'par e-mail'}
+ {sentByPhone && !destination ? (
+   ' au numéro de votre compte'
+ ) : (
+   <>
+     {' à '}
+     <span className="font-semibold text-foreground dark:text-foreground">{destination || email}</span>
+   </>
+ )}
  </p>
  </div>
 
