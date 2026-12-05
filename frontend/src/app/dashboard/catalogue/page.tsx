@@ -741,7 +741,7 @@ function ClientMarketplaceInner() {
               <div className="space-y-3">
                 {/* Séances de cinéma : les films à l'affiche en tête (sans filtre, ou filtre Événements), comme sur la marketplace publique. */}
                 {(applied.kind === 'all' || applied.kind === 'event') && !searchQ.trim() ? (
-                  <FilmsStrip hrefFor={dashboardFilmHref} />
+                  <FilmsStrip hrefFor={dashboardFilmHref} allHref="/dashboard/catalogue/films" />
                 ) : null}
                 {visible.length > 0 ? (
                   <h2 className="flex flex-wrap items-baseline gap-x-2 pt-1 font-display text-xl font-semibold tracking-[-0.01em] text-foreground sm:text-2xl">

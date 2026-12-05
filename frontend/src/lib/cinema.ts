@@ -3,6 +3,9 @@
  * formulaire de séances en série). Module sans React, testé par cinema.test.ts.
  */
 
+import type { EventCurrency } from './eventCurrency';
+import type { FilmListSession } from './filmFilters';
+
 export const KINSHASA_TZ = 'Africa/Kinshasa';
 
 export interface FilmSessionRow {
@@ -41,6 +44,9 @@ export interface PublicFilmSession {
   priceFc: number | null;
   /** Prix par zone : priceFc est le moins cher. */
   zoned?: boolean;
+  /** Devise imposée par la séance (null = au choix du payeur). Les prix restent en FC. */
+  currency?: EventCurrency | null;
+  rate?: number | null;
   remaining: number | null;
 }
 
@@ -79,7 +85,9 @@ export interface PublicFilmCard {
   cinema: string;
   sessionsCount?: number;
   place?: { city: string | null; commune: string | null; neighborhood: string | null } | null;
-  nextSession: { date: string; label: string; priceFc: number | null } | null;
+  nextSession: { date: string; label: string; priceFc: number | null; currency?: EventCurrency | null; rate?: number | null } | null;
+  /** Prochaines séances (jusqu'à 40), pour filtrer par jour, heure, prix et devise. */
+  sessions?: FilmListSession[];
 }
 
 /** Jours de la semaine dans l'ordre du formulaire (lundi d'abord), valeurs de Date.getDay(). */
