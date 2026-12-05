@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 import { Alert, Button, Input, PhoneInput } from '@/components/ui';
 import { DEFAULT_PHONE_COUNTRY_CODE, composeE164 } from '@/lib/phone';
-import { ExternalLink, ImagePlus, Plus, Trash2, Wallet } from '@/components/icons';
+import { ExternalLink, ImagePlus, Plus, Trash2, Wallet, Wand2 } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
 import { uploadImageFile } from '@/lib/cloudinaryUpload';
 import ZonePricingEditor from '@/components/cinema/ZonePricingEditor';
@@ -175,6 +175,187 @@ function PosterField({ value, onChange }: { value: string; onChange: (url: strin
   );
 }
 
+// ── Préremplissage depuis le web ─────────────────────────────────────────────
+
+type LookupSource = 'tmdb' | 'wikidata';
+interface LookupHit {
+  source: LookupSource;
+  id: string;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+}
+interface LookupFilm extends LookupHit {
+  synopsis: string | null;
+  trailerUrl: string | null;
+  durationMin: number | null;
+  ageRating: number | null;
+  genre: string | null;
+  sourceUrl: string | null;
+}
+
+const SOURCE_LABEL: Record<LookupSource, string> = { tmdb: 'TMDB', wikidata: 'Wikipédia' };
+
+/** Champs de la fiche remplacés par ceux trouvés sur le web ; le titre saisi est gardé. */
+export function applyLookup(draft: FilmDraft, film: LookupFilm): { draft: FilmDraft; filled: string[] } {
+  const next = { ...draft };
+  const filled: string[] = [];
+  if (film.posterUrl) {
+    next.posterUrl = film.posterUrl;
+    filled.push('affiche');
+  }
+  if (film.durationMin) {
+    const d = splitDuration(film.durationMin);
+    next.durationH = d.h;
+    next.durationM = d.m;
+    filled.push('durée');
+  }
+  if (film.genre) {
+    next.genre = film.genre;
+    filled.push('genre');
+  }
+  if (film.ageRating != null) {
+    next.ageRating = film.ageRating > 0 ? String(film.ageRating) : '';
+    filled.push('public');
+  }
+  if (film.trailerUrl) {
+    next.trailerUrl = film.trailerUrl;
+    filled.push('bande-annonce');
+  }
+  if (film.synopsis) {
+    next.synopsis = film.synopsis.slice(0, 4000);
+    filled.push('résumé');
+  }
+  return { draft: next, filled };
+}
+
+/**
+ * Bouton « Préremplir depuis le web » sous le titre : cherche le film, laisse choisir le bon
+ * parmi les résultats, puis remplit la fiche. Le préremplissage peut être annulé.
+ */
+function FilmWebLookup({ draft, onApply }: { draft: FilmDraft; onApply: (next: FilmDraft) => void }) {
+  const [hits, setHits] = useState<LookupHit[] | null>(null);
+  const [source, setSource] = useState<LookupSource | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState<{ filled: string[]; before: FilmDraft; film: LookupFilm } | null>(null);
+  const query = draft.title.trim();
+
+  const search = async () => {
+    if (query.length < 2) return setError('Saisissez d’abord le titre du film.');
+    setError('');
+    setDone(null);
+    setSearching(true);
+    try {
+      const data = await api.get(`/films/lookup?q=${encodeURIComponent(query)}`);
+      setHits(data.results || []);
+      setSource(data.source || null);
+    } catch (err) {
+      setHits(null);
+      setError(errorText(err, 'La recherche sur le web a échoué.'));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const pick = async (hit: LookupHit) => {
+    setError('');
+    setPicking(hit.id);
+    try {
+      const data = await api.get(`/films/lookup/${hit.source}/${encodeURIComponent(hit.id)}`);
+      const film = data.film as LookupFilm;
+      const { draft: next, filled } = applyLookup(draft, film);
+      if (!filled.length) {
+        setError('Ce film n’a pas d’informations utiles sur le web. Remplissez la fiche à la main.');
+        return;
+      }
+      setDone({ filled, before: draft, film });
+      setHits(null);
+      onApply(next);
+    } catch (err) {
+      setError(errorText(err, 'Impossible de lire la fiche de ce film.'));
+    } finally {
+      setPicking(null);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button type="button" variant="secondary" size="sm" onClick={() => void search()} loading={searching} disabled={query.length < 2}>
+          <Wand2 className="w-4 h-4" aria-hidden />
+          Préremplir depuis le web
+        </Button>
+        <span className="text-xs text-muted">Affiche, résumé, durée, genre et bande-annonce d’après le titre.</span>
+      </div>
+
+      {hits ? (
+        <div className="rounded-[var(--radius-card)] border border-border bg-surface-muted p-3 space-y-2">
+          {hits.length ? (
+            <>
+              <p className="text-xs font-semibold text-muted">Choisissez le bon film</p>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {hits.map((h) => (
+                  <li key={`${h.source}-${h.id}`}>
+                    <button
+                      type="button"
+                      onClick={() => void pick(h)}
+                      disabled={picking != null}
+                      className="flex w-full min-h-[44px] items-center gap-3 rounded-[var(--radius-button)] border border-border bg-surface p-2 text-left hover:border-primary disabled:opacity-60"
+                    >
+                      {h.posterUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={h.posterUrl} alt="" className="h-14 w-10 flex-none rounded object-cover" loading="lazy" />
+                      ) : (
+                        <span className="h-14 w-10 flex-none rounded bg-surface-muted" aria-hidden />
+                      )}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">{h.title}</span>
+                        <span className="block text-xs text-muted">{picking === h.id ? 'Lecture de la fiche…' : h.year ?? 'Année inconnue'}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-xs text-muted">Aucun film trouvé pour « {query} ». Vérifiez l’orthographe ou remplissez la fiche à la main.</p>
+          )}
+          <div className="flex items-center justify-between gap-2 text-xs text-muted">
+            <span>{source ? `Source : ${SOURCE_LABEL[source]}` : null}</span>
+            <button type="button" className="font-semibold text-primary" onClick={() => setHits(null)}>Fermer</button>
+          </div>
+        </div>
+      ) : null}
+
+      {done ? (
+        <p className="text-xs text-muted">
+          Prérempli depuis {SOURCE_LABEL[done.film.source]}
+          {done.film.year ? ` (${done.film.title}, ${done.film.year})` : ` (${done.film.title})`} : {done.filled.join(', ')}. Vérifiez avant
+          d’enregistrer.{' '}
+          {done.film.sourceUrl ? (
+            <a href={done.film.sourceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary">
+              Voir la fiche
+            </a>
+          ) : null}{' '}
+          <button
+            type="button"
+            className="font-semibold text-primary"
+            onClick={() => {
+              onApply({ ...done.before, title: draft.title });
+              setDone(null);
+            }}
+          >
+            Annuler
+          </button>
+        </p>
+      ) : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
+    </div>
+  );
+}
+
 export function FilmForm({
   initial,
   submitLabel,
@@ -214,6 +395,7 @@ export function FilmForm({
 
       <div className="min-w-0 space-y-4">
         <Input label="Titre du film *" value={draft.title} onChange={set('title')} maxLength={160} placeholder="Ex. Le Fleuve" autoFocus={!initial.title} />
+        <FilmWebLookup draft={draft} onApply={setDraft} />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <fieldset className="space-y-1.5">

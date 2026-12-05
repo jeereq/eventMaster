@@ -16,6 +16,7 @@ import {
 import { toPrismaJson } from '../utils/prismaJson';
 import { uniqueSlug } from '../utils/slug';
 import { buildSessionDates, parseFilmInput, parseSessionUpdate, sessionFieldsFromFilm, sessionLabel } from '../services/cinemaSchedule';
+import { FilmLookupError, cleanLookupQuery, filmDetails, searchFilms } from '../services/filmLookup';
 import { parseCancelRequest, refundStatusLabel } from '../services/ticketRefundPolicy';
 import { refreshPendingRefunds, refundTicketOrder, retryTicketRefund } from '../services/ticketRefundService';
 import { sendRealEmail } from '../services/notificationService';
@@ -984,3 +985,43 @@ export async function listPublicFilms(_req: Request, res: Response) {
     return res.status(500).json({ error: 'Impossible de charger les films.' });
   }
 }
+
+// ── Préremplissage depuis le web ─────────────────────────────────────────────
+
+function lookupFailure(res: Response, err: unknown) {
+  if (err instanceof FilmLookupError && err.kind === 'auth') {
+    console.error('[films] clé TMDB refusée : vérifier TMDB_API_KEY / TMDB_READ_ACCESS_TOKEN.');
+    return res.status(502).json({ error: 'La recherche de films est mal configurée. Remplissez la fiche à la main.' });
+  }
+  const message = err instanceof FilmLookupError ? err.message : 'La recherche sur le web a échoué. Réessayez.';
+  return res.status(502).json({ error: message });
+}
+
+/** GET /films/lookup?q=… : films trouvés sur le web pour un titre. */
+export const lookupFilms = async (req: AuthenticatedRequest, res: Response) => {
+  const ctx = await organizer(req, res);
+  if (!ctx) return;
+  const query = cleanLookupQuery(req.query.q);
+  if (!query) return res.status(400).json({ error: 'Saisissez au moins deux lettres du titre.' });
+  try {
+    const found = await searchFilms(query);
+    return res.json(found);
+  } catch (err) {
+    return lookupFailure(res, err);
+  }
+};
+
+/** GET /films/lookup/:source/:id : fiche détaillée d'un film trouvé, pour préremplir le formulaire. */
+export const lookupFilmDetails = async (req: AuthenticatedRequest, res: Response) => {
+  const ctx = await organizer(req, res);
+  if (!ctx) return;
+  const source = String(req.params.source);
+  if (source !== 'tmdb' && source !== 'wikidata') return res.status(400).json({ error: 'Source inconnue.' });
+  try {
+    const film = await filmDetails(source, String(req.params.id));
+    if (!film) return res.status(404).json({ error: 'Film introuvable sur le web.' });
+    return res.json({ film });
+  } catch (err) {
+    return lookupFailure(res, err);
+  }
+};
