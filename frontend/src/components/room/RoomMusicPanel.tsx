@@ -40,6 +40,7 @@ import {
   MAX_LOCAL_TRACKS,
   MUSIC_SOURCE_MODES,
   isPlayableAudioFile,
+  isPlayableVideoFile,
   musicGainAt,
   trackTitleFromFileName,
   type ArtistPlaylist,
@@ -58,7 +59,8 @@ interface YTPlayer {
   nextVideo(): void;
   setVolume(v: number): void;
   loadPlaylist(opts: { list: string; listType: 'playlist'; index?: number }): void;
-  getVideoData?: () => { title?: string; author?: string };
+  getVideoData?: () => { title?: string; author?: string; video_id?: string };
+  getCurrentTime?: () => number;
   destroy(): void;
 }
 interface YTNamespace {
@@ -115,11 +117,20 @@ interface LocalTrack {
   id: string;
   title: string;
   url: string;
+  /** Clip vidéo : l'image passe sur les écrans de la salle. */
+  video?: boolean;
 }
+
+/** Image de la musique à passer sur les écrans de la salle. */
+export type RoomMusicVideo =
+  | { kind: 'youtube'; videoId: string; startSec: number }
+  | { kind: 'file'; url: string; media: React.RefObject<HTMLMediaElement | null> };
 
 export interface RoomMusicPlayback {
   playing: boolean;
   bpm: number;
+  /** Clip en cours (YouTube ou fichier vidéo), lu muet sur les écrans. */
+  video?: RoomMusicVideo | null;
 }
 
 export interface RoomMusicPanelProps {
@@ -170,6 +181,7 @@ export default function RoomMusicPanel({
   const [artist, setArtist] = useState<ArtistPlaylist | null>(null);
   const [ytPlaying, setYtPlaying] = useState(false);
   const [ytTitle, setYtTitle] = useState('');
+  const [ytVideo, setYtVideo] = useState<{ videoId: string; startSec: number } | null>(null);
   const [ytError, setYtError] = useState<string | null>(null);
   const [tracks, setTracks] = useState<LocalTrack[]>([]);
   const [trackIndex, setTrackIndex] = useState(-1);
@@ -201,9 +213,18 @@ export default function RoomMusicPanel({
   const playing = ytPlaying || filePlaying;
   const level = muted ? 0 : volume / 100;
 
+  // Le clip passe aussi sur les écrans de la salle (sans le son, qui vient de la sono).
+  const currentTrack = trackIndex >= 0 ? tracks[trackIndex] : undefined;
+  const fileVideoUrl = filePlaying && currentTrack?.video ? currentTrack.url : null;
+  const video = useMemo<RoomMusicVideo | null>(() => {
+    if (fileVideoUrl) return { kind: 'file', url: fileVideoUrl, media: audioRef };
+    if (ytPlaying && ytVideo) return { kind: 'youtube', videoId: ytVideo.videoId, startSec: ytVideo.startSec };
+    return null;
+  }, [fileVideoUrl, ytPlaying, ytVideo]);
+
   useEffect(() => {
-    onPlaybackChange({ playing, bpm });
-  }, [playing, bpm, onPlaybackChange]);
+    onPlaybackChange({ playing, bpm, video });
+  }, [playing, bpm, video, onPlaybackChange]);
 
   // Les URL locales sont libérées en quittant la salle.
   useEffect(() => () => {
@@ -257,6 +278,13 @@ export default function RoomMusicPanel({
             if (e.data === YT.PlayerState.PLAYING) {
               const data = e.target.getVideoData?.();
               if (data?.title) setYtTitle(data.title);
+              // Les écrans reprennent le clip là où il en est (nouveau morceau ou reprise après pause).
+              const id = data?.video_id;
+              if (id) {
+                let at = 0;
+                try { at = e.target.getCurrentTime?.() ?? 0; } catch { /* lecteur pas prêt */ }
+                setYtVideo({ videoId: id, startSec: at });
+              }
             }
           },
           // Clip non intégrable ou retiré : on passe au suivant de la chaîne.
@@ -398,10 +426,11 @@ export default function RoomMusicPanel({
     let refused = 0;
     for (const file of Array.from(list)) {
       if (tracksRef.current.length + accepted.length >= MAX_LOCAL_TRACKS) { refused += 1; continue; }
-      if (!isPlayableAudioFile(file)) { refused += 1; continue; }
-      accepted.push({ id: `${Date.now()}-${accepted.length}-${file.name}`, title: trackTitleFromFileName(file.name), url: URL.createObjectURL(file) });
+      const isVideo = isPlayableVideoFile(file);
+      if (!isVideo && !isPlayableAudioFile(file)) { refused += 1; continue; }
+      accepted.push({ id: `${Date.now()}-${accepted.length}-${file.name}`, title: trackTitleFromFileName(file.name), url: URL.createObjectURL(file), video: isVideo });
     }
-    setFileNote(refused > 0 ? `${refused} fichier${refused > 1 ? 's' : ''} ignoré${refused > 1 ? 's' : ''} (pas un son, plus de 80 Mo, ou plus de ${MAX_LOCAL_TRACKS} morceaux).` : null);
+    setFileNote(refused > 0 ? `${refused} fichier${refused > 1 ? 's' : ''} ignoré${refused > 1 ? 's' : ''} (ni un son ni un clip vidéo, trop lourd, ou plus de ${MAX_LOCAL_TRACKS} morceaux).` : null);
     if (accepted.length === 0) return;
     const start = tracksRef.current.length;
     const next = [...tracksRef.current, ...accepted];
@@ -647,7 +676,7 @@ export default function RoomMusicPanel({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac"
+                accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov"
                 multiple
                 className="hidden"
                 onChange={(e) => {
@@ -660,7 +689,7 @@ export default function RoomMusicPanel({
                 onClick={() => fileInputRef.current?.click()}
                 className="flex w-full min-h-11 items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3 text-sm font-semibold hover:bg-surface-muted"
               >
-                <Upload className="h-4 w-4" /> Ajouter mes morceaux
+                <Upload className="h-4 w-4" /> Ajouter mes morceaux ou clips
               </button>
               {fileNote ? <p className="text-xs text-amber-700 dark:text-amber-300" role="status">{fileNote}</p> : null}
               {tracks.length > 0 ? (
@@ -690,7 +719,7 @@ export default function RoomMusicPanel({
               ) : null}
               <p className="flex gap-1.5 text-xs text-muted">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>Restent dans ce navigateur, jusqu’à la fermeture de la page.</span>
+                <span>Un clip vidéo passe aussi sur les écrans de la salle. Vos fichiers restent dans ce navigateur, jusqu’à la fermeture de la page.</span>
               </p>
             </div>
           )}

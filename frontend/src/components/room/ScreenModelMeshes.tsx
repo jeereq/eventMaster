@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useScreenImageTexture } from '@/components/room/useScreenImage';
+import { TrailerEmbedSurface, useActiveTrailerSource, useTrailerVideoTexture } from '@/components/room/ScreenTrailer';
 import { useDefaultScreenPicture, type ScreenPicture } from '@/components/room/screenPictures';
 import type { ImageCropRect, ScreenRatio } from '@/lib/roomLayoutUtils';
 import { screenRatioAspect } from '@/lib/roomLayoutUtils';
@@ -56,8 +57,18 @@ function ScreenSurface({
   const aspect = width / Math.max(0.01, height);
   const image = useScreenImageTexture(imageUrl, imageCrop, aspect);
   const fallback = useDefaultScreenPicture(picture, aspect);
-  const shown = image ?? fallback;
+  // Billetterie d'une séance : la bande-annonce du film passe sur cet écran.
+  const trailer = useActiveTrailerSource(powered);
+  const trailerVideo = useTrailerVideoTexture(trailer, aspect);
+  const embedded = trailer?.kind === 'embed';
+  const shown = embedded ? null : (trailerVideo ?? image ?? fallback);
   return (
+    <>
+    {embedded ? (
+      <group position={[0, 0, 0.03]}>
+        <TrailerEmbedSurface source={trailer} width={width} height={height} />
+      </group>
+    ) : null}
     <mesh geometry={geometry}>
       {geometry ? null : <planeGeometry args={[width, height]} />}
       {powered && shown ? (
@@ -79,6 +90,7 @@ function ScreenSurface({
         />
       )}
     </mesh>
+    </>
   );
 }
 

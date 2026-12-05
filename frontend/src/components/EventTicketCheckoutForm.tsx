@@ -1054,6 +1054,7 @@ export default function EventTicketCheckoutForm({
                       planMeta={planMeta}
                       activeTableId={activeTableId}
                       onActiveTableChange={setActiveTableId}
+                      trailerUrl={event.film?.trailerUrl ?? null}
                       lightingPreset={resolveLightingFromProgram(
                         normalizeEventProgram(event.eventProgram),
                         new Date(),

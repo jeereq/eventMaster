@@ -24,7 +24,14 @@ import {
   Eye,
   ChevronUp,
   ChevronDown,
+  Film,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
 } from '@/components/icons';
+import { ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
+import { pickTrailerScreen, trailerScreenSource } from '@/lib/screenTrailer';
 import type { AvatarSeatAction, SeatViewRequest } from '@/components/RoomWebGLViewer';
 
 export type SeatSelection3DRow = {
@@ -66,7 +73,53 @@ export interface SeatSelection3DViewerProps {
   lightingPreset?: LightingPreset;
   activeTableId?: string | null;
   onActiveTableChange?: (tableId: string | null) => void;
+  /** Séance de cinéma : bande-annonce du film, lue sur l'écran de la salle. */
+  trailerUrl?: string | null;
   className?: string;
+}
+
+/** Lecture / pause et son de la bande-annonce qui passe sur l'écran de la salle. */
+function TrailerControls({
+  playing,
+  muted,
+  onPlayingChange,
+  onMutedChange,
+}: {
+  playing: boolean;
+  muted: boolean;
+  onPlayingChange: (next: boolean) => void;
+  onMutedChange: (next: boolean) => void;
+}) {
+  const btn = cn(
+    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition touch-manipulation',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+    'text-foreground hover:bg-surface-muted',
+  );
+  return (
+    <div
+      role="group"
+      aria-label="Bande-annonce sur l’écran de la salle"
+      className="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface p-0.5"
+    >
+      <button type="button" onClick={() => onPlayingChange(!playing)} aria-pressed={playing} className={btn}>
+        {playing ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
+        <Film className="h-3.5 w-3.5 max-[380px]:hidden" aria-hidden />
+        <span>{playing ? 'Bande-annonce' : 'Lire la bande-annonce'}</span>
+      </button>
+      {playing ? (
+        <button
+          type="button"
+          onClick={() => onMutedChange(!muted)}
+          aria-pressed={!muted}
+          aria-label={muted ? 'Activer le son de la bande-annonce' : 'Couper le son de la bande-annonce'}
+          title={muted ? 'Activer le son' : 'Couper le son'}
+          className={cn(btn, 'min-w-11 px-2.5')}
+        >
+          {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 const QUALITY_OPTIONS = [
@@ -129,11 +182,15 @@ export default function SeatSelection3DViewer({
   lightingPreset = 'banquet',
   activeTableId,
   onActiveTableChange,
+  trailerUrl = null,
   className = '',
 }: SeatSelection3DViewerProps) {
   const [internalFocusedTableId, setInternalFocusedTableId] = useState<string | null>(null);
   const [quality, setQuality] = useState<RoomPreviewQuality>('showcase');
   const [seatView, setSeatView] = useState<SeatViewRequest | null>(null);
+  // La bande-annonce démarre muette sur l'écran (lecture automatique permise), le son à la demande.
+  const [trailerPlaying, setTrailerPlaying] = useState(true);
+  const [trailerMuted, setTrailerMuted] = useState(true);
   // Plein écran sur téléphone : liste des sièges repliée par défaut pour laisser la salle à l'écran.
   const [fullscreenListOpen, setFullscreenListOpen] = useState(false);
   const viewerRef = useRef<HTMLDivElement>(null);
@@ -239,6 +296,28 @@ export default function SeatSelection3DViewer({
 
     return buildTablePlanPreviewBlueprint(tablePlanInput, previewTables, rawBlueprint, pricingZones);
   }, [planMeta, previewTables, pricingZones, lightingPreset]);
+
+  // Écran de la salle qui passe la bande-annonce (grand écran de cinéma de préférence).
+  const trailerScreenId = useMemo(
+    () => (trailerScreenSource(trailerUrl, true) ? pickTrailerScreen(previewBlueprint?.fixtures) : null),
+    [trailerUrl, previewBlueprint],
+  );
+  const screenTrailer = useMemo<ScreenTrailerState | null>(
+    () =>
+      trailerUrl && trailerScreenId
+        ? { url: trailerUrl, muted: trailerMuted, playing: trailerPlaying, targetFixtureIds: [trailerScreenId] }
+        : null,
+    [trailerUrl, trailerScreenId, trailerMuted, trailerPlaying],
+  );
+  const trailerControls = () =>
+    screenTrailer ? (
+      <TrailerControls
+        playing={trailerPlaying}
+        muted={trailerMuted}
+        onPlayingChange={setTrailerPlaying}
+        onMutedChange={setTrailerMuted}
+      />
+    ) : null;
 
   // Liste des IDs de tables ayant au moins un siège sélectionné
   const tablesWithSelection = useMemo(() => {
@@ -514,6 +593,7 @@ export default function SeatSelection3DViewer({
           {selectedSeats.length > 0 ? 'Continuer' : 'Fermer'}
         </button>
       </div>
+      {screenTrailer ? <div className="flex justify-center sm:justify-start">{trailerControls()}</div> : null}
       <div id="fullscreen-seat-list" className={cn(!fullscreenListOpen && 'max-sm:hidden')}>
         {seatPanel}
       </div>
@@ -571,6 +651,7 @@ export default function SeatSelection3DViewer({
           <SeatPreviewQualityChips quality={quality} onChange={setQuality} variant="overlay" />
         </div>
 
+        <ScreenTrailerContext.Provider value={screenTrailer}>
         <RoomLayoutPreview
           blueprint={previewBlueprint}
           quality={quality}
@@ -587,6 +668,7 @@ export default function SeatSelection3DViewer({
           showMeta={false}
           className="[&_.em-floor-canvas]:min-h-[min(58dvh,440px)] sm:[&_.em-floor-canvas]:min-h-[360px]"
         />
+        </ScreenTrailerContext.Provider>
 
         {tablesWithSelection.length > 0 && (
           <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded-[var(--radius-button)] bg-primary-solid text-primary-foreground text-xs font-semibold px-2.5 py-1.5 shadow-sm">
@@ -598,10 +680,14 @@ export default function SeatSelection3DViewer({
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-muted leading-relaxed">
-          Touchez une chaise, ou un siège dans la liste. « Voir depuis la place » vous assoit à ce siège pour juger la vue avant de le choisir.
+          Touchez une chaise, ou un siège dans la liste. « Voir depuis la place » vous assoit à ce siège pour juger la vue avant de le choisir
+          {screenTrailer ? ', pendant que la bande-annonce passe sur l’écran.' : '.'}
         </p>
-        <div className="sm:hidden">
-          <SeatPreviewQualityChips quality={quality} onChange={setQuality} variant="bar" />
+        <div className="flex flex-wrap items-center gap-2">
+          {trailerControls()}
+          <div className="sm:hidden">
+            <SeatPreviewQualityChips quality={quality} onChange={setQuality} variant="bar" />
+          </div>
         </div>
       </div>
 

@@ -359,7 +359,7 @@ export async function getPublicEvent(req: Request, res: Response) {
       where: { slug, isPublic: true, isBlockedByAdmin: false },
       include: {
         tenant: { select: { name: true } },
-        film: { select: { slug: true, title: true, durationMin: true, ageRating: true, isPublished: true } },
+        film: { select: { slug: true, title: true, durationMin: true, ageRating: true, trailerUrl: true, isPublished: true } },
         posts: {
           where: { publishedOnListing: true },
           orderBy: { createdAt: 'desc' },
@@ -395,7 +395,14 @@ export async function getPublicEvent(req: Request, res: Response) {
       normalizeTicketPricingMode(event.ticketPricingMode) === 'by_zone' ? await zoneRemainingById(event) : undefined;
 
     const film = event.film?.isPublished
-      ? { slug: event.film.slug, title: event.film.title, durationMin: event.film.durationMin, ageRating: event.film.ageRating }
+      ? {
+          slug: event.film.slug,
+          title: event.film.title,
+          durationMin: event.film.durationMin,
+          ageRating: event.film.ageRating,
+          // Lue sur l'écran de la salle pendant le choix des places.
+          trailerUrl: event.film.trailerUrl,
+        }
       : null;
     return res.json({ event: { ...serializePublicEvent(event, donationStats, remainingByZone), film } });
   } catch (error) {

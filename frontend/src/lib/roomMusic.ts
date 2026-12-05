@@ -315,6 +315,16 @@ export function isPlayableAudioFile(file: { name: string; type?: string; size?: 
   return /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm)$/i.test(file.name);
 }
 
+/** Taille maximale d'un clip vidéo importé (lu en local, jamais envoyé). */
+export const MAX_LOCAL_VIDEO_BYTES = 1024 * 1024 * 1024;
+
+/** Clip vidéo lisible : le son passe dans la salle, l'image sur les écrans. */
+export function isPlayableVideoFile(file: { name: string; type?: string; size?: number }): boolean {
+  if ((file.size ?? 0) > MAX_LOCAL_VIDEO_BYTES) return false;
+  if (file.type && file.type.startsWith('video/')) return /\.(mp4|m4v|webm|mov)$/i.test(file.name) || !file.name.includes('.');
+  return /\.(mp4|m4v|mov)$/i.test(file.name);
+}
+
 /** Titre affiché d'un fichier : sans extension, tirets bas remplacés par des espaces. */
 export function trackTitleFromFileName(name: string): string {
   const base = name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();

@@ -6,6 +6,7 @@ import { PleatedDrape } from '@/components/room/StageDressing';
 import { useScreenImageTexture } from '@/components/room/useScreenImage';
 import { drawLandscapeFrame } from '@/components/room/screenPictures';
 import { ProjectionBeam } from '@/components/room/ScreenModelMeshes';
+import { TrailerEmbedSurface, useActiveTrailerSource, useTrailerVideoTexture } from '@/components/room/ScreenTrailer';
 import type { ImageCropRect } from '@/lib/roomLayoutUtils';
 
 const RATIO: Record<string, number> = { '16:9': 16 / 9, '21:9': 2.39, '32:9': 32 / 9, '9:16': 1.85, '1.43:1': 1.43 };
@@ -70,7 +71,11 @@ export function CinemaScreenMesh({
   }, [ratio]);
   useEffect(() => () => frame?.dispose(), [frame]);
   const image = useScreenImageTexture(imageUrl, imageCrop, sw / sh);
-  const shown = image ?? frame;
+  // Billetterie d'une séance : la bande-annonce du film passe sur la toile.
+  const trailer = useActiveTrailerSource(powered);
+  const trailerVideo = useTrailerVideoTexture(trailer, sw / sh);
+  const embedded = trailer?.kind === 'embed';
+  const shown = embedded ? null : (trailerVideo ?? image ?? frame);
 
   const mask = 0.32;
   const edgeZ = bend(sw / 2);
@@ -109,9 +114,14 @@ export function CinemaScreenMesh({
             toneMapped={false}
           />
         ) : (
-          <meshStandardMaterial color="#d9d9de" roughness={0.9} />
+          <meshStandardMaterial color={embedded ? '#050506' : '#d9d9de'} roughness={0.9} />
         )}
       </mesh>
+      {embedded ? (
+        <group position={[0, bottom + sh / 2, 0.02]}>
+          <TrailerEmbedSurface source={trailer} width={sw} height={sh} />
+        </group>
+      ) : null}
 
       {/* Cache velours noir : haut, bas et côtés (suivent la courbure de la toile) */}
       <mesh position={[0, bottom + sh + mask / 2, 0.02]}>
