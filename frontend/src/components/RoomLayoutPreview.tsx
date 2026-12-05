@@ -4,7 +4,7 @@ import type { AvatarSeatAction, SeatViewRequest } from '@/components/RoomWebGLVi
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
-import { Box, DoorOpen, LayoutGrid } from '@/components/icons';
+import { Box, ChevronLeft, ChevronRight, DoorOpen, LayoutGrid } from '@/components/icons';
 import {
   RoomLayoutBlueprint,
   roomTypeLabels,
@@ -356,6 +356,8 @@ export default function RoomLayoutPreview({
   const blueprint = rawBlueprint ? ensureBlueprintDefaults(rawBlueprint) : null;
   const [mounted, setMounted] = useState(false);
   const { expanded, setExpanded, panelRef, layerStyle } = usePlanFullscreen();
+  // Plein écran : le panneau des places se réduit pour laisser toute la place à la salle.
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [localForce2d, setLocalForce2d] = useState(false);
   /** Choix du visiteur via la bascule posée sur l’aperçu (`showViewToggle`). */
   const [userPrefers2d, setUserPrefers2d] = useState(false);
@@ -659,8 +661,27 @@ export default function RoomLayoutPreview({
           <div className="flex flex-1 min-h-0 flex-col sm:flex-row">
           {/* Téléphone : la salle garde au moins la moitié de l'écran, quel que soit le contenu du panneau
               (pourcentages plutôt que dvh, inconnus des navigateurs plus anciens). */}
-          <div className={cn('relative flex-1 min-h-0', fullscreenPanel && 'max-sm:min-h-[50%]')}>
+          <div className={cn('relative flex-1 min-h-0', fullscreenPanel && !panelCollapsed && 'max-sm:min-h-[50%]')}>
             {showRelaunch3d ? <Relaunch3dButton onClick={relaunch3d} /> : null}
+            {fullscreenPanel ? (
+              // Languette au bord droit de la salle : réduire ou rouvrir le panneau.
+              <button
+                type="button"
+                onClick={() => setPanelCollapsed((c) => !c)}
+                aria-expanded={!panelCollapsed}
+                aria-controls="plan-fullscreen-panel"
+                title={panelCollapsed ? 'Ouvrir le panneau des places' : 'Réduire le panneau des places'}
+                aria-label={panelCollapsed ? 'Ouvrir le panneau des places' : 'Réduire le panneau des places'}
+                className={cn(
+                  'absolute right-0 top-1/2 z-40 inline-flex -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-l-xl border border-r-0 border-border/70',
+                  'bg-background/95 px-1.5 py-3 text-xs font-semibold text-foreground shadow-lg hover:bg-surface-muted',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 min-h-11 min-w-9',
+                )}
+              >
+                {panelCollapsed ? <ChevronLeft className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+                <span className="[writing-mode:vertical-rl] rotate-180">{panelCollapsed ? 'Ouvrir' : 'Réduire'}</span>
+              </button>
+            ) : null}
             {useWebGL ? (
               <Room3DErrorBoundary
                 className="absolute inset-0 h-full w-full"
@@ -697,8 +718,9 @@ export default function RoomLayoutPreview({
               />
             )}
           </div>
-          {fullscreenPanel ? (
+          {fullscreenPanel && !panelCollapsed ? (
             <aside
+              id="plan-fullscreen-panel"
               className="max-h-[50%] min-h-0 shrink overflow-y-auto overscroll-contain border-t border-stage-foreground/15 bg-background p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:max-h-none sm:w-[min(24rem,45%)] sm:shrink-0 sm:border-l sm:border-t-0 sm:p-3"
               aria-label="Choix des places"
             >
