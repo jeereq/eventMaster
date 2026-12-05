@@ -4131,6 +4131,7 @@ Merci de confirmer votre présence :
 
           {broadcastWizardStep === 2 && selectedEvent && broadcastConfirmInvite ? (
             <InvitationMessagePreview
+              eventTitle={selectedEvent.title}
               subject={broadcastConfirmInvite.subject.replaceAll('{{title}}', selectedEvent.title)}
               body={fillInvitationPreviewVars(
                 broadcastConfirmInvite.body,
