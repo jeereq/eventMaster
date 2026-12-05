@@ -15,6 +15,7 @@ import {
 import { loadMarketPriceBook, type MarketPriceBook } from './marketPriceEstimates';
 import { researchChannelLabel, researchMissingMarketPrices } from './marketPriceResearchService';
 import { isReferenceChannel, marketEstimateAmount, marketEstimateSlug, parsePriceSource, REFERENCE_MAX_AGE_DAYS, type PriceSource, type MarketEstimateCheck, type MarketEstimatePriced, type MarketPriceStat, type MarketSourceLink } from './marketPriceStats.ts';
+import { foldText } from './budgetCatalogSearch.ts';
 import { beverageBudgetAmount, parseBudgetSimulationScope, parseWantedBrandIds, parseWantedDrinkLines, parseWantedSaleUnits, rentalBudgetAmount, type BeverageFocusBrand, type BudgetSimulationScope, type WantedSaleUnit } from './eventBudgetCost';
 
 export { EVENT_PLAN_TYPES, type EventPlanType };
@@ -690,6 +691,8 @@ export async function buildEventPlanProposals(body: Record<string, unknown> & {
       prisma.venueListing.findMany({
         where: {
           isPublic: true,
+          isBlockedByAdmin: false,
+          tenant: { vendorProfile: { isBlockedByAdmin: false } },
           ...(cityFilter ? { city: cityFilter } : {}),
           ...(guests ? { room: { capacity: { gte: guests } } } : {}),
         },
@@ -699,6 +702,8 @@ export async function buildEventPlanProposals(body: Record<string, unknown> & {
       prisma.serviceOffering.findMany({
         where: {
           isPublic: true,
+          isBlockedByAdmin: false,
+          vendorProfile: { isBlockedByAdmin: false },
           ...(cityFilter ? { city: cityFilter } : {}),
         },
         include: offeringInclude,
@@ -721,7 +726,7 @@ export async function buildEventPlanProposals(body: Record<string, unknown> & {
   const dateKey = input.eventDate || '';
   const rankVenues = (rows: typeof listings, opts: { commune: string; date: boolean; type: 'strict' | 'unknown' | 'any'; amenities: boolean }) => (
     rows.flatMap((listing) => {
-      if (opts.commune && String(listing.commune || '').toLowerCase() !== opts.commune.toLowerCase()) return [];
+      if (opts.commune && foldText(listing.commune) !== foldText(opts.commune)) return [];
       if (opts.date && dateKey) {
         const unavailable = rowUnavailableDates(listing);
         if (!isRangeAvailable(unavailable, dateKey, dateKey)) return [];
@@ -744,7 +749,7 @@ export async function buildEventPlanProposals(body: Record<string, unknown> & {
 
   const rankServices = (rows: typeof offerings, opts: { commune: string; date: boolean; type: 'strict' | 'unknown' | 'any' }) => (
     rows.flatMap((offering) => {
-      if (opts.commune && String(offering.commune || '').toLowerCase() !== opts.commune.toLowerCase()) return [];
+      if (opts.commune && foldText(offering.commune) !== foldText(opts.commune)) return [];
       if (opts.date && dateKey) {
         const unavailable = rowUnavailableDates(offering);
         if (!isRangeAvailable(unavailable, dateKey, dateKey)) return [];

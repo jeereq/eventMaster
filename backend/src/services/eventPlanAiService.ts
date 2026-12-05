@@ -10,6 +10,15 @@ import { getGeminiApiKey, requestGeminiJson } from './geminiJsonClient.ts';
 import { requestOpenAiJson } from './openaiJsonClient.ts';
 import { buildEventPlanProposals } from './eventPlannerService';
 import { channelPlace, isReferenceChannel, parsePriceSource } from './marketPriceStats.ts';
+import {
+  keywordHits,
+  mergeBySlug,
+  parseBudgetWishes,
+  placeMatches,
+  serviceRelevance,
+  targetCategories as resolveTargetCategories,
+  type BudgetWishes,
+} from './budgetCatalogSearch.ts';
 
 const HOLD_BOOKING_STATUSES: MarketplaceBookingStatus[] = ['REQUESTED', 'ACCEPTED', 'CONFIRMED'];
 const RATE_WINDOW_MS = 60_000;
@@ -222,8 +231,7 @@ function scoreVenue(
   }
   if (opts.setting === 'outdoor' && amenities.includes('garden')) score += 5;
   if (opts.setting === 'indoor' && amenities.includes('garden')) score -= 1;
-  const needle = opts.neighborhood.trim().toLowerCase();
-  if (needle && neighborhood && neighborhood.toLowerCase().includes(needle)) score += 6;
+  if (placeMatches(neighborhood, opts.neighborhood)) score += 6;
   return score;
 }
 
@@ -243,8 +251,7 @@ function placeRank(
   distanceKm: number | null,
 ): number {
   let rank = 0;
-  const needle = wantedNeighborhood.trim().toLowerCase();
-  if (needle && neighborhood && neighborhood.toLowerCase().includes(needle)) rank += 40;
+  if (placeMatches(neighborhood, wantedNeighborhood)) rank += 40;
   if (distanceKm != null) rank += Math.max(0, 30 - distanceKm);
   return rank;
 }
@@ -260,6 +267,10 @@ async function loadCatalog(opts: {
   setting: string;
   neighborhood: string;
   origin: { lat: number; lng: number } | null;
+  /** Envies écrites librement, déjà analysées. */
+  wishes: BudgetWishes;
+  /** Catégories cochées puis demandées dans le texte : cherchées en plus des fiches récentes. */
+  targetCategories: string[];
 }): Promise<{
   venues: Array<CatalogRow & { item: EventPlanAiItem }>;
   services: Array<CatalogRow & { item: EventPlanAiItem }>;
@@ -268,10 +279,27 @@ async function loadCatalog(opts: {
   const communeFilter = opts.commune
     ? { commune: { contains: opts.commune, mode: 'insensitive' as const } }
     : {};
+  // Les fiches bloquées par un administrateur ne doivent jamais remonter dans une simulation.
+  const visibleVenue = { isPublic: true, isBlockedByAdmin: false, tenant: { vendorProfile: { isBlockedByAdmin: false } } };
+  const visibleService = { isPublic: true, isBlockedByAdmin: false, vendorProfile: { isBlockedByAdmin: false } };
+  // Salles trop petites écartées dès la requête, pour ne pas gaspiller la limite sur des fiches inutilisables.
+  const capacityFilter = opts.guestCount
+    ? { room: { OR: [{ capacity: null }, { capacity: { gte: opts.guestCount } }] } }
+    : {};
+  const serviceInclude = {
+    vendorProfile: { select: { displayName: true } },
+    tenant: { select: { name: true, marketplaceUnavailableDates: true } },
+    bookings: {
+      where: { status: { in: HOLD_BOOKING_STATUSES } },
+      select: { eventDate: true, eventEndDate: true },
+    },
+  };
+  const wantedEnum = opts.targetCategories.filter((id): id is ServiceCategory =>
+    (Object.values(ServiceCategory) as string[]).includes(id));
 
-  const [venueRows, serviceRows] = await Promise.all([
+  const [venueRows, recentServiceRows, targetedServiceRows] = await Promise.all([
     prisma.venueListing.findMany({
-      where: { isPublic: true, ...cityFilter, ...communeFilter },
+      where: { ...visibleVenue, ...cityFilter, ...communeFilter, ...capacityFilter },
       include: {
         room: { select: { name: true, capacity: true, description: true } },
         tenant: { select: { name: true, marketplaceUnavailableDates: true, vendorProfile: { select: { displayName: true } } } },
@@ -281,22 +309,26 @@ async function loadCatalog(opts: {
         },
       },
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-      take: 80,
+      take: 120,
     }),
     prisma.serviceOffering.findMany({
-      where: { isPublic: true, ...cityFilter, ...communeFilter },
-      include: {
-        vendorProfile: { select: { displayName: true } },
-        tenant: { select: { name: true, marketplaceUnavailableDates: true } },
-        bookings: {
-          where: { status: { in: HOLD_BOOKING_STATUSES } },
-          select: { eventDate: true, eventEndDate: true },
-        },
-      },
+      where: { ...visibleService, ...cityFilter, ...communeFilter },
+      include: serviceInclude,
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
       take: 120,
     }),
+    // Les catégories demandées sont cherchées à part : un DJ publié il y a longtemps reste trouvable
+    // même si 120 fiches plus récentes d’autres métiers existent.
+    wantedEnum.length
+      ? prisma.serviceOffering.findMany({
+        where: { ...visibleService, ...cityFilter, ...communeFilter, category: { in: wantedEnum } },
+        include: serviceInclude,
+        orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
+        take: Math.min(120, 12 * wantedEnum.length),
+      })
+      : Promise.resolve([]),
   ]);
+  const serviceRows = mergeBySlug(targetedServiceRows, recentServiceRows);
 
   const available = <T extends { blockedDates?: unknown; tenant?: { marketplaceUnavailableDates?: unknown } | null; bookings?: Array<{ eventDate: Date; eventEndDate?: Date | null }> }>(
     rows: T[],
@@ -355,17 +387,20 @@ async function loadCatalog(opts: {
         summary: snippet(extra.description || row.room.description),
         amenities: extra.amenities.slice(0, 10),
       };
+      const hits = keywordHits([item.title, row.room.name, extra.description, row.room.description, ...extra.amenities], opts.wishes.keywords);
       return {
         ...catalog,
         item,
-        score: scoreVenue(extra.amenities, opts, row.neighborhood) + placeRank(row.neighborhood, opts.neighborhood, distanceKm),
+        score: scoreVenue(extra.amenities, opts, row.neighborhood)
+          + placeRank(row.neighborhood, opts.neighborhood, distanceKm)
+          + Math.min(5, hits) * 6,
       };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, 28)
     .map(({ score: _score, ...row }) => row);
 
-  const services = available(serviceRows).slice(0, 72).map((row) => {
+  const services = available(serviceRows).map((row) => {
     const extra = parseListingDetails(row.details);
     const photos = parsePhotoUrls(row.photos);
     const rental = isServiceRentalCategory(row.category);
@@ -419,22 +454,25 @@ async function loadCatalog(opts: {
       summary: snippet(extra.description || row.description),
       amenities: extra.amenities.slice(0, 8),
     };
-    return { ...catalog, item, place: placeRank(row.neighborhood, opts.neighborhood, distanceKm) };
+    const relevance = serviceRelevance({
+      category: row.category,
+      texts: [row.title, extra.description, row.description, ...extra.amenities],
+      checkedCategories: opts.wantedCategories,
+      wishes: opts.wishes,
+      place: placeRank(row.neighborhood, opts.neighborhood, distanceKm),
+    });
+    return { ...catalog, item, relevance };
   });
 
-  const byPlace = (left: { place: number }, right: { place: number }) => right.place - left.place;
-  const preferred = opts.wantedCategories.length
-    ? services.filter((row) => opts.wantedCategories.includes(row.category)).sort(byPlace)
-    : [];
-  const rest = (opts.wantedCategories.length
-    ? services.filter((row) => !opts.wantedCategories.includes(row.category))
-    : services
-  ).sort(byPlace);
-  const rankedServices = preferred.length ? [...preferred, ...rest] : rest;
+  // Tri par pertinence (catégories cochées, envies, mots-clés, proximité) AVANT de couper la liste.
+  const rankedServices = [...services].sort((left, right) => right.relevance - left.relevance);
 
   const trades = rankedServices.filter((row) => row.kind === 'trade').slice(0, 36);
   const rentals = rankedServices.filter((row) => row.kind === 'rental').slice(0, 24);
-  return { venues, services: [...trades, ...rentals] };
+  return {
+    venues,
+    services: [...trades, ...rentals].map(({ relevance: _relevance, ...row }) => row),
+  };
 }
 
 /** Packs chiffrés uniquement avec les prix web ou Facebook validés, au format du simulateur IA. */
@@ -665,6 +703,14 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     };
   }
 
+  // Envies écrites librement : catégories demandées (« un DJ, des chaises… »), écartées (« sans tente ») et mots-clés.
+  const wishes = parseBudgetWishes(prompt);
+  const scopedWishes: BudgetWishes = {
+    ...wishes,
+    categories: wishes.categories.filter((id) => (isServiceRentalCategory(id) ? includeRentals : includeTrades)),
+  };
+  const searchCategories = resolveTargetCategories(selectedCategories, scopedWishes);
+
   const catalogOpts = {
     city,
     commune,
@@ -676,24 +722,52 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     setting,
     neighborhood,
     origin,
+    wishes: scopedWishes,
+    targetCategories: searchCategories,
   };
 
   const catalogWarnings: string[] = [];
   let widenedCommune = false;
   let catalog = await loadCatalog(catalogOpts);
-  if (!catalog.venues.length && !catalog.services.length && commune) {
-    catalog = await loadCatalog({ ...catalogOpts, commune: '' });
-    if (catalog.venues.length || catalog.services.length) {
-      widenedCommune = true;
-      catalogWarnings.push(
-        `La commune « ${commune} » n’avait pas assez de fiches publiques : recherche élargie à ${city || 'toute la ville'}.`,
-      );
+  if (commune) {
+    // Élargissement ciblé : on ne va chercher dans toute la ville que ce qui manque dans la commune
+    // (salle absente, ou catégorie demandée sans aucune fiche), au lieu d’attendre que tout soit vide.
+    const emptyCommune = !catalog.venues.length && !catalog.services.length;
+    const missingVenue = includeVenue && !catalog.venues.length;
+    const found = new Set(catalog.services.map((row) => row.category));
+    const missingCategories = searchCategories.filter((id) => !found.has(id));
+    if (emptyCommune || missingVenue || missingCategories.length) {
+      const wide = await loadCatalog({ ...catalogOpts, commune: '' });
+      const where = city || 'toute la ville';
+      if (emptyCommune) {
+        catalog = wide;
+        if (wide.venues.length || wide.services.length) {
+          widenedCommune = true;
+          catalogWarnings.push(
+            `La commune « ${commune} » n’avait pas assez de fiches publiques : recherche élargie à ${where}.`,
+          );
+        }
+      } else {
+        if (missingVenue && wide.venues.length) {
+          catalog = { ...catalog, venues: wide.venues };
+          widenedCommune = true;
+          catalogWarnings.push(`Aucune salle publiée dans la commune « ${commune} » : salles de ${where} proposées.`);
+        }
+        const extra = wide.services.filter((row) => missingCategories.includes(row.category));
+        if (extra.length) {
+          catalog = { ...catalog, services: mergeBySlug(catalog.services, extra) };
+          widenedCommune = true;
+          const labels = [...new Set(extra.map((row) => serviceCategoryLabel(row.category as ServiceCategory)))];
+          catalogWarnings.push(
+            `${labels.slice(0, 4).join(', ')} : rien dans la commune « ${commune} », fiches de ${where} ajoutées.`,
+          );
+        }
+      }
     }
   }
   if (neighborhood) {
     const inQuarter = catalog.services.filter((row) => row.kind !== 'venue'
-      && row.neighborhood
-      && row.neighborhood.toLowerCase().includes(neighborhood.toLowerCase()));
+      && placeMatches(row.neighborhood, neighborhood));
     if (!inQuarter.length) {
       catalogWarnings.push(
         `Aucun prestataire publié dans le quartier « ${neighborhood} ». Les fiches de la commune restent proposées.`,
@@ -752,6 +826,7 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     'Préfère le même quartier et la commune. Si distanceKm est présent, préfère les fiches les plus proches. Si keepVenueSlug est fourni, utilise-le pour les 3 packs.',
     'Si ambiance, moment, intérieur/extérieur, quartier ou prestations souhaitées sont fournis, oriente les packs dessus sans inventer de fiches.',
     'Si un budget min est donné, évite les packs trop en dessous sauf le pack économique.',
+    'detectedNeeds liste les catégories lues dans les envies : couvre-les dans chaque pack si le catalogue le permet. N’ajoute jamais une catégorie de excludedNeeds.',
   ].join(' ');
 
   const user = JSON.stringify({
@@ -769,6 +844,9 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
       keepVenueSlug: keepVenueSlug || null,
       keepServiceSlugs,
       ...criteria,
+      // Lu dans les envies : à couvrir en priorité (detectedNeeds) ou à ne pas proposer (excludedNeeds).
+      detectedNeeds: scopedWishes.categories,
+      excludedNeeds: scopedWishes.excluded,
     },
     catalog: compact,
   });
