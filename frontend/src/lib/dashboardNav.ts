@@ -370,7 +370,7 @@ export function buildDashboardNav(opts: DashboardNavInput): NavSection[] {
     { name: 'Demandes de devis', href: '/dashboard/quotes', tourId: 'nav-quotes', icon: 'Inbox' as const, description: 'Devis reçus et échanges avec les prestataires' },
     { name: 'Réservations', href: '/dashboard/bookings?tab=bookings', tourId: 'nav-reservations', icon: 'CalendarCheck' as const, description: 'Dates confirmées et acomptes' },
     { name: 'Mes billets', href: '/dashboard/tickets', tourId: 'nav-tickets', icon: 'Ticket' as const, description: 'Inscriptions, filtres, vue grille/liste et badges QR' },
-    { name: 'Mes favoris', href: '/dashboard/catalogue?tab=favorites', tourId: 'nav-favorites', icon: 'Heart' as const, description: 'Salles et prestataires mis de côté' },
+    { name: 'Mes favoris', href: '/dashboard/catalogue?tab=favorites', tourId: 'nav-favorites', icon: 'Heart' as const, description: 'Salles, prestataires et événements mis de côté' },
     { name: 'Réalisations', href: '/dashboard/publications', tourId: 'nav-publications', icon: 'Rss' as const, description: 'Fil des réalisations des salles et prestations' },
    ]),
    navSection('Compte', compteNavItems()),

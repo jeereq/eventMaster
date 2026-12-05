@@ -22,6 +22,8 @@ import { Ticket } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { eventPublicPriceDisplay } from '@/lib/ticketPricing';
 import { photosFromEvent } from '@/lib/eventConfig';
+import FavoriteHeart from '@/components/FavoriteHeart';
+import { useListingFavorites } from '@/lib/listingFavorites';
 
 function eventDateKey(iso: string) {
   return String(iso || '').slice(0, 10);
@@ -60,6 +62,7 @@ function PublicFeedPost({ post }: { post: PublicEventPost }) {
 export default function DashboardEventDetail() {
   const params = useParams();
   const slug = params.slug as string;
+  const { isFavorite, toggleFavorite } = useListingFavorites();
   const mapRef = useRef<MarketplaceMapHandle>(null);
   const [event, setEvent] = useState<PublicEventCard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -156,6 +159,13 @@ export default function DashboardEventDetail() {
       subtitle={heroSubtitle}
       shareKind="event"
       shareSlug={event?.slug ?? undefined}
+      heroAction={event?.slug ? (
+        <FavoriteHeart
+          active={isFavorite('event', event.slug)}
+          onToggle={() => void toggleFavorite('event', event.slug as string)}
+          className="bg-surface/95"
+        />
+      ) : undefined}
       photos={photos}
       photoIndex={photoIndex}
       onPhotoIndex={setPhotoIndex}

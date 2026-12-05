@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { isServiceRentalCategory, type CatalogueItem, type ServiceCategory } from '@/lib/marketplace';
 
-export type FavoriteKind = 'venue' | 'service';
+export type FavoriteKind = 'venue' | 'service' | 'event';
 
 export type FavoriteKey = `${FavoriteKind}:${string}`;
 
@@ -20,8 +20,16 @@ export type FavoriteListing = {
   categoryLabel?: string;
   category?: ServiceCategory;
   capacity?: number | null;
+  eventDate?: string | null;
   href: string;
 };
+
+/** Favoris réservables (salles, prestataires, matériel) : ceux qu'on peut mettre dans un pack. */
+export type ListingFavorite = FavoriteListing & { kind: 'venue' | 'service' };
+
+export function isListingFavorite(row: FavoriteListing): row is ListingFavorite {
+  return row.kind !== 'event';
+}
 
 export function favoriteKey(kind: FavoriteKind, slug: string): FavoriteKey {
   return `${kind}:${slug}`;
@@ -35,7 +43,7 @@ export function favoriteToCatalogueItem(row: FavoriteListing): CatalogueItem {
     href: row.href,
     title: row.title,
     orgName: row.orgName,
-    categoryLabel: row.categoryLabel || (row.kind === 'venue' ? 'Salle' : isServiceRentalCategory(row.category) ? 'Matériel' : 'Prestataire'),
+    categoryLabel: row.categoryLabel || (row.kind === 'venue' ? 'Salle' : row.kind === 'event' ? 'Événement' : isServiceRentalCategory(row.category) ? 'Matériel' : 'Prestataire'),
     location: row.location,
     coverUrl: row.coverUrl,
     priceFromFc: row.priceFromFc,
@@ -44,6 +52,7 @@ export function favoriteToCatalogueItem(row: FavoriteListing): CatalogueItem {
     longitude: null,
     capacity: row.capacity ?? null,
     category: row.category,
+    eventDate: row.eventDate ?? null,
   };
 }
 

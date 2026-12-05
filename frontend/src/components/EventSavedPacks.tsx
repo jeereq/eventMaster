@@ -8,7 +8,7 @@ import { Alert, Button, EmptyState, Input, Modal } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { LISTING_EVENT_TYPES, eventTypeLabel, type ListingEventTypeId } from '@/lib/listingDetails';
 import type { SavedEventPack, SavedPackItem } from '@/lib/eventPlan';
-import type { FavoriteListing } from '@/lib/listingFavorites';
+import type { ListingFavorite as FavoriteListing } from '@/lib/listingFavorites';
 import { isServiceRentalCategory, sizedMediaUrl } from '@/lib/marketplace';
 
 function favoriteToPackItem(row: FavoriteListing): SavedPackItem {
