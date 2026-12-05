@@ -31,6 +31,8 @@ export interface TicketPricingGridProps {
   /** Libellé du bouton d’action */
   ctaLabel?: string;
   className?: string;
+  /** Affichage d'un prix (devise imposée de l'événement). Par défaut : FC. */
+  formatPrice?: (amountFc: number) => string;
 }
 
 function TierIcon({ type }: { type: PricingTierBadgeType }) {
@@ -55,6 +57,7 @@ export default function TicketPricingGrid({
   showHeading = false,
   ctaLabel,
   className,
+  formatPrice = formatFc,
 }: TicketPricingGridProps) {
   const sortedZones = useMemo(() => {
     return sortPricingZones(zones, sortOrder);
@@ -123,7 +126,7 @@ export default function TicketPricingGrid({
                   </p>
                   <div className="flex items-baseline gap-1">
                     <span className="text-base font-black text-primary font-mono tabular-nums">
-                      {formatFc(zone.priceFc)}
+                      {formatPrice(zone.priceFc)}
                     </span>
                     <span className="text-xs text-muted font-normal">/ place</span>
                   </div>
@@ -254,7 +257,7 @@ export default function TicketPricingGrid({
                 <div className="pt-2 border-t border-border/70">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-2xl sm:text-3xl font-black text-foreground font-mono tabular-nums tracking-tight">
-                      {formatFc(zone.priceFc)}
+                      {formatPrice(zone.priceFc)}
                     </span>
                     <span className="text-xs text-muted font-medium">/ personne</span>
                   </div>

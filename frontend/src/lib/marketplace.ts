@@ -1358,6 +1358,10 @@ export interface PublicEventCard {
   ticketPriceFc: number;
   ticketPricingMode?: TicketPricingMode;
   priceFromFc?: number | null;
+  /** Devise imposée par l'organisateur (billets et dons). null = au choix du payeur. */
+  currency?: 'CDF' | 'USD' | null;
+  /** Taux FC pour 1 $ de l'événement (figé s'il est en dollars). */
+  usdExchangeRateCdf?: number | null;
   pricingZones?: PricingZone[];
   paid: boolean;
   ticketsTotal: number | null;

@@ -43,6 +43,7 @@ import {
   writePendingTicketPayment,
 } from '@/lib/pendingTicketPayment';
 import type { FlexPayChargeCurrency } from '@/lib/flexPayCurrency';
+import { eventFixedCharge, formatEventPrice, parseEventCurrency } from '@/lib/eventCurrency';
 import { isOpenSpace } from '@/lib/roomPlots';
 import type { FlexPayMobileOperatorId } from '@/lib/flexPayOperators';
 
@@ -340,8 +341,14 @@ export default function EventTicketCheckoutForm({
     return map;
   }, [pricingZones]);
 
+  // Devise imposée par l'organisateur : prix, billets et dons uniquement dans celle-ci.
+  const imposedCurrency = parseEventCurrency(event.currency);
+  const eventRate = event.usdExchangeRateCdf || event.donations?.usdExchangeRateCdf || 0;
+  const fmtPrice = (amountFc: number) =>
+    imposedCurrency ? formatEventPrice(amountFc, imposedCurrency, eventRate) : formatFc(amountFc);
+
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile'>('mobile');
-  const [currency, setCurrency] = useState<FlexPayChargeCurrency>('CDF');
+  const [currency, setCurrency] = useState<FlexPayChargeCurrency>(imposedCurrency ?? 'CDF');
   const [mmPhone, setMmPhone] = useState('');
   const [operator, setOperator] = useState<FlexPayMobileOperatorId>('orange');
 
@@ -351,7 +358,7 @@ export default function EventTicketCheckoutForm({
     hasDonations && !event.ticketingEnabled ? 'donation' : 'ticket',
   );
 
-  const [donationCurrency, setDonationCurrency] = useState<DonationCurrency>('CDF');
+  const [donationCurrency, setDonationCurrency] = useState<DonationCurrency>(imposedCurrency ?? 'CDF');
   const donationOptions = resolveDonationOptions(donationsConfig, donationCurrency);
   const donationRate = donationsConfig?.usdExchangeRateCdf || 0;
   const fmtDonation = (amount: number) => formatDonationAmount(amount, donationCurrency);
@@ -361,7 +368,7 @@ export default function EventTicketCheckoutForm({
   const [donationNote, setDonationNote] = useState('');
   const effectiveDonationAmount = Math.max(0, parseDonationInput(donationAmountInput, donationCurrency));
   const changeDonationCurrency = (next: DonationCurrency) => {
-    if (next === donationCurrency) return;
+    if (next === donationCurrency || imposedCurrency) return;
     const opts = resolveDonationOptions(donationsConfig, next);
     setDonationCurrency(next);
     setDonationAmountInput(String(opts.suggested[0] || opts.min));
@@ -648,10 +655,10 @@ export default function EventTicketCheckoutForm({
 
       {checkoutTab === 'ticket' && zonePricing && event.priceFromFc != null && (
         <p className="text-xs text-muted">
-          Tarifs à partir de {formatFc(event.priceFromFc)}
+          Tarifs à partir de {fmtPrice(event.priceFromFc)}
           {pricingZones.length > 0 && (
             <span className="ml-1">
-              ({pricingZones.map((z) => `${z.name} ${formatFc(z.priceFc)}`).join(' · ')})
+              ({pricingZones.map((z) => `${z.name} ${fmtPrice(z.priceFc)}`).join(' · ')})
             </span>
           )}
         </p>
@@ -725,12 +732,12 @@ export default function EventTicketCheckoutForm({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-foreground flex items-center gap-1.5">
                   <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500/30" />
-                  {formatFc(donationsConfig.collectedAmountFc || 0)} récoltés
+                  {fmtPrice(donationsConfig.collectedAmountFc || 0)} récoltés
                 </span>
                 {donationsConfig.targetAmountFc ? (
                   <span className="text-muted font-medium text-right">
-                    Objectif : {formatFc(donationsConfig.targetAmountFc)}
-                    {donationRate > 0 ? ` ≈ ${formatDonationAmount(fcToUsd(donationsConfig.targetAmountFc, donationRate), 'USD')}` : ''} (
+                    Objectif : {fmtPrice(donationsConfig.targetAmountFc)}
+                    {donationRate > 0 && !imposedCurrency ? ` ≈ ${formatDonationAmount(fcToUsd(donationsConfig.targetAmountFc, donationRate), 'USD')}` : ''} (
                     {Math.min(
                       100,
                       Math.round(
@@ -754,7 +761,7 @@ export default function EventTicketCheckoutForm({
                   aria-valuenow={donationsConfig.collectedAmountFc || 0}
                   aria-valuemin={0}
                   aria-valuemax={donationsConfig.targetAmountFc}
-                  aria-valuetext={`${formatFc(donationsConfig.collectedAmountFc || 0)} récoltés sur un objectif de ${formatFc(donationsConfig.targetAmountFc)}`}
+                  aria-valuetext={`${fmtPrice(donationsConfig.collectedAmountFc || 0)} récoltés sur un objectif de ${fmtPrice(donationsConfig.targetAmountFc)}`}
                   className="h-2 w-full bg-surface rounded-full overflow-hidden border border-border"
                 >
                   <div
@@ -784,7 +791,7 @@ export default function EventTicketCheckoutForm({
                 </span>
                 {donationsConfig.targetAmountFc && (
                   <span>
-                    {formatFc(
+                    {fmtPrice(
                       Math.max(
                         0,
                         donationsConfig.targetAmountFc - (donationsConfig.collectedAmountFc || 0),
@@ -794,7 +801,7 @@ export default function EventTicketCheckoutForm({
                   </span>
                 )}
               </div>
-              {donationsConfig.collectedByCurrency?.USD?.count ? (
+              {donationsConfig.collectedByCurrency?.USD?.count && !imposedCurrency ? (
                 <p className="text-xs text-muted">
                   Reçu : {formatDonationTotals(donationsConfig.collectedByCurrency)} (dollars comptés au taux du jour)
                 </p>
@@ -803,11 +810,21 @@ export default function EventTicketCheckoutForm({
           )}
 
           <form onSubmit={submitDonation} className="space-y-3.5">
-            <DonationCurrencyToggle
-              value={donationCurrency}
-              onChange={changeDonationCurrency}
-              rate={donationRate}
-            />
+            {imposedCurrency ? (
+              <p className="text-xs text-muted">
+                L’organisateur a fixé la devise de cet événement : votre don est versé en{' '}
+                <strong className="text-foreground">
+                  {imposedCurrency === 'USD' ? 'dollars américains (USD)' : 'francs congolais (CDF)'}
+                </strong>
+                .
+              </p>
+            ) : (
+              <DonationCurrencyToggle
+                value={donationCurrency}
+                onChange={changeDonationCurrency}
+                rate={donationRate}
+              />
+            )}
 
             {/* Montants suggérés */}
             {donationOptions.suggested.length > 0 && (
@@ -953,6 +970,7 @@ export default function EventTicketCheckoutForm({
               variant="compact"
               sortOrder="asc"
               showHeading
+              formatPrice={fmtPrice}
             />
           )}
 
@@ -1022,7 +1040,7 @@ export default function EventTicketCheckoutForm({
                               : `${z.free.toLocaleString('fr-FR')} place${z.free > 1 ? 's' : ''} libre${z.free > 1 ? 's' : ''}`}
                           </span>
                         </span>
-                        {z.priceFc > 0 ? <span className="text-sm font-bold text-foreground">{formatFc(z.priceFc)}</span> : null}
+                        {z.priceFc > 0 ? <span className="text-sm font-bold text-foreground">{fmtPrice(z.priceFc)}</span> : null}
                       </button>
                     ))}
                   </div>
@@ -1093,7 +1111,7 @@ export default function EventTicketCheckoutForm({
                     <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
                       <p className="text-xs font-bold text-foreground flex items-center justify-between">
                         <span>Places sélectionnées ({selectedSeatObjects.length})</span>
-                        <span className="text-primary">{formatFc(totalFc)}</span>
+                        <span className="text-primary">{fmtPrice(totalFc)}</span>
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {selectedSeatObjects.map((s, idx) => {
@@ -1128,7 +1146,7 @@ export default function EventTicketCheckoutForm({
                               )}
                               {zonePricing && s.priceFc > 0 && (
                                 <span className="text-xs text-muted font-mono tabular-nums">
-                                  {formatFc(s.priceFc)}
+                                  {fmtPrice(s.priceFc)}
                                 </span>
                               )}
                               <button
@@ -1244,6 +1262,7 @@ export default function EventTicketCheckoutForm({
               amountHint="Montant du billet prélevé"
               currency={currency}
               onCurrencyChange={setCurrency}
+              fixedCharge={imposedCurrency ? eventFixedCharge(totalFc, imposedCurrency, eventRate) : undefined}
             />
           )}
           {!queue.admitted ? (

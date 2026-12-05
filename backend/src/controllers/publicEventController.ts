@@ -50,7 +50,13 @@ import {
   getPublicApiBaseUrl,
   isFlexPayCardConfigured,
 } from '../services/flexPayCardService';
-import { parseFlexPayChargeCurrency, resolveFlexPayCharge, resolveUsdExchangeRateCdf } from '../services/flexPayChargeCurrency';
+import { resolveFlexPayCharge } from '../services/flexPayChargeCurrency';
+import {
+  eventImposedCurrency,
+  eventUsdRate,
+  resolveEventChargeCurrency,
+  withEventDonationCurrency,
+} from '../services/eventCurrency';
 import {
   donationCurrencyMeta,
   emptyDonationCurrencyTotals,
@@ -104,6 +110,8 @@ function serializePublicEvent(
     isPublic: boolean;
     ticketingEnabled: boolean;
     ticketPriceFc: number;
+    currency?: string | null;
+    currencyRateCdf?: number | null;
     ticketsTotal: number | null;
     ticketsSold: number;
     ticketsPerBuyerLimit?: number | null;
@@ -153,7 +161,7 @@ function serializePublicEvent(
           collectedAmountFc: donationStats?.collectedAmountFc || 0,
           donorsCount: donationStats?.donorsCount || 0,
           collectedByCurrency: donationStats?.collectedByCurrency || emptyDonationCurrencyTotals(),
-          usdExchangeRateCdf: resolveUsdExchangeRateCdf(loadPlatformSettings().usdExchangeRateCdf),
+          usdExchangeRateCdf: eventUsdRate(event, loadPlatformSettings().usdExchangeRateCdf),
           allowedByPlatform: true,
         }
       : null;
@@ -175,6 +183,10 @@ function serializePublicEvent(
     ticketPriceFc: event.ticketPriceFc,
     ticketPricingMode: pricingMode,
     priceFromFc,
+    /** Devise imposée (CDF | USD) : billets et dons ne se paient que dans celle-ci. null = au choix. */
+    currency: eventImposedCurrency(event),
+    /** Taux FC pour 1 $ appliqué à cet événement (figé s'il est en dollars). */
+    usdExchangeRateCdf: eventUsdRate(event, loadPlatformSettings().usdExchangeRateCdf),
     pricingZones:
       pricingMode === 'by_zone'
         ? pricingZones.map((z) => (zoneRemaining && z.id in zoneRemaining ? { ...z, remaining: zoneRemaining[z.id] } : z))
@@ -246,6 +258,8 @@ export async function listPublicEvents(req: Request, res: Response) {
         ticketsPerBuyerLimit: true,
         seatSelectionEnabled: true,
         ticketPricingMode: true,
+        currency: true,
+        currencyRateCdf: true,
         tablePlan: true,
         eventPrep: true,
         photos: true,
@@ -523,10 +537,10 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
       }
 
       const donation = resolveDonationAmount({
-        body: req.body,
+        body: withEventDonationCurrency(req.body, event),
         minAmountFc: donationsConfig.minAmountFc || donationsAccess.minAmountFc || 1000,
         minAmountUsd: donationsConfig.minAmountUsd,
-        usdExchangeRateCdf: loadPlatformSettings().usdExchangeRateCdf,
+        usdExchangeRateCdf: eventUsdRate(event, loadPlatformSettings().usdExchangeRateCdf),
       });
       if (!donation.ok) {
         return res.status(400).json({ error: donation.error });
@@ -901,8 +915,8 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
         const operator = String(req.body?.operator || '').trim().toLowerCase() || null;
         const charge = resolveFlexPayCharge(
           amountFc,
-          parseFlexPayChargeCurrency(req.body?.currency, 'mobile'),
-          loadPlatformSettings().usdExchangeRateCdf,
+          resolveEventChargeCurrency(event, req.body?.currency, 'mobile'),
+          eventUsdRate(event, loadPlatformSettings().usdExchangeRateCdf),
         );
         const apiBase = getPublicApiBaseUrl();
         const reference = buildFlexPayReference('tk', order.id);
@@ -943,11 +957,17 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
 
       const apiBase = getPublicApiBaseUrl();
       const reference = buildFlexPayReference('tk', order.id);
+      // Carte : FC, sauf si l'événement impose le dollar.
+      const cardCharge = resolveFlexPayCharge(
+        amountFc,
+        resolveEventChargeCurrency(event, null, 'card'),
+        eventUsdRate(event, loadPlatformSettings().usdExchangeRateCdf),
+      );
       try {
         const flex = await createFlexPayCardCheckout({
           reference,
-          amount: amountFc,
-          currency: 'CDF',
+          amount: cardCharge.amount,
+          currency: cardCharge.currency,
           description: `${event.title} — ${quantity} billet${quantity > 1 ? 's' : ''}`.slice(0, 200),
           callbackUrl: `${apiBase}/api/public/payments/flexpay/callback`,
           approveUrl: `${apiBase}/api/public/payments/flexpay/return?orderId=${order.id}&result=approve`,

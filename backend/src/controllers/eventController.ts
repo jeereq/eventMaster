@@ -12,7 +12,8 @@ import {
 } from '../services/permissionsService';
 import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from '../services/roomLayoutService';
 import { mergePricingZonesIntoTablePlan } from '../services/ticketPricingService';
-import { isOnlinePaymentsEnabled, getDonationsAccess } from '../services/platformSettingsService';
+import { isOnlinePaymentsEnabled, getDonationsAccess, loadPlatformSettings } from '../services/platformSettingsService';
+import { resolveEventCurrencyUpdate } from '../services/eventCurrency';
 import {
   resolveDonationsAccess,
   sanitizeEventDonationsConfig,
@@ -283,6 +284,8 @@ const EVENT_LIST_SELECT = {
   ticketingEnabled: true,
   ticketPriceFc: true,
   ticketPricingMode: true,
+  currency: true,
+  currencyRateCdf: true,
   ticketsTotal: true,
   ticketsSold: true,
   ticketsPerBuyerLimit: true,
@@ -364,6 +367,15 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
     if (await rejectPublicEventForB2c(tenantId, req.body, res)) return;
 
     const visibility = await eventVisibilityData(title, req.body);
+    const currencyUpdate = resolveEventCurrencyUpdate({
+      raw: req.body.currency,
+      existing: null,
+      paidOrdersCount: 0,
+      platformRate: loadPlatformSettings().usdExchangeRateCdf,
+    });
+    if (!currencyUpdate.ok) {
+      return res.status(400).json({ error: currencyUpdate.error, field: 'currency' });
+    }
     const willDonationsEnabled = Boolean(
       req.body.donations && typeof req.body.donations === 'object' && req.body.donations.enabled,
     );
@@ -488,6 +500,7 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
           ? { notificationSettings: toPrismaJson(mergeEventNotificationSettings(null, req.body.notificationSettings)) }
           : {}),
         ...visibility,
+        ...(currencyUpdate.data ?? {}),
         ...eventDossierData(req.body, true),
         ...eventPlaceData(req.body, true),
       },
@@ -569,6 +582,19 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
       req.body.isPublic !== undefined
         ? await eventVisibilityData(title || existingEvent.title, req.body, existingEvent)
         : {};
+
+    const currencyUpdate =
+      req.body.currency !== undefined
+        ? resolveEventCurrencyUpdate({
+            raw: req.body.currency,
+            existing: existingEvent,
+            paidOrdersCount: await prisma.ticketOrder.count({ where: { eventId: id, status: 'PAID' } }),
+            platformRate: loadPlatformSettings().usdExchangeRateCdf,
+          })
+        : ({ ok: true, data: null } as const);
+    if (!currencyUpdate.ok) {
+      return res.status(400).json({ error: currencyUpdate.error, field: 'currency' });
+    }
 
     const existingDonations = extractEventDonationsConfig(existingEvent.eventPrep);
     const visibilityTicketing =
@@ -693,6 +719,7 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
             }
           : {}),
         ...visibility,
+        ...(currencyUpdate.data ?? {}),
         ...eventDossierData(req.body, false),
         ...eventPlaceData(req.body, false),
       },

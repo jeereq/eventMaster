@@ -106,6 +106,10 @@ export type EventConfigSource = {
   isPublic?: boolean;
   ticketingEnabled?: boolean;
   ticketPriceFc?: number | null;
+  /** Devise imposée (CDF | USD) ; null = au choix du payeur. */
+  currency?: string | null;
+  /** Taux figé (FC pour 1 $) si l'événement est en dollars. */
+  currencyRateCdf?: number | null;
   ticketPricingMode?: TicketPricingMode | string | null;
   tablePlan?: { pricingZones?: PricingZone[] } | null;
   ticketsTotal?: number | null;
@@ -164,6 +168,8 @@ export type EventConfigPayload = {
   neighborSharingPolicy?: NeighborSharingPolicy;
   tablePlan?: unknown;
   donations?: import('@/lib/donationsAccess').EventDonationsConfig | null;
+  /** Devise imposée pour billets et dons (null = au choix du payeur). */
+  currency?: 'CDF' | 'USD' | null;
   acceptCollectionTerms?: boolean;
   /** Numéro Mobile Money de reversement (obligatoire si billetterie payante ou dons). */
   payoutPhone?: string | null;

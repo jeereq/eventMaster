@@ -22,6 +22,8 @@ export interface GuestDonationsConfig {
   minAmountUsd?: number;
   suggestedAmountsUsd?: number[];
   usdExchangeRateCdf?: number;
+  /** Devise imposée par l'organisateur (null = au choix du donateur). */
+  currency?: 'CDF' | 'USD' | null;
   collectedAmountFc: number;
   collectedByCurrency?: import('@/lib/donationCurrency').DonationCurrencyTotals;
   donorsCount: number;

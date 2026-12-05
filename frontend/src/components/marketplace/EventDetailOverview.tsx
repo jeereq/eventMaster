@@ -18,6 +18,8 @@ import {
 } from '@/components/icons';
 import { Badge, Button } from '@/components/ui';
 import { formatFc } from '@/config/landingPricing';
+import { formatEventPrice } from '@/lib/eventCurrency';
+import { formatUsdAmount } from '@/lib/donationCurrency';
 import { cn } from '@/lib/cn';
 import { sizedMediaUrl, type PublicEventCard, type PublicEventPost } from '@/lib/marketplace';
 import { normalizeEventProgram, type EventProgramSlot } from '@/lib/eventProgram';
@@ -132,6 +134,13 @@ export default function EventDetailOverview({
   const timeLabel = formatTime(event.date);
   const donations = event.donations;
   const hasDonations = Boolean(donations && donations.enabled);
+  // Devise imposée par l'organisateur : montants affichés dans celle-ci.
+  const fmtEvent = (amountFc: number | null | undefined) =>
+    event.currency ? formatEventPrice(amountFc, event.currency, event.usdExchangeRateCdf) : formatFc(amountFc);
+  const minDonationLabel =
+    event.currency === 'USD'
+      ? formatUsdAmount(donations?.minAmountUsd || 1)
+      : formatFc(donations?.minAmountFc || 1000);
 
   const donationProgress =
     hasDonations && donations?.targetAmountFc && donations.targetAmountFc > 0
@@ -277,9 +286,9 @@ export default function EventDetailOverview({
                   : event.paid
                     ? event.ticketPricingMode === 'by_zone'
                       ? event.priceFromFc
-                        ? `À partir de ${formatFc(event.priceFromFc)}`
+                        ? `À partir de ${formatEventPrice(event.priceFromFc, event.currency, event.usdExchangeRateCdf)}`
                         : 'Tarifs par zone'
-                      : formatFc(event.priceFromFc || event.ticketPriceFc)
+                      : formatEventPrice(event.priceFromFc || event.ticketPriceFc, event.currency, event.usdExchangeRateCdf)
                     : 'Entrée gratuite / libre'}
               </p>
               <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -372,10 +381,10 @@ export default function EventDetailOverview({
             <div className="space-y-2 pt-2 border-t border-rose-500/20">
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span className="text-rose-700 dark:text-rose-300">
-                  {formatFc(donations.collectedAmountFc || 0)} récoltés
+                  {fmtEvent(donations.collectedAmountFc || 0)} récoltés
                 </span>
                 <span className="text-muted">
-                  Objectif : {formatFc(donations.targetAmountFc)} ({donationProgress}%)
+                  Objectif : {fmtEvent(donations.targetAmountFc)} ({donationProgress}%)
                 </span>
               </div>
               <div
@@ -384,7 +393,7 @@ export default function EventDetailOverview({
                 aria-valuenow={donations.collectedAmountFc || 0}
                 aria-valuemin={0}
                 aria-valuemax={donations.targetAmountFc}
-                aria-valuetext={`${formatFc(donations.collectedAmountFc || 0)} récoltés sur ${formatFc(donations.targetAmountFc)}`}
+                aria-valuetext={`${fmtEvent(donations.collectedAmountFc || 0)} récoltés sur ${fmtEvent(donations.targetAmountFc)}`}
                 className="w-full h-2.5 rounded-full bg-rose-500/15 overflow-hidden"
               >
                 <div
@@ -394,13 +403,13 @@ export default function EventDetailOverview({
               </div>
               <div className="flex items-center justify-between text-xs text-muted">
                 <span>{donations.donorsCount || 0} donateur{(donations.donorsCount || 0) > 1 ? 's' : ''} mobilisé{(donations.donorsCount || 0) > 1 ? 's' : ''}</span>
-                <span>Montant minimum d’un don : {formatFc(donations.minAmountFc || 1000)}</span>
+                <span>Montant minimum d’un don : {minDonationLabel}</span>
               </div>
             </div>
           ) : (
             <div className="pt-2 border-t border-rose-500/20 flex items-center justify-between text-xs text-muted">
               <span>{donations.donorsCount || 0} contribution{(donations.donorsCount || 0) > 1 ? 's' : ''} enregistrée{(donations.donorsCount || 0) > 1 ? 's' : ''}</span>
-              <span>Montants libres à partir de {formatFc(donations.minAmountFc || 1000)}</span>
+              <span>Montants libres à partir de {minDonationLabel}</span>
             </div>
           )}
         </section>
@@ -418,6 +427,7 @@ export default function EventDetailOverview({
             sortOrder="asc"
             showHeading
             ctaLabel="Choisir ce billet"
+            formatPrice={fmtEvent}
           />
         </section>
       )}
