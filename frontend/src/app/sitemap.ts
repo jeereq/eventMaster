@@ -11,6 +11,7 @@ const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: 'd
   { path: '/marketplace/locations', priority: 0.7, changeFrequency: 'daily' },
   { path: '/marketplace/boissons', priority: 0.6, changeFrequency: 'weekly' },
   { path: '/marketplace/evenements', priority: 0.9, changeFrequency: 'daily' },
+  { path: '/marketplace/films', priority: 0.8, changeFrequency: 'daily' },
   { path: '/simulateur', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/modeles', priority: 0.8, changeFrequency: 'weekly' },
   { path: '/plans-3d', priority: 0.7, changeFrequency: 'monthly' },

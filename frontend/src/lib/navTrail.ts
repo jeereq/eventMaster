@@ -57,6 +57,7 @@ export function previousFromTrail(trail: string[], currentPathname: string): str
 export function backLabelForHref(href: string): string | null {
   const path = pathOf(href);
   if (path === '/') return 'Accueil';
+  if (path === '/marketplace/films') return 'Les films';
   if (path.startsWith('/marketplace/films/')) return 'Le film';
   if (/^\/marketplace\/evenements\/[^/]+$/.test(path)) return 'L’événement';
   if (/^\/marketplace\/(salles|prestataires|locations)\/[^/]+$/.test(path)) return 'La fiche précédente';

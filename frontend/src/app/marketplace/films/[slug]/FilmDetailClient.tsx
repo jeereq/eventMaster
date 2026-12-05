@@ -13,10 +13,11 @@ import { eventPublicHref } from '@/lib/safeAppPath';
 import { dashboardEventHref } from '@/lib/marketplace';
 import { getCatalogueReturn } from '@/lib/catalogueQuery';
 import { useCinemaTint } from '@/components/cinema/useCinemaTint';
+import { formatEventPrice } from '@/lib/eventCurrency';
+import { splitGenres } from '@/lib/filmFilters';
 import {
   dayChip,
   formatDuration,
-  formatFc,
   groupSessionsByDay,
   kinshasaTime,
   placeArea,
@@ -53,7 +54,10 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
   const [sessions, setSessions] = useState<PublicFilmSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [day, setDay] = useState<string | null>(null);
+  // Jour choisi dans la liste des films (?jour=AAAA-MM-JJ) : la fiche s'ouvre sur ses horaires.
+  const [day, setDay] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('jour'),
+  );
   const [trailerOpen, setTrailerOpen] = useState(false);
 
   useEffect(() => {
@@ -83,13 +87,15 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
   const links = place ? placeMapLinks(place) : null;
   const hasPoint = place?.latitude != null && place?.longitude != null;
   const embed = trailerEmbedUrl(film?.trailerUrl);
-  const prices = sessions.map((s) => s.priceFc || 0);
-  const minPrice = prices.length ? Math.min(...prices) : null;
+  const cheapest = sessions.length ? sessions.reduce((a, b) => ((b.priceFc || 0) < (a.priceFc || 0) ? b : a)) : null;
+  const minPrice = cheapest?.priceFc || null;
+  const price = (s: { priceFc: number | null; currency?: PublicFilmSession['currency']; rate?: number | null }) =>
+    formatEventPrice(s.priceFc, s.currency, s.rate);
   const next = sessions.find((s) => s.remaining !== 0) || null;
   useCinemaTint(film?.posterUrl);
 
   const chips = film
-    ? [formatDuration(film.durationMin), film.genre, film.ageRating ? null : 'Tous publics'].filter(Boolean)
+    ? [formatDuration(film.durationMin), ...splitGenres(film.genre), film.ageRating ? `${film.ageRating} ans et +` : 'Tous publics'].filter(Boolean)
     : [];
 
   return (
@@ -156,7 +162,7 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
                         className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-button)] bg-white px-4 text-sm font-semibold text-[#1e1f21] hover:bg-white/90"
                       >
                         <Ticket className="h-4 w-4" aria-hidden />
-                        {minPrice ? `Réserver · dès ${formatFc(minPrice)}` : 'Réserver une place'}
+                        {minPrice && cheapest ? `Réserver · dès ${price(cheapest)}` : 'Réserver une place'}
                       </a>
                     ) : null}
                     {film.trailerUrl ? (
@@ -259,7 +265,7 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
                               </span>
                               <span className="flex shrink-0 flex-col items-end justify-center gap-1 px-4 py-3 text-right">
                                 <span className="text-sm font-bold tabular-nums">
-                                  {full ? 'Complet' : s.priceFc ? `${s.zoned ? 'Dès ' : ''}${formatFc(s.priceFc)}` : 'Gratuit'}
+                                  {full ? 'Complet' : s.priceFc ? `${s.zoned ? 'Dès ' : ''}${price(s)}` : 'Gratuit'}
                                 </span>
                                 {few ? (
                                   <span className="text-xs font-semibold text-[#f6d58c]">Plus que {s.remaining}</span>

@@ -123,6 +123,8 @@ const SESSION_SELECT = {
   ticketsTotal: true,
   ticketsSold: true,
   isPublic: true,
+  currency: true,
+  currencyRateCdf: true,
   room: { select: { id: true, name: true } },
 } as const;
 
@@ -932,6 +934,8 @@ export async function getPublicFilm(req: Request, res: Response) {
         label: sessionLabel(s.date),
         room: s.room?.name ?? null,
         priceFc: s.ticketPriceFc,
+        currency: s.currency === 'USD' || s.currency === 'CDF' ? s.currency : null,
+        rate: s.currencyRateCdf,
         // Par zone : priceFc est le prix le moins cher (« dès »).
         zoned: s.ticketPricingMode === 'by_zone',
         remaining: s.ticketsTotal != null ? Math.max(0, s.ticketsTotal - s.ticketsSold) : null,
@@ -943,12 +947,16 @@ export async function getPublicFilm(req: Request, res: Response) {
   }
 }
 
-/** Films à l'affiche (publiés, avec au moins une séance à venir). */
+/** Séances à venir renvoyées par film dans la liste publique (de quoi filtrer par jour, heure, prix). */
+const LIST_SESSIONS_PER_FILM = 40;
+
+/** Films à l'affiche (publiés, avec au moins une séance à venir) et leurs prochaines séances. */
 export async function listPublicFilms(_req: Request, res: Response) {
   try {
     const now = new Date();
+    const upcoming = { date: { gte: now }, isPublic: true, isBlockedByAdmin: false };
     const films = await prisma.film.findMany({
-      where: { isPublished: true, events: { some: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false } } },
+      where: { isPublished: true, events: { some: upcoming } },
       select: {
         id: true,
         slug: true,
@@ -959,26 +967,61 @@ export async function listPublicFilms(_req: Request, res: Response) {
         genre: true,
         tenant: { select: { name: true } },
         events: {
-          where: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false },
-          select: { date: true, ticketPriceFc: true, ticketPricingMode: true, city: true, commune: true, neighborhood: true },
+          where: upcoming,
+          select: {
+            slug: true,
+            date: true,
+            ticketPriceFc: true,
+            ticketPricingMode: true,
+            ticketsTotal: true,
+            ticketsSold: true,
+            currency: true,
+            currencyRateCdf: true,
+            city: true,
+            commune: true,
+            neighborhood: true,
+            room: { select: { name: true } },
+          },
           orderBy: { date: 'asc' },
-          take: 1,
+          take: LIST_SESSIONS_PER_FILM,
         },
-        _count: { select: { events: { where: { date: { gte: now }, isPublic: true, isBlockedByAdmin: false } } } },
+        _count: { select: { events: { where: upcoming } } },
       },
-      take: 60,
+      take: 100,
     });
     // Le prochain film à passer en premier, comme les événements de la marketplace.
     const nextTime = (f: (typeof films)[number]) => f.events[0]?.date.getTime() ?? Infinity;
     films.sort((a, b) => nextTime(a) - nextTime(b));
     return res.json({
-      films: films.map(({ events, tenant, _count, ...f }) => ({
-        ...f,
-        cinema: tenant.name,
-        sessionsCount: _count.events,
-        place: events[0] ? { city: events[0].city, commune: events[0].commune, neighborhood: events[0].neighborhood } : null,
-        nextSession: events[0] ? { date: events[0].date, label: sessionLabel(events[0].date), priceFc: events[0].ticketPriceFc } : null,
-      })),
+      films: films.map(({ events, tenant, _count, ...f }) => {
+        const first = events[0];
+        const currency = (c: string | null) => (c === 'USD' || c === 'CDF' ? c : null);
+        return {
+          ...f,
+          cinema: tenant.name,
+          sessionsCount: _count.events,
+          place: first ? { city: first.city, commune: first.commune, neighborhood: first.neighborhood } : null,
+          nextSession: first
+            ? {
+                date: first.date,
+                label: sessionLabel(first.date),
+                priceFc: first.ticketPriceFc,
+                currency: currency(first.currency),
+                rate: first.currencyRateCdf,
+              }
+            : null,
+          sessions: events.map((s) => ({
+            slug: s.slug,
+            date: s.date,
+            priceFc: s.ticketPriceFc,
+            zoned: s.ticketPricingMode === 'by_zone',
+            currency: currency(s.currency),
+            rate: s.currencyRateCdf,
+            room: s.room?.name ?? null,
+            remaining: s.ticketsTotal != null ? Math.max(0, s.ticketsTotal - s.ticketsSold) : null,
+          })),
+        };
+      }),
     });
   } catch (error) {
     console.error('[Cinéma] films à l’affiche', error);

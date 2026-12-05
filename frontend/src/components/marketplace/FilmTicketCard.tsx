@@ -6,16 +6,16 @@ import Link from 'next/link';
 import { cn } from '@/lib/cn';
 import { Clapperboard, MapPin } from '@/components/icons';
 import { listingSrcSet, sizedMediaUrl } from '@/lib/marketplace';
+import { formatEventPrice } from '@/lib/eventCurrency';
 import {
   KINSHASA_TZ,
   filmPublicHref,
   formatDuration,
-  formatFc,
-  kinshasaTime,
   placeArea,
   sessionsCountLabel,
   type PublicFilmCard,
 } from '@/lib/cinema';
+import { filmDayKey, filmDayLabel, filmSessions, filmTime, splitGenres, type FilmListSession } from '@/lib/filmFilters';
 
 const POSTER_WIDTHS = [160, 240, 360] as const;
 
@@ -29,9 +29,24 @@ function nextSessionParts(iso: string | null | undefined) {
     dow: fmt({ weekday: 'short' }).replace('.', ''),
     day: fmt({ day: 'numeric' }),
     mon: fmt({ month: 'short' }).replace('.', ''),
-    when: `${fmt({ weekday: 'short', day: 'numeric', month: 'short' })} · ${kinshasaTime(iso)}`,
   };
 }
+
+/** Âge conseillé en clair, à côté du badge PG / R de l'affiche. */
+function ageText(age: number | null | undefined): string {
+  return age ? `${age} ans et +` : 'Tous publics';
+}
+
+/** « Dès 3 000 FC », « Dès 4 $ », « Gratuit » : la séance la moins chère, dans sa devise. */
+function cheapestText(sessions: FilmListSession[]): string {
+  if (!sessions.length) return '';
+  const cheapest = sessions.reduce((a, b) => ((b.priceFc || 0) < (a.priceFc || 0) ? b : a));
+  if (!cheapest.priceFc) return 'Gratuit';
+  const varies = sessions.some((s) => s.zoned || (s.priceFc || 0) !== cheapest.priceFc);
+  return `${varies ? 'Dès ' : ''}${formatEventPrice(cheapest.priceFc, cheapest.currency, cheapest.rate)}`;
+}
+
+const MAX_TIMES = 4;
 
 /**
  * Carte « billet » d'un film à l'affiche : même langage que EventTicketCard (pastille de date,
@@ -41,24 +56,39 @@ export default function FilmTicketCard({
   film,
   eager = false,
   href,
+  sessions: shown,
+  withDay = false,
 }: {
   film: PublicFilmCard;
   eager?: boolean;
   /** Lien de la carte ; par défaut la fiche publique du film. */
   href?: string;
+  /** Séances retenues par les filtres ; par défaut toutes les prochaines séances du film. */
+  sessions?: FilmListSession[];
+  /** Ouvre la fiche sur le jour des horaires montrés (quand un jour est filtré). */
+  withDay?: boolean;
 }) {
-  const parts = nextSessionParts(film.nextSession?.date);
-  const meta = [film.genre, formatDuration(film.durationMin), film.ageRating ? null : 'Tous publics']
-    .filter(Boolean)
-    .join(' · ');
-  const price = film.nextSession?.priceFc;
-  const priceText = price ? `Dès ${formatFc(price)}` : 'Entrée libre';
-  const count = sessionsCountLabel(film.sessionsCount);
+  const sessions = shown ?? filmSessions(film);
+  const first = sessions[0] || null;
+  const parts = nextSessionParts(first?.date);
+  // Horaires du premier jour affiché : « Aujourd’hui · 14 h · 18 h 30 · 21 h ».
+  const dayKey = first ? filmDayKey(first.date) : '';
+  const sameDay = first ? sessions.filter((s) => filmDayKey(s.date) === dayKey) : [];
+  const times = sameDay.slice(0, MAX_TIMES);
+  const moreTimes = sameDay.length - times.length;
+  const dayName = dayKey ? filmDayLabel(dayKey).long : '';
+  const genres = splitGenres(film.genre).slice(0, 2);
+  const meta = [formatDuration(film.durationMin), ageText(film.ageRating)].filter(Boolean).join(' · ');
+  const allFull = sessions.length > 0 && sessions.every((s) => s.remaining === 0);
+  const priceText = allFull ? 'Complet' : cheapestText(sessions) || 'Entrée libre';
+  const count = sessionsCountLabel(shown ? shown.length : film.sessionsCount);
   const area = placeArea(film.place ? { ...film.place, city: null } : null) || film.place?.city || '';
+  const base = href || filmPublicHref(film.slug);
+  const target = withDay && dayKey ? `${base}${base.includes('?') ? '&' : '?'}jour=${dayKey}` : base;
 
   return (
     <Link
-      href={href || filmPublicHref(film.slug)}
+      href={target}
       className={cn(
         'group flex h-full flex-col rounded-2xl border border-border bg-surface overflow-hidden text-foreground transition',
         'hover:border-primary/40 hover:shadow-[0_12px_28px_-18px_rgba(16,41,28,0.45)]',
@@ -120,17 +150,40 @@ export default function FilmTicketCard({
       </div>
 
       <div className="border-t-2 border-dashed border-border px-3 sm:px-4 pt-3 pb-3.5 flex flex-col gap-1 flex-1 min-w-0">
-        {parts ? <span className="text-xs sm:text-sm font-semibold text-primary-solid first-letter:uppercase">{parts.when}</span> : null}
         <h3 className="font-display text-base sm:text-lg font-semibold leading-snug line-clamp-2">{film.title}</h3>
+        {genres.length ? (
+          <ul aria-label="Genre" className="flex flex-wrap gap-1">
+            {genres.map((g) => (
+              <li key={g} className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-semibold text-muted sm:text-xs">{g}</li>
+            ))}
+          </ul>
+        ) : null}
         {meta ? <span className="text-xs sm:text-sm text-muted line-clamp-1">{meta}</span> : null}
-        {area ? (
-          <span className="flex items-center gap-1 text-xs sm:text-sm text-muted min-w-0">
-            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{area}</span>
-          </span>
+        <span className="flex items-center gap-1 text-xs sm:text-sm text-muted min-w-0">
+          <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{[film.cinema, area].filter(Boolean).join(' · ')}</span>
+        </span>
+        {times.length ? (
+          <div className="mt-1 space-y-1">
+            <span className="block text-xs font-semibold text-primary-solid">{dayName}</span>
+            <ul aria-label={`Horaires ${dayName.toLowerCase()}`} className="flex flex-wrap gap-1">
+              {times.map((s) => (
+                <li
+                  key={s.date}
+                  className={cn(
+                    'rounded-md border px-1.5 py-0.5 text-xs font-semibold tabular-nums',
+                    s.remaining === 0 ? 'border-border text-muted line-through' : 'border-primary/40 text-foreground',
+                  )}
+                >
+                  {filmTime(s.date)}
+                </li>
+              ))}
+              {moreTimes > 0 ? <li className="px-1 py-0.5 text-xs font-semibold text-muted">+{moreTimes}</li> : null}
+            </ul>
+          </div>
         ) : null}
         <div className="mt-auto pt-2.5 border-t border-border/70 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <span className="text-sm sm:text-base font-semibold tabular-nums">{priceText}</span>
+          <span className={cn('text-sm sm:text-base font-semibold tabular-nums', allFull && 'text-muted')}>{priceText}</span>
           {count ? <span className="text-xs sm:text-sm font-semibold text-muted">{count}</span> : null}
         </div>
       </div>
