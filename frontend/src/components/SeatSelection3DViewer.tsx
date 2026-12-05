@@ -29,6 +29,9 @@ import {
   Play,
   Volume2,
   VolumeX,
+  RotateCcw,
+  Moon,
+  Lightbulb,
 } from '@/components/icons';
 import { ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
 import { pickTrailerScreen, trailerScreenSource } from '@/lib/screenTrailer';
@@ -78,23 +81,30 @@ export interface SeatSelection3DViewerProps {
   className?: string;
 }
 
-/** Lecture / pause et son de la bande-annonce qui passe sur l'écran de la salle. */
+/** Lecteur de la bande-annonce qui passe sur l'écran : lecture, reprise au début, son et lumières de la salle. */
 function TrailerControls({
   playing,
   muted,
+  dimLights,
   onPlayingChange,
   onMutedChange,
+  onRestart,
+  onDimLightsChange,
 }: {
   playing: boolean;
   muted: boolean;
+  dimLights: boolean;
   onPlayingChange: (next: boolean) => void;
   onMutedChange: (next: boolean) => void;
+  onRestart: () => void;
+  onDimLightsChange: (next: boolean) => void;
 }) {
   const btn = cn(
     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition touch-manipulation',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
     'text-foreground hover:bg-surface-muted',
   );
+  const icon = cn(btn, 'min-w-11 px-2.5');
   return (
     <div
       role="group"
@@ -104,19 +114,34 @@ function TrailerControls({
       <button type="button" onClick={() => onPlayingChange(!playing)} aria-pressed={playing} className={btn}>
         {playing ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
         <Film className="h-3.5 w-3.5 max-[380px]:hidden" aria-hidden />
-        <span>{playing ? 'Bande-annonce' : 'Lire la bande-annonce'}</span>
+        <span className="whitespace-nowrap">{playing ? 'Bande-annonce' : 'Lire la bande-annonce'}</span>
       </button>
       {playing ? (
-        <button
-          type="button"
-          onClick={() => onMutedChange(!muted)}
-          aria-pressed={!muted}
-          aria-label={muted ? 'Activer le son de la bande-annonce' : 'Couper le son de la bande-annonce'}
-          title={muted ? 'Activer le son' : 'Couper le son'}
-          className={cn(btn, 'min-w-11 px-2.5')}
-        >
-          {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
-        </button>
+        <>
+          <button type="button" onClick={onRestart} aria-label="Reprendre la bande-annonce au début" title="Reprendre au début" className={icon}>
+            <RotateCcw className="h-4 w-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMutedChange(!muted)}
+            aria-pressed={!muted}
+            aria-label={muted ? 'Activer le son de la bande-annonce' : 'Couper le son de la bande-annonce'}
+            title={muted ? 'Activer le son' : 'Couper le son'}
+            className={icon}
+          >
+            {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+          </button>
+          <button
+            type="button"
+            onClick={() => onDimLightsChange(!dimLights)}
+            aria-pressed={dimLights}
+            aria-label={dimLights ? 'Rallumer les lumières de la salle' : 'Baisser les lumières de la salle'}
+            title={dimLights ? 'Lumières baissées, comme au cinéma' : 'Lumières de la salle allumées'}
+            className={cn(icon, dimLights && 'bg-foreground text-background hover:bg-foreground/90')}
+          >
+            {dimLights ? <Moon className="h-4 w-4" aria-hidden /> : <Lightbulb className="h-4 w-4" aria-hidden />}
+          </button>
+        </>
       ) : null}
     </div>
   );
@@ -191,6 +216,9 @@ export default function SeatSelection3DViewer({
   // La bande-annonce démarre muette sur l'écran (lecture automatique permise), le son à la demande.
   const [trailerPlaying, setTrailerPlaying] = useState(true);
   const [trailerMuted, setTrailerMuted] = useState(true);
+  const [trailerRestart, setTrailerRestart] = useState(0);
+  // Comme au cinéma : la salle s'assombrit pendant la bande-annonce.
+  const [trailerDim, setTrailerDim] = useState(true);
   // Plein écran sur téléphone : liste des sièges repliée par défaut pour laisser la salle à l'écran.
   const [fullscreenListOpen, setFullscreenListOpen] = useState(false);
   const viewerRef = useRef<HTMLDivElement>(null);
@@ -305,17 +333,27 @@ export default function SeatSelection3DViewer({
   const screenTrailer = useMemo<ScreenTrailerState | null>(
     () =>
       trailerUrl && trailerScreenId
-        ? { url: trailerUrl, muted: trailerMuted, playing: trailerPlaying, targetFixtureIds: [trailerScreenId] }
+        ? {
+            url: trailerUrl,
+            muted: trailerMuted,
+            playing: trailerPlaying,
+            targetFixtureIds: [trailerScreenId],
+            restartKey: trailerRestart,
+            dimHouseLights: trailerDim,
+          }
         : null,
-    [trailerUrl, trailerScreenId, trailerMuted, trailerPlaying],
+    [trailerUrl, trailerScreenId, trailerMuted, trailerPlaying, trailerRestart, trailerDim],
   );
   const trailerControls = () =>
     screenTrailer ? (
       <TrailerControls
         playing={trailerPlaying}
         muted={trailerMuted}
+        dimLights={trailerDim}
         onPlayingChange={setTrailerPlaying}
         onMutedChange={setTrailerMuted}
+        onRestart={() => setTrailerRestart((k) => k + 1)}
+        onDimLightsChange={setTrailerDim}
       />
     ) : null;
 

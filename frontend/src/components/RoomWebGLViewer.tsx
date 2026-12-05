@@ -35,7 +35,7 @@ import {
   Check,
 } from '@/components/icons';
 import * as THREE from 'three';
-import { ActiveScreenTrailerContext, ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
+import { ActiveScreenTrailerContext, HouseLightsExposure, ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
 import { pickVideoScreens } from '@/lib/screenTrailer';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import {
@@ -383,14 +383,6 @@ function worldToPct(x: number, z: number, widthM: number, heightM: number): { x:
   };
 }
 
-
-function LightingExposure({ exposure }: { exposure: number }) {
-  const { gl } = useThree();
-  useEffect(() => {
-    gl.toneMappingExposure = exposure;
-  }, [gl, exposure]);
-  return null;
-}
 
 /** Midi = ombres dures (Basic) ; crépuscule/nuit = douces si qualité soft. */
 function ShadowHardness({ hard, softPreferred }: { hard: boolean; softPreferred: boolean }) {
@@ -4440,7 +4432,8 @@ function SceneContent({
         shadowMapSize={qualitySettings.shadowMapSize}
         hasSurroundings={outdoorSurroundings !== 'none'}
       />
-      <LightingExposure exposure={lighting.exposure * (qualitySettings.exposure / 1.16)} />
+      {/* Lumières de la salle : baissées en fondu pendant une vidéo à l'écran. */}
+      <HouseLightsExposure exposure={lighting.exposure * (qualitySettings.exposure / 1.16)} />
       <ShadowHardness hard={lighting.preset === 'day'} softPreferred={qualitySettings.softShadows} />
 
       {lighting.fogStrength !== undefined ? (
@@ -5491,12 +5484,15 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       ? 'Invités 3D non inclus dans votre forfait.'
       : null;
   const handleMusicPlayback = useCallback((state: RoomMusicPlayback) => {
-    setMusicPlayback((cur) => (cur.playing === state.playing && cur.bpm === state.bpm && cur.video === state.video ? cur : state));
+    setMusicPlayback((cur) => (
+      cur.playing === state.playing && cur.bpm === state.bpm && cur.video === state.video && cur.dimLights === state.dimLights ? cur : state
+    ));
   }, []);
   // Le clip de la musique passe, sans le son, sur les écrans de la salle (sinon la vidéo posée par la page).
   const pageScreenVideo = React.useContext(ScreenTrailerContext);
   const musicScreenIds = useMemo(() => pickVideoScreens(blueprint.fixtures), [blueprint.fixtures]);
   const musicVideo = musicPlayback.video ?? null;
+  const musicDim = musicPlayback.dimLights !== false;
   const screenVideo = useMemo<ScreenTrailerState | null>(() => {
     if (!musicPlaying || !musicVideo || musicScreenIds.length === 0) return pageScreenVideo;
     if (musicVideo.kind === 'youtube') {
@@ -5507,10 +5503,19 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         muted: true,
         playing: true,
         targetFixtureIds: musicScreenIds,
+        dimHouseLights: musicDim,
       };
     }
-    return { url: musicVideo.url, localFile: true, master: musicVideo.media, muted: true, playing: true, targetFixtureIds: musicScreenIds };
-  }, [musicPlaying, musicVideo, musicScreenIds, pageScreenVideo]);
+    return {
+      url: musicVideo.url,
+      localFile: true,
+      master: musicVideo.media,
+      muted: true,
+      playing: true,
+      targetFixtureIds: musicScreenIds,
+      dimHouseLights: musicDim,
+    };
+  }, [musicPlaying, musicVideo, musicScreenIds, musicDim, pageScreenVideo]);
 
   // ───────────── Vue à la place d’un invité : la salle vue par les yeux d’un avatar ─────────────
   const simulatedGuests = useMemo(() => {
@@ -6101,6 +6106,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           listenerRef={musicListenerRef}
           onPlaybackChange={handleMusicPlayback}
           danceNote={musicDanceNote}
+          hasVideoScreens={musicScreenIds.length > 0}
           className={cn(
             // Téléphone : en bas, sur la moitié de l'écran pour garder la piste visible ; ordinateur : à gauche.
             'absolute inset-x-2.5 bottom-16 z-20 max-h-[55%] sm:inset-x-auto sm:bottom-auto sm:left-2.5 sm:w-[19rem]',
