@@ -1144,7 +1144,7 @@ model ListingFavorite {
   id        String   @id @default(uuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /** venue | service */
+  /** venue | service | event */
   kind      String
   slug      String
   createdAt DateTime @default(now())

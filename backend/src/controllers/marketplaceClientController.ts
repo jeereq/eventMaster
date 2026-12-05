@@ -27,10 +27,17 @@ import {
   AI_SIMULATION_TOKEN_COST,
 } from '../services/aiSimulationWalletService';
 import { loadPlatformSettings } from '../services/platformSettingsService';
+import { formatEventPlace } from '../utils/eventPlace';
+import { priceFromFcForEvent } from '../services/ticketPricingService';
 
-function parseKind(value: unknown): 'venue' | 'service' | null {
-  return value === 'venue' || value === 'service' ? value : null;
+type FavoriteKind = 'venue' | 'service' | 'event';
+
+function parseKind(value: unknown): FavoriteKind | null {
+  return value === 'venue' || value === 'service' || value === 'event' ? value : null;
 }
+
+/** Événement visible dans Explorer : public, non bloqué, avec un lien. */
+const favoriteEventWhere = { isPublic: true, isBlockedByAdmin: false } as const;
 
 function parseSlug(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -46,8 +53,9 @@ export async function listFavorites(req: AuthenticatedRequest, res: Response) {
 
     const venueSlugs = rows.filter((row) => row.kind === 'venue').map((row) => row.slug);
     const serviceSlugs = rows.filter((row) => row.kind === 'service').map((row) => row.slug);
+    const eventSlugs = rows.filter((row) => row.kind === 'event').map((row) => row.slug);
 
-    const [venues, services] = await Promise.all([
+    const [venues, services, events] = await Promise.all([
       venueSlugs.length
         ? prisma.venueListing.findMany({
             where: { slug: { in: venueSlugs }, isPublic: true },
@@ -66,13 +74,35 @@ export async function listFavorites(req: AuthenticatedRequest, res: Response) {
             },
           })
         : Promise.resolve([]),
+      eventSlugs.length
+        ? prisma.event.findMany({
+            where: { slug: { in: eventSlugs }, ...favoriteEventWhere },
+            select: {
+              slug: true,
+              title: true,
+              date: true,
+              location: true,
+              city: true,
+              commune: true,
+              neighborhood: true,
+              photos: true,
+              ticketingEnabled: true,
+              ticketPriceFc: true,
+              ticketPricingMode: true,
+              tablePlan: true,
+              ticketsTotal: true,
+              tenant: { select: { name: true } },
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const venueBySlug = new Map(venues.map((row) => [row.slug, row]));
     const serviceBySlug = new Map(services.map((row) => [row.slug, row]));
+    const eventBySlug = new Map(events.map((row) => [row.slug as string, row]));
 
     const items = rows.flatMap((row): Array<{
-      kind: 'venue' | 'service';
+      kind: FavoriteKind;
       slug: string;
       title: string;
       orgName: string;
@@ -83,9 +113,32 @@ export async function listFavorites(req: AuthenticatedRequest, res: Response) {
       categoryLabel?: string;
       capacity?: number | null;
       category?: string;
+      eventDate?: Date;
       href: string;
       createdAt: Date;
     }> => {
+      if (row.kind === 'event') {
+        const event = eventBySlug.get(row.slug);
+        if (!event || !event.slug) return [];
+        const priceFrom = priceFromFcForEvent(event);
+        return [{
+          kind: 'event' as const,
+          slug: event.slug,
+          title: event.title,
+          orgName: event.tenant.name,
+          categoryLabel: event.date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }),
+          location: formatEventPlace(event) || event.location,
+          coverUrl: coverFromMedia(parsePhotoUrls(event.photos)),
+          priceFromFc: priceFrom,
+          priceUnitLabel: priceFrom != null
+            ? (event.ticketPricingMode === 'by_zone' ? 'à partir de' : '/ personne')
+            : 'Entrée libre',
+          capacity: event.ticketsTotal ?? null,
+          eventDate: event.date,
+          href: `/dashboard/catalogue/evenements/${event.slug}`,
+          createdAt: row.createdAt,
+        }];
+      }
       if (row.kind === 'venue') {
         const listing = venueBySlug.get(row.slug);
         if (!listing) return [];
@@ -142,12 +195,14 @@ export async function addFavorite(req: AuthenticatedRequest, res: Response) {
     const kind = parseKind(req.body?.kind);
     const slug = parseSlug(req.body?.slug);
     if (!kind || !slug) {
-      return res.status(400).json({ error: 'Salle ou prestataire invalide.' });
+      return res.status(400).json({ error: 'Salle, prestataire ou événement invalide.' });
     }
 
     const exists = kind === 'venue'
       ? await prisma.venueListing.findFirst({ where: { slug, isPublic: true }, select: { slug: true } })
-      : await prisma.serviceOffering.findFirst({ where: { slug, isPublic: true }, select: { slug: true } });
+      : kind === 'event'
+        ? await prisma.event.findFirst({ where: { slug, ...favoriteEventWhere }, select: { slug: true } })
+        : await prisma.serviceOffering.findFirst({ where: { slug, isPublic: true }, select: { slug: true } });
     if (!exists) return res.status(404).json({ error: 'Fiche introuvable ou non publiée.' });
 
     const favorite = await prisma.listingFavorite.upsert({
@@ -168,7 +223,7 @@ export async function removeFavorite(req: AuthenticatedRequest, res: Response) {
     const kind = parseKind(req.params.kind);
     const slug = parseSlug(req.params.slug);
     if (!kind || !slug) {
-      return res.status(400).json({ error: 'Salle ou prestataire invalide.' });
+      return res.status(400).json({ error: 'Salle, prestataire ou événement invalide.' });
     }
     await prisma.listingFavorite.deleteMany({
       where: { userId: req.user.id, kind, slug },

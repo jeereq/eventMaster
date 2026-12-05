@@ -384,7 +384,7 @@ export default function MarketplaceRequestsHub({ section }: { section: Marketpla
                             ? 'text-cyan-700 dark:text-cyan-400'
                             : 'text-[color:var(--festive-accent)]',
                       )}>
-                        {item.kind === 'venue' ? 'Salle' : item.categoryLabel || (isServiceRentalCategory(item.category) ? 'Matériel' : 'Prestataire')}
+                        {item.kind === 'venue' ? 'Salle' : item.kind === 'event' ? `Événement${item.categoryLabel ? ` · ${item.categoryLabel}` : ''}` : item.categoryLabel || (isServiceRentalCategory(item.category) ? 'Matériel' : 'Prestataire')}
                       </p>
                       <p className="text-sm font-semibold truncate">{item.title}</p>
                       <p className="text-xs text-muted truncate">

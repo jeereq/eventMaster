@@ -250,7 +250,7 @@ function ListRow({
             </span>
           </div>
         </Link>
-        {onToggleFavorite && item.kind !== 'event' ? (
+        {onToggleFavorite ? (
           <FavoriteHeart active={Boolean(favorited)} onToggle={() => onToggleFavorite(item)} />
         ) : null}
       </div>

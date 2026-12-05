@@ -59,7 +59,7 @@ import {
 import { fetchPublicServicesForCatalogue } from '@/lib/catalogueFetch';
 import { useCatalogueQueryState, useRememberListReturn } from '@/lib/catalogueQuery';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { favoriteToCatalogueItem, useListingFavorites } from '@/lib/listingFavorites';
+import { favoriteToCatalogueItem, isListingFavorite, useListingFavorites } from '@/lib/listingFavorites';
 import { eventTypeLabel } from '@/lib/listingDetails';
 import {
   createDefaultBrief,
@@ -164,7 +164,7 @@ function ClientMarketplaceInner() {
   const [flexSlots, setFlexSlots] = useState<string[]>([]);
   const [savedPacks, setSavedPacks] = useState<SavedEventPack[]>([]);
   const [savedBriefs, setSavedBriefs] = useState<SavedEventBrief[]>([]);
-  const [favKind, setFavKind] = useState<'all' | 'venue' | 'service' | 'rental'>('all');
+  const [favKind, setFavKind] = useState<'all' | 'venue' | 'service' | 'rental' | 'event'>('all');
   const [favQ, setFavQ] = useState('');
   const [favMode, setFavMode] = useState<'grid' | 'list'>('grid');
   const [saveTarget, setSaveTarget] = useState<PlanPackage | null>(null);
@@ -352,6 +352,7 @@ function ClientMarketplaceInner() {
       if (favKind === 'venue' && item.kind !== 'venue') return false;
       if (favKind === 'service' && (item.kind !== 'service' || isServiceRentalCategory(item.category))) return false;
       if (favKind === 'rental' && (item.kind !== 'service' || !isServiceRentalCategory(item.category))) return false;
+      if (favKind === 'event' && item.kind !== 'event') return false;
       if (!q) return true;
       return [item.title, item.orgName, item.location, item.categoryLabel].join(' ').toLowerCase().includes(q);
     });
@@ -372,7 +373,6 @@ function ClientMarketplaceInner() {
   const chips = catalogueGeoChips(applied, catalogueEntityExtraChips(applied));
 
   const onToggleFavorite = (item: CatalogueItem) => {
-    if (item.kind === 'event') return;
     void toggleFavorite(item.kind, item.slug);
   };
 
@@ -757,7 +757,7 @@ function ClientMarketplaceInner() {
                   gridCols={gridCols}
                   emptyTitle="Aucune fiche pour cette recherche"
                   emptyDescription="Élargissez les mots-clés, la ville ou le type pour voir des salles, prestataires, matériel & équipements et événements."
-                  isFavorite={(item) => item.kind !== 'event' && isFavorite(item.kind, item.slug)}
+                  isFavorite={(item) => isFavorite(item.kind, item.slug)}
                   onToggleFavorite={onToggleFavorite}
                 />
                 <Pagination
@@ -785,6 +785,7 @@ function ClientMarketplaceInner() {
                   ['venue', 'Salles'],
                   ['service', 'Prestataires'],
                   ['rental', 'Matériel & Équipements'],
+                  ['event', 'Événements'],
                 ] as const).map(([id, label]) => (
                   <button
                     key={id}
@@ -823,9 +824,9 @@ function ClientMarketplaceInner() {
               gridCols={gridCols}
               emptyTitle={favoriteItems.length === 0 ? 'Aucun favori pour le moment' : 'Aucun favori pour ce filtre'}
               emptyDescription={favoriteItems.length === 0
-                ? 'Dans Explorer, cliquez sur le cœur d’une salle, d’un prestataire ou d’un équipement pour le retrouver ici.'
-                : 'Changez le type (salles / prestataires / matériel & équipements) ou le mot-clé.'}
-              isFavorite={(item) => item.kind !== 'event' && isFavorite(item.kind, item.slug)}
+                ? 'Dans Explorer, cliquez sur le cœur d’une salle, d’un prestataire, d’un équipement ou d’un événement pour le retrouver ici.'
+                : 'Changez le type (salles / prestataires / matériel & équipements / événements) ou le mot-clé.'}
+              isFavorite={(item) => isFavorite(item.kind, item.slug)}
               onToggleFavorite={onToggleFavorite}
             />
           </div>
@@ -1029,7 +1030,7 @@ function ClientMarketplaceInner() {
       {tab === 'packs' ? (
         <EventSavedPacks
           packs={savedPacks}
-          favorites={favoriteRows}
+          favorites={favoriteRows.filter(isListingFavorite)}
           eventType={brief.eventType}
           budgetFc={brief.budgetMaxFc}
           city={brief.city}
