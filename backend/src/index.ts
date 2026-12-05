@@ -30,6 +30,7 @@ import { startMarketplaceBookingCompletionWorker } from './services/marketplaceB
 import { startMarketplaceDepositWorker } from './services/marketplaceDepositService';
 import { startMarketplaceCommissionWorker } from './services/marketplaceCommissionPaymentService';
 import { startSmsCreditWorker } from './services/smsCreditService';
+import { startMarketPriceRefreshWorker } from './services/marketPriceResearchService';
 import { loadSubscriptionPlansFromDb, refreshSubscriptionPlansCacheIfStale } from './services/subscriptionPlanCatalogService';
 import { hydratePlatformSettingsFromDb } from './services/platformSettingsService';
 import { isSendGridConfigured, logNotificationConfigStatus } from './config/notificationConfig';
@@ -194,6 +195,7 @@ async function bootstrap() {
     startMarketplaceDepositWorker();
     startMarketplaceCommissionWorker();
     startSmsCreditWorker();
+    startMarketPriceRefreshWorker();
   });
 }
 

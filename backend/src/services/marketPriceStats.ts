@@ -101,6 +101,39 @@ export type MarketSourceLink = { title: string; url: string; price?: string; exc
 /** Au-delà, une référence web est signalée « à revérifier ». */
 export const REFERENCE_MAX_AGE_DAYS = 180;
 
+/**
+ * Âge à partir duquel un prix trouvé en ligne (non relu par EventMaster) est recherché à nouveau,
+ * pour garder des données à jour. Réglable par MARKET_PRICE_REFRESH_DAYS (0 désactive le rafraîchissement).
+ */
+export function referenceRefreshDays(): number {
+  const raw = Number(process.env.MARKET_PRICE_REFRESH_DAYS);
+  return Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : 30;
+}
+
+export type PriceFreshness = 'missing' | 'stale' | 'fresh';
+
+/**
+ * État d’un prix pour la recherche en ligne :
+ * - missing : aucun prix, on cherche tout de suite ;
+ * - stale : prix en ligne trop ancien (plus de `refreshDays` jours, ou plus de 6 mois s’il a été relu par EventMaster),
+ *   on le recherche à nouveau en arrière-plan ;
+ * - fresh : rien à faire. Les prix réels des réservations ne sont jamais recherchés en ligne.
+ */
+export function priceFreshness(
+  stat: Pick<MarketPriceStat, 'source' | 'reviewedAt' | 'adminReviewed'> | null,
+  now: Date = new Date(),
+  refreshDays: number = referenceRefreshDays(),
+): PriceFreshness {
+  if (!stat) return 'missing';
+  if (stat.source !== 'reference') return 'fresh';
+  const reviewed = stat.reviewedAt ? new Date(stat.reviewedAt).getTime() : Number.NaN;
+  if (!Number.isFinite(reviewed)) return 'stale';
+  const ageDays = (now.getTime() - reviewed) / (24 * 60 * 60 * 1000);
+  const limit = stat.adminReviewed ? REFERENCE_MAX_AGE_DAYS : refreshDays;
+  if (limit <= 0) return 'fresh';
+  return ageDays > limit ? 'stale' : 'fresh';
+}
+
 function sourceLinks(value: unknown): MarketSourceLink[] {
   if (!Array.isArray(value)) return [];
   const links: MarketSourceLink[] = [];

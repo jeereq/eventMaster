@@ -229,3 +229,92 @@ export function mergeProposals(primary: ResearchProposal[], extra: ResearchPropo
   const seen = new Set(primary.map((item) => item.slot));
   return [...primary, ...extra.filter((item) => !seen.has(item.slot))];
 }
+
+/** Au-delà de cet âge, une page citée est jugée trop ancienne pour refléter les prix actuels. */
+export const SOURCE_MAX_AGE_MONTHS = 24;
+
+/**
+ * Date d’une source (« 2026-03 », « 2026-03-14 », « mars 2026 », « 2025 »…) en mois écoulés depuis `now`.
+ * Renvoie null si la date est absente ou illisible.
+ */
+export function sourceAgeMonths(date: string | undefined, now: Date = new Date()): number | null {
+  const text = String(date || '').trim().toLowerCase();
+  if (!text) return null;
+  const iso = text.match(/(20\d{2})[-/.](\d{1,2})/);
+  const months = ['janv', 'fevr', 'mars', 'avr', 'mai', 'juin', 'juil', 'aout', 'sept', 'oct', 'nov', 'dec'];
+  let year: number | null = null;
+  let month = 12;
+  if (iso) {
+    year = Number(iso[1]);
+    month = Math.min(12, Math.max(1, Number(iso[2])));
+  } else {
+    const yearOnly = text.match(/(20\d{2})/);
+    if (!yearOnly) return null;
+    year = Number(yearOnly[1]);
+    const folded = text.normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const index = months.findIndex((name) => folded.includes(name));
+    // Année seule : on la compte à sa fin (décembre), pour ne pas vieillir une page de l’année en cours.
+    if (index >= 0) month = index + 1;
+  }
+  const age = (now.getFullYear() - year) * 12 + (now.getMonth() + 1 - month);
+  return Math.max(0, age);
+}
+
+/**
+ * Écarte les pages trop anciennes. Une ligne dont toutes les sources datées sont trop anciennes est retirée :
+ * mieux vaut une ligne non chiffrée qu’un prix d’il y a trois ans. Une ligne sans aucune date reste gardée.
+ */
+export function keepRecentProposals(proposals: ResearchProposal[], now: Date = new Date(), maxMonths = SOURCE_MAX_AGE_MONTHS): ResearchProposal[] {
+  return proposals.flatMap((proposal) => {
+    const fresh = proposal.sources.filter((source) => {
+      const age = sourceAgeMonths(source.date, now);
+      return age == null || age <= maxMonths;
+    });
+    if (!fresh.length) return [];
+    return [{ ...proposal, sources: fresh }];
+  });
+}
+
+/**
+ * Recoupe deux moteurs sur la même ligne : sources réunies, fourchette élargie aux deux, prix typique moyen.
+ * Si les deux fourchettes sont incompatibles (haut > 20 × bas une fois réunies), on garde la première.
+ * Les lignes trouvées par un seul moteur sont gardées telles quelles.
+ */
+export function crossCheckProposals(primary: ResearchProposal[], extra: ResearchProposal[]): ResearchProposal[] {
+  const bySlot = new Map(extra.map((item) => [item.slot, item]));
+  const out: ResearchProposal[] = primary.map((first) => {
+    const second = bySlot.get(first.slot);
+    if (!second) return first;
+    bySlot.delete(first.slot);
+    if (second.unit !== first.unit) return first;
+    const lowFc = Math.min(first.lowFc, second.lowFc);
+    const highFc = Math.max(first.highFc, second.highFc);
+    if (highFc > lowFc * MAX_SPREAD) return first;
+    const typicalFc = Math.min(highFc, Math.max(lowFc, Math.round((first.typicalFc + second.typicalFc) / 2)));
+    const seen = new Set<string>();
+    const sources = [...first.sources, ...second.sources].filter((source) => {
+      if (seen.has(source.url)) return false;
+      seen.add(source.url);
+      return true;
+    }).slice(0, MAX_SOURCES);
+    const models = [first.model, second.model].filter(Boolean);
+    return {
+      ...first,
+      lowFc,
+      typicalFc,
+      highFc,
+      sources,
+      rationale: [first.rationale, 'Fourchette recoupée par deux moteurs de recherche.'].filter(Boolean).join(' ').slice(0, 800),
+      model: models.length ? [...new Set(models)].join(' + ') : undefined,
+      queries: [...new Set([...(first.queries || []), ...(second.queries || [])])].slice(0, 12),
+    };
+  });
+  return [...out, ...bySlot.values()];
+}
+
+/** Découpe les lignes en petits lots : moins de lignes par requête, donc plus de recherches par ligne. */
+export function chunkSlots(slots: string[], size: number): string[][] {
+  const out: string[][] = [];
+  for (let index = 0; index < slots.length; index += Math.max(1, size)) out.push(slots.slice(index, index + Math.max(1, size)));
+  return out;
+}
