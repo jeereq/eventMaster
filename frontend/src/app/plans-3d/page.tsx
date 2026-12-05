@@ -6,8 +6,6 @@ import StudioLoadingPanel from '@/components/StudioLoadingPanel';
 import PublicPageShell, { PublicPageHero } from '@/components/PublicPageShell';
 import PublicCtaBand from '@/components/PublicCtaBand';
 import {
-  ROOM_LAYOUT_TEMPLATES,
-  applyRoomTemplate,
   type RoomLayoutBlueprint,
 } from '@/lib/roomLayoutUtils';
 import { useAuth } from '@/context/AuthContext';
@@ -59,55 +57,12 @@ const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview')
   ssr: false,
 });
 
-const SHOWCASE_TEMPLATES = [
-  { id: 'banquet-honor', category: 'wedding', label: 'Mariage & Table d’Honneur' },
-  { id: 'banquet-classic', category: 'banquet', label: 'Banquet & Réception' },
-  { id: 'cocktail', category: 'cocktail', label: 'Cocktail & Mange-debout' },
-  { id: 'conference-standard', category: 'pro', label: 'Conférence & Séminaire' },
-  { id: 'chairs-ceremony', category: 'wedding', label: 'Cérémonie & Allée Nuptiale' },
-  { id: 'banquet-ushape', category: 'banquet', label: 'Banquet en U' },
-  { id: 'boardroom', category: 'pro', label: 'Salle de Conseil VIP' },
-  { id: 'chairs-theater', category: 'pro', label: 'Auditorium & Théâtre' },
-  { id: 'classroom', category: 'pro', label: 'Formation & Classe' },
-  { id: 'garden-dusk-reception', category: 'outdoor', label: 'Réception au jardin' },
-  { id: 'beach-wedding', category: 'outdoor', label: 'Mariage sur la plage' },
-  { id: 'pool-party', category: 'outdoor', label: 'Pool party & Piscine' },
-  { id: 'vineyard-long-table', category: 'outdoor', label: 'Dîner dans les vignes' },
-  { id: 'forest-ceremony', category: 'outdoor', label: 'Cérémonie en clairière' },
-  { id: 'courtyard-gala', category: 'outdoor', label: 'Gala en cour pavée' },
-  { id: 'appartement-temoin-maquette', category: 'residence', label: 'Appartement témoin en maquette' },
-];
-
-const INITIAL_SHOWCASE_PLANS: ShowcasePlanData[] = SHOWCASE_TEMPLATES.map((item, idx) => {
-  const tpl = ROOM_LAYOUT_TEMPLATES.find((t) => t.id === item.id);
-  return {
-    id: item.id,
-    name: tpl?.name || item.label,
-    label: item.label,
-    category: item.category,
-    description: tpl?.description || '',
-    outlineShape: tpl?.outlineShape || 'rectangle',
-    presetId: item.id,
-    isPublished: true,
-    order: idx + 1,
-  };
-});
-
 /**
- * Modèles intégrés publiés après coup : une vitrine déjà personnalisée côté
- * serveur ne les contient pas encore. On les ajoute en fin de liste, sauf si
- * un administrateur les a retirés (`dismissedIds`).
+ * Seuls les modèles enregistrés en base (avec leur plan 2D/3D) sont affichés :
+ * aucun modèle intégré au code ne sert de secours.
  */
-const SHOWCASE_PLANS_ADDED_LATER = ['appartement-temoin-maquette'];
-
-function withLaterBuiltinPlans(plans: ShowcasePlanData[], dismissedIds: unknown): ShowcasePlanData[] {
-  const dismissed = new Set(Array.isArray(dismissedIds) ? dismissedIds.map(String) : []);
-  const present = new Set(plans.map((p) => p.id));
-  let order = plans.reduce((max, p) => Math.max(max, Number(p.order) || 0), 0);
-  const extra = INITIAL_SHOWCASE_PLANS
-    .filter((p) => p.id !== undefined && SHOWCASE_PLANS_ADDED_LATER.includes(p.id) && !present.has(p.id) && !dismissed.has(p.id))
-    .map((p) => ({ ...p, order: (order += 1) }));
-  return extra.length > 0 ? [...plans, ...extra] : plans;
+function hasStoredBlueprint(plan?: ShowcasePlanData | null): boolean {
+  return Boolean(plan?.blueprint && typeof plan.blueprint === 'object');
 }
 
 const CATEGORIES = [
@@ -123,23 +78,7 @@ const CATEGORIES = [
 function resolvePlanBlueprint(
   plan?: ShowcasePlanData | null,
 ): RoomLayoutBlueprint | null {
-  if (!plan) return null;
-  if (plan.blueprint) {
-    return plan.blueprint as RoomLayoutBlueprint;
-  }
-  const targetId = plan.presetId || plan.id;
-  if (targetId) {
-    try {
-      return applyRoomTemplate(targetId);
-    } catch {
-      // ignore
-    }
-  }
-  try {
-    return applyRoomTemplate('banquet-honor');
-  } catch {
-    return null;
-  }
+  return hasStoredBlueprint(plan) ? (plan!.blueprint as RoomLayoutBlueprint) : null;
 }
 
 export default function Plans3DPage() {
@@ -154,8 +93,10 @@ export default function Plans3DPage() {
   );
   const canManageShowcase = isSuperAdmin || isAuthorizedCommercial;
 
-  const [showcasePlans, setShowcasePlans] = useState<ShowcasePlanData[]>(INITIAL_SHOWCASE_PLANS);
-  const [selectedPlanId, setSelectedPlanId] = useState<string>('banquet-honor');
+  const [showcasePlans, setShowcasePlans] = useState<ShowcasePlanData[]>([]);
+  /** `true` tant que la base n'a pas répondu : on n'affiche aucun modèle d'ici là. */
+  const [plansLoading, setPlansLoading] = useState(true);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [force2d, setForce2d] = useState(true);
   /** « Salle remplie » : le visiteur voit le modèle occupé par des invités simulés (2D et 3D). */
@@ -207,12 +148,17 @@ export default function Plans3DPage() {
     api
       .get('/public/showcase-plans')
       .then((data: any) => {
-        if (isMounted && data?.plans && Array.isArray(data.plans) && data.plans.length > 0) {
-          setShowcasePlans(withLaterBuiltinPlans(data.plans, data.dismissedIds));
-        }
+        if (!isMounted) return;
+        const stored: ShowcasePlanData[] = Array.isArray(data?.plans) ? data.plans : [];
+        setShowcasePlans(stored.filter(hasStoredBlueprint));
       })
       .catch((err) => {
-        console.warn('[Plans3D] Utilisation des modèles locaux par défaut:', err);
+        // Aucun modèle de secours : sans réponse de la base, la vitrine reste vide.
+        console.warn('[Plans3D] Modèles indisponibles :', err);
+        if (isMounted) setShowcasePlans([]);
+      })
+      .finally(() => {
+        if (isMounted) setPlansLoading(false);
       });
 
     return () => {
@@ -224,7 +170,7 @@ export default function Plans3DPage() {
   const activePlan = useMemo(() => {
     const found = showcasePlans.find((p) => p.id === selectedPlanId);
     if (found) return found;
-    return showcasePlans[0] || INITIAL_SHOWCASE_PLANS[0];
+    return showcasePlans[0] ?? null;
   }, [showcasePlans, selectedPlanId]);
 
   const templateBlueprint = useMemo<RoomLayoutBlueprint | null>(() => {
@@ -299,7 +245,7 @@ export default function Plans3DPage() {
   };
 
   const handlePlansUpdated = (updatedList: ShowcasePlanData[]) => {
-    setShowcasePlans(updatedList);
+    setShowcasePlans(updatedList.filter(hasStoredBlueprint));
   };
 
   const handleQuickTogglePublish = async (e: React.MouseEvent, plan: ShowcasePlanData) => {
@@ -401,9 +347,9 @@ export default function Plans3DPage() {
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <h2 className="text-base sm:text-lg font-semibold text-foreground">
-                {studioBlueprint ? 'Plan généré par l’IA' : activePlan.name}
+                {studioBlueprint ? 'Plan généré par l’IA' : activePlan?.name ?? 'Modèles 3D'}
               </h2>
-              {canManageShowcase && activePlan.isPublished === false && (
+              {canManageShowcase && activePlan?.isPublished === false && (
                 <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-surface-muted text-muted border border-border">
                   Masqué au public
                 </span>
@@ -412,7 +358,11 @@ export default function Plans3DPage() {
             <p className="text-xs sm:text-sm text-muted leading-relaxed">
               {studioBlueprint
                 ? 'Le studio IA a posé ce plan. Basculez 2D / 3D, puis ouvrez l’éditeur pour le peaufiner.'
-                : activePlan.description}
+                : activePlan
+                  ? activePlan.description
+                  : plansLoading
+                    ? 'Chargement des modèles…'
+                    : 'Aucun modèle n’est encore enregistré. Ils s’afficheront ici dès qu’un modèle sera ajouté en base.'}
             </p>
             <StudioHowTo
               steps={[
@@ -440,7 +390,7 @@ export default function Plans3DPage() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {canManageShowcase && (
+              {canManageShowcase && activePlan && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -476,8 +426,18 @@ export default function Plans3DPage() {
                   className="w-full h-full"
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-muted text-xs animate-pulse motion-reduce:animate-none">
-                  {activeBlueprint ? 'Chargement du rendu spatial 2D / 3D…' : 'Modèle non disponible.'}
+                <div
+                  className={cn(
+                    'w-full h-full flex items-center justify-center text-muted text-xs',
+                    (activeBlueprint || plansLoading) && 'animate-pulse motion-reduce:animate-none',
+                  )}
+                  role="status"
+                >
+                  {activeBlueprint
+                    ? 'Chargement du rendu spatial 2D / 3D…'
+                    : plansLoading
+                      ? 'Chargement des modèles…'
+                      : 'Aucun modèle à afficher.'}
                 </div>
               )}
             </div>
@@ -652,6 +612,13 @@ export default function Plans3DPage() {
               );
             })}
           </div>
+          {!plansLoading && filteredPlans.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-border bg-surface px-4 py-8 text-center text-sm text-muted">
+              {showcasePlans.length === 0
+                ? 'Aucun modèle enregistré pour le moment.'
+                : 'Aucun modèle dans cette catégorie.'}
+            </p>
+          )}
         </section>
 
         <Modal

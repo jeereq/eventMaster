@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { ArrowRight, LayoutGrid, Eye, Users, ScanLine, Pencil, ShieldCheck } from '@/components/icons';
 import { Button } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
-import { applyRoomTemplate, type RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
+import type { RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
 import PlanViewModeToggle from '@/components/PlanViewModeToggle';
 import { api } from '@/lib/api';
 import type { ShowcasePlanData } from '@/components/showcase/ShowcasePlanEditorModal';
@@ -30,30 +30,12 @@ const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview')
   loading: () => <PreviewFallback />,
 });
 
+/** Seul un plan enregistré en base est affiché : aucun modèle intégré au code en secours. */
 function resolvePlanBlueprint(plan?: ShowcasePlanData | null): RoomLayoutBlueprint | null {
-  if (!plan) {
-    try {
-      return applyRoomTemplate('banquet-honor');
-    } catch {
-      return null;
-    }
-  }
-  if (plan.blueprint) {
+  if (plan?.blueprint && typeof plan.blueprint === 'object') {
     return plan.blueprint as RoomLayoutBlueprint;
   }
-  const targetId = plan.presetId || plan.id;
-  if (targetId) {
-    try {
-      return applyRoomTemplate(targetId);
-    } catch {
-      // ignore
-    }
-  }
-  try {
-    return applyRoomTemplate('banquet-honor');
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export default function Landing3DTeaserBand() {
@@ -73,6 +55,7 @@ export default function Landing3DTeaserBand() {
 
   const [showcasePlans, setShowcasePlans] = useState<ShowcasePlanData[]>([]);
   const [activePlan, setActivePlan] = useState<ShowcasePlanData | null>(null);
+  const [plansLoading, setPlansLoading] = useState(true);
   const [editorModalOpen, setEditorModalOpen] = useState(false);
 
   // Chargement des plans configurés en base/paramètres de plateforme
@@ -82,17 +65,20 @@ export default function Landing3DTeaserBand() {
       .get('/public/showcase-plans')
       .then((data: any) => {
         if (!isMounted) return;
-        if (data?.plans && Array.isArray(data.plans) && data.plans.length > 0) {
-          setShowcasePlans(data.plans);
-          // Choisir le premier plan publié ou le banquet-honor par défaut
-          const candidate =
-            data.plans.find((p: ShowcasePlanData) => p.presetId === 'banquet-honor' || p.id === 'banquet-honor') ||
-            data.plans[0];
-          setActivePlan(candidate);
-        }
+        const stored: ShowcasePlanData[] = (Array.isArray(data?.plans) ? data.plans : []).filter(
+          (p: ShowcasePlanData) => resolvePlanBlueprint(p) !== null,
+        );
+        setShowcasePlans(stored);
+        // Le banquet d'honneur s'il est en base, sinon le premier modèle enregistré.
+        setActivePlan(
+          stored.find((p) => p.presetId === 'banquet-honor' || p.id === 'banquet-honor') || stored[0] || null,
+        );
       })
       .catch((err) => {
-        console.warn('[Landing3DTeaserBand] Utilisation du plan vitrine par défaut fallback:', err);
+        console.warn('[Landing3DTeaserBand] Modèles indisponibles :', err);
+      })
+      .finally(() => {
+        if (isMounted) setPlansLoading(false);
       });
 
     return () => {
@@ -188,7 +174,7 @@ export default function Landing3DTeaserBand() {
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  {canManageShowcase && (
+                  {canManageShowcase && activePlan && (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -238,8 +224,15 @@ export default function Landing3DTeaserBand() {
                     expandWhen3d
                     className="w-full h-full min-h-[240px] sm:min-h-[320px]"
                   />
-                ) : (
+                ) : plansLoading ? (
                   <PreviewFallback />
+                ) : (
+                  <div
+                    className="w-full h-full min-h-[240px] sm:min-h-[320px] flex items-center justify-center px-4 text-center text-xs text-stage-foreground/70"
+                    role="status"
+                  >
+                    Aucun modèle à afficher pour le moment.
+                  </div>
                 )}
               </div>
             </div>

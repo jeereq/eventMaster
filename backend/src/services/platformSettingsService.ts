@@ -1,4 +1,4 @@
-import { mergeLaterBuiltinShowcasePlans, sanitizeShowcaseDismissedIds } from './showcasePlanMerge';
+import { sanitizeShowcaseDismissedIds } from './showcasePlanMerge';
 import fs from 'fs';
 import path from 'path';
 import { Prisma } from '@prisma/client';
@@ -140,204 +140,19 @@ export interface ShowcaseRoomPlanItem {
   updatedBy?: string | null;
 }
 
-export const DEFAULT_SHOWCASE_ROOM_PLANS: ShowcaseRoomPlanItem[] = [
-  {
-    id: 'banquet-honor',
-    name: 'Table d’honneur',
-    label: 'Mariage & Table d’Honneur',
-    category: 'wedding',
-    description: 'Table d’honneur VIP verrouillée avec invités disposés en banquet',
-    outlineShape: 'rectangle',
-    presetId: 'banquet-honor',
-    isPublished: true,
-    order: 1,
-  },
-  {
-    id: 'banquet-classic',
-    name: 'Banquet classique',
-    label: 'Banquet & Réception',
-    category: 'banquet',
-    description: 'Tables rondes ordonnées en grille avec grande scène de réception',
-    outlineShape: 'rectangle',
-    presetId: 'banquet-classic',
-    isPublished: true,
-    order: 2,
-  },
-  {
-    id: 'cocktail',
-    name: 'Cocktail & Mange-debout',
-    label: 'Cocktail & Mange-debout',
-    category: 'cocktail',
-    description: 'Espace fluide pour réceptions debout, bar événementiel et zone DJ',
-    outlineShape: 'rectangle',
-    presetId: 'cocktail',
-    isPublished: true,
-    order: 3,
-  },
-  {
-    id: 'conference-standard',
-    name: 'Conférence standard',
-    label: 'Conférence & Séminaire',
-    category: 'pro',
-    description: 'Rangées de sièges face à la scène principale et pupitre orateur',
-    outlineShape: 'rectangle',
-    presetId: 'conference-standard',
-    isPublished: true,
-    order: 4,
-  },
-  {
-    id: 'chairs-ceremony',
-    name: 'Allée nuptiale',
-    label: 'Cérémonie & Allée Nuptiale',
-    category: 'wedding',
-    description: 'Double rangée avec allée centrale majestueuse et arche florale',
-    outlineShape: 'rectangle',
-    presetId: 'chairs-ceremony',
-    isPublished: true,
-    order: 5,
-  },
-  {
-    id: 'banquet-ushape',
-    name: 'Banquet en U',
-    label: 'Banquet en U',
-    category: 'banquet',
-    description: 'Tables rectangulaires conviviales ouvertes vers la scène',
-    outlineShape: 'rectangle',
-    presetId: 'banquet-ushape',
-    isPublished: true,
-    order: 6,
-  },
-  {
-    id: 'boardroom',
-    name: 'Salle de conseil VIP',
-    label: 'Salle de Conseil VIP',
-    category: 'pro',
-    description: 'Grande table de direction avec fauteuils et écran de présentation',
-    outlineShape: 'rectangle',
-    presetId: 'boardroom',
-    isPublished: true,
-    order: 7,
-  },
-  {
-    id: 'chairs-theater',
-    name: 'Auditorium & Théâtre',
-    label: 'Auditorium & Théâtre',
-    category: 'pro',
-    description: 'Disposition en gradins théâtraux avec visibilité optimale',
-    outlineShape: 'rectangle',
-    presetId: 'chairs-theater',
-    isPublished: true,
-    order: 8,
-  },
-  {
-    id: 'classroom',
-    name: 'Formation & Classe',
-    label: 'Formation & Classe',
-    category: 'pro',
-    description: 'Tables de travail partagées avec sièges et allées de circulation',
-    outlineShape: 'rectangle',
-    presetId: 'classroom',
-    isPublished: true,
-    order: 9,
-  },  {
-    id: 'garden-dusk-reception',
-    name: 'Jardin au crépuscule',
-    label: 'Réception au jardin',
-    category: 'outdoor',
-    description: 'Pelouse rayée, haies taillées, cyprès, torches et brasero à ciel ouvert',
-    outlineShape: 'rectangle',
-    presetId: 'garden-dusk-reception',
-    isPublished: true,
-    order: 10,
-  },
-  {
-    id: 'beach-wedding',
-    name: 'Mariage sur la plage',
-    label: 'Mariage sur la plage',
-    category: 'outdoor',
-    description: 'Sable, palmiers, torches et piste en bois face à la mer',
-    outlineShape: 'rectangle',
-    presetId: 'beach-wedding',
-    isPublished: true,
-    order: 11,
-  },
-  {
-    id: 'pool-party',
-    name: 'Pool party',
-    label: 'Pool party & Piscine',
-    category: 'outdoor',
-    description: 'Piscine, deck en ipé, palmiers, bar extérieur et tables hautes',
-    outlineShape: 'rectangle',
-    presetId: 'pool-party',
-    isPublished: true,
-    order: 12,
-  },
-  {
-    id: 'vineyard-long-table',
-    name: 'Dîner dans les vignes',
-    label: 'Dîner dans les vignes',
-    category: 'outdoor',
-    description: 'Grandes tablées sur terre battue, guirlandes, oliviers et clôture bois',
-    outlineShape: 'rectangle',
-    presetId: 'vineyard-long-table',
-    isPublished: true,
-    order: 13,
-  },
-  {
-    id: 'forest-ceremony',
-    name: 'Cérémonie en forêt',
-    label: 'Cérémonie en clairière',
-    category: 'outdoor',
-    description: 'Rangées de chaises dans une prairie, rochers, torches et brasero',
-    outlineShape: 'rectangle',
-    presetId: 'forest-ceremony',
-    isPublished: true,
-    order: 14,
-  },
-  {
-    id: 'courtyard-gala',
-    name: 'Gala en cour pavée',
-    label: 'Gala en cour pavée',
-    category: 'outdoor',
-    description: 'Cour en pierre à ciel ouvert, oliviers, piste marbre et régie DJ',
-    outlineShape: 'rectangle',
-    presetId: 'courtyard-gala',
-    isPublished: true,
-    order: 15,
-  },
-  {
-    id: 'appartement-temoin-maquette',
-    name: 'Appartement témoin',
-    label: 'Appartement témoin en maquette',
-    category: 'residence',
-    description: 'Maquette bois avec baies vitrées : chambre, dressing, salle de bain, séjour et cuisine ouverte',
-    outlineShape: 'rectangle',
-    presetId: 'appartement-temoin-maquette',
-    isPublished: true,
-    order: 16,
-  },
-];
-
 /**
- * Plans vitrine effectifs : la liste enregistrée (ou les plans par défaut),
- * complétée des plans intégrés ajoutés depuis, sauf ceux retirés par un admin.
+ * Plans vitrine effectifs : uniquement la liste enregistrée en base.
+ * Aucun plan intégré au code n'est ajouté en secours, même si la liste est vide.
  */
 export function resolveShowcaseRoomPlans(
-  settings: Pick<PlatformSettings, 'showcaseRoomPlans'> & { showcaseRoomPlansDismissed?: unknown },
+  settings: Pick<PlatformSettings, 'showcaseRoomPlans'>,
 ): ShowcaseRoomPlanItem[] {
-  const stored = Array.isArray(settings.showcaseRoomPlans) && settings.showcaseRoomPlans.length > 0
-    ? settings.showcaseRoomPlans
-    : DEFAULT_SHOWCASE_ROOM_PLANS;
-  return mergeLaterBuiltinShowcasePlans(
-    stored,
-    DEFAULT_SHOWCASE_ROOM_PLANS,
-    sanitizeShowcaseDismissedIds(settings.showcaseRoomPlansDismissed),
-  );
+  return Array.isArray(settings.showcaseRoomPlans) ? settings.showcaseRoomPlans : [];
 }
 
 export function sanitizeShowcaseRoomPlans(raw: unknown): ShowcaseRoomPlanItem[] {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return DEFAULT_SHOWCASE_ROOM_PLANS;
+    return [];
   }
   return raw.map((item, index) => {
     const src = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
@@ -625,7 +440,8 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   commercialPermissions: {},
   subscriptionDiscountAccess: DEFAULT_SUBSCRIPTION_DISCOUNT_ACCESS,
   donationsAccess: DEFAULT_DONATIONS_ACCESS,
-  showcaseRoomPlans: DEFAULT_SHOWCASE_ROOM_PLANS,
+  // Aucun modèle vitrine codé en dur : seuls ceux enregistrés en base s'affichent.
+  showcaseRoomPlans: [],
   showcaseRoomPlansDismissed: [],
 };
 
