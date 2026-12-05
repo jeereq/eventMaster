@@ -1,7 +1,12 @@
 import type { MetadataRoute } from 'next';
 import { getMetadataBase } from '@/lib/publicSiteServer';
 
-/** Espaces privés (compte, invités, vérifications) exclus de l’indexation. */
+/**
+ * Parcours sans intérêt de recherche (vérifications, retours de paiement) non explorés.
+ * Tableau de bord, espace invité et éditeur ne sont pas bloqués ici : ils renvoient
+ * `X-Robots-Tag: noindex` (next.config.ts), consigne que le moteur doit pouvoir lire
+ * pour retirer une adresse déjà partagée.
+ */
 export default function robots(): MetadataRoute.Robots {
   const base = getMetadataBase().toString().replace(/\/$/, '');
   return {
@@ -10,10 +15,6 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: '*',
         allow: '/',
         disallow: [
-          '/dashboard',
-          '/rsvp',
-          '/editeur',
-          '/editeur-3d',
           '/verify-email',
           '/verify-otp',
           '/reset-password',
@@ -23,6 +24,5 @@ export default function robots(): MetadataRoute.Robots {
       },
     ],
     sitemap: `${base}/sitemap.xml`,
-    host: base,
   };
 }

@@ -28,13 +28,15 @@ import MarketplaceActivityFeed from '@/components/marketplace/MarketplaceActivit
 import ListingReviews from '@/components/marketplace/ListingReviews';
 import { trackListingView } from '@/lib/marketplaceReviews';
 
-export default function MarketplaceServiceDetailPage() {
+export default function MarketplaceServiceDetailPage({ initial = null }: { initial?: PublicService | null } = {}) {
   const params = useParams();
   const pathname = usePathname();
   const slug = params.slug as string;
   const mapRef = useRef<MarketplaceMapHandle>(null);
-  const [service, setService] = useState<PublicService | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [service, setService] = useState<PublicService | null>(initial);
+  const [loading, setLoading] = useState(!initial);
+  // Fiche déjà rendue par le serveur : le premier chargement la met à jour sans repasser par l'écran d'attente.
+  const quietRef = useRef(Boolean(initial));
   const [error, setError] = useState('');
   const [photoIndex, setPhotoIndex] = useState(0);
   const [pickedDate, setPickedDate] = useState('');
@@ -47,7 +49,9 @@ export default function MarketplaceServiceDetailPage() {
     let cancelled = false;
     async function load() {
       if (!slug) return;
-      setLoading(true);
+      const quiet = quietRef.current;
+      quietRef.current = false;
+      if (!quiet) setLoading(true);
       setError('');
       try {
         const data = await api.get(`/public/services/${encodeURIComponent(slug)}`);
@@ -56,7 +60,7 @@ export default function MarketplaceServiceDetailPage() {
           trackListingView('service', data?.slug);
         }
       } catch (err: unknown) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Prestation introuvable.');
+        if (!cancelled && !quiet) setError(err instanceof Error ? err.message : 'Prestation introuvable.');
       } finally {
         if (!cancelled) setLoading(false);
       }

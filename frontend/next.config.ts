@@ -13,13 +13,40 @@ const noFramingHeaders = [{ key: "X-Frame-Options", value: "SAMEORIGIN" }];
 // jamais être posé sur /embed, d'où l'exclusion dans la règle générale.
 const embedHeaders = [{ key: "Content-Security-Policy", value: "frame-ancestors *" }];
 
+// Espaces privés : jamais dans les résultats de recherche, même si un lien circule (WhatsApp, e-mail).
+// Un en-tête plutôt qu'un Disallow dans robots.txt : le moteur doit pouvoir lire la consigne.
+const noIndexHeaders = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+
+/**
+ * Anciennes adresses → adresses actuelles, en 308 (permanent) avant tout rendu.
+ * Un redirect() dans une page répond 200 + rafraîchissement HTML (le layout racine diffuse
+ * déjà la page sous Suspense) : les moteurs n'y voient pas une vraie redirection.
+ */
+const legacyRedirects = [
+  { source: "/evenements", destination: "/marketplace/evenements" },
+  { source: "/evenements/:slug", destination: "/marketplace/evenements/:slug" },
+  { source: "/films", destination: "/marketplace/films" },
+  { source: "/films/:slug", destination: "/marketplace/films/:slug" },
+  { source: "/pricing", destination: "/tarifs" },
+  { source: "/modeles-3d", destination: "/plans-3d" },
+  { source: "/editeur", destination: "/plans-3d" },
+  { source: "/marketplace/activite", destination: "/activite" },
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async redirects() {
+    return legacyRedirects.map((rule) => ({ ...rule, permanent: true }));
+  },
   async headers() {
     return [
       { source: "/:path*", headers: baseSecurityHeaders },
       { source: "/:path((?!embed(?:/|$)).*)", headers: noFramingHeaders },
       { source: "/embed/:path*", headers: embedHeaders },
+      { source: "/dashboard/:path*", headers: noIndexHeaders },
+      { source: "/dashboard", headers: noIndexHeaders },
+      { source: "/rsvp/:path*", headers: noIndexHeaders },
+      { source: "/editeur-3d", headers: noIndexHeaders },
     ];
   },
   images: {

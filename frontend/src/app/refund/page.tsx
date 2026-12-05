@@ -1,3 +1,4 @@
+import { publicPageMetadata } from '@/lib/pageMetadata';
 import Link from 'next/link';
 import { LegalPageShell, Section } from '@/components/LegalPageShell';
 import LegalSupportEmail from '@/components/LegalSupportEmail';
@@ -9,11 +10,11 @@ import {
   DONATIONS_RETENTION_PERCENT,
 } from '@/config/legalConfig';
 
-export const metadata = {
-  title: 'Politique de remboursement — EventMaster',
-  description:
-    'Politique de remboursement EventMaster : billets d’événements, dons solidaires, abonnements, jetons IA, acomptes et locations marketplace, et erreurs de paiement FlexPay.',
-};
+export const metadata = publicPageMetadata(
+  'Politique de remboursement',
+  'Politique de remboursement EventMaster : billets d’événements, dons solidaires, abonnements, jetons IA, acomptes et locations marketplace, et erreurs de paiement FlexPay.',
+  '/refund',
+);
 
 export default function RefundPage() {
   return (

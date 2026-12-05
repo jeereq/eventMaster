@@ -1,3 +1,4 @@
+import { publicPageMetadata } from '@/lib/pageMetadata';
 import { ChannelText, IfChannel } from '@/components/ChannelText';
 import { LegalPageShell, Section } from '@/components/LegalPageShell';
 import LegalSupportEmail from '@/components/LegalSupportEmail';
@@ -9,11 +10,11 @@ import {
   DONATIONS_RETENTION_PERCENT,
 } from '@/config/legalConfig';
 
-export const metadata = {
-  title: 'Politique de confidentialité — EventMaster',
-  description:
-    'Politique de confidentialité et protection des données personnelles d\'EventMaster, incluant le Studio IA, la billetterie multi-zone, les dons solidaires, le Code du numérique RDC et les paiements sécurisés.',
-};
+export const metadata = publicPageMetadata(
+  'Politique de confidentialité',
+  'Politique de confidentialité et protection des données personnelles d\'EventMaster, incluant le Studio IA, la billetterie multi-zone, les dons solidaires, le Code du numérique RDC et les paiements sécurisés.',
+  '/privacy',
+);
 
 export default function PrivacyPage() {
   return (

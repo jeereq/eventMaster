@@ -18,7 +18,7 @@ import NavigationScrollTop from "@/components/NavigationScrollTop";
 import NavigationTrail from '@/components/NavigationTrail';
 import SessionExpiredDialog from "@/components/SessionExpiredDialog";
 import AiTokenShortageAlert from "@/components/AiTokenShortageAlert";
-import { fetchPublicSiteSnapshot, resolveMetadataBase } from "@/lib/publicSiteServer";
+import { fetchPublicSiteSnapshot, getMetadataBase } from "@/lib/publicSiteServer";
 
 /*
  * Polices auto-hébergées (src/app/fonts, sous-ensemble latin, variables) :
@@ -69,7 +69,9 @@ export const viewport: Viewport = {
 export async function generateMetadata(): Promise<Metadata> {
   const site = await fetchPublicSiteSnapshot();
   const title = `${site.platformName} — ${site.platformTagline}`;
-  const origin = await resolveMetadataBase();
+  // Domaine officiel fixe (NEXT_PUBLIC_APP_URL) : un miroir ou une préversion ne devient jamais
+  // l'adresse canonique. Lire l'hôte de la requête rendait aussi chaque page dynamique (sans cache CDN).
+  const origin = getMetadataBase();
 
   return {
     metadataBase: origin,
@@ -105,7 +107,8 @@ export default function RootLayout({
   return (
     <html lang="fr" className={`${manrope.variable} ${manropeHeading.variable} ${manropeSerif.variable} ${geistMono.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://images.unsplash.com" />
+        <link rel="preconnect" href="https://res.cloudinary.com" />
+        <link rel="dns-prefetch" href="https://res.cloudinary.com" />
         <link rel="dns-prefetch" href="https://images.unsplash.com" />
         {/* Critical : splash avant CSS/JS bundle — bloque le flash noir (surtout dark / PWA). */}
         <style
@@ -168,9 +171,12 @@ html.em-splash-boot,html.em-splash-boot body{background:#f6f7f8!important;overfl
                   <NavigationScrollTop />
                   <NavigationTrail />
                 </Suspense>
-                <Suspense fallback={null}>
-                  {children}
-                </Suspense>
+                {/*
+                  Pas de <Suspense> autour des pages : sinon la réponse part en 200 avant la fin du rendu,
+                  et notFound() / redirect() ne peuvent plus renvoyer un vrai 404 ou une vraie redirection.
+                  Chaque page qui lit useSearchParams a déjà sa propre frontière Suspense.
+                */}
+                {children}
                 <Suspense fallback={null}>
                   <GlobalAiSimulatorFabHost />
                 </Suspense>

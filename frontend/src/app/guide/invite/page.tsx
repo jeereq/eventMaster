@@ -4,12 +4,16 @@ import UserGuideView from '@/components/guide/UserGuideView';
 import GuestPortalShell from '@/components/GuestPortalShell';
 import { ArrowLeft } from '@/components/icons';
 import { fetchPublicSiteSnapshot } from '@/lib/publicSiteServer';
+import { publicPageMetadata } from '@/lib/pageMetadata';
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await fetchPublicSiteSnapshot();
   return {
-    title: `Aide invité — ${site.platformName}`,
-    description: `Confirmer votre réponse à l’invitation, consulter votre placement et utiliser l’espace invité ${site.platformName}.`,
+    ...publicPageMetadata(
+      'Aide invité',
+      `Confirmer votre réponse à l’invitation, consulter votre placement et utiliser l’espace invité ${site.platformName}.`,
+      '/guide/invite',
+    ),
   };
 }
 

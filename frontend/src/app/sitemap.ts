@@ -2,7 +2,11 @@ import type { MetadataRoute } from 'next';
 import { getMetadataBase } from '@/lib/publicSiteServer';
 import { fetchPublicJson } from '@/lib/listingMetadata';
 
-/** Pages publiques fixes : priorité aux parcours d’acquisition. */
+/**
+ * Pages publiques fixes : priorité aux parcours d’acquisition.
+ * Pas de `lastModified` ici : une date qui change à chaque lecture du sitemap
+ * pousse Google à ignorer toutes les dates du site.
+ */
 const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: 'daily' | 'weekly' | 'monthly' }> = [
   { path: '/', priority: 1, changeFrequency: 'weekly' },
   { path: '/marketplace', priority: 0.9, changeFrequency: 'daily' },
@@ -25,69 +29,126 @@ const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: 'd
   { path: '/refund', priority: 0.2, changeFrequency: 'monthly' },
 ];
 
-type Dated = { slug?: string | null; publishedAt?: string | null };
-type ServiceRow = Dated & { category?: string | null };
+type Listing = {
+  slug?: string | null;
+  publishedAt?: string | null;
+  updatedAt?: string | null;
+  orgSlug?: string | null;
+  coverUrl?: string | null;
+  photos?: string[] | null;
+};
+type ServiceRow = Listing & { category?: string | null };
+type EventRow = Listing & { date?: string | null };
+type FilmRow = Listing & { posterUrl?: string | null };
+type BeverageOfferRow = { vendorSlug?: string | null };
 
-function lastModified(value?: string | null): Date | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+function lastModified(...values: Array<string | null | undefined>): Date | undefined {
+  for (const value of values) {
+    if (!value) continue;
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return undefined;
+}
+
+function isVideo(url: string): boolean {
+  return /\/video\/upload\//.test(url) || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url);
+}
+
+/** Jusqu'à 3 photos par fiche (extension images du sitemap), sans vidéo. */
+function imagesOf(...urls: Array<string | null | undefined | string[]>): string[] | undefined {
+  const flat = urls.flat().filter((u): u is string => typeof u === 'string' && u.length > 0 && !isVideo(u));
+  const unique = Array.from(new Set(flat)).slice(0, 3);
+  return unique.length ? unique : undefined;
+}
+
+function seg(slug: string): string {
+  return encodeURIComponent(slug);
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = getMetadataBase().toString().replace(/\/$/, '');
-  const now = new Date();
 
-  const [venues, services, events, films] = await Promise.all([
-    fetchPublicJson<{ venues?: Dated[] }>('/public/venues'),
+  const [venues, services, events, films, beverages] = await Promise.all([
+    fetchPublicJson<{ venues?: Listing[] }>('/public/venues'),
     fetchPublicJson<{ services?: ServiceRow[] }>('/public/services'),
-    fetchPublicJson<{ events?: Dated[] }>('/public/events'),
-    fetchPublicJson<{ films?: Dated[] }>('/public/films'),
+    fetchPublicJson<{ events?: EventRow[] }>('/public/events'),
+    fetchPublicJson<{ films?: FilmRow[] }>('/public/films'),
+    fetchPublicJson<{ offers?: BeverageOfferRow[] }>('/public/beverage-offers'),
   ]);
 
   const entries: MetadataRoute.Sitemap = STATIC_ROUTES.map((route) => ({
     url: `${base}${route.path}`,
-    lastModified: now,
     changeFrequency: route.changeFrequency,
     priority: route.priority,
   }));
 
+  const vendorSlugs = new Set<string>();
+
   for (const venue of venues?.venues || []) {
     if (!venue.slug) continue;
+    if (venue.orgSlug) vendorSlugs.add(venue.orgSlug);
     entries.push({
-      url: `${base}/marketplace/salles/${venue.slug}`,
-      lastModified: lastModified(venue.publishedAt),
+      url: `${base}/marketplace/salles/${seg(venue.slug)}`,
+      lastModified: lastModified(venue.updatedAt, venue.publishedAt),
       changeFrequency: 'weekly',
       priority: 0.7,
+      images: imagesOf(venue.coverUrl, venue.photos || []),
     });
   }
 
   for (const service of services?.services || []) {
     if (!service.slug) continue;
+    if (service.orgSlug) vendorSlugs.add(service.orgSlug);
     const section = service.category?.startsWith('RENTAL_') ? 'locations' : 'prestataires';
     entries.push({
-      url: `${base}/marketplace/${section}/${service.slug}`,
-      lastModified: lastModified(service.publishedAt),
+      url: `${base}/marketplace/${section}/${seg(service.slug)}`,
+      lastModified: lastModified(service.updatedAt, service.publishedAt),
       changeFrequency: 'weekly',
       priority: 0.6,
+      images: imagesOf(service.coverUrl, service.photos || []),
     });
   }
 
+  for (const slug of vendorSlugs) {
+    entries.push({
+      url: `${base}/marketplace/vitrine/${seg(slug)}`,
+      changeFrequency: 'weekly',
+      priority: 0.5,
+    });
+  }
+
+  const beverageVendors = new Set(
+    (beverages?.offers || []).map((offer) => offer.vendorSlug).filter((s): s is string => Boolean(s)),
+  );
+  for (const slug of beverageVendors) {
+    entries.push({
+      url: `${base}/marketplace/boissons/${seg(slug)}`,
+      changeFrequency: 'weekly',
+      priority: 0.5,
+    });
+  }
+
+  // L'API ne liste que les événements à venir ; une séance de cinéma est aussi dans la fiche du film.
   for (const event of events?.events || []) {
     if (!event.slug) continue;
     entries.push({
-      url: `${base}/marketplace/evenements/${event.slug}`,
+      url: `${base}/marketplace/evenements/${seg(event.slug)}`,
+      lastModified: lastModified(event.updatedAt, event.publishedAt),
       changeFrequency: 'daily',
       priority: 0.7,
+      images: imagesOf(event.coverUrl, event.photos || []),
     });
   }
 
   for (const film of films?.films || []) {
     if (!film.slug) continue;
     entries.push({
-      url: `${base}/marketplace/films/${encodeURIComponent(film.slug)}`,
+      url: `${base}/marketplace/films/${seg(film.slug)}`,
+      lastModified: lastModified(film.updatedAt),
       changeFrequency: 'daily',
       priority: 0.7,
+      images: imagesOf(film.posterUrl),
     });
   }
 

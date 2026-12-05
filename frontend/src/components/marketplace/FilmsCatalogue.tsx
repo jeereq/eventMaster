@@ -164,12 +164,17 @@ function filmToCatalogueItem(film: PublicFilmCard, sessions: FilmListSession[], 
 }
 
 /** État partagé de la liste des films : chargement, filtres dans l'adresse, résultats, puces et marqueurs. */
-export function useFilmsCatalogue({ dashboard = false }: { dashboard?: boolean } = {}) {
+export function useFilmsCatalogue({
+  dashboard = false,
+  initial = null,
+}: { dashboard?: boolean; initial?: PublicFilmCard[] | null } = {}) {
   const view = useCatalogueView('grid', dashboard ? 'em-films-view-dashboard' : 'em-films-view');
   const query = useCatalogueQueryState(QUERY_OPTS);
   const [pageSize, setPageSize] = usePageSize(dashboard ? 'dashboard-films' : 'marketplace-films', 12);
-  const [films, setFilms] = useState<PublicFilmCard[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Liste déjà rendue par le serveur (page publique) : affichée tout de suite, puis rafraîchie.
+  const [films, setFilms] = useState<PublicFilmCard[]>(initial ?? []);
+  const [loading, setLoading] = useState(!initial);
+  const hadInitial = Boolean(initial);
   const [error, setError] = useState('');
   const [filterError, setFilterError] = useState('');
   const now = useMemo(() => new Date(), []);
@@ -182,7 +187,7 @@ export function useFilmsCatalogue({ dashboard = false }: { dashboard?: boolean }
         if (!cancelled) setFilms(data?.films || []);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Impossible de charger les films.');
+        if (!cancelled && !hadInitial) setError(err instanceof Error ? err.message : 'Impossible de charger les films.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -190,7 +195,7 @@ export function useFilmsCatalogue({ dashboard = false }: { dashboard?: boolean }
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hadInitial]);
 
   const { applied, searchQ } = query;
   const facets = useMemo(() => filmFacets(films, now), [films, now]);
