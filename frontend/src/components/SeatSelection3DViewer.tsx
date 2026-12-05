@@ -33,7 +33,7 @@ import {
   Moon,
   Lightbulb,
 } from '@/components/icons';
-import { ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
+import { CINEMA_DARK_LEVEL, ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
 import { pickTrailerScreen, trailerScreenSource } from '@/lib/screenTrailer';
 import type { AvatarSeatAction, SeatViewRequest } from '@/components/RoomWebGLViewer';
 
@@ -78,6 +78,8 @@ export interface SeatSelection3DViewerProps {
   onActiveTableChange?: (tableId: string | null) => void;
   /** Séance de cinéma : bande-annonce du film, lue sur l'écran de la salle. */
   trailerUrl?: string | null;
+  /** Image de l'événement (affiche du film à défaut) : affichée par défaut sur l'écran de la salle. */
+  screenImageUrl?: string | null;
   /** Séance de cinéma : les places déjà réservées disparaissent de la salle 3D et de la liste. */
   hideUnavailableSeats?: boolean;
   className?: string;
@@ -210,6 +212,7 @@ export default function SeatSelection3DViewer({
   activeTableId,
   onActiveTableChange,
   trailerUrl = null,
+  screenImageUrl = null,
   hideUnavailableSeats = false,
   className = '',
 }: SeatSelection3DViewerProps) {
@@ -313,7 +316,7 @@ export default function SeatSelection3DViewer({
   }, [tablesList, zoneColorById]);
 
   // Blueprint 3D complet
-  const previewBlueprint = useMemo(() => {
+  const roomBlueprint = useMemo(() => {
     const rawBlueprint = planMeta?.roomLayoutBlueprint;
     const tablePlanInput = {
       roomOutline: planMeta?.roomOutline as RoomLayoutBlueprint['roomOutline'],
@@ -327,6 +330,27 @@ export default function SeatSelection3DViewer({
 
     return buildTablePlanPreviewBlueprint(tablePlanInput, previewTables, rawBlueprint, pricingZones);
   }, [planMeta, previewTables, pricingZones, lightingPreset]);
+
+  // L'écran principal affiche l'image de l'événement (avant la bande-annonce, ou en pause).
+  const mainScreenId = useMemo(() => pickTrailerScreen(roomBlueprint?.fixtures), [roomBlueprint]);
+  const eventScreenImage = useMemo(() => {
+    if (!screenImageUrl) return null;
+    try {
+      const u = new URL(screenImageUrl, typeof window !== 'undefined' ? window.location.href : 'http://localhost');
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+    } catch {
+      return null;
+    }
+  }, [screenImageUrl]);
+  const previewBlueprint = useMemo(() => {
+    if (!roomBlueprint || !mainScreenId || !eventScreenImage) return roomBlueprint;
+    return {
+      ...roomBlueprint,
+      fixtures: roomBlueprint.fixtures.map((f) =>
+        f.id === mainScreenId ? { ...f, imageUrl: eventScreenImage, imageCrop: undefined, screenPowered: true } : f,
+      ),
+    };
+  }, [roomBlueprint, mainScreenId, eventScreenImage]);
 
   // Écran de la salle qui passe la bande-annonce (grand écran de cinéma de préférence).
   const trailerScreenId = useMemo(
@@ -343,6 +367,8 @@ export default function SeatSelection3DViewer({
             targetFixtureIds: [trailerScreenId],
             restartKey: trailerRestart,
             dimHouseLights: trailerDim,
+            // Cinéma : noir quasi complet pendant la bande-annonce, seul l'écran éclaire.
+            dimLevel: CINEMA_DARK_LEVEL,
           }
         : null,
     [trailerUrl, trailerScreenId, trailerMuted, trailerPlaying, trailerRestart, trailerDim],
