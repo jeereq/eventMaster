@@ -1,18 +1,82 @@
 'use client';
 
-import { Suspense } from 'react';
-import PublicPageShell from '@/components/PublicPageShell';
-import FilmsCatalogue from '@/components/marketplace/FilmsCatalogue';
+import React, { Suspense } from 'react';
+import CatalogueSearchLayout from '@/components/CatalogueSearchLayout';
+import MarketplaceCatalogueSkeleton from '@/components/MarketplaceCatalogueSkeleton';
+import { Clapperboard } from '@/components/icons';
+import { FilmDayChips, FilmGroupedGrid, useFilmsCatalogue } from '@/components/marketplace/FilmsCatalogue';
 
-/** Tous les films à l'affiche, avec les filtres par jour, genre, public, cinéma, prix et devise. */
+/** Films à l'affiche : même page que les autres catalogues (en-tête, barre de filtres, grille, liste, carte). */
+function PublicFilmsPageInner() {
+  const c = useFilmsCatalogue();
+  return (
+    <CatalogueSearchLayout
+      heroTitle="Au cinéma"
+      heroDescription="Films à l’affiche et leurs séances à Kinshasa. Choisissez votre place, payez en Mobile Money et présentez votre billet QR à l’entrée."
+      heroAside={(
+        <span className="inline-flex items-center gap-2 rounded-full bg-[#0b5e48] px-3.5 py-2 text-sm text-white">
+          <Clapperboard className="w-4 h-4 text-[#6ee6b6]" aria-hidden />
+          Horaires à l’heure de Kinshasa
+        </span>
+      )}
+      aboveResults={c.mode === 'grid' || c.mode === 'list' ? (
+        <FilmDayChips
+          value={c.applied.day}
+          onChange={(day) => c.applyFilters({ ...c.applied, day })}
+          facets={c.facets}
+          now={c.now}
+        />
+      ) : null}
+      renderGrid={(visible) => (
+        <FilmGroupedGrid
+          items={visible}
+          rowsBySlug={c.rowsBySlug}
+          withDay={Boolean(c.applied.day)}
+          now={c.now}
+          grouped={c.applied.sort === 'next' && !c.applied.proximity}
+        />
+      )}
+      mode={c.mode}
+      onViewChange={c.setView}
+      gridCols={c.gridCols}
+      items={c.items}
+      markers={c.markers}
+      loading={c.loading}
+      error={c.error}
+      emptyTitle="Aucun film"
+      emptyDescription={c.films.length ? 'Essayez un autre jour ou retirez un filtre.' : 'Aucun film à l’affiche pour le moment.'}
+      page={c.page}
+      pageSize={c.pageSize}
+      onPageChange={c.setPage}
+      onPageSizeChange={c.setPageSize}
+      itemLabel="films"
+      searchCenter={c.searchCenter}
+      radiusKm={c.searchCenter ? c.applied.radiusKm : 0}
+      city={c.applied.city}
+      searchOriginLabel={c.applied.proximity === 'around' ? 'Vous êtes ici' : 'Lieu de recherche'}
+      cta={{
+        title: 'Vous gérez un cinéma ?',
+        description: 'Publiez vos films et vendez les places en ligne.',
+        primaryHref: '/register?kind=ORGANIZER&intent=pro',
+        primaryLabel: 'Créer un compte organisateur',
+        secondaryHref: '/contact',
+        secondaryLabel: 'Nous contacter',
+      }}
+      renderFilters={c.renderFilters}
+    />
+  );
+}
+
 export default function PublicFilmsPage() {
   return (
-    <PublicPageShell faqHref="/faq">
-      <div className="page-container w-full max-w-6xl pt-4 pb-16 sm:pt-8">
-        <Suspense fallback={<div className="h-72 animate-pulse rounded-2xl bg-surface-muted" />}>
-          <FilmsCatalogue />
-        </Suspense>
-      </div>
-    </PublicPageShell>
+    <Suspense fallback={(
+      <MarketplaceCatalogueSkeleton
+        title="Au cinéma"
+        description="Films à l’affiche et leurs séances à Kinshasa."
+        label="Chargement des films"
+      />
+    )}>
+      <PublicFilmsPageInner />
+    </Suspense>
   );
 }

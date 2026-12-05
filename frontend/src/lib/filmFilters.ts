@@ -136,7 +136,8 @@ export function filmDayLabel(key: string, now: Date = new Date()): { short: stri
   if (key === today) return { short: 'Aujourd’hui', long: 'Aujourd’hui' };
   if (key === addDays(today, 1)) return { short: 'Demain', long: 'Demain' };
   const long = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
-  return { short: fmt({ weekday: 'short', day: 'numeric' }).replace('.', ''), long: long.charAt(0).toUpperCase() + long.slice(1) };
+  const short = fmt({ weekday: 'short', day: 'numeric' }).replace('.', '');
+  return { short: short.charAt(0).toUpperCase() + short.slice(1), long: long.charAt(0).toUpperCase() + long.slice(1) };
 }
 
 export function filmTime(iso: string): string {

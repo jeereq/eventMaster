@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import AgeBadge from '@/components/cinema/AgeBadge';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -11,7 +11,7 @@ import { Alert } from '@/components/ui';
 import { ArrowLeft, Clapperboard, ExternalLink, MapPin, Play, Ticket, X } from '@/components/icons';
 import { eventPublicHref } from '@/lib/safeAppPath';
 import { dashboardEventHref } from '@/lib/marketplace';
-import { getCatalogueReturn } from '@/lib/catalogueQuery';
+import { catalogueReturnBackLabel, getCatalogueReturn } from '@/lib/catalogueQuery';
 import { useCinemaTint } from '@/components/cinema/useCinemaTint';
 import { formatEventPrice } from '@/lib/eventCurrency';
 import { splitGenres } from '@/lib/filmFilters';
@@ -26,6 +26,8 @@ import {
   type PublicFilm,
   type PublicFilmSession,
 } from '@/lib/cinema';
+
+const noopSubscribe = () => () => {};
 
 /** Petite carte OpenStreetMap centrée sur le cinéma, avec son repère. */
 function osmEmbedUrl(lat: number, lng: number): string {
@@ -93,6 +95,14 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
     formatEventPrice(s.priceFc, s.currency, s.rate);
   const next = sessions.find((s) => s.remaining !== 0) || null;
   useCinemaTint(film?.posterUrl);
+  const backHref = dashboard ? '/dashboard/catalogue' : '/marketplace/evenements';
+  // Libellé de la liste d'origine (Films, Événements, Explorer…), lu côté navigateur.
+  const storedLabel = useSyncExternalStore(
+    noopSubscribe,
+    () => catalogueReturnBackLabel(getCatalogueReturn(backHref, dashboard ? '/dashboard' : '/marketplace')),
+    () => null,
+  );
+  const backLabel = storedLabel && storedLabel !== 'Retour' ? storedLabel : dashboard ? 'Explorer' : 'Événements et cinéma';
 
   const chips = film
     ? [formatDuration(film.durationMin), ...splitGenres(film.genre), film.ageRating ? `${film.ageRating} ans et +` : 'Tous publics'].filter(Boolean)
@@ -102,16 +112,15 @@ export default function FilmDetailClient({ dashboard = false }: { dashboard?: bo
     <Shell dashboard={dashboard}>
       <div data-cinema-tint className={cn('w-full max-w-6xl pb-16', dashboard ? 'mx-auto' : 'page-container pt-4 sm:pt-8')}>
         <Link
-          href={dashboard ? '/dashboard/catalogue' : '/marketplace/evenements'}
+          href={backHref}
           onClick={(e) => {
-            if (!dashboard) return;
-            // Retrouve les filtres d'Explorer laissés avant d'ouvrir le film.
+            // Retrouve la liste et ses filtres laissés avant d'ouvrir le film.
             e.preventDefault();
-            router.push(getCatalogueReturn('/dashboard/catalogue', '/dashboard'));
+            router.push(getCatalogueReturn(backHref, dashboard ? '/dashboard' : '/marketplace'));
           }}
           className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground"
         >
-          <ArrowLeft className="w-4 h-4" /> {dashboard ? 'Explorer' : 'Événements et cinéma'}
+          <ArrowLeft className="w-4 h-4" /> {backLabel}
         </Link>
 
         {loading ? <div className="h-72 animate-pulse rounded-2xl bg-surface-muted" /> : null}
