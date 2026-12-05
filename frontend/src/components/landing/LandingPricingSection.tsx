@@ -53,7 +53,7 @@ interface LandingPricingSectionProps {
 
 function FeatureCell({ value }: { value: string | boolean }) {
  if (value === true) {
- return <Check className="w-4 h-4 text-primary-solid mx-auto" aria-label="Inclus" />;
+ return <Check className="w-4 h-4 text-primary-solid dark:text-[#6ee6b6] mx-auto" aria-label="Inclus" />;
  }
  if (value === false) {
  return <Minus className="w-4 h-4 text-muted dark:text-muted mx-auto" aria-label="Non inclus" />;
@@ -193,7 +193,7 @@ export default function LandingPricingSection({
     : B2B_PLAN_IDS.filter((id) => !CINEMA_PLAN_IDS.includes(id));
 
  return (
- <section id="tarifs" className="py-16 sm:py-20 bg-[#10291c] text-white scroll-mt-16">
+ <section id="tarifs" className="py-16 sm:py-20 bg-[#10291c] text-white scroll-mt-16 dark:bg-[#0e1c15] dark:border-y dark:border-[#6ee6b6]/10">
  <div className="page-container relative z-10">
  <h2 className="em-landing-heading text-3xl sm:text-4xl text-white mb-8">
  {audience === 'B2C'
@@ -204,8 +204,8 @@ export default function LandingPricingSection({
  </h2>
 
  {activePromos.length > 0 && (
- <div className="mb-8 max-w-2xl rounded-2xl bg-white/10 p-4 flex items-center gap-3">
- <Tag className="w-5 h-5 text-[#b0eed5] shrink-0" />
+ <div className="mb-8 max-w-2xl rounded-2xl bg-white/10 p-4 flex items-center gap-3 dark:bg-[#fbbf24]/10 dark:ring-1 dark:ring-inset dark:ring-[#fbbf24]/25">
+ <Tag className="w-5 h-5 text-[#b0eed5] shrink-0 dark:text-[#fcd34d]" />
  <p className="text-sm font-semibold">
  Promotion : {activePromos.map((p) => p.displayName).join(' · ')}
  </p>
@@ -227,7 +227,9 @@ export default function LandingPricingSection({
  onClick={() => setAudience(id)}
  className={cn(
  'min-h-11 rounded-full px-4 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b0eed5]',
- audience === id ? 'bg-[#b0eed5] text-[#10291c]' : 'border border-white/30 text-white hover:bg-white/10',
+ audience === id
+ ? 'bg-[#b0eed5] text-[#10291c] dark:bg-[#6ee6b6] dark:text-[#0b1512]'
+ : 'border border-white/30 text-white hover:bg-white/10 dark:border-white/15 dark:bg-white/[0.04] dark:text-[#c9d6d0] dark:hover:bg-white/10 dark:hover:text-white',
  )}
  >
  {label}
@@ -243,20 +245,20 @@ export default function LandingPricingSection({
  aria-label="Facturation annuelle"
  onClick={() => setBilling(billing === 'annual' ? 'monthly' : 'annual')}
  className={cn(
- 'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b0eed5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#10291c]',
- billing === 'annual' ? 'bg-[#b0eed5]' : 'bg-white/30',
+ 'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b0eed5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#10291c] dark:focus-visible:ring-offset-[#0e1c15]',
+ billing === 'annual' ? 'bg-[#b0eed5] dark:bg-[#6ee6b6]' : 'bg-white/30 dark:bg-white/15 dark:ring-1 dark:ring-inset dark:ring-white/20',
  )}
  >
  <span
  aria-hidden
  className={cn(
  'inline-block h-5 w-5 rounded-full bg-white shadow transition-transform',
- billing === 'annual' ? 'translate-x-6' : 'translate-x-1',
+ billing === 'annual' ? 'translate-x-6 dark:bg-[#0b1512]' : 'translate-x-1 dark:bg-[#c9d6d0]',
  )}
  />
  </button>
- <span className="text-sm">Annuel</span>
- <span className="rounded-full bg-[#b0eed5] px-2.5 py-0.5 text-xs font-semibold text-[#10291c]">
+ <span className="text-sm dark:text-[#c9d6d0]">Annuel</span>
+ <span className="rounded-full bg-[#b0eed5] px-2.5 py-0.5 text-xs font-semibold text-[#10291c] dark:bg-[#6ee6b6]/15 dark:text-[#6ee6b6]">
  −{ANNUAL_DISCOUNT_PERCENT} %
  </span>
  </div>
@@ -289,7 +291,7 @@ export default function LandingPricingSection({
  accent={plan.highlighted}
  price={
  plansLoading ? (
- <span className="inline-block h-10 w-36 animate-pulse rounded-lg bg-[#10291c]/10 align-middle" aria-label="Chargement du prix" />
+ <span className="inline-block h-10 w-36 animate-pulse rounded-lg bg-[#10291c]/10 align-middle dark:bg-white/10" aria-label="Chargement du prix" />
  ) : (
  plan.price
  )
@@ -318,11 +320,12 @@ export default function LandingPricingSection({
  </div>
  ))}
 
- <div className="border border-border rounded-2xl overflow-hidden bg-surface shadow-sm">
+ <div className="border border-border rounded-2xl overflow-hidden bg-surface shadow-sm dark:border-white/[0.07] dark:bg-[#1a2320]">
  <button
  type="button"
  onClick={() => setShowComparison(!showComparison)}
- className="w-full flex items-center justify-between px-6 py-5 text-left hover:bg-surface-muted hover:bg-surface-muted transition"
+ aria-expanded={showComparison}
+ className="w-full flex items-center justify-between px-6 py-5 text-left hover:bg-surface-muted transition dark:hover:bg-white/[0.04]"
  >
  <div>
  <span className="font-bold text-foreground dark:text-foreground text-sm block">
@@ -348,8 +351,8 @@ export default function LandingPricingSection({
    <div className="overflow-x-auto overscroll-x-contain touch-pan-x">
      <table className="w-full text-left min-w-[960px]">
  <thead>
- <tr className="bg-surface-muted dark:bg-background border-b border-border dark:border-border">
- <th className="py-3 px-4 text-xs font-bold text-muted uppercase sticky left-0 bg-surface-muted dark:bg-background z-10">
+ <tr className="bg-surface-muted dark:bg-[#131a17] border-b border-border dark:border-border">
+ <th className="py-3 px-4 text-xs font-bold text-muted uppercase sticky left-0 bg-surface-muted dark:bg-[#131a17] z-10">
  Fonctionnalité
  </th>
  {comparisonIds.map((id) => {
@@ -377,7 +380,7 @@ export default function LandingPricingSection({
  return (
  <React.Fragment key={`${row.category}-${row.label}`}>
  {showCategory && (
- <tr className="bg-primary/10 dark:bg-primary/10">
+ <tr className="bg-primary/10 dark:bg-[#6ee6b6]/[0.08]">
  <td
  colSpan={comparisonIds.length + 1}
  className="py-2.5 px-4 text-xs font-bold text-primary dark:text-primary"
@@ -387,7 +390,7 @@ export default function LandingPricingSection({
  </tr>
  )}
  <tr className="border-b border-border-subtle dark:border-border/80 hover:bg-surface-muted/50 dark:hover:bg-surface-muted/20">
- <td className="py-2.5 px-4 text-xs text-foreground sticky left-0 bg-surface">
+ <td className="py-2.5 px-4 text-xs text-foreground sticky left-0 bg-surface dark:bg-[#1a2320]">
  <ChannelText text={row.label} />
  </td>
  {comparisonIds.map((id) => (
@@ -407,9 +410,9 @@ export default function LandingPricingSection({
  </div>
 
  {/* Bandeau des moyens de paiement acceptés (Orange Money, M-Pesa, Airtel, Afrimoney, Cartes) */}
- <div className="mt-8 p-4 rounded-2xl bg-surface/80 dark:bg-surface/80 border border-border flex flex-col sm:flex-row items-center justify-between gap-4">
+ <div className="mt-8 p-4 rounded-2xl bg-surface/80 dark:bg-white/[0.04] border border-border dark:border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4">
  <div className="flex items-center gap-2.5 text-xs text-muted">
- <ShieldCheck className="w-5 h-5 text-primary-solid shrink-0" />
+ <ShieldCheck className="w-5 h-5 text-primary-solid shrink-0 dark:text-[#6ee6b6]" />
  <div>
  <span className="font-bold text-foreground block">Paiements 100% sécurisés via FlexPay</span>
  <span className="text-xs text-muted">Activation instantanée de votre forfait ou billets en Francs Congolais (CDF) et USD</span>
@@ -435,7 +438,7 @@ export default function LandingPricingSection({
  </div>
  </div>
 
- <p className="mt-8 text-sm text-white/70">
+ <p className="mt-8 text-sm text-white/70 dark:text-[#9fb0a8]">
  Le quota d’invités repart à zéro à chaque période payée.
  </p>
  </div>
