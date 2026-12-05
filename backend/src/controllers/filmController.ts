@@ -977,9 +977,12 @@ export async function listPublicFilms(_req: Request, res: Response) {
             ticketsSold: true,
             currency: true,
             currencyRateCdf: true,
+            location: true,
             city: true,
             commune: true,
             neighborhood: true,
+            latitude: true,
+            longitude: true,
             room: { select: { name: true } },
           },
           orderBy: { date: 'asc' },
@@ -1000,7 +1003,16 @@ export async function listPublicFilms(_req: Request, res: Response) {
           ...f,
           cinema: tenant.name,
           sessionsCount: _count.events,
-          place: first ? { city: first.city, commune: first.commune, neighborhood: first.neighborhood } : null,
+          place: first
+            ? {
+                location: first.location,
+                city: first.city,
+                commune: first.commune,
+                neighborhood: first.neighborhood,
+                latitude: first.latitude,
+                longitude: first.longitude,
+              }
+            : null,
           nextSession: first
             ? {
                 date: first.date,

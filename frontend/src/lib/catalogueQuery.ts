@@ -74,6 +74,7 @@ export function catalogueReturnBackLabel(href: string): string {
   if (path === '/marketplace/prestataires') return 'Prestataires';
   if (path === '/marketplace/locations') return 'Matériel & Équipements';
   if (path === '/marketplace/evenements') return 'Événements';
+  if (path === '/marketplace/films' || path === '/dashboard/catalogue/films') return 'Films';
   return 'Retour';
 }
 
@@ -113,6 +114,7 @@ export function isCatalogueListPath(pathname: string): boolean {
     ||     pathname === '/marketplace/prestataires'
     || pathname === '/marketplace/locations'
     || pathname === '/marketplace/evenements'
+    || pathname === '/marketplace/films'
     || pathname === '/marketplace/boissons'
     || pathname === '/dashboard/admin/catalogue'
     || pathname === '/dashboard/rooms'
@@ -121,6 +123,7 @@ export function isCatalogueListPath(pathname: string): boolean {
     || pathname === '/dashboard/quotes'
     || pathname === '/dashboard/tickets'
     || pathname === '/dashboard/catalogue'
+    || pathname === '/dashboard/catalogue/films'
   );
 }
 

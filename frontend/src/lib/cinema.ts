@@ -84,7 +84,14 @@ export interface PublicFilmCard {
   genre: string | null;
   cinema: string;
   sessionsCount?: number;
-  place?: { city: string | null; commune: string | null; neighborhood: string | null } | null;
+  place?: {
+    location?: string | null;
+    city: string | null;
+    commune: string | null;
+    neighborhood: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  } | null;
   nextSession: { date: string; label: string; priceFc: number | null; currency?: EventCurrency | null; rate?: number | null } | null;
   /** Prochaines séances (jusqu'à 40), pour filtrer par jour, heure, prix et devise. */
   sessions?: FilmListSession[];

@@ -1,32 +1,54 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { Alert } from '@/components/ui';
-import { ArrowLeft, Clapperboard, Search, X } from '@/components/icons';
-import { type PublicFilmCard } from '@/lib/cinema';
-import { dashboardFilmHref } from '@/lib/marketplace';
+import { Pagination, usePageSize, usePaginateItems } from '@/components/ui';
+import CatalogueFilterBar, {
+  CatalogueChoicePills,
+  CatalogueFilterField,
+  CatalogueGeoFields,
+  type CatalogueFilterChip,
+} from '@/components/CatalogueFilterBar';
+import { CatalogueResultsSkeleton } from '@/components/CatalogueResults';
+import CatalogueResults from '@/components/CatalogueResults';
+import { useCatalogueView } from '@/components/CatalogueViewToggle';
+import { useCatalogueQueryState } from '@/lib/catalogueQuery';
+import {
+  EMPTY_CATALOGUE_GEO,
+  catalogueGeoChips,
+  catalogueItemMatchesGeo,
+  catalogueItemToMapMarker,
+  clearCatalogueGeoChip,
+  dashboardFilmHref,
+  resolveCatalogueGeo,
+  sortCatalogueByDistance,
+  withCatalogueDistance,
+  type CatalogueGeoState,
+  type CatalogueItem,
+} from '@/lib/marketplace';
+import { filmPublicHref, placeArea, type PublicFilmCard } from '@/lib/cinema';
 import {
   EMPTY_FILM_FILTERS,
   FILM_AUDIENCE_OPTIONS,
   FILM_MOMENT_OPTIONS,
-  FILM_PRICE_OPTIONS,
   FILM_SORT_OPTIONS,
-  activeFilmFilterCount,
+  filmDayKey,
   filmDayLabel,
   filmFacets,
-  filmFiltersFromParams,
-  filmFiltersToParams,
   filterFilms,
+  splitGenres,
+  type FilmAudienceFilter,
   type FilmFilters,
+  type FilmListSession,
+  type FilmMomentFilter,
+  type FilmSort,
 } from '@/lib/filmFilters';
 import FilmTicketCard from './FilmTicketCard';
 
+/** Mêmes raccourcis que ceux de la page Événements (« Ce soir », « Ce week-end »…). */
 export const FILM_CHIP_CLASS =
-  'shrink-0 min-h-10 px-3.5 rounded-full border-[1.5px] text-sm font-semibold transition touch-manipulation whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+  'shrink-0 min-h-11 px-4 rounded-full border-[1.5px] text-sm font-semibold transition touch-manipulation whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
 export function filmChipTone(active: boolean) {
   return active
@@ -34,50 +56,123 @@ export function filmChipTone(active: boolean) {
     : 'border-border bg-surface text-foreground hover:border-primary/40';
 }
 
-const SELECT_CLASS =
-  'h-10 w-full min-w-0 rounded-[var(--radius-button)] border border-border bg-surface px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+/** Filtres de la liste des films : ceux du catalogue (ville, commune, prix, proximité) et ceux du cinéma. */
+export type FilmCatalogueFilters = CatalogueGeoState & {
+  day: string;
+  moment: FilmMomentFilter;
+  genre: string;
+  audience: FilmAudienceFilter;
+  cinema: string;
+  currency: '' | 'CDF' | 'USD';
+  sort: FilmSort;
+};
 
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-  allLabel,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: Array<{ value: string; label: string }>;
-  allLabel?: string;
-}) {
-  return (
-    <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-muted">
-      {label}
-      <select className={cn(SELECT_CLASS, value && 'border-primary-solid font-semibold')} value={value} onChange={(e) => onChange(e.target.value)}>
-        {allLabel != null ? <option value="">{allLabel}</option> : null}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+const FILM_KEYS = ['day', 'moment', 'genre', 'audience', 'cinema', 'currency', 'sort'] as const;
+const EMPTY_EXTRA = { day: '', moment: '', genre: '', audience: '', cinema: '', currency: '', sort: '' };
+
+const EMPTY_FILTERS: FilmCatalogueFilters = {
+  ...EMPTY_CATALOGUE_GEO,
+  day: '',
+  moment: '',
+  genre: '',
+  audience: '',
+  cinema: '',
+  currency: '',
+  sort: 'next',
+};
+
+function oneOf<T extends string>(value: string, allowed: readonly T[], fallback: T | ''): T | '' {
+  return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 }
 
-/**
- * Tous les films à l'affiche avec leurs filtres : jour, moment, genre, public, cinéma, commune,
- * prix et devise. Les filtres vivent dans l'adresse pour pouvoir partager une recherche.
- */
-export default function FilmsCatalogue({ dashboard = false }: { dashboard?: boolean }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+const QUERY_OPTS = {
+  extraKeys: [...FILM_KEYS],
+  emptyExtra: EMPTY_EXTRA,
+  merge: (geo: CatalogueGeoState, extra: Record<string, string>): FilmCatalogueFilters => ({
+    ...geo,
+    day: extra.day === 'weekend' || /^\d{4}-\d{2}-\d{2}$/.test(extra.day || '') ? extra.day : '',
+    moment: oneOf(extra.moment, ['afternoon', 'evening'] as const, ''),
+    genre: (extra.genre || '').slice(0, 60),
+    audience: oneOf(extra.audience, ['family', 'teen', 'adult'] as const, ''),
+    cinema: (extra.cinema || '').slice(0, 120),
+    currency: oneOf(extra.currency, ['CDF', 'USD'] as const, ''),
+    sort: (oneOf(extra.sort, ['next', 'title', 'price'] as const, 'next') || 'next') as FilmSort,
+  }),
+  split: (f: FilmCatalogueFilters) => ({
+    day: f.day,
+    moment: f.moment,
+    genre: f.genre,
+    audience: f.audience,
+    cinema: f.cinema,
+    currency: f.currency,
+    sort: f.sort === 'next' ? '' : f.sort,
+  }),
+};
+
+function toFilmFilters(f: FilmCatalogueFilters, q: string): FilmFilters {
+  return { ...EMPTY_FILM_FILTERS, q, day: f.day, moment: f.moment, genre: f.genre, audience: f.audience, cinema: f.cinema, currency: f.currency, sort: f.sort };
+}
+
+function dayValueLabel(day: string, now: Date): string {
+  return day === 'weekend' ? 'Ce week-end' : filmDayLabel(day, now).long;
+}
+
+function filmChips(f: FilmCatalogueFilters, now: Date): CatalogueFilterChip[] {
+  const out: CatalogueFilterChip[] = [];
+  if (f.day) out.push({ id: 'day', label: 'Jour', value: dayValueLabel(f.day, now), tone: 'event' });
+  if (f.moment) out.push({ id: 'moment', label: 'Moment', value: FILM_MOMENT_OPTIONS.find((o) => o.id === f.moment)?.label || f.moment });
+  if (f.genre) out.push({ id: 'genre', label: 'Genre', value: f.genre });
+  if (f.audience) out.push({ id: 'audience', label: 'Public', value: FILM_AUDIENCE_OPTIONS.find((o) => o.id === f.audience)?.label || f.audience });
+  if (f.cinema) out.push({ id: 'cinema', label: 'Cinéma', value: f.cinema });
+  if (f.currency) out.push({ id: 'currency', label: 'Payer en', value: f.currency === 'USD' ? 'Dollars' : 'Francs congolais' });
+  if (f.sort !== 'next') out.push({ id: 'sort', label: 'Tri', value: FILM_SORT_OPTIONS.find((o) => o.id === f.sort)?.label || f.sort });
+  return out;
+}
+
+function clearChip(f: FilmCatalogueFilters, id: string): FilmCatalogueFilters {
+  if (id === 'sort') return { ...f, sort: 'next' };
+  if ((FILM_KEYS as readonly string[]).includes(id)) return { ...f, [id]: '' };
+  return clearCatalogueGeoChip(f, id);
+}
+
+/** Fiche du catalogue (vue liste, carte) pour un film et ses séances retenues. */
+function filmToCatalogueItem(film: PublicFilmCard, sessions: FilmListSession[], dashboard: boolean): CatalogueItem {
+  const prices = sessions.map((s) => s.priceFc || 0);
+  const min = prices.length ? Math.min(...prices) : 0;
+  const varies = sessions.some((s) => s.zoned || (s.priceFc || 0) !== min);
+  const first = sessions[0];
+  const when = first ? `${filmDayLabel(filmDayKey(first.date)).short} ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Kinshasa', hour: '2-digit', minute: '2-digit' }).format(new Date(first.date))}` : '';
+  const area = placeArea(film.place);
+  return {
+    kind: 'event',
+    id: `film:${film.slug}`,
+    slug: film.slug,
+    href: dashboard ? dashboardFilmHref(film.slug) : filmPublicHref(film.slug),
+    title: film.title,
+    orgName: film.cinema,
+    categoryLabel: [splitGenres(film.genre)[0], when].filter(Boolean).join(' · ') || 'Film',
+    location: [film.place?.location, area].filter(Boolean).join(', '),
+    address: area,
+    coverUrl: film.posterUrl,
+    photos: film.posterUrl ? [film.posterUrl] : [],
+    priceFromFc: min > 0 ? min : null,
+    priceUnitLabel: min > 0 ? (varies ? 'à partir de' : '/ place') : 'Entrée libre',
+    latitude: film.place?.latitude ?? null,
+    longitude: film.place?.longitude ?? null,
+    eventDate: first?.date ?? null,
+  };
+}
+
+/** État partagé de la liste des films : chargement, filtres dans l'adresse, résultats, puces et marqueurs. */
+export function useFilmsCatalogue({ dashboard = false }: { dashboard?: boolean } = {}) {
+  const view = useCatalogueView('grid', dashboard ? 'em-films-view-dashboard' : 'em-films-view');
+  const query = useCatalogueQueryState(QUERY_OPTS);
+  const [pageSize, setPageSize] = usePageSize(dashboard ? 'dashboard-films' : 'marketplace-films', 12);
   const [films, setFilms] = useState<PublicFilmCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const filters = useMemo(() => filmFiltersFromParams(searchParams), [searchParams]);
-  const [q, setQ] = useState(filters.q);
+  const [filterError, setFilterError] = useState('');
+  const now = useMemo(() => new Date(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,232 +192,301 @@ export default function FilmsCatalogue({ dashboard = false }: { dashboard?: bool
     };
   }, []);
 
-  const update = (patch: Partial<FilmFilters>) => {
-    const qs = filmFiltersToParams({ ...filters, ...patch }).toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  };
-
-  // La recherche suit la frappe, avec un court délai pour ne pas réécrire l'adresse à chaque lettre.
-  useEffect(() => {
-    if (q === filters.q) return;
-    const t = setTimeout(() => update({ q }), 250);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
-
-  const now = useMemo(() => new Date(), []);
+  const { applied, searchQ } = query;
   const facets = useMemo(() => filmFacets(films, now), [films, now]);
-  const rows = useMemo(() => filterFilms(films, filters, now), [films, filters, now]);
-  const active = activeFilmFilterCount(filters);
-  const dayChips = facets.days.slice(0, 7);
-  const dayInChips = !filters.day || filters.day === 'weekend' || dayChips.some((d) => d.value === filters.day);
 
-  const toggleDay = (value: string) => update({ day: filters.day === value ? '' : value });
+  const results = useMemo(() => {
+    const rows = filterFilms(films, toFilmFilters(applied, searchQ), now);
+    const sessionsBySlug = new Map(rows.map((r) => [r.film.slug, r]));
+    let items = rows
+      .map((r) => withCatalogueDistance(filmToCatalogueItem(r.film, r.sessions, dashboard), applied.lat, applied.lng))
+      .filter((item) => catalogueItemMatchesGeo(item, applied));
+    if (applied.proximity) items = sortCatalogueByDistance(items);
+    return { items, rowsBySlug: sessionsBySlug };
+  }, [films, applied, searchQ, now, dashboard]);
 
+  const markers = useMemo(
+    () => results.items.filter((i) => i.latitude != null && i.longitude != null).map(catalogueItemToMapMarker),
+    [results.items],
+  );
+
+  const chips = useMemo(() => catalogueGeoChips(applied, filmChips(applied, now)), [applied, now]);
+
+  const searchCenter = applied.proximity && applied.lat != null && applied.lng != null ? { lat: applied.lat, lng: applied.lng } : null;
+
+  const renderFilters = (variant: 'card' | 'float') => (
+    <CatalogueFilterBar
+      variant={variant}
+      hideViewToggle={variant === 'float'}
+      compactToggle={variant === 'float'}
+      hideMap={dashboard || markers.length === 0}
+      search={query.q}
+      onSearchChange={query.setQ}
+      searchPlaceholder="Titre, genre, cinéma, commune…"
+      view={view.mode}
+      onViewChange={view.setView}
+      gridCols={view.gridCols}
+      onGridColsChange={view.setGridCols}
+      chips={chips}
+      resultLabel={!loading ? `${results.items.length} film${results.items.length > 1 ? 's' : ''}` : undefined}
+      onRemoveChip={(id) => query.applyFilters(clearChip(applied, id))}
+      onClearChips={() => query.applyFilters(EMPTY_FILTERS)}
+      onOpen={() => {
+        query.setDraft(applied);
+        setFilterError('');
+      }}
+      onApply={async () => {
+        const draft = query.draft;
+        try {
+          const geo = await resolveCatalogueGeo(draft);
+          query.applyFilters({ ...draft, ...geo });
+        } catch (err: unknown) {
+          setFilterError(err instanceof Error ? err.message : 'Filtre de proximité impossible.');
+          throw err;
+        }
+      }}
+      modalTitle="Filtrer les films"
+      filters={<FilmFilterFields value={query.draft} onChange={query.setDraft} facets={facets} now={now} error={filterError} />}
+    />
+  );
+
+  return {
+    ...view,
+    ...query,
+    films,
+    loading,
+    error,
+    now,
+    facets,
+    items: results.items,
+    rowsBySlug: results.rowsBySlug,
+    markers,
+    searchCenter,
+    pageSize,
+    setPageSize,
+    renderFilters,
+  };
+}
+
+/** Champs de la fenêtre « Filtrer les films », dans le même style que les autres catalogues. */
+function FilmFilterFields({
+  value,
+  onChange,
+  facets,
+  now,
+  error,
+}: {
+  value: FilmCatalogueFilters;
+  onChange: (next: FilmCatalogueFilters) => void;
+  facets: ReturnType<typeof filmFacets>;
+  now: Date;
+  error?: string;
+}) {
+  const set = (patch: Partial<FilmCatalogueFilters>) => onChange({ ...value, ...patch });
+  const dayOptions = [
+    { id: '', label: 'Tous les jours' },
+    ...facets.days.slice(0, 10).map((d) => ({ id: d.value, label: filmDayLabel(d.value, now).short })),
+    ...(facets.hasWeekend ? [{ id: 'weekend', label: 'Ce week-end' }] : []),
+  ];
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        {dashboard ? (
-          <Link href="/dashboard/catalogue" className="mb-2 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
-            <ArrowLeft className="w-4 h-4" aria-hidden /> Explorer
-          </Link>
-        ) : (
-          <Link href="/marketplace/evenements" className="mb-2 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
-            <ArrowLeft className="w-4 h-4" aria-hidden /> Événements et cinéma
-          </Link>
-        )}
-        <h1 className="flex items-center gap-2 font-display text-2xl sm:text-3xl font-semibold tracking-[-0.01em] text-foreground">
-          <Clapperboard className="w-6 h-6 text-primary" aria-hidden /> Au cinéma
-        </h1>
-        <p className="text-sm text-muted">
-          Choisissez un jour, un genre ou un cinéma, puis réservez votre place. Horaires à l’heure de Kinshasa.
-        </p>
-      </div>
-
-      <div className="space-y-3 rounded-2xl border border-border bg-surface p-3 sm:p-4">
-        <label className="relative block">
-          <span className="sr-only">Rechercher un film</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Titre, genre, cinéma, commune…"
-            className="h-11 w-full rounded-[var(--radius-button)] border border-border bg-background pl-9 pr-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+    <>
+      <CatalogueFilterField label="Jour">
+        <CatalogueChoicePills options={dayOptions} value={value.day} onChange={(id) => set({ day: id })} ariaLabel="Jour" />
+      </CatalogueFilterField>
+      <CatalogueFilterField label="Moment">
+        <CatalogueChoicePills
+          options={[{ id: '', label: 'Toute la journée' }, ...FILM_MOMENT_OPTIONS.map((o) => ({ id: o.id, label: `${o.label} (${o.hint})` }))]}
+          value={value.moment}
+          onChange={(id) => set({ moment: id as FilmMomentFilter })}
+          ariaLabel="Moment"
+        />
+      </CatalogueFilterField>
+      {facets.genres.length ? (
+        <CatalogueFilterField label="Genre">
+          <CatalogueChoicePills
+            options={[{ id: '', label: 'Tous' }, ...facets.genres.map((g) => ({ id: g.value, label: g.value }))]}
+            value={value.genre}
+            onChange={(id) => set({ genre: id })}
+            ariaLabel="Genre"
           />
-        </label>
-
-        <div role="group" aria-label="Jour" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
-          <button type="button" aria-pressed={!filters.day} onClick={() => update({ day: '' })} className={cn(FILM_CHIP_CLASS, filmChipTone(!filters.day))}>
-            Tous les jours
-          </button>
-          {dayChips.map((d) => (
-            <button
-              key={d.value}
-              type="button"
-              aria-pressed={filters.day === d.value}
-              onClick={() => toggleDay(d.value)}
-              className={cn(FILM_CHIP_CLASS, filmChipTone(filters.day === d.value), 'first-letter:uppercase')}
-            >
-              {filmDayLabel(d.value, now).short}
-            </button>
-          ))}
-          {facets.hasWeekend ? (
-            <button
-              type="button"
-              aria-pressed={filters.day === 'weekend'}
-              onClick={() => toggleDay('weekend')}
-              className={cn(FILM_CHIP_CLASS, filmChipTone(filters.day === 'weekend'))}
-            >
-              Ce week-end
-            </button>
-          ) : null}
-          {!dayInChips ? (
-            <button type="button" aria-pressed onClick={() => update({ day: '' })} className={cn(FILM_CHIP_CLASS, filmChipTone(true), 'first-letter:uppercase')}>
-              {filmDayLabel(filters.day, now).short}
-            </button>
-          ) : null}
-        </div>
-
-        {facets.genres.length > 1 ? (
-          <div role="group" aria-label="Genre" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
-            {facets.genres.map((g) => {
-              const on = filters.genre.toLowerCase() === g.value.toLowerCase();
-              return (
-                <button
-                  key={g.value}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => update({ genre: on ? '' : g.value })}
-                  className={cn(FILM_CHIP_CLASS, filmChipTone(on))}
-                >
-                  {g.value} <span className="font-normal text-muted">{g.count}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          <FilterSelect
-            label="Public"
-            value={filters.audience}
-            allLabel="Tous"
-            onChange={(v) => update({ audience: v as FilmFilters['audience'] })}
-            options={FILM_AUDIENCE_OPTIONS.map((o) => ({ value: o.id, label: `${o.label} (${o.hint})` }))}
-          />
-          <FilterSelect
-            label="Moment"
-            value={filters.moment}
-            allLabel="Toute la journée"
-            onChange={(v) => update({ moment: v as FilmFilters['moment'] })}
-            options={FILM_MOMENT_OPTIONS.map((o) => ({ value: o.id, label: `${o.label} (${o.hint})` }))}
-          />
-          <FilterSelect
-            label="Prix"
-            value={filters.price}
-            allLabel="Tous les prix"
-            onChange={(v) => update({ price: v as FilmFilters['price'] })}
-            options={FILM_PRICE_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
-          />
-          {facets.cinemas.length > 1 ? (
-            <FilterSelect
-              label="Cinéma"
-              value={filters.cinema}
-              allLabel="Tous les cinémas"
-              onChange={(v) => update({ cinema: v })}
-              options={facets.cinemas.map((c) => ({ value: c.value, label: `${c.value} (${c.count})` }))}
-            />
-          ) : null}
-          {facets.areas.length > 1 ? (
-            <FilterSelect
-              label="Commune"
-              value={filters.area}
-              allLabel="Partout"
-              onChange={(v) => update({ area: v })}
-              options={facets.areas.map((a) => ({ value: a.value, label: `${a.value} (${a.count})` }))}
-            />
-          ) : null}
-          {facets.currencies.length ? (
-            <FilterSelect
-              label="Payer en"
-              value={filters.currency}
-              allLabel="FC ou $"
-              onChange={(v) => update({ currency: v as FilmFilters['currency'] })}
-              options={[
-                { value: 'CDF', label: 'Francs congolais (FC)' },
-                { value: 'USD', label: 'Dollars ($)' },
-              ]}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-foreground" aria-live="polite">
-          {loading ? 'Chargement des films…' : `${rows.length} film${rows.length > 1 ? 's' : ''} à l’affiche`}
-          {!loading && filters.day ? (
-            <span className="font-normal text-muted"> · {filters.day === 'weekend' ? 'ce week-end' : filmDayLabel(filters.day, now).long.toLowerCase()}</span>
-          ) : null}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-        {active > 0 || filters.q ? (
-          <button
-            type="button"
-            onClick={() => {
-              setQ('');
-              update({ ...EMPTY_FILM_FILTERS, sort: filters.sort });
-            }}
-            className="inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-primary-solid hover:bg-surface-muted"
-          >
-            <X className="h-4 w-4" aria-hidden /> Effacer les filtres{active ? ` (${active})` : ''}
-          </button>
-        ) : null}
-          <label className="flex items-center gap-2 text-sm text-muted">
-            Trier par
-            <select
-              className={cn(SELECT_CLASS, 'w-auto font-semibold')}
-              value={filters.sort}
-              onChange={(e) => update({ sort: e.target.value as FilmFilters['sort'] })}
-            >
-              {FILM_SORT_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </div>
-
-      {error ? <Alert variant="error">{error}</Alert> : null}
-
-      {loading ? (
-        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="h-80 animate-pulse rounded-2xl bg-surface-muted" />
-          ))}
-        </div>
-      ) : rows.length ? (
-        <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-          {rows.map(({ film, sessions }, i) => (
-            <li key={film.id}>
-              <FilmTicketCard
-                film={film}
-                sessions={sessions}
-                eager={i < 2}
-                href={dashboard ? dashboardFilmHref(film.slug) : undefined}
-                withDay={Boolean(filters.day)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : !error ? (
-        <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center">
-          <p className="font-semibold text-foreground">{films.length ? 'Aucun film ne correspond' : 'Aucun film à l’affiche pour le moment'}</p>
-          {films.length ? <p className="mt-1 text-sm text-muted">Essayez un autre jour ou retirez un filtre.</p> : null}
-        </div>
+        </CatalogueFilterField>
       ) : null}
+      <CatalogueFilterField label="Public">
+        <CatalogueChoicePills
+          options={[{ id: '', label: 'Tous' }, ...FILM_AUDIENCE_OPTIONS.map((o) => ({ id: o.id, label: o.label }))]}
+          value={value.audience}
+          onChange={(id) => set({ audience: id as FilmAudienceFilter })}
+          ariaLabel="Public"
+        />
+      </CatalogueFilterField>
+      {facets.cinemas.length > 1 ? (
+        <CatalogueFilterField label="Cinéma">
+          <CatalogueChoicePills
+            options={[{ id: '', label: 'Tous' }, ...facets.cinemas.map((c) => ({ id: c.value, label: c.value }))]}
+            value={value.cinema}
+            onChange={(id) => set({ cinema: id })}
+            ariaLabel="Cinéma"
+          />
+        </CatalogueFilterField>
+      ) : null}
+      {facets.currencies.length ? (
+        <CatalogueFilterField label="Payer en" hint="Certaines séances n’acceptent qu’une devise.">
+          <CatalogueChoicePills
+            options={[
+              { id: '', label: 'FC ou $' },
+              { id: 'CDF', label: 'Francs congolais' },
+              { id: 'USD', label: 'Dollars' },
+            ]}
+            value={value.currency}
+            onChange={(id) => set({ currency: id as FilmCatalogueFilters['currency'] })}
+            ariaLabel="Devise"
+          />
+        </CatalogueFilterField>
+      ) : null}
+      <CatalogueFilterField label="Trier par">
+        <CatalogueChoicePills
+          options={FILM_SORT_OPTIONS.map((o) => ({ id: o.id === 'next' ? '' : o.id, label: o.label }))}
+          value={value.sort === 'next' ? '' : value.sort}
+          onChange={(id) => set({ sort: (id || 'next') as FilmSort })}
+          ariaLabel="Tri"
+        />
+      </CatalogueFilterField>
+      <CatalogueGeoFields value={value} onChange={(geo) => onChange({ ...value, ...geo })} error={error} showAvailability={false} />
+    </>
+  );
+}
+
+/** Raccourcis de jour au-dessus des résultats, comme « Ce soir · Ce week-end » sur la page Événements. */
+export function FilmDayChips({
+  value,
+  onChange,
+  facets,
+  now,
+  extra,
+}: {
+  value: string;
+  onChange: (day: string) => void;
+  facets: ReturnType<typeof filmFacets>;
+  now: Date;
+  extra?: React.ReactNode;
+}) {
+  const today = filmDayKey(now);
+  const options = [
+    ...facets.days.slice(0, 7).map((d) => ({ id: d.value, label: d.value === today ? 'Aujourd’hui' : filmDayLabel(d.value, now).short })),
+    ...(facets.hasWeekend ? [{ id: 'weekend', label: 'Ce week-end' }] : []),
+  ];
+  if (!options.length && !extra) return null;
+  return (
+    <div role="group" aria-label="Quand" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
+      {options.map((o) => {
+        const active = value === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(active ? '' : o.id)}
+            className={cn(FILM_CHIP_CLASS, filmChipTone(active), 'first-letter:uppercase')}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+      {extra}
+    </div>
+  );
+}
+
+/** Grille des films par jour de leur prochaine séance retenue, avec les mêmes titres que la page Événements. */
+export function FilmGroupedGrid({
+  items,
+  rowsBySlug,
+  withDay,
+  now,
+  hrefFor,
+  grouped = true,
+}: {
+  /** false : une seule grille (tri par titre ou par prix, recherche autour de moi). */
+  grouped?: boolean;
+  items: CatalogueItem[];
+  rowsBySlug: Map<string, { film: PublicFilmCard; sessions: FilmListSession[] }>;
+  withDay: boolean;
+  now: Date;
+  hrefFor?: (slug: string) => string;
+}) {
+  const groups: Array<{ title: string; rows: Array<{ film: PublicFilmCard; sessions: FilmListSession[] }> }> = [];
+  for (const item of items) {
+    const row = rowsBySlug.get(item.slug);
+    if (!row) continue;
+    const key = row.sessions[0] ? filmDayKey(row.sessions[0].date) : '';
+    const title = !grouped ? '' : key ? filmDayLabel(key, now).long : 'Date à venir';
+    const last = groups[groups.length - 1];
+    if (last && last.title === title) last.rows.push(row);
+    else groups.push({ title, rows: [row] });
+  }
+  return (
+    <div className="space-y-8">
+      {groups.map((group, gi) => (
+        <section key={`${gi}-${group.title}`} className="space-y-3 sm:space-y-4" aria-label={group.title || 'Films'}>
+          {group.title ? <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-[-0.01em] text-foreground">{group.title}</h2>
+            <span className="text-sm text-muted">
+              {group.rows.length} film{group.rows.length > 1 ? 's' : ''}
+            </span>
+          </div> : null}
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
+            {group.rows.map(({ film, sessions }, index) => (
+              <FilmTicketCard key={film.id} film={film} sessions={sessions} withDay={withDay} eager={index < 2} href={hrefFor?.(film.slug)} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Liste des films dans Explorer (tableau de bord) : même barre de filtres, mêmes cartes, même pagination. */
+export default function FilmsCatalogue({ dashboard = false }: { dashboard?: boolean }) {
+  const c = useFilmsCatalogue({ dashboard });
+  const visible = usePaginateItems(c.items, c.page, c.pageSize);
+  return (
+    <div className="space-y-3 md:space-y-6">
+      <div>
+        <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.01em] text-foreground">Au cinéma</h1>
+        <p className="text-sm text-muted">Films à l’affiche et leurs séances, à l’heure de Kinshasa.</p>
+      </div>
+      {c.renderFilters('card')}
+      <FilmDayChips value={c.applied.day} onChange={(day) => c.applyFilters({ ...c.applied, day })} facets={c.facets} now={c.now} />
+      {c.error ? <p className="text-sm text-danger" role="alert">{c.error}</p> : null}
+      {c.loading ? (
+        <CatalogueResultsSkeleton mode="grid" count={4} gridCols={4} />
+      ) : c.mode === 'list' || visible.length === 0 ? (
+        <CatalogueResults
+          items={visible}
+          mode="list"
+          gridCols={c.gridCols}
+          emptyTitle="Aucun film"
+          emptyDescription={c.films.length ? 'Essayez un autre jour ou retirez un filtre.' : 'Aucun film à l’affiche pour le moment.'}
+        />
+      ) : (
+        <FilmGroupedGrid
+          items={visible}
+          rowsBySlug={c.rowsBySlug}
+          withDay={Boolean(c.applied.day)}
+          now={c.now}
+          grouped={c.applied.sort === 'next' && !c.applied.proximity}
+          hrefFor={dashboard ? dashboardFilmHref : undefined}
+        />
+      )}
+      <Pagination
+        page={c.page}
+        pageSize={c.pageSize}
+        total={c.items.length}
+        onPageChange={c.setPage}
+        onPageSizeChange={c.setPageSize}
+        itemLabel="films"
+        loading={c.loading}
+      />
     </div>
   );
 }
