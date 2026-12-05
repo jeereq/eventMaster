@@ -33,6 +33,8 @@ import {
   X,
   ChevronDown,
   ChevronUp, YouTubeIcon, SpotifyIcon,
+  Monitor,
+  Moon,
 } from '@/components/icons';
 import {
   ARTIST_PLAYLISTS,
@@ -131,6 +133,8 @@ export interface RoomMusicPlayback {
   bpm: number;
   /** Clip en cours (YouTube ou fichier vidéo), lu muet sur les écrans. */
   video?: RoomMusicVideo | null;
+  /** Lumières de la salle baissées pendant que le clip passe sur les écrans. */
+  dimLights?: boolean;
 }
 
 export interface RoomMusicPanelProps {
@@ -147,6 +151,8 @@ export interface RoomMusicPanelProps {
   onPlaybackChange: (state: RoomMusicPlayback) => void;
   /** Ce qui manque pour voir danser (pas de piste, invités non inclus…). */
   danceNote?: string | null;
+  /** La salle a des écrans qui peuvent passer le clip. */
+  hasVideoScreens?: boolean;
   className?: string;
 }
 
@@ -175,6 +181,7 @@ export default function RoomMusicPanel({
   listenerRef,
   onPlaybackChange,
   danceNote,
+  hasVideoScreens = false,
   className,
 }: RoomMusicPanelProps) {
   const [tab, setTab] = useState<'artists' | 'files'>('artists');
@@ -192,6 +199,9 @@ export default function RoomMusicPanel({
   const [spatial, setSpatial] = useState(true);
   const [bpm, setBpm] = useState(DEFAULT_DANCE_BPM);
   const [collapsed, setCollapsed] = useState(false);
+  // Clip sur les écrans et lumières tamisées pendant qu'il passe (comme en boîte ou en concert).
+  const [clipOnScreens, setClipOnScreens] = useState(true);
+  const [dimLights, setDimLights] = useState(true);
 
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayer | null>(null);
@@ -217,14 +227,15 @@ export default function RoomMusicPanel({
   const currentTrack = trackIndex >= 0 ? tracks[trackIndex] : undefined;
   const fileVideoUrl = filePlaying && currentTrack?.video ? currentTrack.url : null;
   const video = useMemo<RoomMusicVideo | null>(() => {
+    if (!clipOnScreens) return null;
     if (fileVideoUrl) return { kind: 'file', url: fileVideoUrl, media: audioRef };
     if (ytPlaying && ytVideo) return { kind: 'youtube', videoId: ytVideo.videoId, startSec: ytVideo.startSec };
     return null;
-  }, [fileVideoUrl, ytPlaying, ytVideo]);
+  }, [clipOnScreens, fileVideoUrl, ytPlaying, ytVideo]);
 
   useEffect(() => {
-    onPlaybackChange({ playing, bpm, video });
-  }, [playing, bpm, video, onPlaybackChange]);
+    onPlaybackChange({ playing, bpm, video, dimLights });
+  }, [playing, bpm, video, dimLights, onPlaybackChange]);
 
   // Les URL locales sont libérées en quittant la salle.
   useEffect(() => () => {
@@ -593,6 +604,36 @@ export default function RoomMusicPanel({
             >
               Son 3D
             </button>
+            {hasVideoScreens ? (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={clipOnScreens}
+                  title="Le clip en cours passe aussi sur les écrans de la salle (sans le son)"
+                  onClick={() => setClipOnScreens(!clipOnScreens)}
+                  className={cn(
+                    'inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors',
+                    clipOnScreens ? 'bg-primary-solid text-primary-foreground' : 'bg-surface-muted text-foreground/80 hover:text-foreground',
+                  )}
+                >
+                  <Monitor className="h-3.5 w-3.5" aria-hidden /> Clip sur les écrans
+                </button>
+                {clipOnScreens ? (
+                  <button
+                    type="button"
+                    aria-pressed={dimLights}
+                    title="Lumières de la salle baissées pendant le clip : les écrans éclairent la salle"
+                    onClick={() => setDimLights(!dimLights)}
+                    className={cn(
+                      'inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors',
+                      dimLights ? 'bg-primary-solid text-primary-foreground' : 'bg-surface-muted text-foreground/80 hover:text-foreground',
+                    )}
+                  >
+                    <Moon className="h-3.5 w-3.5" aria-hidden /> Lumières tamisées
+                  </button>
+                ) : null}
+              </>
+            ) : null}
           </div>
 
           {/* Onglets */}

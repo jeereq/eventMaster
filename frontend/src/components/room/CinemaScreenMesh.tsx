@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { PleatedDrape } from '@/components/room/StageDressing';
 import { useScreenImageTexture } from '@/components/room/useScreenImage';
 import { drawLandscapeFrame } from '@/components/room/screenPictures';
-import { ProjectionBeam } from '@/components/room/ScreenModelMeshes';
-import { TrailerEmbedSurface, useActiveTrailerSource, useTrailerVideoTexture } from '@/components/room/ScreenTrailer';
+import { ProjectionBeam, type LiveSink } from '@/components/room/ScreenModelMeshes';
+import { SCREEN_LIGHT, ScreenSpill, TrailerEmbedSurface, useActiveTrailerSource, useScreenLive, useTrailerVideoTexture } from '@/components/room/ScreenTrailer';
 import type { ImageCropRect } from '@/lib/roomLayoutUtils';
 
 const RATIO: Record<string, number> = { '16:9': 16 / 9, '21:9': 2.39, '32:9': 32 / 9, '9:16': 1.85, '1.43:1': 1.43 };
@@ -76,6 +76,12 @@ export function CinemaScreenMesh({
   const trailerVideo = useTrailerVideoTexture(trailer, sw / sh);
   const embedded = trailer?.kind === 'embed';
   const shown = embedded ? null : (trailerVideo ?? image ?? frame);
+  // Pendant la vidéo, l'image éclaire la salle et teinte le faisceau de la cabine.
+  const live = useScreenLive(trailer, trailerVideo);
+  const liveSink: LiveSink = useRef(null);
+  useEffect(() => {
+    liveSink.current = live;
+  }, [live]);
 
   const mask = 0.32;
   const edgeZ = bend(sw / 2);
@@ -102,7 +108,10 @@ export function CinemaScreenMesh({
 
       {/* Toile perforée cintrée */}
       <mesh geometry={screenGeo} position={[0, bottom + sh / 2, 0]}>
-        {powered && shown ? (
+        {powered && trailerVideo && !embedded ? (
+          // Vidéo : couleurs exactes de l'image, sans reflet ni lumière de la salle par-dessus.
+          <meshBasicMaterial key={trailerVideo.uuid} map={trailerVideo} toneMapped={false} />
+        ) : powered && shown ? (
           <meshStandardMaterial
             key={shown.uuid}
             color="#ffffff"
@@ -117,6 +126,9 @@ export function CinemaScreenMesh({
           <meshStandardMaterial color={embedded ? '#050506' : '#d9d9de'} roughness={0.9} />
         )}
       </mesh>
+      <group position={[0, bottom + sh / 2, edgeZ * 0.5]}>
+        <ScreenSpill width={sw} height={sh} live={live} />
+      </group>
       {embedded ? (
         <group position={[0, bottom + sh / 2, 0.02]}>
           <TrailerEmbedSurface source={trailer} width={sw} height={sh} />
@@ -168,8 +180,8 @@ export function CinemaScreenMesh({
       {/* Lumière renvoyée par l’image vers les premiers rangs */}
       {powered ? (
         <>
-          <pointLight position={[0, bottom + sh * 0.5, 2.5]} intensity={6} distance={sw * 2.2} decay={1.6} color="#ffc9a0" />
-          <pointLight position={[0, bottom + sh * 0.6, sw * 0.6]} intensity={3} distance={sw * 2.5} decay={1.6} color="#8fa2ff" />
+          <pointLight userData={SCREEN_LIGHT} position={[0, bottom + sh * 0.5, 2.5]} intensity={6} distance={sw * 2.2} decay={1.6} color="#ffc9a0" />
+          <pointLight userData={SCREEN_LIGHT} position={[0, bottom + sh * 0.6, sw * 0.6]} intensity={3} distance={sw * 2.5} decay={1.6} color="#8fa2ff" />
         </>
       ) : null}
 
@@ -205,6 +217,7 @@ export function CinemaScreenMesh({
                 [-sw / 2, bottom + sh, edgeZ],
               ]}
               strength={0.011}
+              live={liveSink}
             />
           ) : null}
         </group>

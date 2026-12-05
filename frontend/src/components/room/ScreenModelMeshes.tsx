@@ -1,9 +1,18 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { useScreenImageTexture } from '@/components/room/useScreenImage';
-import { TrailerEmbedSurface, useActiveTrailerSource, useTrailerVideoTexture } from '@/components/room/ScreenTrailer';
+import {
+  ScreenSpill,
+  TrailerEmbedSurface,
+  useActiveTrailerSource,
+  useScreenLive,
+  useTrailerVideoTexture,
+  type ScreenLive,
+} from '@/components/room/ScreenTrailer';
 import { useDefaultScreenPicture, type ScreenPicture } from '@/components/room/screenPictures';
 import type { ImageCropRect, ScreenRatio } from '@/lib/roomLayoutUtils';
 import { screenRatioAspect } from '@/lib/roomLayoutUtils';
@@ -42,6 +51,7 @@ function ScreenSurface({
   powered,
   glow = 0.9,
   matte = false,
+  onLive,
 }: {
   width: number;
   height: number;
@@ -53,6 +63,8 @@ function ScreenSurface({
   glow?: number;
   /** Toile de projection (blanc mat) plutôt que dalle émissive vitrée. */
   matte?: boolean;
+  /** Reçoit la couleur de l'image en cours (pour teinter le faisceau du projecteur). */
+  onLive?: (live: React.RefObject<ScreenLive> | null) => void;
 }) {
   const aspect = width / Math.max(0.01, height);
   const image = useScreenImageTexture(imageUrl, imageCrop, aspect);
@@ -62,8 +74,14 @@ function ScreenSurface({
   const trailerVideo = useTrailerVideoTexture(trailer, aspect);
   const embedded = trailer?.kind === 'embed';
   const shown = embedded ? null : (trailerVideo ?? image ?? fallback);
+  // Pendant une vidéo, l'image éclaire la salle de sa couleur.
+  const live = useScreenLive(trailer, trailerVideo);
+  useEffect(() => {
+    onLive?.(live);
+  }, [live, onLive]);
   return (
     <>
+    <ScreenSpill width={width} height={height} live={live} strength={matte ? 0.8 : 1} />
     {embedded ? (
       <group position={[0, 0, 0.03]}>
         <TrailerEmbedSurface source={trailer} width={width} height={height} />
@@ -71,7 +89,10 @@ function ScreenSurface({
     ) : null}
     <mesh geometry={geometry}>
       {geometry ? null : <planeGeometry args={[width, height]} />}
-      {powered && shown ? (
+      {powered && trailerVideo && !embedded ? (
+        // Vidéo : couleurs exactes de l'image, sans reflet ni lumière de la salle par-dessus.
+        <meshBasicMaterial key={trailerVideo.uuid} map={trailerVideo} toneMapped={false} />
+      ) : powered && shown ? (
         <meshStandardMaterial
           key={shown.uuid}
           color="#ffffff"
@@ -94,23 +115,119 @@ function ScreenSurface({
   );
 }
 
+/** Couleur de l'image en cours, transmise par l'écran au faisceau de son projecteur. */
+export type LiveSink = React.RefObject<React.RefObject<ScreenLive> | null>;
+
+const DUST_COUNT = 220;
+
+/** Petit halo rond (texture partagée) pour l'objectif et les poussières. */
+let glowTexture: THREE.Texture | null = null;
+function getGlowTexture(): THREE.Texture | null {
+  if (glowTexture || typeof document === 'undefined') return glowTexture;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  glowTexture = new THREE.CanvasTexture(c);
+  return glowTexture;
+}
+
 /**
  * Faisceau lumineux d'un projecteur : pyramide additive très légère, plus dense
- * près de l'objectif, qui s'ouvre jusqu'aux quatre coins de l'image.
+ * près de l'objectif, qui s'ouvre jusqu'aux quatre coins de l'image. Des poussières
+ * flottent dans la lumière et l'objectif brille ; pendant une vidéo, le faisceau prend
+ * la couleur de l'image et vacille avec elle.
  */
 export function ProjectionBeam({
   apex,
   corners,
   color = '#cfe0ff',
   strength = 0.03,
+  live,
 }: {
   apex: [number, number, number];
   /** Coins de l'image : bas gauche, bas droit, haut droit, haut gauche. */
   corners: [[number, number, number], [number, number, number], [number, number, number], [number, number, number]];
   color?: string;
   strength?: number;
+  /** Couleur de l'image en cours (vidéo à l'écran). */
+  live?: LiveSink;
 }) {
   const key = [...apex, ...corners.flat()].map((v) => v.toFixed(2)).join(',');
+  const beamMat = useRef<THREE.MeshBasicMaterial>(null);
+  const dustMat = useRef<THREE.PointsMaterial>(null);
+  const lensMat = useRef<THREE.SpriteMaterial>(null);
+  const dustRef = useRef<THREE.Points>(null);
+  const tint = useMemo(() => new THREE.Color(), []);
+  const restColor = useMemo(() => new THREE.Color(color), [color]);
+  const glow = useMemo(() => getGlowTexture(), []);
+
+  // Poussières : points tirés au hasard dans la pyramide, plus nombreux loin de l'objectif.
+  const dust = useMemo(() => {
+    const base = new Float32Array(DUST_COUNT * 3);
+    const phase = new Float32Array(DUST_COUNT);
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < DUST_COUNT; i += 1) {
+      const u = rnd();
+      const v = rnd();
+      const t = 0.12 + 0.86 * Math.sqrt(rnd());
+      const [a, b, c, d] = corners;
+      const px = (1 - v) * ((1 - u) * a[0] + u * b[0]) + v * ((1 - u) * d[0] + u * c[0]);
+      const py = (1 - v) * ((1 - u) * a[1] + u * b[1]) + v * ((1 - u) * d[1] + u * c[1]);
+      const pz = (1 - v) * ((1 - u) * a[2] + u * b[2]) + v * ((1 - u) * d[2] + u * c[2]);
+      base[i * 3] = apex[0] + (px - apex[0]) * t;
+      base[i * 3 + 1] = apex[1] + (py - apex[1]) * t;
+      base[i * 3 + 2] = apex[2] + (pz - apex[2]) * t;
+      phase[i] = rnd() * Math.PI * 2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(base.slice(), 3));
+    return { geo, base, phase };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => () => dust.geo.dispose(), [dust]);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const v = live?.current?.current;
+    // Teinte : blanc froid au repos, couleur de l'image pendant une vidéo.
+    if (v) tint.copy(v.color).lerp(restColor, 0.35).multiplyScalar(0.55 + 1.1 * v.lum);
+    else tint.copy(restColor);
+    const flicker = v ? 0.94 + 0.06 * Math.sin(t * 31) * Math.sin(t * 7.3) : 1;
+    beamMat.current?.color.copy(tint).multiplyScalar(flicker);
+    if (dustMat.current) {
+      dustMat.current.color.copy(tint);
+      dustMat.current.opacity = Math.min(0.9, (v ? 0.55 : 0.3) * (0.7 + 0.6 * (v?.lum ?? 0.5)));
+    }
+    if (lensMat.current) {
+      lensMat.current.color.copy(tint);
+      lensMat.current.opacity = (v ? 0.95 : 0.7) * flicker;
+    }
+    // Les poussières flottent doucement sur place.
+    const pts = dustRef.current;
+    if (pts) {
+      const pos = pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = pos.array as Float32Array;
+      for (let i = 0; i < DUST_COUNT; i += 1) {
+        const ph = dust.phase[i];
+        arr[i * 3] = dust.base[i * 3] + 0.05 * Math.sin(t * 0.21 + ph);
+        arr[i * 3 + 1] = dust.base[i * 3 + 1] + 0.06 * Math.sin(t * 0.17 + ph * 1.7);
+        arr[i * 3 + 2] = dust.base[i * 3 + 2] + 0.05 * Math.cos(t * 0.19 + ph * 0.6);
+      }
+      pos.needsUpdate = true;
+    }
+  });
   const geo = useMemo(() => {
     const c = new THREE.Color(color);
     // Couleurs linéaires, additionnées sur les deux faces traversées par le regard.
@@ -132,16 +249,36 @@ export function ProjectionBeam({
   }, [key, color, strength]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
-    <mesh geometry={geo} renderOrder={5} raycast={() => null}>
-      <meshBasicMaterial
-        vertexColors
-        transparent
-        blending={THREE.AdditiveBlending}
-        depthWrite={false}
-        side={THREE.DoubleSide}
-        toneMapped={false}
-      />
-    </mesh>
+    <group>
+      <mesh geometry={geo} renderOrder={5} raycast={() => null}>
+        <meshBasicMaterial
+          ref={beamMat}
+          vertexColors
+          transparent
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
+      <points ref={dustRef} geometry={dust.geo} renderOrder={6} raycast={() => null}>
+        <pointsMaterial
+          ref={dustMat}
+          size={0.035}
+          sizeAttenuation
+          map={glow ?? undefined}
+          transparent
+          opacity={0.3}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </points>
+      {/* Objectif allumé */}
+      <sprite position={apex} scale={[0.34, 0.34, 0.34]} renderOrder={7} raycast={() => null}>
+        <spriteMaterial ref={lensMat} map={glow ?? undefined} transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </sprite>
+    </group>
   );
 }
 
@@ -401,6 +538,10 @@ export function MotorizedScreenMesh({
   const throwM = Math.max(2.4, Math.min(7, sw * 1.45));
   const projY = Math.min(caseY - 0.15, Math.max(top + 0.15, caseY - 0.5));
   const apex: [number, number, number] = [0, projY, throwM - 0.2];
+  const liveSink = useRef<React.RefObject<ScreenLive> | null>(null);
+  const setLive = useCallback((live: React.RefObject<ScreenLive> | null) => {
+    liveSink.current = live;
+  }, []);
   return (
     <group>
       {/* Carter au plafond */}
@@ -419,7 +560,7 @@ export function MotorizedScreenMesh({
         <meshStandardMaterial color="#0a0a0c" roughness={0.95} side={THREE.DoubleSide} />
       </mesh>
       <group position={[0, bottom + sh / 2, 0]}>
-        <ScreenSurface width={sw} height={sh} picture="landscape" imageUrl={imageUrl} imageCrop={imageCrop} powered={powered} glow={0.75} matte />
+        <ScreenSurface width={sw} height={sh} picture="landscape" imageUrl={imageUrl} imageCrop={imageCrop} powered={powered} glow={0.75} matte onLive={setLive} />
       </group>
       {/* Barre de lestage */}
       <mesh position={[0, bottom - border - 0.015, 0]}>
@@ -450,6 +591,7 @@ export function MotorizedScreenMesh({
           apex={[apex[0] + 0.1, apex[1] + 0.02, apex[2]]}
           corners={[[-sw / 2, bottom, 0.02], [sw / 2, bottom, 0.02], [sw / 2, top, 0.02], [-sw / 2, top, 0.02]]}
           strength={0.016}
+          live={liveSink}
         />
       ) : null}
     </group>
