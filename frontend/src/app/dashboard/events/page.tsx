@@ -89,7 +89,8 @@ import {
 import RsvpFieldTypeEditor from '@/components/RsvpFieldTypeEditor';
 import EventDeleteDialog from '@/components/EventDeleteDialog';
 import FilmSessionsCard from '@/components/events/FilmSessionsCard';
-import { groupFilmSessions } from '@/lib/eventGroups';
+import { EVENT_DATE_FILTER_LABELS, groupFilmSessions, isEventDateFilter, matchesEventDateFilter, type EventDateFilter } from '@/lib/eventGroups';
+import { cinemaFilmHref } from '@/lib/cinema';
 
 const EventConfigForm = dynamic(() => import('@/components/EventConfigForm'), { ssr: false });
 const TablePlanner = dynamic(() => import('./TablePlanner'), { ssr: false });
@@ -767,7 +768,9 @@ function EventsPageInner() {
   const [pendingDestructive, setPendingDestructive] = useState<PendingDestructive | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [eventSearch, setEventSearch] = useState('');
-  const [eventWhen, setEventWhen] = useState<'ALL' | 'upcoming' | 'past'>('ALL');
+  const [eventWhen, setEventWhen] = useState<EventDateFilter>('');
+  const [eventFrom, setEventFrom] = useState('');
+  const [eventTo, setEventTo] = useState('');
   const [eventVisibility, setEventVisibility] = useState<'all' | 'public' | 'private'>('all');
   const [eventEntry, setEventEntry] = useState<'' | 'paid' | 'free'>('');
   const [eventSort, setEventSort] = useState<keyof typeof EVENT_SORT_LABELS>('nearest');
@@ -1026,6 +1029,10 @@ function EventsPageInner() {
   }, [protocolDesk]);
 
 
+  const fmtDay = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  const eventDateChipValue = eventWhen === 'custom'
+    ? eventFrom && eventTo ? `${fmtDay(eventFrom)} → ${fmtDay(eventTo)}` : eventFrom ? `Dès le ${fmtDay(eventFrom)}` : eventTo ? `Jusqu'au ${fmtDay(eventTo)}` : 'Période'
+    : eventWhen ? EVENT_DATE_FILTER_LABELS[eventWhen] : '';
   const filteredEventsList = events.filter((event) => {
     const q = eventSearch.trim().toLowerCase();
     const matchesSearch = !q
@@ -1035,10 +1042,7 @@ function EventsPageInner() {
       || (event.neighborhood || '').toLowerCase().includes(q)
       || (event.city || '').toLowerCase().includes(q)
       || (event.room?.name || '').toLowerCase().includes(q);
-    const when = new Date(event.date).getTime();
-    const matchesWhen = eventWhen === 'ALL'
-      || (eventWhen === 'upcoming' && when >= Date.now())
-      || (eventWhen === 'past' && when < Date.now());
+    const matchesWhen = matchesEventDateFilter(event.date, eventWhen, { from: eventFrom, to: eventTo });
     const matchesVisibility = eventVisibility === 'all'
       || (eventVisibility === 'public' && Boolean(event.isPublic))
       || (eventVisibility === 'private' && !event.isPublic);
@@ -1050,6 +1054,9 @@ function EventsPageInner() {
   }).sort(eventSort === 'name' ? compareEventsByTitle : eventSort === 'farthest' ? compareEventsFarthest : compareEventsByDate);
   // Cinéma : une carte par film, ses séances en boutons d'heure, au lieu d'une carte par séance.
   const groupedEventsList = useMemo(() => groupFilmSessions(filteredEventsList), [filteredEventsList]);
+  // Compteur de l'onglet : une carte par film, comme dans la liste.
+  const eventCardsCount = useMemo(() => groupFilmSessions(events).length, [events]);
+  const filmSessionsShown = filteredEventsList.filter((e) => e.filmId).length;
   const paginatedEventsList = usePaginateItems(groupedEventsList, eventsListPage, eventsPageSize);
   const sortedFilteredGuests = useMemo(() => {
     const rsvpOrder: Record<string, number> = { PENDING: 0, ACCEPTED: 1, DECLINED: 2 };
@@ -1231,7 +1238,8 @@ function EventsPageInner() {
       if (user?.role === 'SUPER_ADMIN') {
         setEvents([]);
       } else {
-        const data = await api.get('/events');
+        // scope=all : toutes les séances de cinéma, pas seulement celles d'aujourd'hui et demain.
+        const data = await api.get('/events?scope=all');
         setEvents(Array.isArray(data) ? data : data.events || []);
       }
     } catch (err: any) {
@@ -2303,7 +2311,7 @@ Merci de confirmer votre présence :
             value={listView}
             onChange={setListView}
             tabs={[
-              { id: 'events', label: 'Événements', icon: Calendar, count: events.length > 0 ? events.length : null },
+              { id: 'events', label: 'Événements', icon: Calendar, count: eventCardsCount > 0 ? eventCardsCount : null },
               { id: 'tasks', label: 'Tâches', icon: ClipboardList, count: openTasksCount },
             ]}
             action={
@@ -2356,13 +2364,13 @@ Merci de confirmer votre présence :
                     </>
                   }
                   chips={[
-                    ...(eventWhen !== 'ALL' ? [{ id: 'when', label: 'Dates', value: eventWhen === 'upcoming' ? 'À venir' : 'Passés' }] : []),
+                    ...(eventWhen ? [{ id: 'when', label: 'Dates', value: eventDateChipValue }] : []),
                     ...(eventVisibility !== 'all' ? [{ id: 'visibility', label: 'Visibilité', value: eventVisibility === 'public' ? 'Publics' : 'Privés' }] : []),
                     ...(eventEntry ? [{ id: 'entry', label: 'Entrée', value: eventEntry === 'paid' ? 'Payant' : 'Libre' }] : []),
                     ...(eventSort !== 'nearest' ? [{ id: 'sort', label: 'Tri', value: EVENT_SORT_LABELS[eventSort] }] : []),
                   ] as CatalogueFilterChip[]}
                   onRemoveChip={(id) => {
-                    if (id === 'when') setEventWhen('ALL');
+                    if (id === 'when') { setEventWhen(''); setEventFrom(''); setEventTo(''); }
                     if (id === 'visibility') setEventVisibility('all');
                     if (id === 'entry') setEventEntry('');
                     if (id === 'sort') setEventSort('nearest');
@@ -2370,25 +2378,45 @@ Merci de confirmer votre présence :
                   }}
                   onClearChips={() => {
                     setEventSearch('');
-                    setEventWhen('ALL');
+                    setEventWhen('');
+                    setEventFrom('');
+                    setEventTo('');
                     setEventVisibility('all');
                     setEventEntry('');
                     setEventSort('nearest');
                     setEventsListPage(1);
                   }}
-                  resultLabel={`${filteredEventsList.length} événement${filteredEventsList.length > 1 ? 's' : ''}`}
+                  resultLabel={`${groupedEventsList.length} carte${groupedEventsList.length > 1 ? 's' : ''}${filmSessionsShown > 0 ? ` · dont ${filmSessionsShown} séance${filmSessionsShown > 1 ? 's' : ''} de cinéma` : ''}`}
                   modalTitle="Filtrer les événements"
                   filters={
                     <>
-                      <CatalogueFilterField label="Dates">
+                      <CatalogueFilterField label="Dates" hint="Les séances de cinéma sont filtrées une à une : la carte du film ne garde que celles de la période.">
                         <CatalogueChoicePills
                           options={[
-                            { id: 'upcoming', label: 'À venir' },
-                            { id: 'past', label: 'Passés' },
+                            { id: '', label: 'Toutes' },
+                            ...(Object.keys(EVENT_DATE_FILTER_LABELS) as Array<keyof typeof EVENT_DATE_FILTER_LABELS>).map((id) => ({ id, label: EVENT_DATE_FILTER_LABELS[id] })),
                           ]}
-                          value={eventWhen === 'ALL' ? '' : eventWhen}
-                          onChange={(id) => { setEventWhen(id === 'upcoming' || id === 'past' ? id : 'ALL'); setEventsListPage(1); }}
+                          value={eventWhen}
+                          onChange={(id) => { setEventWhen(isEventDateFilter(id) ? id : ''); setEventsListPage(1); }}
                         />
+                        {eventWhen === 'custom' && (
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            <Input
+                              type="date"
+                              label="Du"
+                              value={eventFrom}
+                              max={eventTo || undefined}
+                              onChange={(e) => { setEventFrom(e.target.value); setEventsListPage(1); }}
+                            />
+                            <Input
+                              type="date"
+                              label="Au"
+                              value={eventTo}
+                              min={eventFrom || undefined}
+                              onChange={(e) => { setEventTo(e.target.value); setEventsListPage(1); }}
+                            />
+                          </div>
+                        )}
                       </CatalogueFilterField>
                       <CatalogueFilterField label="Visibilité">
                         <CatalogueChoicePills
@@ -2603,7 +2631,9 @@ Merci de confirmer votre présence :
                 className="mt-4"
                 onClick={() => {
                   setEventSearch('');
-                  setEventWhen('ALL');
+                  setEventWhen('');
+                  setEventFrom('');
+                  setEventTo('');
                   setEventVisibility('all');
                   setEventEntry('');
                   setEventsListPage(1);
@@ -2623,6 +2653,7 @@ Merci de confirmer votre présence :
                     coverUrl={coverFromPhotos(first.photos)}
                     sessions={item.sessions}
                     layout={eventsViewMode}
+                    onOpenFilm={protocolDesk ? undefined : () => router.push(cinemaFilmHref(item.filmId))}
                     onOpenSession={(id) => router.push(eventDashboardHref(id, { tab: protocolDesk ? 'protocol' : undefined, protocol: protocolDesk }))}
                   />
                 );
