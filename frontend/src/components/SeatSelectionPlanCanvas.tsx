@@ -96,6 +96,11 @@ export interface SeatSelectionPlanCanvasProps {
   showLegend?: boolean;
   /** Consigne au-dessus du plan, à la place de « Touchez un siège libre… ». */
   instructions?: string;
+  /**
+   * Billetterie cinéma : les places déjà réservées ne sont pas dessinées du tout
+   * (le spectateur ne voit que les fauteuils qu’il peut encore prendre).
+   */
+  hideUnavailableSeats?: boolean;
 }
 
 type PlanTable = {
@@ -136,6 +141,7 @@ export default function SeatSelectionPlanCanvas({
   fullscreenSummary,
   showLegend = true,
   instructions,
+  hideUnavailableSeats = false,
 }: SeatSelectionPlanCanvasProps) {
   // Le plan est dessiné à taille fixe (proportions réelles de la salle) puis ajusté au cadre :
   // sur un téléphone, la salle entière est visible au lieu de déborder de l’écran.
@@ -444,6 +450,8 @@ export default function SeatSelectionPlanCanvas({
             const outOfFocus = activeFocusZoneId != null && table.pricingZoneId !== activeFocusZoneId;
             const isRow = isTheaterRowPlan(table.shape, table.rowMeta);
             const isChair = isStandaloneChairPlan(table.chairMeta);
+            // Chaise isolée déjà réservée : rien à dessiner quand les places prises sont masquées.
+            if (hideUnavailableSeats && isChair && !table.seats.some((s) => s.available)) return null;
             if (isRow && !isChair) {
               return (
                 <PlanRowSeats
@@ -454,6 +462,7 @@ export default function SeatSelectionPlanCanvas({
                   heightM={canvasHeightM}
                   seatPx={rowSeatPx}
                   zoomFirst={rowZoomFirst}
+                  hideUnavailableSeats={hideUnavailableSeats}
                   highlighted={Boolean(tableHasSelection || isFocused)}
                   zoneColor={zoneColor}
                   zoneColorById={zoneColorById}
@@ -526,6 +535,7 @@ export default function SeatSelectionPlanCanvas({
                   </div>
 
                   {table.seats.map((seat) => {
+                    if (hideUnavailableSeats && !seat.available) return null;
                     const coords = isChair
                       ? { x: 0, y: 0, rotationDeg: planRotationScreenDeg(table.chairMeta?.rotation) }
                       : getSeatCoordinates(table.shape, table.capacity, seat.seatIndex, undefined, table.seatingSide);
@@ -715,6 +725,7 @@ function PlanRowSeats({
   heightM,
   seatPx,
   zoomFirst,
+  hideUnavailableSeats = false,
   highlighted,
   zoneColor,
   zoneColorById,
@@ -731,6 +742,7 @@ function PlanRowSeats({
   widthM: number;
   heightM: number;
   seatPx: number;
+  hideUnavailableSeats?: boolean;
   zoomFirst: boolean;
   highlighted: boolean;
   zoneColor?: string;
@@ -788,6 +800,7 @@ function PlanRowSeats({
       {table.seats.map((seat) => {
         const pos = layout[seat.seatIndex];
         if (!pos) return null;
+        if (hideUnavailableSeats && !seat.available) return null;
         const isSelected = isSeatSelected(seat.tableId, seat.seatIndex);
         const badge = getSeatBadge(seat.tableId, seat.seatIndex);
         const seatZoneColor = seat.pricingZoneId ? zoneColorById?.get(seat.pricingZoneId) : zoneColor;

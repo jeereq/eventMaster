@@ -29,6 +29,7 @@ export function RowSeatsLOD({
   selected,
   selectedSeatIndices = [],
   blockedSeatIndices = [],
+  hiddenSeatIndices,
   onSelectSeat,
   lod,
   castShadow,
@@ -53,6 +54,8 @@ export function RowSeatsLOD({
   selected: boolean;
   selectedSeatIndices?: number[];
   blockedSeatIndices?: number[];
+  /** Sièges retirés du rang (billetterie cinéma : places déjà réservées), sans marquage au sol. */
+  hiddenSeatIndices?: number[];
   onSelectSeat?: (seatIndex: number, mods?: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) => void;
   lod: Lod;
   castShadow: boolean;
@@ -77,6 +80,13 @@ export function RowSeatsLOD({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pmrKey, count],
   );
+  const hiddenKey = (hiddenSeatIndices ?? []).join(',');
+  // Sièges non dessinés : places PMR (marquage au sol) et places masquées.
+  const gone = useMemo(
+    () => (hiddenKey ? new Set([...pmr, ...(hiddenSeatIndices ?? [])]) : pmr),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pmr, hiddenKey],
+  );
   const pmrSpots = pmr.size > 0 ? (
     <>
       {[...pmr].map((i) => {
@@ -100,7 +110,7 @@ export function RowSeatsLOD({
     const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i += 1) {
       const p = computeRowSeatPose(i, count, spacing, curve, elevation, focusLocal, aisleSplit, aisleWidthPct);
-      dummy.scale.setScalar(pmr.has(i) ? 0 : 1);
+      dummy.scale.setScalar(gone.has(i) ? 0 : 1);
       if (seatRef.current) {
         dummy.position.set(p.localX, p.y + 0.45, p.localZ);
         dummy.rotation.set(0, p.faceY, 0);
@@ -117,7 +127,7 @@ export function RowSeatsLOD({
     }
     if (seatRef.current) seatRef.current.instanceMatrix.needsUpdate = true;
     if (backRef.current) backRef.current.instanceMatrix.needsUpdate = true;
-  }, [lod, count, spacing, curve, elevation, focusLocal.x, focusLocal.z, aisleSplit, aisleWidthPct, pmr]);
+  }, [lod, count, spacing, curve, elevation, focusLocal.x, focusLocal.z, aisleSplit, aisleWidthPct, gone]);
 
   const numberLabel = useMemo(() => {
     if (!showSeatNumbers || (!selected && picked.length === 0) || count < 1) return null;
@@ -183,21 +193,21 @@ export function RowSeatsLOD({
   );
 
   if (upholsteredRow) {
-    // Les places PMR sont retirées du rang ; les index sélectionnés suivent les sièges restants.
-    const kept = poses.map((_, i) => i).filter((i) => !pmr.has(i));
+    // Les places PMR (et masquées) sont retirées du rang ; les index sélectionnés suivent les sièges restants.
+    const kept = poses.map((_, i) => i).filter((i) => !gone.has(i));
     const toKept = new Map(kept.map((orig, k) => [orig, k]));
     return (
       <group>
         <TheaterSeatRow
-          poses={pmr.size ? kept.map((i) => poses[i]) : poses}
+          poses={gone.size ? kept.map((i) => poses[i]) : poses}
           spacing={spacing}
           seatColor={color}
           frameColor={frame}
           variant={chairStyle === 'cinema' ? 'cinema' : chairType === 'ARMCHAIR' ? 'lounge' : 'theater'}
-          picked={pmr.size ? picked.filter((i) => toKept.has(i)).map((i) => toKept.get(i) as number) : picked}
-          blocked={pmr.size ? new Set([...blocked].filter((i) => toKept.has(i)).map((i) => toKept.get(i) as number)) : blocked}
+          picked={gone.size ? picked.filter((i) => toKept.has(i)).map((i) => toKept.get(i) as number) : picked}
+          blocked={gone.size ? new Set([...blocked].filter((i) => toKept.has(i)).map((i) => toKept.get(i) as number)) : blocked}
           castShadow={castShadow}
-          onSeat={(i, e) => emitSeat(pmr.size ? kept[i] : i, e)}
+          onSeat={(i, e) => emitSeat(gone.size ? kept[i] : i, e)}
         />
         {pmrSpots}
         {picked.map((i) => (
@@ -215,7 +225,7 @@ export function RowSeatsLOD({
       <group>
         {Array.from({ length: count }).map((_, i) => {
           const p = computeRowSeatPose(i, count, spacing, curve, elevation, focusLocal, aisleSplit, aisleWidthPct);
-          if (pmr.has(i)) return null;
+          if (gone.has(i)) return null;
           const chairSelected = picked.includes(i);
           const chairBlocked = blocked.has(i);
           return (
@@ -254,7 +264,7 @@ export function RowSeatsLOD({
     return (
       <group>
         {Array.from({ length: count }).map((_, i) => {
-          if (pmr.has(i)) return null;
+          if (gone.has(i)) return null;
           const p = computeRowSeatPose(i, count, spacing, curve, elevation, focusLocal, aisleSplit, aisleWidthPct);
           return (
             <group

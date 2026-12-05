@@ -124,6 +124,8 @@ interface RoomLayoutPreviewProps {
   selectedSeats?: Array<{ tableId: string; seatIndex: number }>;
   /** Sièges indisponibles — assombrir, ne pas cliquer. */
   blockedSeats?: Array<{ tableId: string; seatIndex: number }>;
+  /** Billetterie cinéma : les sièges indisponibles ne sont pas dessinés du tout. */
+  hideBlockedSeats?: boolean;
   /** Clic sur une chaise attachée à une table. */
   onSelectSeat?: (tableId: string, seatIndex: number) => void;
   /** Invités simulés en 3D (simulateur) : remplissage et danse. */
@@ -183,6 +185,7 @@ type WebGLPreviewProps = {
   onSelectZone?: (zoneId: string) => void;
   selectedSeats?: Array<{ tableId: string; seatIndex: number }>;
   blockedSeats?: Array<{ tableId: string; seatIndex: number }>;
+  hideBlockedSeats?: boolean;
   onSelectSeat?: (tableId: string, seatIndex: number) => void;
   walkthroughActive?: boolean;
   onWalkthroughProgress?: (label: string) => void;
@@ -205,6 +208,7 @@ function WebGLPreviewCanvas({
   onSelectZone,
   selectedSeats,
   blockedSeats,
+  hideBlockedSeats = false,
   onSelectSeat,
   walkthroughActive = false,
   onWalkthroughProgress,
@@ -229,6 +233,7 @@ function WebGLPreviewCanvas({
       blueprint={webglBlueprint}
       selected={selected}
       blockedSeats={blockedSeats}
+      hideBlockedSeats={hideBlockedSeats}
       introFlyIn
       onSelect={(sel) => {
         const pick = resolveTicketSeatPick(sel);
@@ -338,6 +343,7 @@ export default function RoomLayoutPreview({
   onSelectZone,
   selectedSeats,
   blockedSeats,
+  hideBlockedSeats = false,
   onSelectSeat,
   guestSimulation = null,
   seatView = null,
@@ -521,6 +527,7 @@ export default function RoomLayoutPreview({
                 onSelectZone={onSelectZone}
                 selectedSeats={selectedSeats}
                 blockedSeats={blockedSeats}
+                hideBlockedSeats={hideBlockedSeats}
                 onSelectSeat={onSelectSeat}
                 guestSimulation={guestSimulation}
                 seatView={seatView}
@@ -671,6 +678,7 @@ export default function RoomLayoutPreview({
                   onSelectZone={onSelectZone}
                   selectedSeats={selectedSeats}
                   blockedSeats={blockedSeats}
+                  hideBlockedSeats={hideBlockedSeats}
                   onSelectSeat={onSelectSeat}
                   guestSimulation={guestSimulation}
                   seatView={seatView}
