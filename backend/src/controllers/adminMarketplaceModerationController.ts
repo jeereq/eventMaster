@@ -5,6 +5,8 @@ import { auditReq } from '../services/adminAuditService';
 import { maskPayoutPhone } from '../services/eventPayoutAccount';
 import { isFlexPayPayoutConfigured } from '../services/flexPayPayoutClient';
 import { sendDepositPayout, verifyDepositPayment, verifyDepositPayout } from '../services/marketplaceDepositService';
+import { notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
+import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
 
 function pager(req: AuthenticatedRequest) {
   const page = Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1);
@@ -218,6 +220,7 @@ export async function retryAdminDeposit(req: AuthenticatedRequest, res: Response
       return res.json({ status: checked.status, message: checked.status === 'SUCCESS' ? 'Reversement confirmé.' : 'Reversement toujours en attente chez FlexPay.' });
     }
     if (payment.payoutStatus === 'SUCCESS') return res.json({ status: 'SUCCESS', message: 'Reversement déjà effectué.' });
+    if (payment.payoutStatus === 'CANCELLED') return res.json({ status: 'CANCELLED', message: 'Reversement annulé après remboursement de l’organisateur.' });
     if (!isFlexPayPayoutConfigured()) {
       return res.status(400).json({ error: 'FlexPay Pay Out n’est pas configuré sur le serveur.' });
     }
@@ -236,10 +239,255 @@ export async function retryAdminDeposit(req: AuthenticatedRequest, res: Response
       FAILED: 'FlexPay a refusé le reversement.',
       UNCERTAIN: 'Réponse FlexPay incertaine : le reversement reste en attente pour éviter un double envoi.',
       PHONE_REQUIRED: 'Le prestataire n’a pas de numéro de reversement.',
+      HELD: 'Reversement suspendu : litige ouvert ou remboursement à faire (onglet Litiges).',
     };
     return res.json({ status: sent.status, message: messages[sent.status] || 'Relance effectuée.' });
   } catch (error) {
     console.error('retryAdminDeposit:', error);
     return res.status(500).json({ error: 'Impossible de relancer le reversement.' });
+  }
+}
+
+const disputeBookingSelect = {
+  id: true,
+  status: true,
+  eventDate: true,
+  eventEndDate: true,
+  amountFc: true,
+  depositFc: true,
+  cancelledBy: true,
+  declineReason: true,
+  declinedAt: true,
+  refundDueFc: true,
+  refundedAt: true,
+  disputeStatus: true,
+  disputeReason: true,
+  disputeOpenedAt: true,
+  disputeOpenedBy: true,
+  disputeResolvedAt: true,
+  disputeResolution: true,
+  vendorTenantId: true,
+  organizerTenantId: true,
+  organizerUserId: true,
+  vendorTenant: { select: { name: true } },
+  organizerTenant: { select: { name: true } },
+  offering: { select: { title: true } },
+  listing: { select: { headline: true, room: { select: { name: true } } } },
+  depositPayments: {
+    where: { status: 'PAID' },
+    orderBy: { paidAt: 'desc' as const },
+    take: 1,
+    select: { id: true, amountFc: true, commissionFc: true, payoutAmountFc: true, payoutStatus: true, paymentMethod: true, phone: true },
+  },
+};
+
+/** Litiges ouverts et remboursements d'acompte à faire (annulations, litiges tranchés). */
+export async function listAdminDisputes(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (req.user?.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    }
+    const { page, pageSize, skip } = pager(req);
+    const filter = String(req.query.filter || 'todo');
+    const todo = {
+      OR: [{ disputeStatus: 'OPEN' }, { refundDueFc: { gt: 0 }, refundedAt: null }],
+    };
+    const where =
+      filter === 'all'
+        ? { OR: [{ disputeStatus: { not: null } }, { refundDueFc: { not: null } }] }
+        : todo;
+    const [rows, total, openCount, refundCount] = await Promise.all([
+      prisma.marketplaceBooking.findMany({
+        where,
+        select: disputeBookingSelect,
+        orderBy: { updatedAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+      prisma.marketplaceBooking.count({ where }),
+      prisma.marketplaceBooking.count({ where: { disputeStatus: 'OPEN' } }),
+      prisma.marketplaceBooking.count({ where: { refundDueFc: { gt: 0 }, refundedAt: null } }),
+    ]);
+    return res.json({
+      items: rows.map((row) => {
+        const paid = row.depositPayments[0];
+        return {
+          id: row.id,
+          title: subjectTitle(row),
+          status: row.status,
+          eventDate: row.eventDate,
+          vendorName: row.vendorTenant.name,
+          organizerName: row.organizerTenant?.name || null,
+          amountFc: row.amountFc,
+          depositFc: row.depositFc,
+          cancelledBy: row.cancelledBy,
+          cancelReason: row.declineReason,
+          cancelledAt: row.cancelledBy ? row.declinedAt : null,
+          refundDueFc: row.refundDueFc,
+          refundedAt: row.refundedAt,
+          dispute: row.disputeStatus
+            ? {
+                status: row.disputeStatus,
+                reason: row.disputeReason,
+                openedAt: row.disputeOpenedAt,
+                openedBy: row.disputeOpenedBy,
+                resolvedAt: row.disputeResolvedAt,
+                resolution: row.disputeResolution,
+              }
+            : null,
+          paidDeposit: paid
+            ? {
+                id: paid.id,
+                amountFc: paid.amountFc,
+                commissionFc: paid.commissionFc,
+                payoutAmountFc: paid.payoutAmountFc,
+                payoutStatus: paid.payoutStatus,
+                paymentMethod: paid.paymentMethod,
+                payerPhoneMasked: paid.phone ? maskPayoutPhone(paid.phone) : null,
+              }
+            : null,
+        };
+      }),
+      total,
+      page,
+      pageSize,
+      hasMore: page * pageSize < total,
+      summary: { openCount, refundCount },
+    });
+  } catch (error) {
+    console.error('listAdminDisputes:', error);
+    return res.status(500).json({ error: 'Impossible de charger les litiges.' });
+  }
+}
+
+async function notifyBookingParties(
+  booking: { id: string; vendorTenantId: string; organizerTenantId: string | null; organizerUserId: string | null },
+  title: string,
+  message: string,
+) {
+  const base = process.env.FRONTEND_URL || 'http://localhost:3000';
+  void notifyTenantOperators(booking.vendorTenantId, {
+    type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+    title,
+    message,
+    metadata: { bookingId: booking.id, href: `${base}/dashboard/bookings?tab=bookings&role=vendor&bookingId=${booking.id}` },
+  });
+  const organizerPayload = {
+    type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+    title,
+    message,
+    metadata: { bookingId: booking.id, href: `${base}/dashboard/bookings?tab=bookings&bookingId=${booking.id}` },
+  };
+  if (booking.organizerTenantId && booking.organizerTenantId !== booking.vendorTenantId) {
+    void notifyTenantOperators(booking.organizerTenantId, organizerPayload);
+  } else if (booking.organizerUserId) {
+    void notifyUsers([booking.organizerUserId], organizerPayload);
+  }
+}
+
+/** Tranche un litige : décision écrite et, si besoin, montant d'acompte à rendre. */
+export async function resolveAdminDispute(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (req.user?.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    }
+    const id = String(req.params.id || '');
+    const resolution = String(req.body?.resolution || '').trim().slice(0, 1000);
+    if (resolution.length < 5) return res.status(400).json({ error: 'Expliquez la décision aux deux parties.' });
+    const booking = await prisma.marketplaceBooking.findUnique({ where: { id }, select: disputeBookingSelect });
+    if (!booking) return res.status(404).json({ error: 'Réservation introuvable.' });
+    if (booking.disputeStatus !== 'OPEN') return res.status(400).json({ error: 'Aucun litige ouvert sur cette réservation.' });
+
+    const paid = booking.depositPayments[0];
+    let refundDueFc = booking.refundDueFc;
+    if (req.body?.refundDueFc !== undefined && req.body?.refundDueFc !== null && req.body?.refundDueFc !== '') {
+      const value = Number.parseInt(String(req.body.refundDueFc), 10);
+      if (!Number.isFinite(value) || value < 0) return res.status(400).json({ error: 'Montant à rembourser invalide.' });
+      if (!paid && value > 0) return res.status(400).json({ error: 'Aucun acompte payé en ligne : rien à rembourser via EventMaster.' });
+      if (paid && value > paid.amountFc) {
+        return res.status(400).json({ error: `Le remboursement ne peut pas dépasser l’acompte payé (${paid.amountFc} FC).` });
+      }
+      refundDueFc = value;
+    }
+
+    await prisma.marketplaceBooking.update({
+      where: { id },
+      data: {
+        disputeStatus: 'RESOLVED',
+        disputeResolvedAt: new Date(),
+        disputeResolution: resolution,
+        refundDueFc,
+        ...(refundDueFc !== booking.refundDueFc ? { refundedAt: null, refundedBy: null } : {}),
+      },
+    });
+    await auditReq(req, {
+      action: 'CATALOG_DISPUTE_RESOLVE',
+      targetType: 'marketplace_booking',
+      targetId: id,
+      tenantId: booking.vendorTenantId,
+      summary: `Litige tranché — ${subjectTitle(booking)}${refundDueFc ? ` · ${refundDueFc} FC à rembourser` : ''}`,
+    });
+    const refundLine = refundDueFc ? ` Acompte à rembourser à l’organisateur : ${refundDueFc.toLocaleString('fr-FR')} FC.` : '';
+    void notifyBookingParties(booking, `Litige tranché — ${subjectTitle(booking)}`, `Décision EventMaster : ${resolution}${refundLine}`);
+    if (paid && paid.payoutStatus === 'NONE' && !(refundDueFc && refundDueFc > 0)) void sendDepositPayout(paid.id);
+    return res.json({ message: 'Litige tranché. Les deux parties sont prévenues.' });
+  } catch (error) {
+    console.error('resolveAdminDispute:', error);
+    return res.status(500).json({ error: 'Impossible de trancher le litige.' });
+  }
+}
+
+/**
+ * Marque l'acompte remboursé à l'organisateur. Si le reversement au prestataire n'est pas
+ * encore parti, le Super Admin choisit de l'annuler (remboursement prélevé sur sa part) ou
+ * de le laisser partir.
+ */
+export async function markAdminRefunded(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (req.user?.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    }
+    const id = String(req.params.id || '');
+    const cancelPayout = req.body?.cancelPayout === true;
+    const booking = await prisma.marketplaceBooking.findUnique({ where: { id }, select: disputeBookingSelect });
+    if (!booking) return res.status(404).json({ error: 'Réservation introuvable.' });
+    if (!booking.refundDueFc || booking.refundDueFc <= 0) return res.status(400).json({ error: 'Aucun remboursement dû.' });
+    if (booking.refundedAt) return res.status(400).json({ error: 'Remboursement déjà enregistré.' });
+    if (booking.disputeStatus === 'OPEN') return res.status(400).json({ error: 'Tranchez d’abord le litige.' });
+
+    const paid = booking.depositPayments[0];
+    await prisma.marketplaceBooking.update({
+      where: { id },
+      data: { refundedAt: new Date(), refundedBy: req.user.id },
+    });
+    let payoutNote = '';
+    if (paid && paid.payoutStatus === 'NONE') {
+      if (cancelPayout) {
+        await prisma.marketplaceDepositPayment.updateMany({
+          where: { id: paid.id, payoutStatus: 'NONE' },
+          data: { payoutStatus: 'CANCELLED', payoutMessage: 'Reversement annulé : acompte remboursé à l’organisateur.' },
+        });
+        payoutNote = ' Reversement au prestataire annulé.';
+      } else {
+        void sendDepositPayout(paid.id);
+        payoutNote = ' Reversement au prestataire relancé.';
+      }
+    }
+    await auditReq(req, {
+      action: 'CATALOG_DEPOSIT_REFUNDED',
+      targetType: 'marketplace_booking',
+      targetId: id,
+      tenantId: booking.vendorTenantId,
+      summary: `Acompte remboursé (${booking.refundDueFc} FC) — ${subjectTitle(booking)}${payoutNote}`,
+    });
+    void notifyBookingParties(
+      booking,
+      `Acompte remboursé — ${subjectTitle(booking)}`,
+      `EventMaster a remboursé ${booking.refundDueFc.toLocaleString('fr-FR')} FC d’acompte à l’organisateur.`,
+    );
+    return res.json({ message: `Remboursement enregistré.${payoutNote}` });
+  } catch (error) {
+    console.error('markAdminRefunded:', error);
+    return res.status(500).json({ error: 'Impossible d’enregistrer le remboursement.' });
   }
 }
