@@ -160,7 +160,7 @@ export type AdminUserRow = {
  email: string;
  phone?: string | null;
  role: 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER';
- orgRole?: 'MANAGER' | 'PROTOCOL' | 'COMMERCIAL' | null;
+ orgRole?: 'MANAGER' | 'PROTOCOL' | null;
  isEmailVerified: boolean;
  tenantId: string | null;
  tenantName: string;

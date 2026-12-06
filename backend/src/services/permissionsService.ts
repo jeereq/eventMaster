@@ -22,7 +22,7 @@ export function invalidateOrgAccessCache(userId?: string, tenantId?: string) {
   }
 }
 
-export type OrgAccessLevel = 'owner' | 'manager' | 'protocol' | 'commercial' | 'staff' | 'client' | 'none';
+export type OrgAccessLevel = 'owner' | 'manager' | 'protocol' | 'staff' | 'client' | 'none';
 
 export interface OrgAccess {
   level: OrgAccessLevel;
@@ -142,23 +142,6 @@ async function computeOrgAccess(userId: string, tenantId: string): Promise<OrgAc
       canViewBilling: false,
       canViewInvoices: false,
       isProtocolOnly: true,
-    };
-  }
-
-  if (user.orgRole === 'COMMERCIAL') {
-    return {
-      level: 'commercial',
-      orgRole: 'COMMERCIAL',
-      isOwner: false,
-      canManageTeam: false,
-      canManageRooms: false,
-      canCreateEvents: false,
-      canCreateRooms: false,
-      canManageAllEvents: false,
-      canProtocolAllEvents: false,
-      canViewBilling: false,
-      canViewInvoices: false,
-      isProtocolOnly: false,
     };
   }
 
@@ -350,5 +333,5 @@ export function isValidStaffRole(value: string): value is StaffRole {
 }
 
 export function isValidOrgRole(value: string): value is OrgRole {
-  return value === 'MANAGER' || value === 'PROTOCOL' || value === 'COMMERCIAL';
+  return value === 'MANAGER' || value === 'PROTOCOL';
 }

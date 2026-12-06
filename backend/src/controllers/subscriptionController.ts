@@ -352,9 +352,6 @@ const tenantCommercialSelect = {
   referredByCommercial: {
     select: { id: true, name: true, email: true, referralCode: true },
   },
-  referredByOrgUser: {
-    select: { id: true, name: true, email: true, referralCode: true, orgRole: true },
-  },
 } as const;
 
 // 3. Get all subscription requests (Super Admin)

@@ -40,7 +40,6 @@ const OWNER: OrgAccess = {
 const PROFILES: Record<string, DashboardNavInput> = {
   superAdmin: { role: 'SUPER_ADMIN', workspace: ALL_MODULES, isClientAccount: false, adminCounts: { pendingRequests: 1, unpaidInvoices: 2, licensesExpiring: 3, saasPayoutsDue: 4 } },
   commercial: { role: 'COMMERCIAL', workspace: ALL_MODULES, isClientAccount: false },
-  orgCommercial: { role: 'USER', access: { ...OWNER, level: 'commercial', isOwner: false, orgRole: 'COMMERCIAL' }, workspace: ALL_MODULES, isClientAccount: false },
   protocol: { role: 'USER', access: { ...OWNER, level: 'protocol', isOwner: false, orgRole: 'PROTOCOL', isProtocolOnly: true }, workspace: ALL_MODULES, isClientAccount: false },
   client: { role: 'USER', access: { ...OWNER, level: 'client', isOwner: false }, workspace: ALL_MODULES, isClientAccount: true },
   vendor: { role: 'USER', access: OWNER, workspace: ALL_MODULES, accountKind: 'VENDOR', isClientAccount: false, venuePlan: true },

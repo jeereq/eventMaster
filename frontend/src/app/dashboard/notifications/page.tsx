@@ -170,7 +170,7 @@ function NotificationsContent() {
         description: 'Paiements, abonnements et versements.',
       };
     }
-    if (user?.role === 'COMMERCIAL' || access?.level === 'commercial') {
+    if (user?.role === 'COMMERCIAL') {
       return {
         title: 'Aucune notification',
         description: 'Abonnements et commissions.',

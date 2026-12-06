@@ -55,7 +55,6 @@ export interface PlanDefinition {
   guestAvatars: boolean;
   adminReports: boolean;
   roomEditorLevel: 'basic' | 'standard' | 'advanced' | 'complete';
-  commercialNetwork: boolean;
   supportLevel: 'community' | 'email' | 'priority' | 'dedicated' | 'sla247';
 }
 
@@ -158,7 +157,6 @@ function personalPlan(
     guestAvatars: true,
     adminReports: true,
     roomEditorLevel: 'complete',
-    commercialNetwork: false,
     supportLevel: 'email',
   });
 }
@@ -187,7 +185,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: false,
       adminReports: false,
       roomEditorLevel: 'basic',
-      commercialNetwork: false,
       supportLevel: 'community',
     }),
     PERSONAL_50: personalPlan({
@@ -244,7 +241,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: false,
       roomEditorLevel: 'standard',
-      commercialNetwork: false,
       supportLevel: 'email',
     }),
     PREMIUM_1: organizerPlan({
@@ -269,7 +265,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: false,
       roomEditorLevel: 'advanced',
-      commercialNetwork: false,
       supportLevel: 'email',
     }),
     PREMIUM_2: organizerPlan({
@@ -294,7 +289,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: false,
       roomEditorLevel: 'advanced',
-      commercialNetwork: false,
       supportLevel: 'priority',
     }),
     AGENCY: organizerPlan({
@@ -319,7 +313,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: true,
       roomEditorLevel: 'advanced',
-      commercialNetwork: false,
       supportLevel: 'priority',
     }),
     ENTERPRISE_1: organizerPlan({
@@ -344,7 +337,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: true,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'priority',
     }),
     ENTERPRISE_2: organizerPlan({
@@ -369,7 +361,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: true,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'dedicated',
     }),
     ENTERPRISE_3: organizerPlan({
@@ -394,7 +385,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: true,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'sla247',
     }),
     CUSTOM: organizerPlan({
@@ -419,7 +409,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: true,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'sla247',
     }),
     CINEMA_1: organizerPlan({
@@ -444,7 +433,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: false,
       adminReports: true,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'priority',
     }),
     CINEMA_3: organizerPlan({
@@ -469,7 +457,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: false,
       adminReports: true,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'priority',
     }),
     VENUE: {
@@ -494,7 +481,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: false,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'email',
       customRsvpFields: false,
     },
@@ -520,7 +506,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: false,
       adminReports: false,
       roomEditorLevel: 'basic',
-      commercialNetwork: false,
       supportLevel: 'email',
       customRsvpFields: false,
     },
@@ -546,7 +531,6 @@ export function getDefaultPlans(): PlansConfiguration {
       guestAvatars: true,
       adminReports: false,
       roomEditorLevel: 'complete',
-      commercialNetwork: false,
       supportLevel: 'email',
       customRsvpFields: false,
     },
@@ -581,7 +565,6 @@ export function mergePlan(base: PlanDefinition, override?: Partial<PlanDefinitio
     guestAvatars: override.guestAvatars ?? base.guestAvatars ?? true,
     adminReports: override.adminReports ?? base.adminReports,
     roomEditorLevel: override.roomEditorLevel ?? base.roomEditorLevel,
-    commercialNetwork: override.commercialNetwork ?? base.commercialNetwork,
     supportLevel: override.supportLevel ?? base.supportLevel,
   };
   if (override.price && override.monthlyPriceFc == null) {

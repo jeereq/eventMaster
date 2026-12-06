@@ -94,7 +94,6 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
         roomThemesFixtures: currentLimits.roomThemesFixtures,
         guestPhotoAvatars: currentLimits.guestPhotoAvatars,
         guestAvatars: currentLimits.guestAvatars,
-        commercialNetwork: currentLimits.commercialNetwork,
         adminReports: currentLimits.adminReports,
         roomEditorLevel: currentLimits.roomEditorLevel,
         supportLevel: currentLimits.supportLevel,

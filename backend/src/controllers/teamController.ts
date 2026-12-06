@@ -9,11 +9,6 @@ import { assertOrgManagerQuota, PlanFeatureError } from '../services/planFeature
 import { teamActionError } from '../services/teamHierarchyPolicy';
 import { reassignTasksCreatedBy } from '../services/adminDeleteService';
 import { sendTeamInvitation, teamRoleLabel } from '../services/teamInvitationService';
-import {
-  DEFAULT_COMMISSION_RATE,
-  DEFAULT_RENEWAL_COMMISSION_RATE,
-  resolveCommissionRates,
-} from '../services/commercialService';
 import { setupUserOtpVerification } from './authController';
 import { generateOtpCode, hashOtpCode, OTP_MAX_ATTEMPTS, verifyOtpCode, VerificationMethod } from '../services/otpService';
 import { sendAccountMessage } from '../services/accountMessageService';
@@ -39,9 +34,6 @@ const userSelect = {
   phone: true,
   phoneCountryCode: true,
   orgRole: true,
-  referralCode: true,
-  commissionRate: true,
-  renewalCommissionRate: true,
   isEmailVerified: true,
   invitedAt: true,
   createdAt: true,
@@ -70,26 +62,13 @@ export async function getTeamMembers(req: AuthenticatedRequest, res: Response) {
 
     const tenant = await prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: {
-        managerId: true,
-        defaultOrgCommercialCommissionRate: true,
-        defaultOrgCommercialRenewalCommissionRate: true,
-      },
+      select: { managerId: true },
     });
 
     return res.json({
       members: members.map((m) => {
-        const rates = resolveCommissionRates({
-          first: m.commissionRate,
-          renewal: m.renewalCommissionRate,
-          firstFallback: tenant?.defaultOrgCommercialCommissionRate ?? DEFAULT_COMMISSION_RATE,
-          renewalFallback:
-            tenant?.defaultOrgCommercialRenewalCommissionRate ?? DEFAULT_RENEWAL_COMMISSION_RATE,
-        });
         return {
           ...m,
-          commissionRate: rates.first,
-          renewalCommissionRate: rates.renewal,
           isOwner: tenant?.managerId === m.id,
           orgRoleLabel:
             tenant?.managerId === m.id
@@ -99,11 +78,6 @@ export async function getTeamMembers(req: AuthenticatedRequest, res: Response) {
       }),
       access,
       isManager: access.canManageTeam,
-      orgCommercialSettings: {
-        defaultCommissionRate: tenant?.defaultOrgCommercialCommissionRate ?? DEFAULT_COMMISSION_RATE,
-        defaultRenewalCommissionRate:
-          tenant?.defaultOrgCommercialRenewalCommissionRate ?? DEFAULT_RENEWAL_COMMISSION_RATE,
-      },
     });
   } catch (error: any) {
     console.error('Erreur lors de la récupération de l\'équipe:', error);
@@ -125,7 +99,7 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(403).json({ error: 'Seuls le propriétaire et les managers peuvent créer des utilisateurs.' });
     }
 
-    const { name, email, password, phone, phoneCountryCode, nationalNumber, orgRole = 'MANAGER', verificationMethod = 'EMAIL', commissionRate, renewalCommissionRate } = req.body;
+    const { name, email, password, phone, phoneCountryCode, nationalNumber, orgRole = 'MANAGER', verificationMethod = 'EMAIL' } = req.body;
 
     // Sans mot de passe : invitation par lien, le membre choisit lui-même son mot de passe.
     const inviteByLink = !password;
@@ -147,12 +121,6 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
 
     if (!isValidOrgRole(orgRole)) {
       return res.status(400).json({ error: 'orgRole doit être MANAGER ou PROTOCOL.' });
-    }
-
-    if (orgRole === 'COMMERCIAL') {
-      return res.status(403).json({
-        error: 'Le rôle de commercial organisationnel n’est plus disponible. Les rôles d’équipe sont MANAGER et PROTOCOL.',
-      });
     }
 
     const createError = teamActionError(
@@ -197,8 +165,6 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
         role: 'USER',
         orgRole,
         tenantId,
-        commissionRate: null,
-        renewalCommissionRate: null,
         isEmailVerified: false,
         verificationMethod: method,
         invitedAt: inviteByLink ? new Date() : null,
@@ -266,8 +232,6 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
         ...refreshed,
         isOwner: false,
         orgRoleLabel: orgRole,
-        commissionRate: null,
-        renewalCommissionRate: null,
       },
     });
   } catch (error: any) {
@@ -301,12 +265,6 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'orgRole doit être MANAGER ou PROTOCOL.' });
     }
 
-    if (orgRole === 'COMMERCIAL') {
-      return res.status(403).json({
-        error: 'Le rôle de commercial organisationnel n’est plus disponible. Les rôles d’équipe sont MANAGER et PROTOCOL.',
-      });
-    }
-
     const member = await prisma.user.findFirst({
       where: { id: memberId, tenantId, role: 'USER' },
     });
@@ -334,41 +292,19 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
       }
     }
 
-    const updateData: {
-      orgRole: typeof orgRole;
-      commissionRate?: number | null;
-      renewalCommissionRate?: number | null;
-    } = {
-      orgRole,
-      commissionRate: null,
-      renewalCommissionRate: null,
-    };
-
     const updated = await prisma.user.update({
       where: { id: memberId },
-      data: updateData,
+      data: { orgRole },
       select: userSelect,
     });
     invalidateOrgAccessCache(memberId, tenantId);
 
-    const finalUser = await prisma.user.findUnique({ where: { id: memberId }, select: userSelect });
-
     return res.json({
       message: 'Rôle mis à jour.',
       member: {
-        ...finalUser,
+        ...updated,
         isOwner: false,
         orgRoleLabel: orgRole,
-        ...(() => {
-          const rates = resolveCommissionRates({
-            first: finalUser?.commissionRate,
-            renewal: finalUser?.renewalCommissionRate,
-            firstFallback: tenant?.defaultOrgCommercialCommissionRate ?? DEFAULT_COMMISSION_RATE,
-            renewalFallback:
-              tenant?.defaultOrgCommercialRenewalCommissionRate ?? DEFAULT_RENEWAL_COMMISSION_RATE,
-          });
-          return { commissionRate: rates.first, renewalCommissionRate: rates.renewal };
-        })(),
       },
     });
   } catch (error: any) {

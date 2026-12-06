@@ -18,8 +18,8 @@ import type { AuthOtpMethod } from '@/lib/authOtpChannels';
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/authSession';
 
 export interface OrgAccess {
-  level: 'owner' | 'manager' | 'protocol' | 'commercial' | 'staff' | 'client' | 'none';
-  orgRole: 'MANAGER' | 'PROTOCOL' | 'COMMERCIAL' | null;
+  level: 'owner' | 'manager' | 'protocol' | 'staff' | 'client' | 'none';
+  orgRole: 'MANAGER' | 'PROTOCOL' | null;
   isOwner: boolean;
   canManageTeam: boolean;
   canManageRooms: boolean;
@@ -49,7 +49,7 @@ interface User {
   phoneCountryCode?: string | null;
   avatarUrl?: string | null;
   role: 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER';
-  orgRole?: 'MANAGER' | 'PROTOCOL' | 'COMMERCIAL' | null;
+  orgRole?: 'MANAGER' | 'PROTOCOL' | null;
   impersonatedBy?: string | null;
   commercialPermissions?: CommercialGrantedPermissions | null;
 }
@@ -99,7 +99,6 @@ export interface PlanCapabilities {
   guestPhotoAvatars?: boolean;
   /** Invités simulés (avatars) dans l’éditeur de salle. */
   guestAvatars?: boolean;
-  commercialNetwork: boolean;
   adminReports: boolean;
   roomEditorLevel: string;
   allowedRoomTypes?: string[];

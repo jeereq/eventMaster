@@ -556,7 +556,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   workspace,
   accountKind: tenant?.accountKind,
   isClientAccount,
-  commercialNetwork: Boolean(planFeatures?.commercialNetwork),
   tenantPlan: tenant?.plan,
   audience: planFeatures?.audience,
   commercialPermissions: user?.commercialPermissions,

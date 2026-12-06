@@ -31,7 +31,6 @@ export interface AdminSubscriptionRequestItem {
     licenseActive?: boolean;
     licenseExpiresAt?: string | null;
     referredByCommercial?: { id: string; name: string | null; email: string } | null;
-    referredByOrgUser?: { id: string; name: string | null; email: string; orgRole?: string | null } | null;
   };
   platformInvoice?: {
     id: string;
@@ -95,13 +94,6 @@ export default function SubscriptionRequestDetailModal({
       name: request.tenant.referredByCommercial.name || 'Commercial plateforme',
       email: request.tenant.referredByCommercial.email,
       kind: 'Plateforme',
-    });
-  }
-  if (request?.tenant?.referredByOrgUser?.orgRole === 'COMMERCIAL') {
-    commercials.push({
-      name: request.tenant.referredByOrgUser.name || 'Commercial organisation',
-      email: request.tenant.referredByOrgUser.email,
-      kind: 'Organisation',
     });
   }
 

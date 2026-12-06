@@ -15,7 +15,6 @@ enum Role {
 enum OrgRole {
   MANAGER
   PROTOCOL
-  COMMERCIAL
 }
 
 enum StaffRole {
@@ -158,12 +157,6 @@ model Tenant {
   teamWelcomeGrantsCount       Int       @default(0)
   referredByCommercialId String?
   referredByCommercial   User? @relation("CommercialReferral", fields: [referredByCommercialId], references: [id], onDelete: SetNull)
-  referredByOrgUserId    String?
-  referredByOrgUser      User? @relation("OrgCommercialReferral", fields: [referredByOrgUserId], references: [id], onDelete: SetNull)
-  /** Taux 1er paiement des commerciaux org (0.30 = 30 %). */
-  defaultOrgCommercialCommissionRate Float @default(0.30)
-  /** Taux des paiements suivants (0.20 = 20 %). */
-  defaultOrgCommercialRenewalCommissionRate Float @default(0.20)
   /** Couleurs de marque org : { primary, accent, sidebar? } */
   branding      Json?
   /** Paramètres de notification billetterie & dons (propriétaire) : { ticketsEnabled, donationsEnabled, recipientMode, customUserIds, includeEventStaff } */
@@ -253,7 +246,6 @@ model User {
   renewalCommissionRate Float?
   managedTenants Tenant[]  @relation("TenantManager")
   referredTenants Tenant[] @relation("CommercialReferral")
-  orgCommercialReferrals Tenant[] @relation("OrgCommercialReferral")
   comments       EventComment[]
   marketplaceComments MarketplaceComment[]
   legalAcceptances LegalAcceptance[]
@@ -1435,7 +1427,6 @@ model SubscriptionPlan {
   adminReports        Boolean  @default(false)
   customRsvpFields    Boolean  @default(true)
   roomEditorLevel     String   @default("basic")
-  commercialNetwork   Boolean  @default(false)
   supportLevel        String   @default("community")
   /** B2B | B2C | VENUE | SERVICE | CATALOG */
   audience            String   @default("B2B")

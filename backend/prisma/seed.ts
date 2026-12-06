@@ -80,7 +80,6 @@ async function seedSubscriptionPlans() {
         guestAvatars: def.guestAvatars,
         adminReports: def.adminReports,
         roomEditorLevel: def.roomEditorLevel,
-        commercialNetwork: def.commercialNetwork,
         supportLevel: def.supportLevel,
         customRsvpFields: def.customRsvpFields,
         sortOrder: PLAN_SORT_ORDER[key],

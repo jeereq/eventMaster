@@ -116,20 +116,6 @@ export async function ensureCommercialReferralCode(userId: string): Promise<stri
   return assignUniqueReferralCode(userId, user.name, 'EM');
 }
 
-export async function ensureOrgCommercialReferralCode(userId: string, tenantId: string): Promise<string> {
-  const user = await prisma.user.findFirst({
-    where: { id: userId, tenantId, role: 'USER', orgRole: 'COMMERCIAL' },
-    select: { id: true, referralCode: true, name: true },
-  });
-
-  if (!user) {
-    throw new Error('Commercial organisation introuvable.');
-  }
-
-  if (user.referralCode) return user.referralCode;
-  return assignUniqueReferralCode(userId, user.name, 'ORG');
-}
-
 export type ResolvedReferral =
   | {
       type: 'platform';
@@ -138,15 +124,6 @@ export type ResolvedReferral =
       referralCode: string;
       commissionRate: number;
       renewalCommissionRate: number;
-    }
-  | {
-      type: 'org';
-      id: string;
-      name: string | null;
-      referralCode: string;
-      commissionRate: number;
-      renewalCommissionRate: number;
-      parentTenantId: string;
     };
 
 export async function resolveCommercialByReferralCode(referralCode: string): Promise<ResolvedReferral | null> {
@@ -172,43 +149,6 @@ export async function resolveCommercialByReferralCode(referralCode: string): Pro
     };
   }
 
-  const orgCommercial = await prisma.user.findFirst({
-    where: { referralCode: code, role: 'USER', orgRole: 'COMMERCIAL' },
-    select: {
-      id: true,
-      name: true,
-      referralCode: true,
-      commissionRate: true,
-      renewalCommissionRate: true,
-      tenantId: true,
-      tenant: {
-        select: {
-          defaultOrgCommercialCommissionRate: true,
-          defaultOrgCommercialRenewalCommissionRate: true,
-        },
-      },
-    },
-  });
-
-  if (orgCommercial?.referralCode && orgCommercial.tenantId) {
-    const rates = resolveCommissionRates({
-      first: orgCommercial.commissionRate,
-      renewal: orgCommercial.renewalCommissionRate,
-      firstFallback: orgCommercial.tenant?.defaultOrgCommercialCommissionRate ?? DEFAULT_COMMISSION_RATE,
-      renewalFallback:
-        orgCommercial.tenant?.defaultOrgCommercialRenewalCommissionRate ?? DEFAULT_RENEWAL_COMMISSION_RATE,
-    });
-    return {
-      type: 'org',
-      id: orgCommercial.id,
-      name: orgCommercial.name,
-      referralCode: orgCommercial.referralCode,
-      commissionRate: rates.first,
-      renewalCommissionRate: rates.renewal,
-      parentTenantId: orgCommercial.tenantId,
-    };
-  }
-
   return null;
 }
 
@@ -229,7 +169,6 @@ export async function recordCommercialCommission(params: {
     select: {
       id: true,
       referredByCommercialId: true,
-      referredByOrgUserId: true,
     },
   });
 
@@ -308,37 +247,6 @@ export async function recordCommercialCommission(params: {
     }
   }
 
-  if (tenant.referredByOrgUserId) {
-    const orgCommercial = await prisma.user.findFirst({
-      where: { id: tenant.referredByOrgUserId, role: 'USER', orgRole: 'COMMERCIAL' },
-      select: {
-        id: true,
-        commissionRate: true,
-        renewalCommissionRate: true,
-        tenant: {
-          select: {
-            defaultOrgCommercialCommissionRate: true,
-            defaultOrgCommercialRenewalCommissionRate: true,
-          },
-        },
-      },
-    });
-
-    if (orgCommercial) {
-      await upsertCommission({
-        commercialId: orgCommercial.id,
-        rates: resolveCommissionRates({
-          first: orgCommercial.commissionRate,
-          renewal: orgCommercial.renewalCommissionRate,
-          firstFallback: orgCommercial.tenant?.defaultOrgCommercialCommissionRate ?? DEFAULT_COMMISSION_RATE,
-          renewalFallback:
-            orgCommercial.tenant?.defaultOrgCommercialRenewalCommissionRate ?? DEFAULT_RENEWAL_COMMISSION_RATE,
-        }),
-        source: `${params.source}_ORG`,
-      });
-    }
-  }
-
   return results;
 }
 
@@ -347,7 +255,7 @@ type CommercialContact = {
   name: string | null;
   email: string;
   phone: string | null;
-  kind: 'platform' | 'org';
+  kind: 'platform';
 };
 
 async function getTenantCommercialContacts(tenantId: string): Promise<CommercialContact[]> {
@@ -356,9 +264,6 @@ async function getTenantCommercialContacts(tenantId: string): Promise<Commercial
     select: {
       referredByCommercial: {
         select: { id: true, name: true, email: true, phone: true, role: true },
-      },
-      referredByOrgUser: {
-        select: { id: true, name: true, email: true, phone: true, orgRole: true },
       },
     },
   });
@@ -374,16 +279,6 @@ async function getTenantCommercialContacts(tenantId: string): Promise<Commercial
       email: tenant.referredByCommercial.email,
       phone: tenant.referredByCommercial.phone,
       kind: 'platform',
-    });
-  }
-
-  if (tenant?.referredByOrgUser?.orgRole === 'COMMERCIAL' && !seen.has(tenant.referredByOrgUser.id)) {
-    contacts.push({
-      id: tenant.referredByOrgUser.id,
-      name: tenant.referredByOrgUser.name,
-      email: tenant.referredByOrgUser.email,
-      phone: tenant.referredByOrgUser.phone,
-      kind: 'org',
     });
   }
 

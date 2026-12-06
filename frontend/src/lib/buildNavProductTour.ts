@@ -261,10 +261,6 @@ export function buildFirstLoginTour(
       );
       return steps;
 
-    case 'org_commercial':
-      steps.push(firstLoginFinish(home, 'Ensuite : explorez le catalogue.'));
-      return steps;
-
     case 'commercial_platform':
       push('nav-tenants');
       push('nav-subscription-requests');
@@ -303,7 +299,7 @@ export function buildFirstLoginTour(
 }
 
 /** Profils dont la visite garde l’accueil générique (pas de nom de forfait). */
-const GENERIC_COPY_GUIDES: UserGuideId[] = ['super_admin', 'commercial_platform', 'org_commercial', 'org_protocol', 'client'];
+const GENERIC_COPY_GUIDES: UserGuideId[] = ['super_admin', 'commercial_platform', 'org_protocol', 'client'];
 
 /** Visite complète : un arrêt par entrée du menu, dans l’ordre du menu du profil, puis le profil. */
 export function buildNavProductTour(

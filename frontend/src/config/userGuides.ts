@@ -5,7 +5,6 @@ export type UserGuideId =
   | 'vendor'
   | 'org_manager'
   | 'org_protocol'
-  | 'org_commercial'
   | 'staff_scope'
   | 'client'
   | 'guest';
