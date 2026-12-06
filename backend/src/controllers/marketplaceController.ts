@@ -750,6 +750,9 @@ export async function upsertRoomListing(req: AuthenticatedRequest, res: Response
 
     const room = await prisma.organizationRoom.findFirst({ where: { id: roomId, tenantId } });
     if (!room) return res.status(404).json({ error: 'Salle introuvable.' });
+    if (room.archivedAt) {
+      return res.status(409).json({ error: 'Cette salle est archivée (dépassement de forfait). Réactivez-la depuis Facturation pour la publier.' });
+    }
 
     const {
       isPublic,
@@ -1533,6 +1536,9 @@ export async function upsertService(req: AuthenticatedRequest, res: Response) {
       ? await prisma.serviceOffering.findFirst({ where: { id: serviceId, tenantId } })
       : null;
     if (serviceId && !existing) return res.status(404).json({ error: 'Prestation introuvable.' });
+    if (existing?.archivedAt) {
+      return res.status(409).json({ error: 'Cette prestation est archivée (dépassement de forfait). Réactivez-la depuis Facturation pour la modifier.' });
+    }
 
     if (!existing) {
       try {

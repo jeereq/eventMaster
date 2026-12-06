@@ -422,6 +422,16 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
       }
     }
 
+    if (roomId) {
+      const archivedRoom = await prisma.organizationRoom.findFirst({
+        where: { id: String(roomId), tenantId, archivedAt: { not: null } },
+        select: { id: true },
+      });
+      if (archivedRoom) {
+        return res.status(400).json({ error: 'Cette salle est archivée (dépassement de forfait). Réactivez-la ou choisissez-en une autre.', field: 'roomId' });
+      }
+    }
+
     let tablePlanData: object | undefined;
     if (roomId && importRoomLayout !== false) {
       // Disposition choisie à la création (la principale par défaut).

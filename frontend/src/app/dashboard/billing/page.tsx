@@ -1,4 +1,6 @@
 'use client';
+
+import Link from 'next/link';
 import { ChannelText } from '@/components/ChannelText';
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +23,7 @@ import SmsCreditsPanel from '@/components/billing/SmsCreditsPanel';
 import SubscriptionFlexPayModal from '@/components/SubscriptionFlexPayModal';
 import SubscriptionDiscountRequestModal from '@/components/SubscriptionDiscountRequestModal';
 import { cn } from '@/lib/cn';
+import { downgradeWarning, planOverageItems, targetPlanOverage } from '@/lib/planOverage';
 import {
   LANDING_PLANS,
   PLAN_IDS,
@@ -572,6 +575,11 @@ function BillingPageInner() {
     panelPlans.find((p) => allowedPaidIds.includes(p.id)) ??
     null;
   const selectedIsCurrent = Boolean(selectedPlan && billing?.plan === selectedPlan.id);
+  const selectedDowngradeWarning =
+    selectedPlan && !selectedIsCurrent
+      ? downgradeWarning(targetPlanOverage(billing?.usage, dynamicPlans?.[selectedPlan.id]))
+      : null;
+  const currentOverage = billing ? planOverageItems({ usage: billing.usage, limits: billing.limits }) : [];
   const selectedAllowed = Boolean(selectedPlan && allowedPaidIds.includes(selectedPlan.id));
   const selectedActionLabel = selectedIsCurrent
     ? saasPaymentMode === 'flexpay' ? 'Renouveler' : 'Demander le renouvellement'
@@ -674,6 +682,14 @@ function BillingPageInner() {
               limits: billing.limits,
             }}
           />
+          {currentOverage.length > 0 ? (
+            <Alert variant="warning">
+              Vous dépassez votre forfait actuel.{' '}
+              <Link href="/dashboard/billing/depassement" className="font-semibold underline underline-offset-2">
+                Choisir quoi archiver
+              </Link>
+            </Alert>
+          ) : null}
           {billing.plan !== 'FREE' && access?.canViewBilling ? <SmsCreditsPanel /> : null}
           {billing.capabilities && (
             <details className="group pt-2 border-t border-border">
@@ -722,6 +738,11 @@ function BillingPageInner() {
         footer={
           selectedPlan ? (
             <div className="w-full space-y-2">
+              {selectedDowngradeWarning ? (
+                <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/60 dark:text-amber-100">
+                  {selectedDowngradeWarning}
+                </p>
+              ) : null}
               <Button
                 type="button"
                 size="lg"

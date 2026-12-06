@@ -52,3 +52,31 @@ export function planOverageSummary(items: PlanOverageItem[]): string | null {
   });
   return `Vous dépassez votre forfait actuel : ${parts.join(', ')}. Rien n’est supprimé, mais vous ne pouvez plus en ajouter. Retirez-en ou passez à un forfait supérieur.`;
 }
+
+/**
+ * Ce que le client dépasserait en passant au forfait visé (limites lues dans le catalogue).
+ * Une limite absente du catalogue compte comme illimitée.
+ */
+export function targetPlanOverage(
+  usage: Quota['usage'] | null | undefined,
+  target: Partial<Quota['limits']> | null | undefined,
+): PlanOverageItem[] {
+  if (!usage || !target) return [];
+  return planOverageItems({
+    usage,
+    limits: {
+      maxTemplates: target.maxTemplates ?? UNLIMITED,
+      maxRooms: target.maxRooms ?? UNLIMITED,
+      maxServices: target.maxServices ?? UNLIMITED,
+      maxOrgManagers: target.maxOrgManagers ?? UNLIMITED,
+    },
+  });
+}
+
+/** Avertissement avant une rétrogradation : « Avec ce forfait : 5 salles pour 2 incluses… ». */
+export function downgradeWarning(items: PlanOverageItem[]): string | null {
+  const summary = planOverageSummary(items);
+  if (!summary) return null;
+  const detail = summary.replace(/^Vous dépassez votre forfait actuel : /, '').replace(/\. Rien n’est supprimé.*$/, '');
+  return `Avec ce forfait, vous dépasseriez : ${detail}. Rien ne sera supprimé : vous archiverez le surplus (lecture seule) ou garderez les managers en trop comme agents protocole.`;
+}
