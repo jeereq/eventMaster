@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
-import { Users, UserPlus, Trash2, Pencil, MoreHorizontal } from '@/components/icons';
+import { Users, UserPlus, Trash2, Pencil, MoreHorizontal, Crown } from '@/components/icons';
 import {
   SkeletonList, PhoneInput, OverflowMenu,
   Button, Modal, EmptyState, Alert, Input, Pagination, paginateItems, usePageSize,
@@ -37,6 +37,8 @@ interface TeamMember {
   commissionRate?: number | null;
   renewalCommissionRate?: number | null;
   isEmailVerified: boolean;
+  /** Invité par lien, mot de passe pas encore choisi. */
+  invitedAt?: string | null;
   createdAt: string;
   isOwner: boolean;
 }
@@ -92,7 +94,7 @@ const formatDay = (iso: string) => {
 };
 
 export default function TeamManagement() {
-  const { user, tenant, planQuota, planFeatures, planName } = useAuth();
+  const { user, tenant, planQuota, planFeatures, planName, refreshProfile } = useAuth();
   /** Nom commercial du forfait (base) ; l'identifiant brut seulement si le nom n'est pas chargé. */
   const planLabel = planName || tenant?.plan || null;
   const { site } = usePlatformSite();
@@ -129,6 +131,14 @@ export default function TeamManagement() {
   const [editCommissionValue, setEditCommissionValue] = useState('');
   const [editRenewalCommissionValue, setEditRenewalCommissionValue] = useState('');
   const [resendingId, setResendingId] = useState<string | null>(null);
+  /** Par défaut, le membre reçoit un lien et choisit lui-même son mot de passe. */
+  const [setPasswordMyself, setSetPasswordMyself] = useState(false);
+  const [transferTarget, setTransferTarget] = useState<TeamMember | null>(null);
+  const [transferStep, setTransferStep] = useState<'confirm' | 'code'>('confirm');
+  const [transferCode, setTransferCode] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState('');
+  const [transferInfo, setTransferInfo] = useState('');
 
   useEffect(() => {
     setVerificationMethod(defaultAuthOtpMethod(authChannels));
@@ -137,6 +147,8 @@ export default function TeamManagement() {
   const hasCommercialNetwork = planFeatures?.commercialNetwork === true;
 
   const managerCount = members.filter((m) => m.orgRole === 'MANAGER' || m.isOwner).length;
+  /** Le propriétaire gère les managers et peut transférer la propriété. */
+  const viewerIsOwner = members.some((m) => m.isOwner && m.id === user?.id);
   const maxManagers = planQuota?.limits.maxOrgManagers ?? null;
   const managersAtLimit = maxManagers !== null && maxManagers < 9999 && managerCount >= maxManagers;
   const pendingCount = members.filter((m) => !m.isEmailVerified && !m.isOwner).length;
@@ -172,7 +184,8 @@ export default function TeamManagement() {
     setPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE);
     setPhoneNational('');
     setPassword('');
-    setOrgRole(managersAtLimit ? 'PROTOCOL' : 'MANAGER');
+    setSetPasswordMyself(false);
+    setOrgRole(managersAtLimit || !viewerIsOwner ? 'PROTOCOL' : 'MANAGER');
     setCommissionRate(String(Math.round(defaultCommissionRate * 100)));
     setRenewalCommissionRate(String(Math.round(defaultRenewalCommissionRate * 100)));
     setVerificationMethod('EMAIL');
@@ -209,7 +222,7 @@ export default function TeamManagement() {
       const payload: Record<string, unknown> = {
         name,
         email,
-        password,
+        ...(setPasswordMyself ? { password } : {}),
         phone: e164,
         phoneCountryCode,
         nationalNumber: phoneNational,
@@ -273,11 +286,62 @@ export default function TeamManagement() {
     setSuccess('');
     try {
       const data = await api.post(`/team/${member.id}/resend-verification`);
-      setSuccess(data.message || 'Code OTP renvoyé.');
+      setSuccess(data.message || (member.invitedAt ? 'Invitation renvoyée.' : 'Code OTP renvoyé.'));
     } catch (err: any) {
       setError(err.message || 'Impossible de renvoyer le code OTP.');
     } finally {
       setResendingId(null);
+    }
+  };
+
+  const openTransfer = (member: TeamMember) => {
+    setTransferTarget(member);
+    setTransferStep('confirm');
+    setTransferCode('');
+    setTransferError('');
+    setTransferInfo('');
+  };
+
+  const closeTransfer = () => {
+    if (transferBusy) return;
+    if (transferStep === 'code') {
+      void api.delete('/team/transfer-ownership').catch(() => undefined);
+    }
+    setTransferTarget(null);
+  };
+
+  /** Étape 1 : un code est envoyé au propriétaire pour confirmer que c'est bien lui. */
+  const handleRequestTransfer = async () => {
+    if (!transferTarget) return;
+    setTransferBusy(true);
+    setTransferError('');
+    try {
+      const data = await api.post('/team/transfer-ownership', { memberId: transferTarget.id });
+      setTransferInfo(data.message || 'Un code de confirmation vous a été envoyé.');
+      setTransferStep('code');
+    } catch (err: any) {
+      setTransferError(err.message || 'Impossible de lancer le transfert.');
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  /** Étape 2 : le code confirme le transfert ; la session est rafraîchie (on devient manager). */
+  const handleConfirmTransfer = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!transferTarget) return;
+    setTransferBusy(true);
+    setTransferError('');
+    try {
+      const data = await api.post('/team/transfer-ownership/confirm', { code: transferCode.trim() });
+      setSuccess(data.message || 'Propriété transférée.');
+      setTransferTarget(null);
+      await refreshProfile().catch(() => undefined);
+      await loadTeam();
+    } catch (err: any) {
+      setTransferError(err.message || 'Code incorrect.');
+    } finally {
+      setTransferBusy(false);
     }
   };
 
@@ -312,7 +376,7 @@ export default function TeamManagement() {
   const rateSummary = (member: TeamMember) =>
     `${Math.round((member.commissionRate ?? defaultCommissionRate) * 100)} % puis ${Math.round((member.renewalCommissionRate ?? defaultRenewalCommissionRate) * 100)} %`;
 
-  const isPending = (member: TeamMember) => !member.isEmailVerified && !member.isOwner;
+  const isPending = (member: TeamMember) => (!member.isEmailVerified || Boolean(member.invitedAt)) && !member.isOwner;
   const activeMembers = members.filter((m) => !isPending(m));
   const pendingMembers = members.filter(isPending);
   const pagedMembers = paginateItems(activeMembers, membersPage, membersPageSize);
@@ -348,7 +412,9 @@ export default function TeamManagement() {
     const pending = isPending(member);
     const details = memberDetails(member);
     const dateLabel = `${pending ? 'Invité le' : 'Depuis le'} ${formatDay(member.createdAt)}`;
-    const canEdit = canManageTeam && !member.isOwner;
+    // Un manager ne gère que le protocole ; les managers relèvent du propriétaire.
+    const canEdit = canManageTeam && !member.isOwner && (viewerIsOwner || member.orgRole !== 'MANAGER');
+    const canReceiveOwnership = viewerIsOwner && !pending && member.orgRole === 'MANAGER' && member.id !== user?.id;
 
     return (
       <li
@@ -390,7 +456,7 @@ export default function TeamManagement() {
             pending && canManageTeam && 'col-span-full justify-between pl-9 @md:col-span-1 @md:justify-end @md:pl-0',
           )}
         >
-          {pending && canManageTeam ? (
+          {pending && canEdit ? (
             <Button
               type="button"
               size="sm"
@@ -399,7 +465,7 @@ export default function TeamManagement() {
               loading={resendingId === member.id}
               className="whitespace-nowrap text-foreground"
             >
-              Renvoyer le code
+              {member.invitedAt ? 'Renvoyer l’invitation' : 'Renvoyer le code'}
             </Button>
           ) : null}
           {canEdit ? (
@@ -410,6 +476,9 @@ export default function TeamManagement() {
               trigger={<MoreHorizontal className="h-5 w-5" aria-hidden />}
               items={[
                 { id: 'edit', label: 'Modifier', icon: Pencil, onSelect: () => openEdit(member) },
+                ...(canReceiveOwnership
+                  ? [{ id: 'transfer', label: 'Transférer la propriété', icon: Crown, onSelect: () => openTransfer(member) }]
+                  : []),
                 {
                   id: 'remove',
                   label: pending ? 'Annuler l’invitation' : 'Retirer de l’équipe',
@@ -576,7 +645,7 @@ export default function TeamManagement() {
         open={showForm && canManageTeam}
         onClose={closeForm}
         title="Ajouter un membre"
-        description="Un code de validation lui sera envoyé."
+        description={setPasswordMyself ? 'Un code de validation lui sera envoyé.' : 'Il recevra un lien pour choisir lui-même son mot de passe.'}
         size="lg"
         footer={
           <div className="flex w-full justify-end gap-2">
@@ -590,7 +659,7 @@ export default function TeamManagement() {
               loading={submitting}
               disabled={orgRole === 'MANAGER' && managersAtLimit}
             >
-              Créer le compte
+              {setPasswordMyself ? 'Créer le compte' : 'Envoyer l’invitation'}
             </Button>
           </div>
         }
@@ -612,13 +681,28 @@ export default function TeamManagement() {
               required={verificationMethod === 'WHATSAPP' || verificationMethod === 'SMS'}
               hint={phoneFieldHint(authChannels, verificationMethod)}
             />
-            <Input label="Mot de passe temporaire" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} hint="Minimum 8 caractères" />
+            {setPasswordMyself ? (
+              <Input label="Mot de passe temporaire" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} hint="Minimum 8 caractères. Communiquez-le vous-même au membre." />
+            ) : null}
           </div>
+          <label className="flex items-start gap-3 text-sm text-muted cursor-pointer">
+            <input
+              type="checkbox"
+              checked={setPasswordMyself}
+              onChange={(e) => setSetPasswordMyself(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span>
+              Définir moi-même un mot de passe temporaire
+              <span className="block text-xs">Par défaut, le membre reçoit un lien et choisit son mot de passe : personne d’autre ne le connaît.</span>
+            </span>
+          </label>
 
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold text-foreground">Rôle</legend>
             {visibleRoles.map((role) => {
-              const blocked = role.id === 'MANAGER' && managersAtLimit;
+              const ownerOnly = role.id === 'MANAGER' && !viewerIsOwner;
+              const blocked = role.id === 'MANAGER' && (managersAtLimit || ownerOnly);
               return (
                 <label key={role.id} className={choiceClass(orgRole === role.id, blocked)}>
                   <input
@@ -633,7 +717,9 @@ export default function TeamManagement() {
                   <span className="min-w-0">
                     <span className="block text-sm font-medium text-foreground">{role.label}</span>
                     <span className="block text-sm text-muted">
-                      {blocked ? (
+                      {ownerOnly ? (
+                        'Seul le propriétaire peut ajouter un manager.'
+                      ) : blocked ? (
                         <>
                           {managerCount} sur {maxManagers} déjà utilisé{managerCount > 1 ? 's' : ''} ·{' '}
                           <Link href={QUOTA_GUIDES.orgManagers.href} className="font-medium text-primary hover:underline">
@@ -776,6 +862,52 @@ export default function TeamManagement() {
       </Modal>
 
       {/* Retrait : confirmation qui nomme la personne ; Annuler a le focus, Échap annule. */}
+      <Modal
+        open={Boolean(transferTarget)}
+        onClose={closeTransfer}
+        title={transferTarget ? `Transférer la propriété à ${memberName(transferTarget)} ?` : ''}
+        description={
+          transferStep === 'confirm'
+            ? 'Cette personne gérera l’abonnement, la facturation, le numéro de reversement et l’équipe. Vous resterez manager.'
+            : transferInfo
+        }
+        size="sm"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={closeTransfer} disabled={transferBusy}>
+              Annuler
+            </Button>
+            {transferStep === 'confirm' ? (
+              <Button type="button" size="sm" loading={transferBusy} onClick={handleRequestTransfer}>
+                Recevoir le code
+              </Button>
+            ) : (
+              <Button type="submit" form="team-transfer-form" size="sm" loading={transferBusy} disabled={transferCode.trim().length < 6}>
+                Confirmer le transfert
+              </Button>
+            )}
+          </div>
+        }
+      >
+        {transferError ? <Alert variant="error" className="mb-4">{transferError}</Alert> : null}
+        {transferStep === 'code' ? (
+          <form id="team-transfer-form" onSubmit={handleConfirmTransfer}>
+            <Input
+              label="Code de confirmation"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              required
+              value={transferCode}
+              onChange={(e) => setTransferCode(e.target.value.replace(/\D/g, ''))}
+              hint="Valable 15 minutes."
+            />
+          </form>
+        ) : (
+          <p className="text-sm text-muted">Pour confirmer, nous vous enverrons un code sur votre canal habituel.</p>
+        )}
+      </Modal>
+
       <ConfirmDialog
         open={Boolean(memberToRemove)}
         onClose={() => (removing ? undefined : setMemberToRemove(null))}

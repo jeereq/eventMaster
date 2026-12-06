@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { prisma } from '../db';
 import { AuthenticatedRequest, invalidateSessionCache } from '../middleware/auth';
 import { passwordPolicyError } from '../utils/passwordPolicy';
@@ -7,6 +8,7 @@ import { isValidOrgRole, resolveOrgAccess, invalidateOrgAccessCache } from '../s
 import { assertOrgManagerQuota, assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
 import { teamActionError } from '../services/teamHierarchyPolicy';
 import { reassignTasksCreatedBy } from '../services/adminDeleteService';
+import { sendTeamInvitation, teamRoleLabel } from '../services/teamInvitationService';
 import {
   ensureOrgCommercialReferralCode,
   DEFAULT_COMMISSION_RATE,
@@ -15,7 +17,14 @@ import {
   resolveCommissionRates,
 } from '../services/commercialService';
 import { setupUserOtpVerification } from './authController';
-import { VerificationMethod } from '../services/otpService';
+import { generateOtpCode, hashOtpCode, OTP_MAX_ATTEMPTS, verifyOtpCode, VerificationMethod } from '../services/otpService';
+import { sendAccountMessage } from '../services/accountMessageService';
+import {
+  OWNERSHIP_TRANSFER_TTL_MS,
+  ownershipTransferTargetError,
+  pendingTransferError,
+  rolesAfterTransfer,
+} from '../services/teamAccountPolicy';
 import { resolvePhoneFields } from '../utils/phone';
 import { assertAuthOtpMethodAllowed, resolveAuthOtpMethod } from '../services/platformSettingsService';
 import { grantWelcomeAiTokens } from '../services/welcomeAiTokens';
@@ -35,6 +44,7 @@ const userSelect = {
   commissionRate: true,
   renewalCommissionRate: true,
   isEmailVerified: true,
+  invitedAt: true,
   createdAt: true,
 };
 
@@ -118,8 +128,10 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
 
     const { name, email, password, phone, phoneCountryCode, nationalNumber, orgRole = 'MANAGER', verificationMethod = 'EMAIL', commissionRate, renewalCommissionRate } = req.body;
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'Le nom, l\'e-mail et le mot de passe sont requis.' });
+    // Sans mot de passe : invitation par lien, le membre choisit lui-même son mot de passe.
+    const inviteByLink = !password;
+    if (!name || !email) {
+      return res.status(400).json({ error: 'Le nom et l\'e-mail sont requis.' });
     }
 
     const methodCheck = assertAuthOtpMethodAllowed(verificationMethod);
@@ -164,7 +176,7 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
       }
     }
 
-    const memberPasswordError = passwordPolicyError(password);
+    const memberPasswordError = inviteByLink ? null : passwordPolicyError(password);
     if (memberPasswordError) {
       return res.status(400).json({ error: memberPasswordError });
     }
@@ -174,7 +186,8 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Un utilisateur avec cette adresse e-mail existe déjà.' });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    // Invitation : mot de passe aléatoire inconnu de tous, remplacé quand le membre ouvre son lien.
+    const passwordHash = await bcrypt.hash(inviteByLink ? crypto.randomBytes(32).toString('hex') : password, 10);
     const newUser = await prisma.user.create({
       data: {
         name,
@@ -189,18 +202,30 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
         renewalCommissionRate: null,
         isEmailVerified: false,
         verificationMethod: method,
+        invitedAt: inviteByLink ? new Date() : null,
       },
-      select: userSelect,
+      select: { ...userSelect, tokenVersion: true },
     });
 
-    await setupUserOtpVerification({
-      userId: newUser.id,
-      name,
-      email,
-      phone: phoneFields.phone,
-      method,
-      invitedToTeam: true,
-    });
+    let sentVia: VerificationMethod = method;
+    if (inviteByLink) {
+      const org = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+      ({ sentVia } = await sendTeamInvitation({
+        user: { id: newUser.id, tokenVersion: newUser.tokenVersion, name, email, phone: phoneFields.phone },
+        method,
+        orgName: org?.name || 'Votre organisation',
+        roleLabel: teamRoleLabel(orgRole),
+      }));
+    } else {
+      await setupUserOtpVerification({
+        userId: newUser.id,
+        name,
+        email,
+        phone: phoneFields.phone,
+        method,
+        invitedToTeam: true,
+      });
+    }
 
     try {
       await grantWelcomeAiTokens({
@@ -213,7 +238,7 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
       console.error('[team] welcome AI tokens:', grantError);
     }
 
-    const channelLabel = method === 'WHATSAPP' ? 'WhatsApp' : 'e-mail';
+    const channelLabel = (inviteByLink ? sentVia : method) === 'WHATSAPP' ? 'WhatsApp' : (inviteByLink ? sentVia : method) === 'SMS' ? 'SMS' : 'e-mail';
 
     const refreshed = await prisma.user.findUnique({
       where: { id: newUser.id },
@@ -221,9 +246,10 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
     });
 
     return res.status(201).json({
-      message:
-        `Utilisateur créé. Un code OTP a été envoyé par ${channelLabel} à ${email}. ` +
-        `Le membre doit se connecter sur /login avec son mot de passe, saisir le code OTP, puis accéder au tableau de bord.`,
+      message: inviteByLink
+        ? `Invitation envoyée par ${channelLabel}. ${name} choisira son mot de passe en ouvrant le lien (valable 7 jours).`
+        : `Utilisateur créé. Un code OTP a été envoyé par ${channelLabel} à ${email}. ` +
+          `Le membre doit se connecter sur /login avec son mot de passe, saisir le code OTP, puis accéder au tableau de bord.`,
       member: {
         ...refreshed,
         isOwner: false,
@@ -496,13 +522,26 @@ export async function resendTeamMemberVerification(req: AuthenticatedRequest, re
       return res.status(404).json({ error: 'Utilisateur introuvable dans votre organisation.' });
     }
 
-    if (member.isEmailVerified) {
+    if (member.isEmailVerified && !member.invitedAt) {
       return res.status(400).json({ error: 'Ce compte est déjà validé.' });
     }
 
     const method = resolveAuthOtpMethod(member.verificationMethod) as VerificationMethod;
     if (method === 'WHATSAPP' && !member.phone) {
       return res.status(400).json({ error: 'Aucun numéro WhatsApp associé à ce compte.' });
+    }
+
+    if (member.invitedAt) {
+      const org = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+      const { sentVia } = await sendTeamInvitation({
+        user: member,
+        method,
+        orgName: org?.name || 'Votre organisation',
+        roleLabel: teamRoleLabel(member.orgRole),
+      });
+      await prisma.user.update({ where: { id: member.id }, data: { invitedAt: new Date() } });
+      const label = sentVia === 'WHATSAPP' ? 'WhatsApp' : sentVia === 'SMS' ? 'SMS' : 'e-mail';
+      return res.json({ message: `Invitation renvoyée par ${label} à ${member.name || member.email}.` });
     }
 
     await setupUserOtpVerification({
@@ -625,5 +664,211 @@ export async function updateOrgNotificationSettings(req: AuthenticatedRequest, r
   } catch (error: any) {
     console.error('Erreur updateOrgNotificationSettings:', error);
     return res.status(500).json({ error: 'Impossible de mettre à jour les paramètres de notification.' });
+  }
+}
+
+function maskedChannel(sentVia: VerificationMethod): string {
+  return sentVia === 'WHATSAPP' ? 'WhatsApp' : sentVia === 'SMS' ? 'SMS' : 'e-mail';
+}
+
+async function requireOwner(req: AuthenticatedRequest, res: Response): Promise<{ userId: string; tenantId: string } | null> {
+  const tenantId = req.user?.tenantId;
+  const userId = req.user?.id;
+  if (!tenantId || !userId) {
+    res.status(403).json({ error: 'Organisation non identifiée.' });
+    return null;
+  }
+  // Une session support ne transfère pas la propriété à la place du client.
+  if (req.user?.impersonatedBy) {
+    res.status(403).json({ error: 'Le transfert de propriété ne se fait pas en session support.' });
+    return null;
+  }
+  const access = await resolveOrgAccess(userId, tenantId);
+  if (!access.isOwner || access.level === 'client') {
+    res.status(403).json({ error: 'Seul le propriétaire de l’organisation peut transférer la propriété.' });
+    return null;
+  }
+  return { userId, tenantId };
+}
+
+/**
+ * 1re étape du transfert : le propriétaire choisit un manager actif ; un code lui est envoyé
+ * (canal de son compte) pour confirmer que c'est bien lui.
+ */
+export async function requestOwnershipTransfer(req: AuthenticatedRequest, res: Response) {
+  try {
+    const auth = await requireOwner(req, res);
+    if (!auth) return;
+    const memberId = String(req.body?.memberId || '');
+
+    const target = memberId
+      ? await prisma.user.findFirst({
+          where: { id: memberId, tenantId: auth.tenantId, role: 'USER' },
+          select: { id: true, name: true, email: true, orgRole: true, isEmailVerified: true, invitedAt: true },
+        })
+      : null;
+    const targetError = ownershipTransferTargetError(target, auth.userId);
+    if (targetError || !target) {
+      return res.status(400).json({ error: targetError });
+    }
+
+    const owner = await prisma.user.findUnique({
+      where: { id: auth.userId },
+      select: { name: true, email: true, phone: true, verificationMethod: true },
+    });
+    if (!owner) return res.status(404).json({ error: 'Compte introuvable.' });
+
+    const code = generateOtpCode();
+    await prisma.tenant.update({
+      where: { id: auth.tenantId },
+      data: {
+        ownershipTransferToId: target.id,
+        ownershipTransferCodeHash: await hashOtpCode(code),
+        ownershipTransferExpiresAt: new Date(Date.now() + OWNERSHIP_TRANSFER_TTL_MS),
+        ownershipTransferAttempts: 0,
+      },
+    });
+
+    const targetName = target.name || target.email;
+    const { sentVia } = await sendAccountMessage({
+      to: { name: owner.name || 'Bonjour', email: owner.email, phone: owner.phone },
+      method: resolveAuthOtpMethod(owner.verificationMethod) as VerificationMethod,
+      shortText:
+        `EventMaster : code de confirmation du transfert de propriété à ${targetName} : *${code}* (valable 15 min). ` +
+        `Si vous n'êtes pas à l'origine de cette demande, changez votre mot de passe.`,
+      email: {
+        subject: 'Confirmez le transfert de propriété de votre organisation',
+        title: 'Transfert de propriété',
+        eyebrow: 'Sécurité',
+        headerEmoji: '🔐',
+        paragraphs: [
+          `Vous avez demandé à transférer la propriété de votre organisation à ${targetName}.`,
+          'Saisissez ce code dans EventMaster pour confirmer. Il est valable 15 minutes.',
+          'Si vous n’êtes pas à l’origine de cette demande, ignorez ce message et changez votre mot de passe.',
+        ],
+        code,
+      },
+    });
+
+    return res.json({
+      message: `Un code de confirmation vous a été envoyé par ${maskedChannel(sentVia)}.`,
+      targetName,
+      expiresInMinutes: OWNERSHIP_TRANSFER_TTL_MS / 60000,
+    });
+  } catch (error) {
+    console.error('Erreur requestOwnershipTransfer:', error);
+    return res.status(500).json({ error: 'Impossible de lancer le transfert de propriété.' });
+  }
+}
+
+/** 2e étape : le propriétaire saisit le code ; la propriété change de main. */
+export async function confirmOwnershipTransfer(req: AuthenticatedRequest, res: Response) {
+  try {
+    const auth = await requireOwner(req, res);
+    if (!auth) return;
+    const code = String(req.body?.code || '').trim();
+
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: auth.tenantId },
+      select: {
+        name: true,
+        ownershipTransferToId: true,
+        ownershipTransferCodeHash: true,
+        ownershipTransferExpiresAt: true,
+        ownershipTransferAttempts: true,
+      },
+    });
+    if (!tenant) return res.status(404).json({ error: 'Organisation introuvable.' });
+
+    const pendingError = pendingTransferError(
+      {
+        toId: tenant.ownershipTransferToId,
+        codeHash: tenant.ownershipTransferCodeHash,
+        expiresAt: tenant.ownershipTransferExpiresAt,
+        attempts: tenant.ownershipTransferAttempts,
+      },
+      OTP_MAX_ATTEMPTS,
+    );
+    if (pendingError) return res.status(400).json({ error: pendingError });
+
+    if (!(await verifyOtpCode(code, tenant.ownershipTransferCodeHash))) {
+      await prisma.tenant.update({
+        where: { id: auth.tenantId },
+        data: { ownershipTransferAttempts: { increment: 1 } },
+      });
+      return res.status(400).json({ error: 'Code incorrect.', field: 'code' });
+    }
+
+    // Le membre visé peut avoir changé depuis la demande : on revérifie.
+    const target = await prisma.user.findFirst({
+      where: { id: tenant.ownershipTransferToId!, tenantId: auth.tenantId, role: 'USER' },
+      select: { id: true, name: true, email: true, phone: true, verificationMethod: true, orgRole: true, isEmailVerified: true, invitedAt: true },
+    });
+    const targetError = ownershipTransferTargetError(target, auth.userId);
+    if (targetError || !target) {
+      await prisma.tenant.update({
+        where: { id: auth.tenantId },
+        data: { ownershipTransferToId: null, ownershipTransferCodeHash: null, ownershipTransferExpiresAt: null, ownershipTransferAttempts: 0 },
+      });
+      return res.status(400).json({ error: targetError });
+    }
+
+    const roles = rolesAfterTransfer();
+    await prisma.$transaction([
+      prisma.tenant.update({
+        where: { id: auth.tenantId },
+        data: {
+          managerId: target.id,
+          ownershipTransferToId: null,
+          ownershipTransferCodeHash: null,
+          ownershipTransferExpiresAt: null,
+          ownershipTransferAttempts: 0,
+        },
+      }),
+      prisma.user.update({ where: { id: target.id }, data: { orgRole: roles.newOwnerOrgRole } }),
+      prisma.user.update({ where: { id: auth.userId }, data: { orgRole: roles.previousOwnerOrgRole } }),
+    ]);
+    invalidateOrgAccessCache(undefined, auth.tenantId);
+    invalidateSessionCache(target.id);
+    invalidateSessionCache(auth.userId);
+
+    void sendAccountMessage({
+      to: { name: target.name || 'Bonjour', email: target.email, phone: target.phone },
+      method: resolveAuthOtpMethod(target.verificationMethod) as VerificationMethod,
+      shortText: `EventMaster : vous êtes désormais propriétaire de *${tenant.name}*. Vous gérez l'abonnement, la facturation et l'équipe.`,
+      email: {
+        subject: `Vous êtes propriétaire de ${tenant.name} sur EventMaster`,
+        title: 'Nouvelle propriété',
+        eyebrow: 'Organisation',
+        headerEmoji: '🔑',
+        paragraphs: [
+          `La propriété de ${tenant.name} vous a été transférée.`,
+          'Vous gérez désormais l’abonnement, la facturation, le numéro de reversement et l’équipe.',
+        ],
+      },
+    }).catch((err) => console.error('[ownershipTransfer] notification nouveau propriétaire:', err));
+
+    return res.json({
+      message: `${target.name || target.email} est désormais propriétaire de l’organisation. Vous restez manager.`,
+    });
+  } catch (error) {
+    console.error('Erreur confirmOwnershipTransfer:', error);
+    return res.status(500).json({ error: 'Impossible de confirmer le transfert de propriété.' });
+  }
+}
+
+/** Annule un transfert en attente. */
+export async function cancelOwnershipTransfer(req: AuthenticatedRequest, res: Response) {
+  try {
+    const auth = await requireOwner(req, res);
+    if (!auth) return;
+    await prisma.tenant.update({
+      where: { id: auth.tenantId },
+      data: { ownershipTransferToId: null, ownershipTransferCodeHash: null, ownershipTransferExpiresAt: null, ownershipTransferAttempts: 0 },
+    });
+    return res.json({ message: 'Transfert de propriété annulé.' });
+  } catch (error) {
+    console.error('Erreur cancelOwnershipTransfer:', error);
+    return res.status(500).json({ error: 'Impossible d’annuler le transfert.' });
   }
 }

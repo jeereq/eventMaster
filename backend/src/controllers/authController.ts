@@ -31,6 +31,7 @@ import { resolvePhoneFields } from '../utils/phone';
 import { wrapBrandedEmail } from '../utils/brandedMessaging';
 import { escapeHtml, getPlatformBrand } from '../utils/brandingUtils';
 import { getJwtSecret } from '../config/security';
+import { isPasswordSetupPurpose, TEAM_INVITE_PURPOSE } from '../services/teamAccountPolicy';
 
 async function issueAndSendOtp(params: {
   userId: string;
@@ -840,7 +841,7 @@ export async function resetPassword(req: Request, res: Response) {
       return res.status(400).json({ error: 'Le jeton de réinitialisation est invalide ou a expiré.' });
     }
 
-    if (!decoded || decoded.purpose !== 'password-reset' || !decoded.userId) {
+    if (!decoded || !isPasswordSetupPurpose(decoded.purpose) || !decoded.userId) {
       return res.status(400).json({ error: 'Le jeton de réinitialisation est invalide.' });
     }
 
@@ -859,17 +860,29 @@ export async function resetPassword(req: Request, res: Response) {
       return res.status(400).json({ error: 'Ce lien de réinitialisation a déjà été utilisé ou n’est plus valide.' });
     }
 
+    // Invitation d'équipe : ouvrir le lien reçu prouve le canal ; le compte est activé.
+    const isInvite = decoded.purpose === TEAM_INVITE_PURPOSE;
     const passwordHash = await bcrypt.hash(password, 10);
     const updated = await prisma.user.updateMany({
       where: { id: user.id, tokenVersion: user.tokenVersion },
-      data: { passwordHash, tokenVersion: { increment: 1 } },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+        ...(isInvite
+          ? { invitedAt: null, isEmailVerified: true, otpHash: null, otpExpiresAt: null, otpAttempts: 0, verificationToken: null }
+          : {}),
+      },
     });
     if (updated.count === 0) {
       return res.status(400).json({ error: 'Ce lien de réinitialisation a déjà été utilisé ou n’est plus valide.' });
     }
     invalidateSessionCache(user.id);
 
-    return res.json({ message: 'Votre mot de passe a été réinitialisé avec succès ! Vous pouvez maintenant vous connecter.' });
+    return res.json({
+      message: isInvite
+        ? 'Votre compte est activé ! Connectez-vous avec votre e-mail et votre nouveau mot de passe.'
+        : 'Votre mot de passe a été réinitialisé avec succès ! Vous pouvez maintenant vous connecter.',
+    });
   } catch (error: any) {
     console.error('Erreur resetPassword:', error);
     return res.status(500).json({ error: 'Erreur interne du serveur lors de la réinitialisation du mot de passe' });
