@@ -3,7 +3,7 @@ import { commissionRateToPercent } from '../services/commissionRates';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
-import { canAccessEvent } from '../services/permissionsService';
+import { canManageEvent } from '../services/permissionsService';
 import { extractEventDonationsConfig } from '../services/donationsAccess';
 import {
   parseDonationMeta,
@@ -32,7 +32,7 @@ export async function getEventDonationsReport(req: AuthenticatedRequest, res: Re
     }
 
     const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
-    if (!isSuperAdmin && !(await canAccessEvent(userId, tenantId, eventId))) {
+    if (!isSuperAdmin && !(await canManageEvent(userId, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès non autorisé à cet événement.' });
     }
 
@@ -262,7 +262,7 @@ export async function exportEventDonationsReport(req: AuthenticatedRequest, res:
     }
 
     const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
-    if (!isSuperAdmin && !(await canAccessEvent(userId, tenantId, eventId))) {
+    if (!isSuperAdmin && !(await canManageEvent(userId, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès non autorisé à cet événement.' });
     }
 

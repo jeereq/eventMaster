@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { mergeEventNotificationSettings } from '../services/eventNotificationSettings';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
+import { countTenantEventsForQuota } from '../services/tenantPeriodService';
 import { getPlanLimitsForTenant, tenantCanPublishEvents } from '../config/plansConfig';
 import {
   canAccessEvent,
@@ -404,18 +405,19 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
     // Check Plan / Quota before creating event (will be integrated in Phase 4, but let's add a placeholder or simple check)
     const tenant = await prisma.tenant.findUnique({
       where: { id: tenantId },
-      // Les séances de cinéma ne comptent pas dans le quota d'événements.
-      include: { _count: { select: { events: { where: { filmId: null } } } } },
+      select: { plan: true, accountKind: true },
     });
 
     if (tenant) {
       const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
-      if (limits.maxEvents <= 0 || tenant._count.events >= limits.maxEvents) {
+      // Quota par période payée (séances de cinéma exclues), essai gratuit : total historique.
+      const eventsUsed = limits.maxEvents > 0 && limits.maxEvents < 9999 ? await countTenantEventsForQuota(tenantId) : 0;
+      if (limits.maxEvents <= 0 || eventsUsed >= limits.maxEvents) {
         return res.status(403).json({
           error:
             limits.maxEvents <= 0
               ? `La création d’événements n’est pas incluse dans votre forfait ${limits.name}. Choisissez un forfait organisateur.`
-              : `Quota d'événements atteint pour votre forfait ${limits.name} (Max ${limits.maxEvents === 9999 ? 'illimité' : limits.maxEvents}). Veuillez passer à un forfait supérieur.`,
+              : `Quota d'événements atteint pour la période en cours de votre forfait ${limits.name} (${eventsUsed}/${limits.maxEvents}). Il se renouvelle au prochain cycle de facturation, ou passez à un forfait supérieur.`,
         });
       }
     }

@@ -665,6 +665,24 @@ export async function updateProfile(req: AuthenticatedRequest, res: Response) {
       ? await resolveOrgAccess(req.user.id, req.user.tenantId)
       : null;
 
+    // Renommer l'organisation : propriétaire uniquement (un nom inchangé passe pour tout le monde).
+    const requestedTenantName = typeof tenantName === 'string' ? tenantName.trim() : '';
+    let canRenameTenant = false;
+    if (requestedTenantName && req.user.tenantId) {
+      const currentTenant = await prisma.tenant.findUnique({
+        where: { id: req.user.tenantId },
+        select: { name: true },
+      });
+      const isChange = (currentTenant?.name ?? '').trim() !== requestedTenantName;
+      canRenameTenant = isChange && Boolean(profileAccess?.isOwner || req.user.impersonatedBy);
+      if (isChange && !canRenameTenant) {
+        return res.status(403).json({
+          error: 'Seul le propriétaire peut renommer l’organisation.',
+          field: 'tenantName',
+        });
+      }
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       const updatedUser = await tx.user.update({
         where: { id: req.user!.id },
@@ -674,7 +692,7 @@ export async function updateProfile(req: AuthenticatedRequest, res: Response) {
       let updatedTenant = null;
       if (req.user!.tenantId) {
         const tenantData: { name?: string } = {};
-        if (tenantName && !profileAccess?.isProtocolOnly) tenantData.name = tenantName;
+        if (canRenameTenant) tenantData.name = requestedTenantName;
         if (Object.keys(tenantData).length > 0) {
           updatedTenant = await tx.tenant.update({
             where: { id: req.user!.tenantId },

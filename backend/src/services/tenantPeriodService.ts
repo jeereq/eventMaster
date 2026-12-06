@@ -213,3 +213,23 @@ export async function countTenantGuestsForQuota(tenantId: string): Promise<Tenan
     periodLabel: period.periodLabel,
   };
 }
+
+/**
+ * Compte les événements d'un tenant pour le quota, sur la même période que les invités :
+ * - forfait payant : événements créés pendant la période payée active (le quota se renouvelle
+ *   à chaque cycle, comme annoncé « N événements / mois » ou « / trimestre ») ;
+ * - essai gratuit : total historique.
+ * Les séances de cinéma ne comptent jamais.
+ */
+export async function countTenantEventsForQuota(tenantId: string): Promise<number> {
+  const period = await resolveTenantPaidPeriod(tenantId);
+  return prisma.event.count({
+    where: {
+      tenantId,
+      filmId: null,
+      ...(period.periodStart
+        ? { createdAt: { gte: period.periodStart, ...(period.periodEnd ? { lte: period.periodEnd } : {}) } }
+        : {}),
+    },
+  });
+}

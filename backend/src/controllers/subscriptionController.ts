@@ -77,6 +77,18 @@ export async function submitSubscriptionRequest(req: AuthenticatedRequest, res: 
       return res.status(400).json({ error: 'La durée demandée est invalide.' });
     }
 
+    // Une seule demande manuelle en attente à la fois : évite les doublons dans la file des admins.
+    const pendingManual = await prisma.subscriptionRequest.findFirst({
+      where: { tenantId, status: 'PENDING', paymentProvider: null },
+      select: { id: true, requestedPlan: true },
+    });
+    if (pendingManual) {
+      return res.status(409).json({
+        error: `Une demande d’abonnement (${pendingManual.requestedPlan}) est déjà en attente de validation. Attendez la réponse de l’équipe EventMaster ou payez en ligne.`,
+        requestId: pendingManual.id,
+      });
+    }
+
     // Create subscription request
     const request = await prisma.subscriptionRequest.create({
       data: {

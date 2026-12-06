@@ -548,8 +548,9 @@ model GuestProtocolNote {
   id        String   @id @default(uuid())
   guestId   String
   guest     Guest    @relation(fields: [guestId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Auteur ; null si son compte a été supprimé (la note reste dans l'historique d'accueil).
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   content   String
   createdAt DateTime @default(now())
 
@@ -842,7 +843,8 @@ model LegalAcceptance {
   id               String   @id @default(uuid())
   subjectType      String   // USER | GUEST
   userId           String?
-  user             User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// La preuve d'acceptation survit à la suppression du compte.
+  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   guestId          String?
   guest            Guest?   @relation(fields: [guestId], references: [id], onDelete: Cascade)
   normalizedEmail  String?

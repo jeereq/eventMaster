@@ -21,7 +21,7 @@ export type AdminDeleteOutcome =
  * Les tâches créées par un utilisateur bloquent sa suppression (clé étrangère stricte).
  * On les confie à un autre membre de l'organisation de l'événement, sinon à l'admin qui supprime.
  */
-async function reassignTasksCreatedBy(userId: string, fallbackUserId: string) {
+export async function reassignTasksCreatedBy(userId: string, fallbackUserId: string) {
   const tasks = await prisma.eventTask.findMany({
     where: { createdById: userId },
     select: { id: true, event: { select: { tenantId: true } } },
