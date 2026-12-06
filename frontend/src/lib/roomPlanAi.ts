@@ -62,6 +62,51 @@ export function roomPlanPhotoError(file: File): string | null {
   return null;
 }
 
+export const ROOM_PLAN_VIDEO_ACCEPT = 'video/mp4,video/quicktime,video/webm,video/x-m4v,video/3gpp,.mp4,.mov,.m4v,.webm,.3gp';
+export const ROOM_PLAN_VIDEO_MAX_BYTES = 80 * 1024 * 1024;
+/** Le serveur ne lit que les 90 premières secondes. */
+export const ROOM_PLAN_VIDEO_MAX_SECONDS = 90;
+const ROOM_PLAN_VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', '3gp']);
+
+/** `null` si la vidéo peut être envoyée à la lecture IA. */
+export function roomPlanVideoError(file: File): string | null {
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  if (!file.type.startsWith('video/') && !ROOM_PLAN_VIDEO_EXTS.has(ext)) {
+    return 'Utilisez une vidéo MP4, MOV ou WebM.';
+  }
+  if (file.size > ROOM_PLAN_VIDEO_MAX_BYTES) {
+    return `« ${file.name} » dépasse 80 Mo. Filmez moins longtemps (30 à 90 secondes suffisent) ou baissez la qualité.`;
+  }
+  return null;
+}
+
+/** Durée de la vidéo lue par le navigateur (0 si inconnue). */
+export function readVideoDurationSeconds(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve(0);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    const done = (value: number) => {
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(value) && value > 0 ? value : 0);
+    };
+    const timer = window.setTimeout(() => done(0), 8000);
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      done(video.duration);
+    };
+    video.onerror = () => {
+      window.clearTimeout(timer);
+      done(0);
+    };
+    video.src = url;
+  });
+}
+
 export type RoomPlanVisionView = 'top' | 'perspective' | 'unclear';
 
 export type RoomPlanVisionItemKind =
@@ -1344,6 +1389,9 @@ export function emptyRoomPlanSeed(
 export async function composeRoomPlanWithAi(input: {
   brief: string;
   imageUrl?: string;
+  /** Vidéo déjà importée (Cloudinary) : le serveur la lit à la place d’une photo. */
+  videoUrl?: string;
+  videoDurationS?: number;
   roomType: RoomLayoutBlueprint['roomType'];
   widthM: number;
   heightM: number;
@@ -1352,7 +1400,9 @@ export async function composeRoomPlanWithAi(input: {
   const data = await api.post('/rooms/ai/compose', {
     deviceId,
     brief: input.brief,
-    imageUrl: input.imageUrl,
+    imageUrl: input.videoUrl ? undefined : input.imageUrl,
+    videoUrl: input.videoUrl,
+    videoDurationS: input.videoDurationS,
     roomType: input.roomType,
     widthM: input.widthM,
     heightM: input.heightM,

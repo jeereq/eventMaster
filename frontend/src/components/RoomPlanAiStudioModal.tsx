@@ -5,6 +5,7 @@ import { Clock, Coins, Loader2, Sparkles, Wand2 } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import {
   AI_ROOM_PLAN_TOKEN_COST,
+  AI_ROOM_PLAN_VIDEO_TOKEN_COST,
   canAffordAiAction,
   getAiSimulationAllowance,
   createEmptyAiAllowance,
@@ -16,7 +17,9 @@ import {
   ROOM_PLAN_BRIEF_MIN,
   applyRoomPlanVisionDraft,
   composeRoomPlanWithAi,
+  readVideoDurationSeconds,
   roomPlanPhotoError,
+  roomPlanVideoError,
   type RoomPlanVisionDraft,
 } from '@/lib/roomPlanAi';
 import type { RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
@@ -29,11 +32,11 @@ import {
   type AiRoomPlanComposeHistoryItem,
 } from '@/lib/aiRoomPlanComposeHistory';
 import RoomPlanPromptSelector from '@/components/RoomPlanPromptSelector';
-import RoomPlanAiComposeForm, { ROOM_SCENARIOS } from '@/components/RoomPlanAiComposeForm';
+import RoomPlanAiComposeForm, { ROOM_SCENARIOS, type RoomPlanComposeIntent } from '@/components/RoomPlanAiComposeForm';
 import { StudioAiTabs, type StudioAiTabId } from '@/components/StudioAiTabs';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
 import { Alert, Button, Modal } from '@/components/ui';
-import { uploadImageFile } from '@/lib/cloudinaryUpload';
+import { uploadImageFile, uploadVideoFile } from '@/lib/cloudinaryUpload';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
 import { useStudioJobs, useStudioLoaderOverlay } from '@/context/StudioJobsContext';
@@ -69,10 +72,13 @@ export default function RoomPlanAiStudioModal({
   const { trackJob } = useStudioJobs();
   const { runningJob: roomStudioJob, isHidden: roomLoaderHidden, hideOverlay: hideRoomLoader, showOverlay: showRoomLoader } = useStudioLoaderOverlay('room');
   const isRoomBlocked = site?.studioVisibility?.room === false;
-  const [intent, setIntent] = useState<'brief' | 'photo'>('brief');
+  const [intent, setIntent] = useState<RoomPlanComposeIntent>('brief');
   const [prompt, setPrompt] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+  const [videoDurationS, setVideoDurationS] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
@@ -80,6 +86,8 @@ export default function RoomPlanAiStudioModal({
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [studioTab, setStudioTab] = useState<StudioAiTabId>('create');
   const [aiAllowance, setAiAllowance] = useState<AiAllowance>(createEmptyAiAllowance);
+
+  const tokenCost = intent === 'video' ? AI_ROOM_PLAN_VIDEO_TOKEN_COST : AI_ROOM_PLAN_TOKEN_COST;
 
   const currentRef = useRef(current);
   const capsRef = useRef(caps);
@@ -128,6 +136,26 @@ export default function RoomPlanAiStudioModal({
     setIntent('photo');
   };
 
+  const setVideo = (next: File | null) => {
+    if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    setVideoPreviewUrl(next ? URL.createObjectURL(next) : '');
+    setVideoFile(next);
+    setVideoDurationS(0);
+    if (next) void readVideoDurationSeconds(next).then(setVideoDurationS);
+  };
+
+  const pickVideo = (next: File | undefined) => {
+    if (!next) return;
+    const problem = roomPlanVideoError(next);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError('');
+    setVideo(next);
+    setIntent('video');
+  };
+
   const generate = async () => {
     if (busy) return;
     if (intent === 'brief' && prompt.trim().length < ROOM_PLAN_BRIEF_MIN) {
@@ -138,9 +166,13 @@ export default function RoomPlanAiStudioModal({
       setError('Ajoutez une photo JPEG, PNG ou WebP.');
       return;
     }
-    if (!canAffordAiAction(getAiSimulationAllowance(), AI_ROOM_PLAN_TOKEN_COST)) {
+    if (intent === 'video' && !videoFile) {
+      setError('Ajoutez une vidéo MP4, MOV ou WebM de la salle.');
+      return;
+    }
+    if (!canAffordAiAction(getAiSimulationAllowance(), tokenCost)) {
       setTokenModalOpen(true);
-      setError(`Cette création utilise ${AI_ROOM_PLAN_TOKEN_COST} jetons.`);
+      setError(`Cette création utilise ${tokenCost} jetons.`);
       return;
     }
 
@@ -150,7 +182,16 @@ export default function RoomPlanAiStudioModal({
     setBusy(true);
     try {
       let imageUrl: string | undefined;
-      if (file) {
+      let videoUrl: string | undefined;
+      let durationS = videoDurationS;
+      if (intent === 'video' && videoFile) {
+        const uploaded = await uploadVideoFile(videoFile).catch(() => {
+          throw new Error('Impossible d’envoyer la vidéo. Vérifiez votre connexion et réessayez.');
+        });
+        videoUrl = uploaded?.url;
+        if (!videoUrl) throw new Error('Impossible d’envoyer la vidéo. Réessayez.');
+        if (typeof uploaded.duration === 'number' && uploaded.duration > 0) durationS = uploaded.duration;
+      } else if (file) {
         try {
           const uploaded = await uploadImageFile(file);
           imageUrl = uploaded?.url;
@@ -161,12 +202,14 @@ export default function RoomPlanAiStudioModal({
       const result = await composeRoomPlanWithAi({
         brief: prompt.trim(),
         imageUrl,
+        videoUrl,
+        videoDurationS: videoUrl ? durationS : undefined,
         roomType: current.roomType,
         widthM: current.canvas.widthM,
         heightM: current.canvas.heightM,
       });
       if (isStudioJobAccepted(result)) {
-        trackJob(result.jobId, 'room', prompt.trim());
+        trackJob(result.jobId, 'room', prompt.trim() || (videoUrl ? 'Salle depuis une vidéo' : ''));
         onClose();
         return;
       }
@@ -220,7 +263,7 @@ export default function RoomPlanAiStudioModal({
         open={open}
         onClose={busy ? () => undefined : onClose}
         title="Studio IA — plan de salle"
-        description="Décrivez la salle ou importez une photo. L’IA pose les éléments sur le plan 2D / 3D."
+        description="Décrivez la salle, importez une photo ou filmez-la. L’IA pose les éléments sur le plan 2D / 3D."
         size="lg"
       >
         {isRoomBlocked ? (
@@ -256,17 +299,17 @@ export default function RoomPlanAiStudioModal({
                 ? 'Jetons illimités'
                 : `${aiTokenBalanceLabel(aiAllowance)} jeton${aiAllowance.totalRemaining === 1 ? '' : 's'} disponible${aiAllowance.totalRemaining === 1 ? '' : 's'}`}
             </span>
-            {!canAffordAiAction(aiAllowance, AI_ROOM_PLAN_TOKEN_COST) ? (
+            {!canAffordAiAction(aiAllowance, tokenCost) ? (
               <button
                 type="button"
                 onClick={() => setTokenModalOpen(true)}
                 className="text-primary font-bold hover:underline"
               >
                 <span className="sm:hidden">Recharger</span>
-                <span className="hidden sm:inline">Recharger ({AI_ROOM_PLAN_TOKEN_COST} jetons / plan)</span>
+                <span className="hidden sm:inline">Recharger ({tokenCost} jetons / plan)</span>
               </button>
             ) : (
-              <span className="text-muted font-semibold">Coût : {AI_ROOM_PLAN_TOKEN_COST} jetons</span>
+              <span className="text-muted font-semibold">Coût : {tokenCost} jetons</span>
             )}
           </div>
 
@@ -298,6 +341,13 @@ export default function RoomPlanAiStudioModal({
             onRetry={() => void generate()}
             onRecharge={() => setTokenModalOpen(true)}
             onShowExamples={() => setStudioTab('prompts')}
+            video={{
+              file: videoFile,
+              previewUrl: videoPreviewUrl,
+              durationS: videoDurationS,
+              onPick: pickVideo,
+              onRemove: () => setVideo(null),
+            }}
             note={`Salle actuelle : ${current.canvas.widthM} × ${current.canvas.heightM} m. Le plan en cours est remplacé ; vous pourrez revenir en arrière avec Annuler (Ctrl+Z).`}
           />
           </>
@@ -356,7 +406,7 @@ export default function RoomPlanAiStudioModal({
               className="min-h-11"
               leftIcon={busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
             >
-              {busy ? 'Composition en cours…' : `Générer le plan (${AI_ROOM_PLAN_TOKEN_COST} jetons)`}
+              {busy ? 'Composition en cours…' : `Générer le plan (${tokenCost} jetons)`}
             </Button>
           </div>
         </div>
@@ -364,7 +414,7 @@ export default function RoomPlanAiStudioModal({
       </Modal>
       <AiRoomPlanFullscreenLoader
         active={!roomLoaderHidden && (busy || Boolean(roomStudioJob))}
-        hasPhoto={Boolean(file)}
+        hasPhoto={intent === 'video' ? Boolean(videoFile) : Boolean(file)}
         stageHint={roomStudioJob ? 'La génération continue même si vous quittez cet écran.' : null}
         onContinueInBackground={hideRoomLoader}
       />

@@ -21,6 +21,8 @@ export interface CloudinaryUploadResult {
   width?: number;
   height?: number;
   bytes?: number;
+  /** Durée en secondes (vidéos). */
+  duration?: number;
 }
 
 function uniquePublicId(filename?: string): string | undefined {
@@ -126,6 +128,7 @@ export async function uploadVideoBuffer(
           width: result.width,
           height: result.height,
           bytes: result.bytes,
+          duration: typeof result.duration === 'number' ? result.duration : undefined,
         });
       },
     );

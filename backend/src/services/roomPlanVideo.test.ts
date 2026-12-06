@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+import {
+  ROOM_PLAN_VIDEO_FRAMES_MAX,
+  ROOM_PLAN_VIDEO_FRAMES_MIN,
+  clampRoomPlanVideoSeconds,
+  normalizeRoomPlanVideoUrl,
+  roomPlanCompactVideoUrl,
+  roomPlanVideoFrameUrl,
+  roomPlanVideoKeyframeTimes,
+  roomPlanVideoPosterUrl,
+} from './roomPlanVideo.ts';
+import { adaptRoomPlanVideoWarnings, analyzeRoomPlanVideo, type RoomPlanVisionDraft } from './roomPlanAiService.ts';
+
+const VIDEO = 'https://res.cloudinary.com/demo/video/upload/v1712345678/eventmaster/venues/salle-abc.mp4';
+
+describe('normalizeRoomPlanVideoUrl', () => {
+  it('accepte une vidéo Cloudinary du bon compte et retire la query', () => {
+    assert.equal(normalizeRoomPlanVideoUrl(`${VIDEO}?x=1#t`, 'demo'), VIDEO);
+  });
+
+  it('refuse un autre compte, une image, du http ou un autre domaine', () => {
+    assert.throws(() => normalizeRoomPlanVideoUrl(VIDEO, 'other'), /Studio IA/);
+    assert.throws(() => normalizeRoomPlanVideoUrl(VIDEO.replace('/video/', '/image/'), 'demo'), /Studio IA/);
+    assert.throws(() => normalizeRoomPlanVideoUrl(VIDEO.replace('https:', 'http:'), 'demo'), /Studio IA/);
+    assert.throws(() => normalizeRoomPlanVideoUrl('https://evil.test/video/upload/a.mp4', ''), /Studio IA/);
+    assert.throws(() => normalizeRoomPlanVideoUrl('', 'demo'), /Ajoutez une vidéo/);
+  });
+});
+
+describe('URL Cloudinary dérivées', () => {
+  it('construit la version allégée en MP4 coupée à 90 s', () => {
+    assert.equal(
+      roomPlanCompactVideoUrl(VIDEO.replace('.mp4', '.mov')),
+      'https://res.cloudinary.com/demo/video/upload/c_limit,w_720,h_720,q_auto:low,vc_h264,du_90/v1712345678/eventmaster/venues/salle-abc.mp4',
+    );
+  });
+
+  it('extrait une image JPEG à la seconde demandée', () => {
+    assert.equal(
+      roomPlanVideoFrameUrl(VIDEO, 12.34),
+      'https://res.cloudinary.com/demo/video/upload/so_12.3,c_limit,w_1280,h_1280,q_auto/v1712345678/eventmaster/venues/salle-abc.jpg',
+    );
+    assert.match(roomPlanVideoPosterUrl(VIDEO, 30), /so_2,c_limit,w_640/);
+  });
+});
+
+describe('roomPlanVideoKeyframeTimes', () => {
+  it('borne la durée et le nombre d’images', () => {
+    assert.equal(clampRoomPlanVideoSeconds(400), 90);
+    assert.equal(clampRoomPlanVideoSeconds(undefined), 60);
+    assert.equal(roomPlanVideoKeyframeTimes(10).length, ROOM_PLAN_VIDEO_FRAMES_MIN);
+    assert.equal(roomPlanVideoKeyframeTimes(600).length, ROOM_PLAN_VIDEO_FRAMES_MAX);
+  });
+
+  it('répartit les images dans l’ordre, sans dépasser la fin', () => {
+    const times = roomPlanVideoKeyframeTimes(45);
+    for (let i = 1; i < times.length; i += 1) assert.ok(times[i] > times[i - 1]);
+    assert.ok(times[0] >= 0);
+    assert.ok(times[times.length - 1] <= 45);
+  });
+});
+
+describe('adaptRoomPlanVideoWarnings', () => {
+  it('remplace la consigne « photo en perspective » par une consigne vidéo', () => {
+    const draft = {
+      warnings: ['Photo en perspective : les positions sont une estimation.', 'Le fond de salle n’a pas été filmé.'],
+    } as RoomPlanVisionDraft;
+    const out = adaptRoomPlanVideoWarnings(draft);
+    assert.ok(!out.warnings.some((w) => w.startsWith('Photo en perspective')));
+    assert.ok(out.warnings.includes('Le fond de salle n’a pas été filmé.'));
+    assert.ok(out.warnings.some((w) => w.includes('depuis une vidéo')));
+  });
+});
+
+describe('analyzeRoomPlanVideo', () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.GEMINI_API_KEY;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+  });
+
+  const modelAnswer = {
+    view: 'perspective',
+    canvas: { widthM: 24, heightM: 14 },
+    outline: { shape: 'rectangle', x: 0, y: 0, w: 100, h: 100 },
+    appearance: { imageRole: 'photo', floorType: 'carrelage' },
+    items: [
+      { kind: 'stage', x: 35, y: 2, w: 30, h: 15 },
+      { kind: 'table', shape: 'round', seats: 8, x: 20, y: 50, w: 8, h: 12 },
+    ],
+    walls: [],
+    confidence: 0.6,
+    warnings: [],
+  };
+
+  it('envoie la vidéo allégée à Gemini en ligne et renvoie un brouillon de plan', async () => {
+    process.env.GEMINI_API_KEY = 'test-key';
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      calls.push({ url: href, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (href.includes('res.cloudinary.com')) {
+        return new Response(new Uint8Array(4096), { status: 200, headers: { 'content-type': 'video/mp4' } });
+      }
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(modelAnswer) }] } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const draft = await analyzeRoomPlanVideo({ videoUrl: VIDEO, durationS: 40, widthM: 20, heightM: 12 });
+
+    assert.ok(calls[0].url.includes('/video/upload/c_limit,w_720'));
+    const gemini = calls.find((c) => c.url.includes('generateContent'));
+    assert.ok(gemini);
+    const parts = (gemini!.body as { contents: Array<{ parts: Array<Record<string, unknown>> }> }).contents[0].parts;
+    assert.equal((parts[0].inline_data as { mime_type: string }).mime_type, 'video/mp4');
+    assert.match(String(parts[parts.length - 1].text), /walkthrough video/);
+    assert.ok(draft.items.some((item) => item.kind === 'stage'));
+    assert.ok(draft.warnings.some((w) => w.includes('depuis une vidéo')));
+  });
+
+  it('retombe sur les images clés si la vidéo ne peut pas être préparée', async () => {
+    process.env.GEMINI_API_KEY = 'test-key';
+    const geminiBodies: unknown[] = [];
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      if (href.includes('/video/upload/c_limit')) return new Response('', { status: 423 });
+      if (href.endsWith('.jpg')) {
+        return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      geminiBodies.push(JSON.parse(String(init?.body)));
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(modelAnswer) }] } }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const draft = await analyzeRoomPlanVideo({ videoUrl: VIDEO, durationS: 36, widthM: 20, heightM: 12 });
+    const parts = (geminiBodies[0] as { contents: Array<{ parts: Array<Record<string, unknown>> }> }).contents[0].parts;
+    const images = parts.filter((p) => p.inline_data);
+    assert.equal(images.length, 6);
+    assert.match(String(parts[parts.length - 1].text), /6 key frames/);
+    assert.ok(draft.items.length >= 2);
+  });
+});

@@ -24,6 +24,8 @@ export const AI_FREE_TRIALS_MAX = 4;
 export const AI_SIMULATION_TOKEN_COST = 1;
 export const AI_INVITATION_COMPOSE_TOKEN_COST = 2;
 export const AI_ROOM_PLAN_TOKEN_COST = 3;
+/** Lecture d’une vidéo de salle : plus d’images à lire qu’une photo, donc le double. */
+export const AI_ROOM_PLAN_VIDEO_TOKEN_COST = 6;
 /** Plafond admin pour le coût d’un modèle d’invitation. */
 export const AI_INVITATION_TOKEN_COST_MAX = 50;
 

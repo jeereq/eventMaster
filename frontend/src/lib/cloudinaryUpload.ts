@@ -5,6 +5,8 @@ export interface UploadedImage {
   publicId: string;
   width?: number;
   height?: number;
+  /** Durée en secondes, pour une vidéo. */
+  duration?: number;
 }
 
 export async function uploadImageFile(file: File): Promise<UploadedImage> {

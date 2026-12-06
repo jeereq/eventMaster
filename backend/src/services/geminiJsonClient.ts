@@ -116,13 +116,17 @@ export async function requestGeminiJson(input: {
   timeoutMs?: number;
   failMessage?: string;
   model?: string;
+  /** Nombre d’images envoyées au maximum (4 par défaut). */
+  maxImages?: number;
+  /** Parties déjà prêtes (vidéo inline ou fichier Gemini), placées avant le texte. */
+  mediaParts?: Array<Record<string, unknown>>;
 }): Promise<unknown> {
   const key = requireGeminiApiKey();
   const model = input.model?.trim() || getGeminiTextModel();
   const failMessage = input.failMessage || 'L’IA Gemini n’a pas renvoyé de JSON utilisable.';
   const parts: Array<Record<string, unknown>> = [{ text: input.userText }];
   const validImages: Array<{ inline_data: { mime_type: string; data: string } }> = [];
-  const imageUrls = (input.imageUrls || []).slice(0, 4);
+  const imageUrls = (input.imageUrls || []).slice(0, Math.max(1, input.maxImages ?? 4));
 
   for (const url of imageUrls) {
     try {
@@ -139,6 +143,9 @@ export async function requestGeminiJson(input: {
 
   for (const img of validImages) {
     parts.unshift(img);
+  }
+  if (input.mediaParts?.length) {
+    parts.unshift(...input.mediaParts);
   }
 
   const controller = new AbortController();
@@ -184,5 +191,71 @@ export async function requestGeminiJson(input: {
     fail(502, (error as Error)?.message || failMessage);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+const GEMINI_API_ROOT = 'https://generativelanguage.googleapis.com';
+
+/**
+ * Envoie un fichier (vidéo) à l’API Fichiers de Gemini et attend qu’il soit prêt.
+ * Gemini garde le fichier 48 h ; on renvoie aussi son nom pour le supprimer après usage.
+ */
+export async function uploadGeminiFile(input: {
+  buffer: Buffer;
+  mimeType: string;
+  displayName: string;
+  timeoutMs?: number;
+}): Promise<{ name: string; uri: string; mimeType: string }> {
+  const key = requireGeminiApiKey();
+  const deadline = Date.now() + (input.timeoutMs ?? 180_000);
+  const start = await fetch(`${GEMINI_API_ROOT}/upload/v1beta/files?key=${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: {
+      'X-Goog-Upload-Protocol': 'resumable',
+      'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(input.buffer.byteLength),
+      'X-Goog-Upload-Header-Content-Type': input.mimeType,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ file: { display_name: input.displayName.slice(0, 120) } }),
+  });
+  const uploadUrl = start.headers.get('x-goog-upload-url');
+  if (!start.ok || !uploadUrl) fail(502, 'Impossible d’envoyer la vidéo à l’IA.');
+
+  const finished = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Length': String(input.buffer.byteLength),
+      'X-Goog-Upload-Offset': '0',
+      'X-Goog-Upload-Command': 'upload, finalize',
+    },
+    body: new Uint8Array(input.buffer),
+  });
+  const uploaded = (await finished.json().catch(() => ({}))) as {
+    file?: { name?: string; uri?: string; state?: string; mimeType?: string };
+  };
+  let file = uploaded.file;
+  if (!finished.ok || !file?.name || !file.uri) fail(502, 'Impossible d’envoyer la vidéo à l’IA.');
+
+  while (file?.state === 'PROCESSING') {
+    if (Date.now() > deadline) fail(504, 'La vidéo met trop de temps à être préparée. Réessayez avec une vidéo plus courte.');
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const poll = await fetch(`${GEMINI_API_ROOT}/v1beta/${file.name}?key=${encodeURIComponent(key)}`);
+    const next = (await poll.json().catch(() => ({}))) as { name?: string; uri?: string; state?: string; mimeType?: string };
+    if (!poll.ok) fail(502, 'Impossible de suivre la préparation de la vidéo.');
+    file = { ...file, ...next };
+  }
+  if (file?.state === 'FAILED') fail(422, 'L’IA n’a pas pu lire cette vidéo. Essayez un autre format (MP4).');
+  return { name: file!.name!, uri: file!.uri!, mimeType: file!.mimeType || input.mimeType };
+}
+
+/** Suppression best-effort d’un fichier Gemini (sinon il expire seul après 48 h). */
+export async function deleteGeminiFile(name: string): Promise<void> {
+  const key = getGeminiApiKey();
+  if (!key || !name) return;
+  try {
+    await fetch(`${GEMINI_API_ROOT}/v1beta/${name}?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+  } catch {
+    /* expire seul */
   }
 }

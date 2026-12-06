@@ -115,6 +115,7 @@ export async function uploadMarketplaceMedia(req: AuthenticatedRequest, res: Res
         publicId: result.publicId,
         width: result.width,
         height: result.height,
+        duration: result.duration,
         kind: 'video',
       });
     }

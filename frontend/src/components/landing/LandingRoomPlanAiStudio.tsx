@@ -43,7 +43,7 @@ import {
   type AiRoomPlanComposeHistoryItem,
 } from '@/lib/aiRoomPlanComposeHistory';
 import RoomPlanPromptSelector from '@/components/RoomPlanPromptSelector';
-import RoomPlanAiComposeForm from '@/components/RoomPlanAiComposeForm';
+import RoomPlanAiComposeForm, { type RoomPlanComposeIntent } from '@/components/RoomPlanAiComposeForm';
 import {
   StudioAiTabs,
   StudioHowTo,
@@ -113,7 +113,7 @@ export default function LandingRoomPlanAiStudio({
   const router = useRouter();
   const [expanded, setExpanded] = useState(defaultExpanded || lockExpanded);
   const showExpanded = lockExpanded || expanded;
-  const [intent, setIntent] = useState<'brief' | 'photo'>('brief');
+  const [intent, setIntent] = useState<RoomPlanComposeIntent>('brief');
   const [prompt, setPrompt] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
