@@ -392,7 +392,7 @@ export default function AdminEventsPage() {
                 value={viewMode === 'list' ? `${e.guestCount} inv.` : undefined}
                 valueMeta={viewMode === 'list' ? `${e.invitationCount} invitations` : undefined}
                 status={viewMode === 'list' ? guestsChip : undefined}
-                actions={
+                actions={canBulkDelete ? (
                   <OverflowMenu
                     align="right"
                     triggerLabel={`Autres actions pour ${e.title}`}
@@ -428,6 +428,7 @@ export default function AdminEventsPage() {
                       },
                     ]}
                   />
+                  ) : undefined
                 }
               />
             );

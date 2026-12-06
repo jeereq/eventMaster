@@ -288,7 +288,8 @@ router.post('/message-templates', requireAdminOrCommercialPerm('canManageMessage
 router.put('/message-templates/:id', requireAdminOrCommercialPerm('canManageMessageTemplates'), updateGuestMessageTemplate);
 router.post('/message-templates/:id/reset', requireAdminOrCommercialPerm('canManageMessageTemplates'), resetGuestMessageTemplate);
 
-// Événements plateforme : Super Admin ou Commercial avec droit 'canManageEvents'
+// Événements : Super Admin, ou Commercial avec droit 'canManageEvents' limité à ses organisations parrainées.
+// Blocage et suppression : Super Admin uniquement.
 router.get('/events', requireAdminOrCommercialPerm('canManageEvents'), getAllEvents);
 router.post('/events', requireAdminOrCommercialPerm('canManageEvents'), createAdminEvent);
 router.put('/events/:id', requireAdminOrCommercialPerm('canManageEvents'), updateAdminEvent);
@@ -296,14 +297,15 @@ router.get('/events/:id/commission-rates', requireRole(['SUPER_ADMIN']), getAdmi
 router.put('/events/:id/commission-rates', requireRole(['SUPER_ADMIN']), updateAdminEventCommissionRates);
 router.get('/events/:id/big-event-pass', requireRole(['SUPER_ADMIN']), getAdminBigEventPass);
 router.put('/events/:id/big-event-pass', requireRole(['SUPER_ADMIN']), updateAdminBigEventPass);
-router.patch('/events/:id/block', requireAdminOrCommercialPerm('canManageEvents'), toggleAdminEventBlock);
-router.delete('/events/:id', requireAdminOrCommercialPerm('canManageEvents'), deleteAdminEvent);
+router.patch('/events/:id/block', requireRole(['SUPER_ADMIN']), toggleAdminEventBlock);
+router.delete('/events/:id', requireRole(['SUPER_ADMIN']), deleteAdminEvent);
 
-// Invités plateforme : Super Admin ou Commercial avec droit 'canManageGuests'
+// Invités : Super Admin, ou Commercial avec droit 'canManageGuests' limité à ses organisations parrainées
+// (chaque consultation est journalisée). Suppression : Super Admin uniquement.
 router.get('/guests', requireAdminOrCommercialPerm('canManageGuests'), getAllGuests);
 router.post('/guests', requireAdminOrCommercialPerm('canManageGuests'), createAdminGuest);
 router.put('/guests/:id', requireAdminOrCommercialPerm('canManageGuests'), updateAdminGuest);
-router.delete('/guests/:id', requireAdminOrCommercialPerm('canManageGuests'), deleteAdminGuest);
+router.delete('/guests/:id', requireRole(['SUPER_ADMIN']), deleteAdminGuest);
 
 // Réglages système : Super Admin uniquement
 router.get('/settings', requireRole(['SUPER_ADMIN']), getAdminSettings);

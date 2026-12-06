@@ -38,6 +38,7 @@ import {
   removeCommercialPermissions,
 } from '../services/platformSettingsService';
 import { auditReq } from '../services/adminAuditService';
+import { canActOnTenant, commercialTenantScope, OUT_OF_SCOPE_ERROR } from '../services/commercialScopePolicy';
 import { deleteAdminRecord, deleteAdminRecords } from '../services/adminDeleteService';
 import { parseBulkDeleteRequest } from '../services/adminBulkDeletePolicy';
 import { adminPager, adminQueryString, adminSearch, listPayload, prismaAnd } from '../utils/adminPager';
@@ -1367,11 +1368,29 @@ export async function deleteTemplate(req: AuthenticatedRequest, res: Response) {
 }
 
 // Get all events across all tenants (Super Admin only)
+/** L'organisation fait-elle partie du périmètre du personnel plateforme connecté ? */
+async function tenantInScope(req: AuthenticatedRequest, tenantId: string): Promise<boolean> {
+  if (!req.user) return false;
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { referredByCommercialId: true } });
+  return canActOnTenant(req.user, tenant);
+}
+
+/** L'événement appartient-il à une organisation du périmètre ? */
+async function eventInScope(req: AuthenticatedRequest, eventId: string): Promise<boolean> {
+  if (!req.user) return false;
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { tenant: { select: { referredByCommercialId: true } } },
+  });
+  return canActOnTenant(req.user, event?.tenant ?? null);
+}
+
 export async function getAllEvents(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
+    if (req.user?.role !== 'SUPER_ADMIN' && req.user?.role !== 'COMMERCIAL') {
       return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
     }
+    const scope = commercialTenantScope(req.user);
 
     const { page, pageSize, skip } = adminPager(req);
     const q = adminSearch(req);
@@ -1391,7 +1410,7 @@ export async function getAllEvents(req: AuthenticatedRequest, res: Response) {
       ...(gps === 'yes' ? { latitude: { not: null }, longitude: { not: null } } : {}),
       ...(when === 'upcoming' ? { date: { gte: now } } : {}),
       ...(when === 'past' ? { date: { lt: now } } : {}),
-      ...(tenantName ? { tenant: { name: tenantName } } : {}),
+      ...(tenantName || scope ? { tenant: { ...(tenantName ? { name: tenantName } : {}), ...(scope ?? {}) } } : {}),
     };
     if (donations === 'yes') {
       prismaAnd(where, { eventPrep: { path: ['donations', 'enabled'], equals: true } });
@@ -1496,14 +1515,18 @@ export async function getAllEvents(req: AuthenticatedRequest, res: Response) {
 // Create an event for any tenant (Super Admin only)
 export async function createAdminEvent(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
+    if (req.user?.role !== 'SUPER_ADMIN' && req.user?.role !== 'COMMERCIAL') {
       return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
     }
+    const scope = commercialTenantScope(req.user);
 
     const { title, description, date, location, reminderFrequency, latitude, longitude, tenantId } = req.body;
 
     if (!title || !date || !location || !tenantId) {
       return res.status(400).json({ error: 'Les champs title, date, location et tenantId sont requis.' });
+    }
+    if (scope && !(await tenantInScope(req, String(tenantId)))) {
+      return res.status(403).json({ error: OUT_OF_SCOPE_ERROR });
     }
 
     const event = await prisma.event.create({
@@ -1529,9 +1552,10 @@ export async function createAdminEvent(req: AuthenticatedRequest, res: Response)
 // Update any event (Super Admin only)
 export async function updateAdminEvent(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
+    if (req.user?.role !== 'SUPER_ADMIN' && req.user?.role !== 'COMMERCIAL') {
       return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
     }
+    const scope = commercialTenantScope(req.user);
 
     const id = req.params.id as string;
     const { title, description, date, location, reminderFrequency, latitude, longitude, tenantId } = req.body;
@@ -1542,6 +1566,13 @@ export async function updateAdminEvent(req: AuthenticatedRequest, res: Response)
 
     if (!existingEvent) {
       return res.status(404).json({ error: 'Événement non trouvé' });
+    }
+    if (
+      scope &&
+      (!(await tenantInScope(req, existingEvent.tenantId)) ||
+        (tenantId !== undefined && !(await tenantInScope(req, String(tenantId)))))
+    ) {
+      return res.status(403).json({ error: OUT_OF_SCOPE_ERROR });
     }
 
     const updatedEvent = await prisma.event.update({
@@ -1619,9 +1650,10 @@ export async function deleteAdminEvent(req: AuthenticatedRequest, res: Response)
 // Get all guests across all events
 export async function getAllGuests(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
+    if (req.user?.role !== 'SUPER_ADMIN' && req.user?.role !== 'COMMERCIAL') {
       return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
     }
+    const scope = commercialTenantScope(req.user);
 
     const { page, pageSize, skip } = adminPager(req);
     const q = adminSearch(req);
@@ -1639,11 +1671,13 @@ export async function getAllGuests(req: AuthenticatedRequest, res: Response) {
       ...(pdf === 'delivered' ? { seatingInvitationPdfUrl: { not: null } } : {}),
       ...(pdf === 'missing' ? { rsvp: 'ACCEPTED', seatingInvitationPdfUrl: null } : {}),
       ...(category ? { category } : {}),
-      ...(tenantName || eventTitle
+      ...(tenantName || eventTitle || scope
         ? {
             event: {
               ...(eventTitle ? { title: eventTitle } : {}),
-              ...(tenantName ? { tenant: { name: tenantName } } : {}),
+              ...(tenantName || scope
+                ? { tenant: { ...(tenantName ? { name: tenantName } : {}), ...(scope ?? {}) } }
+                : {}),
             },
           }
         : {}),
@@ -1680,6 +1714,15 @@ export async function getAllGuests(req: AuthenticatedRequest, res: Response) {
       prisma.guest.count({ where }),
     ]);
 
+    if (scope) {
+      await auditReq(req, {
+        action: 'COMMERCIAL_GUEST_LIST',
+        targetType: 'guest',
+        summary: `Consultation de ${guests.length} invité(s) d’organisations parrainées`,
+        metadata: { page, q: q || null, org: tenantName || null, event: eventTitle || null, total },
+      });
+    }
+
     return res.json(
       listPayload(
         guests.map((g) => ({
@@ -1715,14 +1758,18 @@ export async function getAllGuests(req: AuthenticatedRequest, res: Response) {
 // Create a guest for any event
 export async function createAdminGuest(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
+    if (req.user?.role !== 'SUPER_ADMIN' && req.user?.role !== 'COMMERCIAL') {
       return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
     }
+    const scope = commercialTenantScope(req.user);
 
     const { eventId, firstName, lastName, email, category, rsvp, preferences, phone, phoneCountryCode, nationalNumber } = req.body;
 
     if (!eventId || !firstName || !lastName || !email) {
       return res.status(400).json({ error: 'Les champs eventId, firstName, lastName et email sont requis' });
+    }
+    if (scope && !(await eventInScope(req, String(eventId)))) {
+      return res.status(403).json({ error: OUT_OF_SCOPE_ERROR });
     }
 
     // Check if guest already exists for this event
@@ -1789,9 +1836,10 @@ export async function createAdminGuest(req: AuthenticatedRequest, res: Response)
 // Update any guest
 export async function updateAdminGuest(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
+    if (req.user?.role !== 'SUPER_ADMIN' && req.user?.role !== 'COMMERCIAL') {
       return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
     }
+    const scope = commercialTenantScope(req.user);
 
     const id = req.params.id as string;
     const { eventId, firstName, lastName, email, category, rsvp, preferences, phone, phoneCountryCode, nationalNumber } = req.body;
@@ -1802,6 +1850,13 @@ export async function updateAdminGuest(req: AuthenticatedRequest, res: Response)
 
     if (!existingGuest) {
       return res.status(404).json({ error: 'Invité non trouvé' });
+    }
+    if (
+      scope &&
+      (!(await eventInScope(req, existingGuest.eventId)) ||
+        (eventId !== undefined && !(await eventInScope(req, String(eventId)))))
+    ) {
+      return res.status(403).json({ error: OUT_OF_SCOPE_ERROR });
     }
 
     let nextPhone = existingGuest.phone;

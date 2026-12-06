@@ -81,6 +81,22 @@ async function deleteUserRecord(req: AuthenticatedRequest, id: string): Promise<
   });
   if (!existing) return { ok: false, id, status: 404, error: 'Utilisateur introuvable.' };
 
+  // L'historique financier d'un commercial est conservé : on lui retire le rôle au lieu de le supprimer.
+  const [commissions, transfers] = await Promise.all([
+    prisma.commercialCommission.count({ where: { commercialId: id } }),
+    prisma.commercialPayoutTransfer.count({ where: { commercialId: id } }),
+  ]);
+  if (commissions + transfers > 0) {
+    return {
+      ok: false,
+      id,
+      status: 409,
+      error:
+        'Ce commercial a un historique de commissions ou de versements, qui doit être conservé. ' +
+        'Retirez-lui le rôle Commercial au lieu de supprimer son compte.',
+    };
+  }
+
   const reassigned = await reassignTasksCreatedBy(id, req.user!.id);
   await prisma.user.delete({ where: { id } });
   invalidateSessionCache(id);
