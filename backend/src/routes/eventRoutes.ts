@@ -12,6 +12,7 @@ import {
   getOrgTicketingSummary,
   listOrgTicketOrders,
 } from '../controllers/eventController';
+import { listEventRoomLayouts, getEventRoomLayout } from '../controllers/eventRoomLayoutController';
 import { getEventStaff, assignEventStaff, removeEventStaff } from '../controllers/eventStaffController';
 import {
   listMyEventTasks,
@@ -49,6 +50,9 @@ router.get('/', getEvents);
 router.post('/', createEvent);
 router.get('/tasks/inbox', listMyEventTasks);
 router.get('/workspace-stats', getWorkspaceStats);
+// Dispositions d'une salle proposées à l'import dans un événement
+router.get('/room-layouts/:roomId', listEventRoomLayouts);
+router.get('/room-layouts/:roomId/:layoutId', getEventRoomLayout);
 // Ticketing (Billetterie organisation & protocole)
 router.get('/ticketing/summary', getOrgTicketingSummary);
 router.get('/ticketing/orders', listOrgTicketOrders);

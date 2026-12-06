@@ -88,6 +88,8 @@ import {
 } from '@/lib/rsvpFormFields';
 import RsvpFieldTypeEditor from '@/components/RsvpFieldTypeEditor';
 import EventDeleteDialog from '@/components/EventDeleteDialog';
+import RoomLayoutImportDialog, { type RoomLayoutImportChoice } from '@/components/RoomLayoutImportDialog';
+import { eventLayoutSourceId } from '@/lib/eventRoomLayoutChoice';
 import FilmSessionsCard from '@/components/events/FilmSessionsCard';
 import { EVENT_DATE_FILTER_LABELS, groupFilmSessions, isEventDateFilter, matchesEventDateFilter, type EventDateFilter } from '@/lib/eventGroups';
 import { cinemaFilmHref } from '@/lib/cinema';
@@ -789,6 +791,10 @@ function EventsPageInner() {
   const [savingEvent, setSavingEvent] = useState(false);
   const [eventFormError, setEventFormError] = useState('');
   const [importingLayout, setImportingLayout] = useState(false);
+  /** Fenêtre de choix de la disposition de la salle à importer dans le plan. */
+  const [layoutPickerOpen, setLayoutPickerOpen] = useState(false);
+  /** Dernière disposition choisie, reprise si le serveur demande une confirmation. */
+  const [chosenLayout, setChosenLayout] = useState<{ id: string; name: string } | null>(null);
   const [guestGuidelines, setGuestGuidelines] = useState<GuestGuidelines>(defaultGuestGuidelines());
   const [savingGuidelines, setSavingGuidelines] = useState(false);
   const [eventRsvpFields, setEventRsvpFields] = useState<RsvpField[]>(() => createMandatoryRsvpFields());
@@ -1433,6 +1439,7 @@ Merci de confirmer votre présence :
         const savedEvent: EventItem = await api.post('/events', {
           ...payload,
           importRoomLayout: form.importRoomLayout,
+          ...(form.roomLayoutId ? { roomLayoutId: form.roomLayoutId } : {}),
         });
         if (form.formTemplateId) {
           await syncEventRsvpForm(savedEvent.id, form.formTemplateId, form.title);
@@ -1539,28 +1546,32 @@ Merci de confirmer votre présence :
     }
   };
 
-  const runImportRoomLayout = async (replaceExisting: boolean, preserveAssignments = true) => {
-    if (!selectedEvent) return;
+  const runImportRoomLayout = async (
+    replaceExisting: boolean,
+    preserveAssignments = true,
+    layout: { id: string; name: string } | null = chosenLayout,
+  ): Promise<boolean> => {
+    if (!selectedEvent) return false;
     setImportingLayout(true);
     setError('');
     try {
       const updatedEvent = await api.post(`/events/${selectedEvent.id}/import-room-layout`, {
         replaceExisting: replaceExisting || preserveAssignments,
         preserveAssignments,
+        ...(layout ? { layoutId: layout.id } : {}),
       });
       setSelectedEvent(updatedEvent);
       setEvents(events.map((e) => (e.id === selectedEvent.id ? updatedEvent : e)));
-      setSuccess(
-        preserveAssignments
-          ? 'Plan importé depuis la salle (places conservées).'
-          : 'Plan de table importé depuis la salle.',
-      );
+      const what = layout ? `Disposition « ${layout.name} » importée` : 'Plan importé depuis la salle';
+      setSuccess(preserveAssignments ? `${what} (places conservées).` : `${what}.`);
+      return true;
     } catch (err: any) {
       if (err.message?.includes('existe déjà') || err.hasExistingPlan) {
         setPendingDestructive({ type: 'layout', mode: 'exists' });
       } else {
         setError(err.message || 'Impossible d\'importer le plan de la salle.');
       }
+      return false;
     } finally {
       setImportingLayout(false);
     }
@@ -1568,6 +1579,11 @@ Merci de confirmer votre présence :
 
   const handleImportRoomLayout = async (replaceExisting: boolean, preserveAssignments = true) => {
     if (!selectedEvent) return;
+    // L'organisateur choisit d'abord la disposition de la salle à importer (principale ou enregistrée).
+    if (selectedEvent.roomId) {
+      setLayoutPickerOpen(true);
+      return;
+    }
     if (replaceExisting && !preserveAssignments) {
       setPendingDestructive({ type: 'layout', mode: 'replace' });
       return;
@@ -3505,6 +3521,25 @@ Merci de confirmer votre présence :
           }
         }}
       />
+
+      {layoutPickerOpen && selectedEvent?.roomId ? (
+      <RoomLayoutImportDialog
+        open
+        onClose={() => setLayoutPickerOpen(false)}
+        roomId={selectedEvent?.roomId ?? null}
+        eventId={selectedEvent?.id ?? null}
+        roomName={selectedEvent?.room?.name}
+        currentLayoutId={eventLayoutSourceId(selectedEvent?.tablePlan)}
+        hasTables={Boolean((selectedEvent?.tablePlan as { tables?: unknown[] } | null | undefined)?.tables?.length)}
+        importing={importingLayout}
+        onConfirm={async (choice: RoomLayoutImportChoice) => {
+          const layout = { id: choice.layoutId, name: choice.layoutName };
+          setChosenLayout(layout);
+          const done = await runImportRoomLayout(true, choice.preserveAssignments, layout);
+          if (done) setLayoutPickerOpen(false);
+        }}
+      />
+      ) : null}
 
       {/* Event Modal */}
       <EventConfigForm
