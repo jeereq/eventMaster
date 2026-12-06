@@ -4,7 +4,7 @@ import { getGeminiApiKey, getGeminiTextModel } from './geminiJsonClient';
 import { getOpenAiApiKey } from './openaiJsonClient';
 import { loadPlatformSettings } from './platformSettingsService';
 import { serviceCategoryLabel } from '../utils/publicVenue';
-import { channelSource, defaultMarketUnit, isReferenceChannel, referenceChannel, referenceRefreshDays, type ReferenceChannel } from './marketPriceStats.ts';
+import { channelSource, defaultMarketUnit, isReferenceChannel, referenceChannel, referenceRefreshDays, REFERENCE_CHANNELS, type ReferenceChannel } from './marketPriceStats.ts';
 import {
   chunkSlots,
   crossCheckProposals,
@@ -20,6 +20,7 @@ import {
   type ResearchSource,
 } from './marketPriceResearchParse.ts';
 import { invalidateMarketPriceCache } from './marketPriceEstimates';
+import { discoveryCities, discoveryMaxCalls, isDiscoveryWindow, planDiscovery } from './marketPriceDiscovery.ts';
 
 type HttpError = Error & { status?: number };
 
@@ -471,10 +472,61 @@ export async function refreshStaleMarketPricesOnce(now: Date = new Date()): Prom
   return refreshed;
 }
 
+const DISCOVERY_MIN_GAP_MS = 3 * 24 * 60 * 60 * 1000;
+let lastDiscoveryAt = 0;
+
+/**
+ * Passe de découverte (une fois par semaine, la nuit du samedi au dimanche à Kinshasa) :
+ * cherche les catégories qui n’ont encore aucun prix en ligne, ville par ville (MARKET_PRICE_DISCOVERY_CITIES)
+ * et canal par canal (web, puis Facebook, puis Instagram), dans la limite de MARKET_PRICE_DISCOVERY_MAX_CALLS
+ * appels à l’IA par passe. Les lignes restantes sont reprises la semaine suivante. Renvoie le nombre de prix trouvés.
+ */
+export async function discoverMissingMarketPricesOnce(now: Date = new Date(), opts: { force?: boolean } = {}): Promise<number> {
+  const maxCalls = discoveryMaxCalls();
+  const cities = discoveryCities();
+  if (maxCalls <= 0 || !cities.length || (!getGeminiApiKey() && !getOpenAiApiKey())) return 0;
+  if (!opts.force && (!isDiscoveryWindow(now) || now.getTime() - lastDiscoveryAt < DISCOVERY_MIN_GAP_MS)) return 0;
+  lastDiscoveryAt = now.getTime();
+  const rows = await prisma.marketPriceReference.findMany({
+    where: { status: 'APPROVED', city: { in: cities } },
+    select: { slot: true, city: true, source: true },
+  });
+  const groups = planDiscovery({
+    existing: rows.map((row) => ({ city: row.city, slot: row.slot, channel: referenceChannel(row.source) })),
+    cities,
+    slots: MARKET_SLOTS,
+    channels: REFERENCE_CHANNELS,
+    maxCalls,
+    slotsPerBatch: SLOTS_PER_BATCH,
+    maxSlotsPerRun: MAX_SLOTS_PER_RUN,
+  });
+  if (!groups.length) return 0;
+  console.log(`[marketPrices] découverte : ${groups.reduce((n, g) => n + g.slots.length, 0)} lignes sans prix à chercher.`);
+  let found = 0;
+  // Un groupe à la fois, comme la passe de rafraîchissement.
+  for (const group of groups) {
+    for (const slot of group.slots) lastAttempt.set(`${group.city}|${group.channel}|${slot}`, now.getTime());
+    try {
+      const result = await researchMarketPrices({ city: group.city, slots: group.slots, channel: group.channel });
+      found += result.proposals.length;
+    } catch (error) {
+      console.warn(`[marketPrices] découverte ${group.city} / ${group.channel} :`, (error as Error)?.message);
+    }
+  }
+  console.log(`[marketPrices] découverte : ${found} nouveaux prix trouvés.`);
+  return found;
+}
+
 export function startMarketPriceRefreshWorker(): void {
-  if (refreshTimer || referenceRefreshDays() <= 0) return;
+  if (refreshTimer) return;
+  const refresh = referenceRefreshDays() > 0;
+  const discover = discoveryMaxCalls() > 0;
+  if (!refresh && !discover) return;
   const tick = () => {
-    void refreshStaleMarketPricesOnce().catch((error) => console.warn('[marketPrices] passe de rafraîchissement :', (error as Error)?.message));
+    void (async () => {
+      if (refresh) await refreshStaleMarketPricesOnce();
+      if (discover) await discoverMissingMarketPricesOnce();
+    })().catch((error) => console.warn('[marketPrices] passe automatique :', (error as Error)?.message));
   };
   // Première passe quelques minutes après le démarrage, puis toutes les 6 heures.
   setTimeout(tick, 5 * 60 * 1000).unref?.();
