@@ -1,4 +1,5 @@
 import { eventImposedCurrency, eventUsdRate, withEventDonationCurrency } from '../services/eventCurrency';
+import { resolveEventRoomBlueprint } from '../services/eventLayoutBlueprint';
 import { commissionRateForNewOrder } from '../services/eventCommissionRates';
 import { assignMultipleSeatsInTablePlan } from '../services/seatSelectionService';
 import { Request, Response } from 'express';
@@ -263,6 +264,7 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
             rsvpForm: true,
             notificationSettings: true,
             themeId: true,
+            roomId: true,
             room: {
               select: {
                 layoutBlueprint: true,
@@ -615,7 +617,13 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
         }
       }
 
-      const room = eventObj.room as any;
+      // Disposition importée dans l'événement (décor, scène) plutôt que le plan principal de la salle.
+      const room = eventObj.room
+        ? {
+            ...(eventObj.room as any),
+            layoutBlueprint: await resolveEventRoomBlueprint(eventObj.roomId, eventObj.tablePlan, eventObj.room.layoutBlueprint),
+          }
+        : (eventObj.room as any);
       if (room?.layoutBlueprint) {
         roomLayoutPreview = sanitizeLayoutBlueprint(room.layoutBlueprint);
       }

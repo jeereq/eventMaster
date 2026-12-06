@@ -1,4 +1,5 @@
 import { prisma } from '../db';
+import { resolveEventRoomBlueprint } from './eventLayoutBlueprint';
 import { toPrismaJson } from '../utils/prismaJson';
 import {
   buildSeatInventoryItems,
@@ -41,10 +42,14 @@ export async function listSeatInventory(eventId: string): Promise<{
       tablePlan: true,
       ticketPricingMode: true,
       ticketPriceFc: true,
+      roomId: true,
       room: { select: { layoutBlueprint: true, roomType: true } },
     },
   });
   const plan = event?.tablePlan as Record<string, unknown> | null;
+  const roomLayoutBlueprint = event?.room
+    ? await resolveEventRoomBlueprint(event.roomId, event.tablePlan, event.room.layoutBlueprint)
+    : null;
   const tables = planTables(plan);
   const holds = await prisma.seatHold.findMany({
     where: { eventId, expiresAt: { gt: new Date() } },
@@ -72,7 +77,7 @@ export async function listSeatInventory(eventId: string): Promise<{
     floorImageUrl: (plan?.floorImageUrl as string) ?? null,
     depthAmount: typeof plan?.depthAmount === 'number' ? plan.depthAmount : 0,
     pricingZones: Array.isArray(plan?.pricingZones) ? (plan?.pricingZones as unknown[]) : [],
-    roomLayoutBlueprint: event?.room?.layoutBlueprint ?? null,
+    roomLayoutBlueprint: roomLayoutBlueprint ?? null,
     roomType: event?.room?.roomType ?? null,
   };
 }

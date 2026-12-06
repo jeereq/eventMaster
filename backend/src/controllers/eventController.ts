@@ -11,6 +11,9 @@ import {
   resolveOrgAccess,
 } from '../services/permissionsService';
 import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from '../services/roomLayoutService';
+import { loadEventLayoutBlueprint } from './eventRoomLayoutController';
+import { withLayoutSource } from '../services/eventRoomLayoutChoice';
+import { withEventRoomBlueprint } from '../services/eventLayoutBlueprint';
 import { mergePricingZonesIntoTablePlan } from '../services/ticketPricingService';
 import { isOnlinePaymentsEnabled, getDonationsAccess, loadPlatformSettings } from '../services/platformSettingsService';
 import { resolveEventCurrencyUpdate } from '../services/eventCurrency';
@@ -416,12 +419,13 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
 
     let tablePlanData: object | undefined;
     if (roomId && importRoomLayout !== false) {
-      const room = await prisma.organizationRoom.findFirst({
-        where: { id: roomId, tenantId },
-        select: { layoutBlueprint: true },
-      });
-      if (room?.layoutBlueprint) {
-        tablePlanData = blueprintToTablePlan(room.layoutBlueprint as any);
+      // Disposition choisie à la création (la principale par défaut).
+      const chosen = await loadEventLayoutBlueprint(tenantId, String(roomId), req.body.roomLayoutId);
+      if (!chosen && req.body.roomLayoutId && req.body.roomLayoutId !== 'main') {
+        return res.status(400).json({ error: 'La disposition choisie n’existe plus pour cette salle.', field: 'roomLayoutId' });
+      }
+      if (chosen) {
+        tablePlanData = withLayoutSource(blueprintToTablePlan(chosen.blueprint as any), chosen.source);
       }
     }
     if (req.body.tablePlan && typeof req.body.tablePlan === 'object') {
@@ -510,7 +514,7 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
       },
     });
 
-    return res.status(201).json(serializeEvent(event));
+    return res.status(201).json(serializeEvent(await withEventRoomBlueprint(event)));
   } catch (error: any) {
     console.error('Erreur lors de la création de l\'événement:', error);
     return res.status(500).json({ error: 'Erreur lors de la création de l\'événement' });
@@ -544,7 +548,7 @@ export async function getEventById(req: AuthenticatedRequest, res: Response) {
       return res.status(404).json({ error: 'Événement non trouvé' });
     }
 
-    return res.json(serializeEvent(event));
+    return res.json(serializeEvent(await withEventRoomBlueprint(event)));
   } catch (error: any) {
     console.error('Erreur lors de la récupération de l\'événement:', error);
     return res.status(500).json({ error: 'Erreur lors de la récupération de l\'événement' });
@@ -787,7 +791,7 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
     }
 
     return res.json({
-      ...serializeEvent(eventForResponse),
+      ...serializeEvent(await withEventRoomBlueprint(eventForResponse)),
       assignmentNotifications,
     });
   } catch (error: any) {
@@ -835,7 +839,7 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
     const tenantId = req.user?.tenantId;
     const userId = req.user?.id;
     const id = req.params.id as string;
-    const { replaceExisting, preserveAssignments } = req.body;
+    const { replaceExisting, preserveAssignments, layoutId } = req.body;
 
     if (!tenantId || !userId) {
       return res.status(403).json({ error: 'Tenant non identifié' });
@@ -856,8 +860,18 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
       return res.status(404).json({ error: 'Événement non trouvé' });
     }
 
-    if (!event.roomId || !event.room?.layoutBlueprint) {
+    if (!event.roomId) {
       return res.status(400).json({ error: 'Cet événement n\'est pas lié à une salle avec un plan configuré.' });
+    }
+
+    // Disposition choisie par l'organisateur (la principale si aucune n'est précisée).
+    const chosen = await loadEventLayoutBlueprint(tenantId, event.roomId, layoutId);
+    if (!chosen) {
+      return res.status(layoutId && layoutId !== 'main' ? 404 : 400).json({
+        error: layoutId && layoutId !== 'main'
+          ? 'Cette disposition n\'existe plus pour la salle.'
+          : 'Cet événement n\'est pas lié à une salle avec un plan configuré.',
+      });
     }
 
     const existingPlan = event.tablePlan as { tables?: unknown[] } | null;
@@ -870,12 +884,14 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
       });
     }
 
-    const blueprint = event.room.layoutBlueprint as any;
+    const blueprint = chosen.blueprint as any;
     const keepSeats = preserveAssignments === true || (replaceExisting && preserveAssignments !== false);
-    const tablePlan =
+    const tablePlan = withLayoutSource(
       keepSeats && hasTables
         ? mergeBlueprintIntoTablePlan(existingPlan as any, blueprint)
-        : blueprintToTablePlan(blueprint);
+        : blueprintToTablePlan(blueprint),
+      chosen.source,
+    );
 
     const updatedEvent = await prisma.event.update({
       where: { id },
@@ -883,7 +899,7 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
       include: { room: { select: { id: true, name: true, roomType: true, layoutBlueprint: true } } },
     });
 
-    return res.json(updatedEvent);
+    return res.json(await withEventRoomBlueprint(updatedEvent));
   } catch (error: any) {
     console.error('Erreur importRoomLayout:', error);
     return res.status(500).json({ error: 'Impossible d\'importer le plan de la salle.' });

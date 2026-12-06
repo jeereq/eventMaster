@@ -156,6 +156,8 @@ export type EventConfigPayload = {
   formTemplateId: string;
   openTablePlanAfterSave: boolean;
   importRoomLayout: boolean;
+  /** Disposition de la salle à importer à la création (`main` = la principale). */
+  roomLayoutId?: string | null;
   eventKind: EventKindId | null;
   clientName: string | null;
   endsAt: string | null;

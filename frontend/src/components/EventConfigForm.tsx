@@ -47,6 +47,9 @@ import { Button, ConfirmDialog, Input, Modal, PhoneInput, parseStoredPhone } fro
 import { SEGMENTED_TRACK, segmentedItem } from '@/components/ui/segmented';
 import MarketplaceMediaField from '@/components/MarketplaceMediaField';
 import CityLocationFields from '@/components/CityLocationFields';
+import RoomLayoutChoiceList from '@/components/RoomLayoutChoiceList';
+import { useEventRoomLayouts } from '@/lib/useEventRoomLayouts';
+import { hasEventLayoutChoice, initialEventLayoutId } from '@/lib/eventRoomLayoutChoice';
 import EventGuestGuidelinesEditor from '@/components/EventGuestGuidelinesEditor';
 import { cn } from '@/lib/cn';
 import { DEFAULT_PHONE_COUNTRY_CODE, composeE164 } from '@/lib/phone';
@@ -549,6 +552,9 @@ export default function EventConfigForm({
   );
   const [photos, setPhotos] = useState<string[]>([]);
   const [roomId, setRoomId] = useState('');
+  /** Disposition de la salle à importer dans le plan du nouvel événement (la principale par défaut). */
+  const [roomLayoutId, setRoomLayoutId] = useState('main');
+  const [roomLayoutBlueprint, setRoomLayoutBlueprint] = useState<{ id: string; blueprint: RoomLayoutBlueprint } | null>(null);
   const [formTemplateId, setFormTemplateId] = useState('');
   const [openTablePlanAfterSave, setOpenTablePlanAfterSave] = useState(false);
   const [guestGuidelines, setGuestGuidelines] = useState<GuestGuidelines>(guidelinesFromEvent(null));
@@ -955,6 +961,10 @@ export default function EventConfigForm({
 
   const applyRoom = (nextRoomId: string) => {
     setRoomId(nextRoomId);
+    if (nextRoomId !== roomId) {
+      setRoomLayoutId('main');
+      setRoomLayoutBlueprint(null);
+    }
     if (!nextRoomId) return;
     const room = rooms.find((item) => item.id === nextRoomId);
     if (!room) return;
@@ -967,12 +977,44 @@ export default function EventConfigForm({
     [rooms, roomId],
   );
 
-  const selectedRoomBlueprint = useMemo((): RoomLayoutBlueprint | null => {
+  // Dispositions de la salle (principale et enregistrées) proposées à la création de l'événement.
+  const roomLayouts = useEventRoomLayouts(roomId || null, null, open && !editingId && Boolean(roomId));
+  const showRoomLayoutChoice = !editingId && hasEventLayoutChoice(roomLayouts.options);
+
+  // Disposition retenue : celle cliquée, sinon la principale (ou la première si la salle n'a pas de plan principal).
+  const chosenLayoutOption =
+    roomLayouts.options.find((o) => o.id === roomLayoutId) ??
+    roomLayouts.options.find((o) => o.id === initialEventLayoutId(roomLayouts.options, null)) ??
+    null;
+  const loadRoomLayoutBlueprint = roomLayouts.loadBlueprint;
+  useEffect(() => {
+    if (editingId || !chosenLayoutOption || chosenLayoutOption.isMain) return;
+    let cancelled = false;
+    loadRoomLayoutBlueprint(chosenLayoutOption.id)
+      .then((bp) => {
+        if (!cancelled) setRoomLayoutBlueprint({ id: chosenLayoutOption.id, blueprint: ensureBlueprintDefaults(bp) });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [editingId, chosenLayoutOption, loadRoomLayoutBlueprint]);
+
+  const selectedRoomMainBlueprint = useMemo((): RoomLayoutBlueprint | null => {
     if (!selectedRoom?.layoutBlueprint || typeof selectedRoom.layoutBlueprint !== 'object') {
       return null;
     }
     return ensureBlueprintDefaults(selectedRoom.layoutBlueprint as RoomLayoutBlueprint);
   }, [selectedRoom]);
+
+  /** Plan de référence : la disposition choisie à la création si ce n'est pas la principale. */
+  const selectedRoomBlueprint = useMemo((): RoomLayoutBlueprint | null => {
+    if (!editingId && chosenLayoutOption && !chosenLayoutOption.isMain) {
+      // Tant que le plan choisi charge, aucun plan : on n’envoie pas les tables de la principale par erreur.
+      return roomLayoutBlueprint?.id === chosenLayoutOption.id ? roomLayoutBlueprint.blueprint : null;
+    }
+    return selectedRoomMainBlueprint;
+  }, [editingId, chosenLayoutOption, roomLayoutBlueprint, selectedRoomMainBlueprint]);
 
   const roomPreviewLighting = useMemo((): Exclude<LightingPreset, 'auto'> => {
     const slot = eventProgram.slots[0];
@@ -1211,6 +1253,7 @@ export default function EventConfigForm({
       formTemplateId,
       openTablePlanAfterSave,
       importRoomLayout: Boolean(roomId) && !editingId,
+      roomLayoutId: roomId && !editingId ? chosenLayoutOption?.id ?? null : null,
       eventKind: eventKind || null,
       clientName: complete ? clientName.trim() || null : initialEvent?.clientName || null,
       endsAt: complete ? endsAt || null : initialEvent?.endsAt ? toDateTimeLocalValue(initialEvent.endsAt) : null,
@@ -2342,6 +2385,24 @@ export default function EventConfigForm({
                       if (picked?.layoutBlueprint && typeof picked.layoutBlueprint === 'object') setRoomViewerOpen(true);
                     }}
                   />
+                  {showRoomLayoutChoice ? (
+                    <div className="space-y-2 pt-1">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                        Quel agencement importer dans le plan ?
+                      </span>
+                      <RoomLayoutChoiceList
+                        options={roomLayouts.options}
+                        value={chosenLayoutOption?.id ?? roomLayoutId}
+                        onChange={setRoomLayoutId}
+                        mainBlueprint={selectedRoomMainBlueprint}
+                        loading={roomLayouts.loading}
+                      />
+                      <p className="text-[11px] text-muted">
+                        Les tables, rangées et le décor de cet agencement seront repris dans le plan de l’événement. Vous pourrez en importer un autre plus tard.
+                      </p>
+                    </div>
+                  ) : null}
                   {rooms.length === 0 && !loadingRooms ? (
                     <p className="text-xs text-muted">
                       Créez des salles dans{' '}
