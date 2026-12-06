@@ -18,6 +18,8 @@ import {
   convertInquiryToBooking,
   acceptInquiryQuote,
   setBookingEventShare,
+  setBookingProtocolShare,
+  listSharedProtocolEvents,
   getBookingEventSummary,
 } from '../controllers/marketplaceBookingController';
 import {
@@ -103,6 +105,8 @@ router.post('/bookings', createBooking);
 router.patch('/bookings/:id', updateBooking);
 // Partage des effectifs et repas d'un événement avec le prestataire (sans noms ni contacts).
 router.patch('/bookings/:id/event-share', setBookingEventShare);
+router.patch('/bookings/:id/protocol-share', setBookingProtocolShare);
+router.get('/protocol-events', listSharedProtocolEvents);
 router.get('/bookings/:id/event-summary', getBookingEventSummary);
 router.get('/listing-relation', getListingRelation);
 router.get('/favorites', listFavorites);

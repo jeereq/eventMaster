@@ -634,6 +634,8 @@ export interface MarketplaceBookingItem {
   event: { id: string; title: string; date: string } | null;
   /** L'organisateur partage les effectifs et repas de l'événement avec le prestataire. */
   eventShareEnabled?: boolean;
+  /** L'organisateur autorise l'équipe de la salle à scanner ses invités le jour J. */
+  eventProtocolShareEnabled?: boolean;
   /** Qui a annulé une réservation confirmée. */
   cancelledBy?: 'ORGANIZER' | 'VENDOR' | null;
   /** Acompte à rendre à l'organisateur (barème ou décision d'un litige). */

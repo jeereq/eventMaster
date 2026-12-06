@@ -51,7 +51,7 @@ import {
 } from '@/lib/marketplace';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import AvailabilityCalendar from '@/components/AvailabilityCalendar';
-import { AlertTriangle, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
+import { AlertTriangle, QrCode, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useAuth } from '@/context/AuthContext';
 import { ReviewStars, ReviewStarsInput } from '@/components/marketplace/ReviewStars';
@@ -514,11 +514,11 @@ export default function MarketplaceBookingsPanel({
   const [summary, setSummary] = useState<SharedEventSummary | null>(null);
   const [summaryError, setSummaryError] = useState('');
 
-  const toggleEventShare = async (item: MarketplaceBookingItem, enabled: boolean) => {
+  const toggleEventShare = async (item: MarketplaceBookingItem, enabled: boolean, kind: 'event-share' | 'protocol-share' = 'event-share') => {
     setShareBusyId(item.id);
     setError('');
     try {
-      await api.patch(`/marketplace/bookings/${item.id}/event-share`, { enabled });
+      await api.patch(`/marketplace/bookings/${item.id}/${kind}`, { enabled });
       await onChanged();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Partage impossible.');
@@ -939,6 +939,9 @@ export default function MarketplaceBookingsPanel({
                       {isVendor && item.eventShareEnabled ? (
                         <IconButton label="Voir les effectifs" icon={Users} onClick={() => void openSummary(item)} />
                       ) : null}
+                      {isVendor && item.eventProtocolShareEnabled && item.event?.id ? (
+                        <DealIconLink href={`/dashboard/bookings/protocol/${item.event.id}`} label="Scanner les invités" icon={QrCode} />
+                      ) : null}
                       {organizerView && item.event?.id ? (
                         <DealIconLink
                           href={eventDashboardHref(item.event.id, { tab: 'prep' })}
@@ -1004,6 +1007,25 @@ export default function MarketplaceBookingsPanel({
                         </span>
                         <span className="block text-muted">
                           Nombre d’invités, présents le jour J, repas et allergies. Jamais les noms ni les contacts.
+                        </span>
+                      </span>
+                    </label>
+                  ) : null}
+                  {!isVendor && item.kind === 'venue' && item.event?.id && (item.status === 'CONFIRMED' || item.status === 'COMPLETED') ? (
+                    <label className="flex items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 accent-primary"
+                        checked={Boolean(item.eventProtocolShareEnabled)}
+                        disabled={shareBusyId === item.id}
+                        onChange={(e) => void toggleEventShare(item, e.target.checked, 'protocol-share')}
+                      />
+                      <span className="min-w-0 text-xs">
+                        <span className="block font-semibold text-foreground">
+                          Laisser l’équipe de {item.vendorName} scanner vos invités
+                        </span>
+                        <span className="block text-muted">
+                          Le jour J, leurs agents d’accueil vérifient les QR codes et voient le nom et la place de chaque invité, comme vos propres agents protocole.
                         </span>
                       </span>
                     </label>

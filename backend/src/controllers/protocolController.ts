@@ -15,7 +15,29 @@ import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesSer
 
 import { alreadyCheckedInMessage, wrongSessionMessage } from '../services/checkInPolicy';
 import { parseOfflineCheckIns, seatLabelsByGuest } from '../services/offlineProtocolSync';
+import { resolveSharedProtocolTenant } from '../services/sharedEventProtocolService';
 import { parseProtocolListQuery, protocolFilterWhere, protocolSearchWhere } from '../services/protocolListQuery';
+
+/**
+ * Organisation dont relève l'événement pour le protocole : celle de l'utilisateur, ou celle
+ * de l'organisateur quand l'utilisateur fait partie de la salle réservée et que l'organisateur
+ * lui a ouvert l'accès protocole. Le forfait vérifié reste celui de l'organisateur.
+ */
+async function protocolTenantFor(req: AuthenticatedRequest): Promise<string | undefined> {
+  const own = req.user?.tenantId ?? undefined;
+  const userId = req.user?.id;
+  const eventId = req.params.eventId as string | undefined;
+  if (!own || !userId || !eventId) return own;
+  return (await resolveSharedProtocolTenant(userId, own, eventId)) ?? own;
+}
+
+/** Droit protocole : celui de l'organisation, ou l'accès partagé déjà vérifié par protocolTenantFor. */
+async function canProtocolHere(req: AuthenticatedRequest, tenantId: string, eventId: string): Promise<boolean> {
+  const userId = req.user?.id;
+  if (!userId) return false;
+  if (tenantId !== req.user?.tenantId) return true;
+  return canProtocolGuests(userId, tenantId, eventId);
+}
 
 async function ensureProtocolPlan(tenantId: string) {
   await assertPlanFeature(tenantId, 'protocolQr');
@@ -51,7 +73,7 @@ function buildGuestProtocolResponse(guest: NonNullable<Awaited<ReturnType<typeof
 
 export async function scanGuest(req: AuthenticatedRequest, res: Response) {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = await protocolTenantFor(req);
     const userId = req.user?.id;
     const eventId = req.params.eventId as string;
     const { payload, guestId: rawGuestId } = req.body;
@@ -68,7 +90,7 @@ export async function scanGuest(req: AuthenticatedRequest, res: Response) {
       throw err;
     }
 
-    if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+    if (!(await canProtocolHere(req, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès protocole refusé pour cet événement.' });
     }
 
@@ -124,7 +146,7 @@ export async function scanGuest(req: AuthenticatedRequest, res: Response) {
 
 export async function checkInGuest(req: AuthenticatedRequest, res: Response) {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = await protocolTenantFor(req);
     const userId = req.user?.id;
     const eventId = req.params.eventId as string;
     const guestId = req.params.guestId as string;
@@ -141,7 +163,7 @@ export async function checkInGuest(req: AuthenticatedRequest, res: Response) {
       throw err;
     }
 
-    if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+    if (!(await canProtocolHere(req, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès protocole refusé.' });
     }
 
@@ -208,7 +230,7 @@ export async function checkInGuest(req: AuthenticatedRequest, res: Response) {
 
 export async function verifyGuestSeat(req: AuthenticatedRequest, res: Response) {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = await protocolTenantFor(req);
     const userId = req.user?.id;
     const eventId = req.params.eventId as string;
     const guestId = req.params.guestId as string;
@@ -226,7 +248,7 @@ export async function verifyGuestSeat(req: AuthenticatedRequest, res: Response) 
       throw err;
     }
 
-    if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+    if (!(await canProtocolHere(req, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès protocole refusé.' });
     }
 
@@ -321,7 +343,7 @@ export async function verifyGuestSeat(req: AuthenticatedRequest, res: Response) 
 
 export async function addGuestProtocolNote(req: AuthenticatedRequest, res: Response) {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = await protocolTenantFor(req);
     const userId = req.user?.id;
     const eventId = req.params.eventId as string;
     const guestId = req.params.guestId as string;
@@ -339,7 +361,7 @@ export async function addGuestProtocolNote(req: AuthenticatedRequest, res: Respo
       throw err;
     }
 
-    if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+    if (!(await canProtocolHere(req, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès protocole refusé.' });
     }
 
@@ -370,7 +392,7 @@ export async function addGuestProtocolNote(req: AuthenticatedRequest, res: Respo
 
 export async function getGuestProtocolNotes(req: AuthenticatedRequest, res: Response) {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = await protocolTenantFor(req);
     const userId = req.user?.id;
     const eventId = req.params.eventId as string;
     const guestId = req.params.guestId as string;
@@ -380,7 +402,7 @@ export async function getGuestProtocolNotes(req: AuthenticatedRequest, res: Resp
     }
 
     const canRead =
-      (await canProtocolGuests(userId, tenantId, eventId)) ||
+      (await canProtocolHere(req, tenantId, eventId)) ||
       (await canManageGuests(userId, tenantId, eventId));
 
     if (!canRead) {
@@ -402,7 +424,7 @@ export async function getGuestProtocolNotes(req: AuthenticatedRequest, res: Resp
 
 export async function listProtocolGuests(req: AuthenticatedRequest, res: Response) {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = await protocolTenantFor(req);
     const userId = req.user?.id;
     const eventId = req.params.eventId as string;
 
@@ -418,7 +440,7 @@ export async function listProtocolGuests(req: AuthenticatedRequest, res: Respons
       throw err;
     }
 
-    if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+    if (!(await canProtocolHere(req, tenantId, eventId))) {
       return res.status(403).json({ error: 'Accès protocole refusé.' });
     }
 
@@ -485,7 +507,7 @@ export async function listProtocolGuests(req: AuthenticatedRequest, res: Respons
 
 /** Contrôles communs aux routes du protocole hors connexion. */
 async function protocolGate(req: AuthenticatedRequest, res: Response) {
-  const tenantId = req.user?.tenantId;
+  const tenantId = await protocolTenantFor(req);
   const userId = req.user?.id;
   const eventId = req.params.eventId as string;
   if (!tenantId || !userId) {
@@ -498,7 +520,7 @@ async function protocolGate(req: AuthenticatedRequest, res: Response) {
     if (handlePlanError(res, err)) return null;
     throw err;
   }
-  if (!(await canProtocolGuests(userId, tenantId, eventId))) {
+  if (!(await canProtocolHere(req, tenantId, eventId))) {
     res.status(403).json({ error: 'Accès protocole refusé.' });
     return null;
   }

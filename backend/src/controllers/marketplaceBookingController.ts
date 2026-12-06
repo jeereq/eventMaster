@@ -6,6 +6,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { canManageEvent, resolveOrgAccess } from '../services/permissionsService';
 import { eventShareError, summarizeGuestsForVendor } from '../services/bookingEventSharePolicy';
 import { cancellationTerms, disputeError } from '../services/bookingCancellationPolicy';
+import { protocolShareError } from '../services/sharedEventProtocolPolicy';
 import { notifyPlatformStaff, notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
@@ -99,6 +100,7 @@ function serializeBooking(row: {
   beveragePriceId?: string | null;
   beveragePackCount?: number | null;
   eventShareEnabled?: boolean;
+  eventProtocolShareEnabled?: boolean;
   cancelledBy?: string | null;
   refundDueFc?: number | null;
   refundedAt?: Date | null;
@@ -161,6 +163,7 @@ function serializeBooking(row: {
     ),
     depositPayment: serializeDepositPayment(row.depositPayments?.[0]),
     eventShareEnabled: Boolean(row.eventShareEnabled),
+    eventProtocolShareEnabled: Boolean(row.eventProtocolShareEnabled),
     cancelledBy: row.cancelledBy ?? null,
     refundDueFc: row.refundDueFc ?? null,
     refundedAt: row.refundedAt ?? null,
@@ -644,6 +647,7 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
           declinedAt: new Date(),
           refundDueFc: paid ? terms.refundFc : null,
           eventShareEnabled: false,
+          eventProtocolShareEnabled: false,
         },
       });
       if (changed.count === 0) return res.status(409).json({ error: 'La réservation a changé entre-temps. Rechargez la page.' });
@@ -1326,6 +1330,109 @@ export async function setBookingEventShare(req: AuthenticatedRequest, res: Respo
   } catch (error) {
     console.error('setBookingEventShare:', error);
     return res.status(500).json({ error: 'Impossible de modifier le partage.' });
+  }
+}
+
+/**
+ * PATCH /marketplace/bookings/:id/protocol-share — l'organisateur autorise (ou non) l'équipe
+ * de la salle réservée à scanner ses invités le jour J. Les noms des invités deviennent alors
+ * visibles par ce protocole, comme pour ses propres agents.
+ */
+export async function setBookingProtocolShare(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const userId = req.user?.id;
+    const id = req.params.id as string;
+    if (!tenantId || !userId) return res.status(403).json({ error: 'Organisation non identifiée.' });
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Le champ enabled est requis (true ou false).' });
+    }
+    const enabled = req.body.enabled as boolean;
+    const booking = await prisma.marketplaceBooking.findFirst({
+      where: { id, organizerTenantId: tenantId },
+      include: bookingInclude,
+    });
+    if (!booking) return res.status(404).json({ error: 'Réservation introuvable.' });
+    if (enabled) {
+      const shareError = protocolShareError(booking);
+      if (shareError) return res.status(400).json({ error: shareError });
+    }
+    if (booking.eventId && !(await canManageEvent(userId, tenantId, booking.eventId))) {
+      return res.status(403).json({ error: 'Seuls les gestionnaires de cet événement peuvent ouvrir l’accès protocole.' });
+    }
+    const updated = await prisma.marketplaceBooking.update({
+      where: { id },
+      data: { eventProtocolShareEnabled: enabled },
+      include: bookingInclude,
+    });
+    if (enabled && !booking.eventProtocolShareEnabled) {
+      const organizerName = booking.organizerTenant?.name || 'L’organisateur';
+      void notifyTenantOperators(booking.vendorTenantId, {
+        type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+        title: 'Accès protocole ouvert',
+        message: `${organizerName} autorise votre équipe à scanner les invités de « ${booking.event?.title || 'son événement'} ».`,
+        metadata: {
+          bookingId: booking.id,
+          href: `${FRONTEND_URL}/dashboard/bookings/protocol/${booking.eventId}`,
+        },
+      });
+    }
+    return res.json({
+      booking: serializeBooking(updated),
+      message: enabled
+        ? 'L’équipe de la salle peut scanner vos invités le jour J.'
+        : 'L’accès protocole de la salle est fermé.',
+    });
+  } catch (error) {
+    console.error('setBookingProtocolShare:', error);
+    return res.status(500).json({ error: 'Impossible de modifier l’accès protocole.' });
+  }
+}
+
+/**
+ * GET /marketplace/protocol-events — événements d'autres organisations que l'équipe de la salle
+ * peut scanner (accès protocole ouvert par l'organisateur), à venir ou de moins de 2 jours.
+ */
+export async function listSharedProtocolEvents(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const userId = req.user?.id;
+    if (!tenantId || !userId) return res.status(403).json({ error: 'Organisation non identifiée.' });
+    const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const rows = await prisma.marketplaceBooking.findMany({
+      where: {
+        vendorTenantId: tenantId,
+        eventProtocolShareEnabled: true,
+        status: { in: ['CONFIRMED', 'COMPLETED'] },
+        eventId: { not: null },
+        event: { date: { gte: since } },
+      },
+      orderBy: { eventDate: 'asc' },
+      take: 50,
+      select: {
+        id: true,
+        eventId: true,
+        organizerTenant: { select: { name: true } },
+        listing: { select: { roomId: true, room: { select: { name: true } } } },
+        event: { select: { id: true, title: true, date: true } },
+      },
+    });
+    const access = await resolveOrgAccess(userId, tenantId);
+    const staffRooms = new Set(
+      (await prisma.roomStaff.findMany({ where: { userId }, select: { roomId: true } })).map((r) => r.roomId),
+    );
+    const items = rows
+      .filter((row) => access.canManageRooms || access.canProtocolAllEvents || (row.listing?.roomId && staffRooms.has(row.listing.roomId)))
+      .map((row) => ({
+        bookingId: row.id,
+        event: row.event,
+        organizerName: row.organizerTenant?.name || null,
+        roomName: row.listing?.room?.name || null,
+      }));
+    return res.json({ items });
+  } catch (error) {
+    console.error('listSharedProtocolEvents:', error);
+    return res.status(500).json({ error: 'Impossible de charger les événements partagés.' });
   }
 }
 
