@@ -47,10 +47,11 @@ import {
   uniqueDateKeys,
   type MarketplaceBookingItem,
   type MarketplaceBookingStatus,
+  type SharedEventSummary,
 } from '@/lib/marketplace';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import AvailabilityCalendar from '@/components/AvailabilityCalendar';
-import { Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, XCircle, WhatsAppIcon } from '@/components/icons';
+import { Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useAuth } from '@/context/AuthContext';
 import { ReviewStars, ReviewStarsInput } from '@/components/marketplace/ReviewStars';
@@ -503,6 +504,36 @@ export default function MarketplaceBookingsPanel({
     ...(toDate ? [{ id: 'to', label: 'Au', value: new Date(`${toDate}T12:00:00`).toLocaleDateString('fr-FR') }] : []),
   ];
 
+  // Partage des effectifs avec le prestataire (organisateur) et lecture côté prestataire.
+  const [shareBusyId, setShareBusyId] = useState('');
+  const [summaryFor, setSummaryFor] = useState<MarketplaceBookingItem | null>(null);
+  const [summary, setSummary] = useState<SharedEventSummary | null>(null);
+  const [summaryError, setSummaryError] = useState('');
+
+  const toggleEventShare = async (item: MarketplaceBookingItem, enabled: boolean) => {
+    setShareBusyId(item.id);
+    setError('');
+    try {
+      await api.patch(`/marketplace/bookings/${item.id}/event-share`, { enabled });
+      await onChanged();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Partage impossible.');
+    } finally {
+      setShareBusyId('');
+    }
+  };
+
+  const openSummary = async (item: MarketplaceBookingItem) => {
+    setSummaryFor(item);
+    setSummary(null);
+    setSummaryError('');
+    try {
+      setSummary(await api.get(`/marketplace/bookings/${item.id}/event-summary`));
+    } catch (err: unknown) {
+      setSummaryError(err instanceof Error ? err.message : 'Effectifs indisponibles.');
+    }
+  };
+
   const run = async (id: string, action: string, extra?: Record<string, unknown>) => {
     setBusyId(id);
     setError('');
@@ -901,6 +932,9 @@ export default function MarketplaceBookingsPanel({
                         <DealIconLink href={`tel:${item.vendorPhone}`} external label="Appeler le prestataire" icon={Phone} />
                       ) : null}
                       {listingHref ? <DealIconLink href={listingHref} label="Voir la fiche" icon={Store} /> : null}
+                      {isVendor && item.eventShareEnabled ? (
+                        <IconButton label="Voir les effectifs" icon={Users} onClick={() => void openSummary(item)} />
+                      ) : null}
                       {organizerView && item.event?.id ? (
                         <DealIconLink
                           href={eventDashboardHref(item.event.id, { tab: 'prep' })}
@@ -938,6 +972,25 @@ export default function MarketplaceBookingsPanel({
                   )}
                 >
                   <BookingStepper item={item} />
+                  {!isVendor && item.event?.id && (item.status === 'CONFIRMED' || item.status === 'COMPLETED') ? (
+                    <label className="flex items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 accent-primary"
+                        checked={Boolean(item.eventShareEnabled)}
+                        disabled={shareBusyId === item.id}
+                        onChange={(e) => void toggleEventShare(item, e.target.checked)}
+                      />
+                      <span className="min-w-0 text-xs">
+                        <span className="block font-semibold text-foreground">
+                          Partager les effectifs avec {item.vendorName}
+                        </span>
+                        <span className="block text-muted">
+                          Nombre d’invités, présents le jour J, repas et allergies. Jamais les noms ni les contacts.
+                        </span>
+                      </span>
+                    </label>
+                  ) : null}
                   {!canAct && (item.status === 'REQUESTED' || item.status === 'ACCEPTED') ? (
                     <p className="text-xs text-muted">
                       Le propriétaire ou un manager de l’organisation traite cette réservation.
@@ -1101,6 +1154,79 @@ export default function MarketplaceBookingsPanel({
           />
           {reviewError ? <Alert variant="error">{reviewError}</Alert> : null}
         </div>
+      </Modal>
+
+      {/* EFFECTIFS PARTAGÉS PAR L'ORGANISATEUR */}
+      <Modal
+        open={Boolean(summaryFor)}
+        onClose={() => setSummaryFor(null)}
+        title={summary ? `Effectifs · ${summary.event.title}` : 'Effectifs de l’événement'}
+        description={
+          summary
+            ? `${new Date(summary.event.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}${summary.event.location ? ` · ${summary.event.location}` : ''}. Partagé par ${summary.organizerName || 'l’organisateur'}.`
+            : undefined
+        }
+        size="md"
+        footer={
+          <Button type="button" variant="ghost" onClick={() => setSummaryFor(null)}>
+            Fermer
+          </Button>
+        }
+      >
+        {summaryError ? (
+          <p className="text-sm text-rose-600 dark:text-rose-400">{summaryError}</p>
+        ) : !summary ? (
+          <p className="text-sm text-muted">Chargement…</p>
+        ) : (
+          <div className="space-y-5">
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: 'Viennent', value: summary.guests.accepted },
+                { label: 'Sans réponse', value: summary.guests.pending },
+                { label: 'Ne viennent pas', value: summary.guests.declined },
+                { label: 'Arrivés', value: summary.guests.checkedIn },
+              ].map((row) => (
+                <div key={row.label} className="rounded-xl border border-border p-3">
+                  <dt className="text-xs text-muted">{row.label}</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-foreground">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <section className="space-y-1.5">
+              <h3 className="text-sm font-semibold text-foreground">Repas particuliers</h3>
+              {summary.meals.length ? (
+                <ul className="text-sm text-foreground space-y-0.5">
+                  {summary.meals.map((m) => (
+                    <li key={m.label} className="flex justify-between gap-3">
+                      <span>{m.label}</span>
+                      <span className="tabular-nums text-muted">{m.count}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">Aucun repas particulier demandé.</p>
+              )}
+            </section>
+            <section className="space-y-1.5">
+              <h3 className="text-sm font-semibold text-foreground">Allergies</h3>
+              {summary.allergies.length ? (
+                <ul className="text-sm text-foreground space-y-0.5">
+                  {summary.allergies.map((a) => (
+                    <li key={a.label} className="flex justify-between gap-3">
+                      <span>{a.label}</span>
+                      <span className="tabular-nums text-muted">{a.count}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">Aucune allergie signalée.</p>
+              )}
+            </section>
+            <p className="text-xs text-muted">
+              Chiffres calculés à l’ouverture, sur {summary.guests.total} invité{summary.guests.total > 1 ? 's' : ''}. Rouvrez pour les mettre à jour.
+            </p>
+          </div>
+        )}
       </Modal>
 
       {/* MODALE REFUS / ANNULATION RÉSERVATION */}
