@@ -27,8 +27,6 @@ interface Props {
   roomId: string | null;
   eventId: string | null;
   roomName?: string | null;
-  /** Plan principal de la salle (déjà chargé avec l'événement). */
-  mainBlueprint?: RoomLayoutBlueprint | null;
   /** Disposition déjà importée dans l'événement. */
   currentLayoutId?: string | null;
   /** L'événement a déjà un plan de tables. */
@@ -44,7 +42,6 @@ export default function RoomLayoutImportDialog({
   roomId,
   eventId,
   roomName,
-  mainBlueprint,
   currentLayoutId,
   hasTables,
   importing,
@@ -59,14 +56,26 @@ export default function RoomLayoutImportDialog({
     ? pickedId
     : options.length ? initialEventLayoutId(options, currentLayoutId) : '';
   const selected = useMemo(() => options.find((o) => o.id === selectedId) ?? null, [options, selectedId]);
-  const normalizedMain = useMemo(
-    () => (mainBlueprint && typeof mainBlueprint === 'object' ? ensureBlueprintDefaults(mainBlueprint) : null),
-    [mainBlueprint],
-  );
-  const useMainPreview = Boolean(selected?.isMain && normalizedMain);
+  // Vignettes : plans des dispositions sans image (dont la principale, qui n'en a jamais), chargés à part
+  // car le plan de l'événement peut venir d'une autre disposition.
+  const [thumbs, setThumbs] = useState<Record<string, RoomLayoutBlueprint>>({});
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    for (const option of options.filter((o) => !o.thumbnailUrl).slice(0, 8)) {
+      loadBlueprint(option.id)
+        .then((bp) => {
+          if (!cancelled) setThumbs((prev) => ({ ...prev, [option.id]: ensureBlueprintDefaults(bp) }));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [open, options, loadBlueprint]);
 
   useEffect(() => {
-    if (!open || !selected || useMainPreview) return;
+    if (!open || !selected) return;
     let cancelled = false;
     loadBlueprint(selected.id)
       .then((bp) => {
@@ -78,16 +87,13 @@ export default function RoomLayoutImportDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, selected, useMainPreview, loadBlueprint]);
+  }, [open, selected, loadBlueprint]);
 
   const fetchedForSelected = fetched && selected && fetched.id === selected.id ? fetched : null;
-  const preview = useMainPreview && selected && normalizedMain
-    ? { id: selected.id, blueprint: normalizedMain }
-    : fetchedForSelected?.blueprint
-      ? { id: fetchedForSelected.id, blueprint: fetchedForSelected.blueprint }
-      : null;
-  const previewError = useMainPreview ? null : fetchedForSelected?.error ?? null;
-
+  const preview = fetchedForSelected?.blueprint
+    ? { id: fetchedForSelected.id, blueprint: fetchedForSelected.blueprint }
+    : null;
+  const previewError = fetchedForSelected?.error ?? null;
   const switching = Boolean(hasTables && currentLayoutId && selected && selected.id !== currentLayoutId);
 
   return (
@@ -130,13 +136,13 @@ export default function RoomLayoutImportDialog({
           options={options}
           value={selectedId}
           onChange={setPickedId}
-          mainBlueprint={normalizedMain}
+          blueprints={thumbs}
           loading={loading}
           currentId={hasTables ? currentLayoutId : null}
         />
 
         {selected ? (
-          <div className="overflow-hidden rounded-xl border border-border bg-surface-muted">
+          <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl border border-border bg-surface-muted">
             {previewError ? (
               <p className="p-6 text-center text-xs text-muted">{previewError}</p>
             ) : preview ? (

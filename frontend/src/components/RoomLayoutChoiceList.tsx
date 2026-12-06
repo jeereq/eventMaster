@@ -17,8 +17,8 @@ interface Props {
   options: EventRoomLayoutOption[];
   value: string;
   onChange: (layoutId: string) => void;
-  /** Plan principal de la salle, pour la vignette de la disposition principale (qui n'a pas d'image). */
-  mainBlueprint?: RoomLayoutBlueprint | null;
+  /** Plans déjà chargés, par disposition : vignette dessinée quand la disposition n'a pas d'image. */
+  blueprints?: Record<string, RoomLayoutBlueprint | null | undefined>;
   loading?: boolean;
   /** Disposition actuellement importée dans l'événement, signalée sur sa carte. */
   currentId?: string | null;
@@ -30,7 +30,7 @@ export default function RoomLayoutChoiceList({
   options,
   value,
   onChange,
-  mainBlueprint,
+  blueprints,
   loading,
   currentId,
   className,
@@ -49,6 +49,7 @@ export default function RoomLayoutChoiceList({
     <div role="radiogroup" aria-label="Disposition de la salle" className={cn('grid grid-cols-2 gap-2.5 sm:grid-cols-3', className)}>
       {options.map((option) => {
         const selected = option.id === value;
+        const drawn = blueprints?.[option.id] ?? null;
         const facts = formatLayoutFacts(option);
         const details = [facts.capacityLabel ? `${facts.capacityLabel} pers.` : null, facts.areaLabel].filter(Boolean).join(' · ');
         return (
@@ -69,9 +70,9 @@ export default function RoomLayoutChoiceList({
               {option.thumbnailUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={option.thumbnailUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
-              ) : option.isMain && mainBlueprint ? (
+              ) : drawn ? (
                 <RoomLayoutPreview
-                  blueprint={mainBlueprint}
+                  blueprint={drawn}
                   quality="thumb"
                   showMeta={false}
                   className="!space-y-0 !rounded-none !border-0 !bg-transparent h-full w-full"

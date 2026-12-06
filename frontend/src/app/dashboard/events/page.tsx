@@ -3529,11 +3529,6 @@ Merci de confirmer votre présence :
         roomId={selectedEvent?.roomId ?? null}
         eventId={selectedEvent?.id ?? null}
         roomName={selectedEvent?.room?.name}
-        mainBlueprint={
-          (selectedEvent?.room?.layoutBlueprint as RoomLayoutBlueprint | null | undefined) ??
-          (orgRooms.find((r) => r.id === selectedEvent?.roomId)?.layoutBlueprint as RoomLayoutBlueprint | null | undefined) ??
-          null
-        }
         currentLayoutId={eventLayoutSourceId(selectedEvent?.tablePlan)}
         hasTables={Boolean((selectedEvent?.tablePlan as { tables?: unknown[] } | null | undefined)?.tables?.length)}
         importing={importingLayout}

@@ -2395,7 +2395,10 @@ export default function EventConfigForm({
                         options={roomLayouts.options}
                         value={chosenLayoutOption?.id ?? roomLayoutId}
                         onChange={setRoomLayoutId}
-                        mainBlueprint={selectedRoomMainBlueprint}
+                        blueprints={{
+                          main: selectedRoomMainBlueprint,
+                          ...(roomLayoutBlueprint ? { [roomLayoutBlueprint.id]: roomLayoutBlueprint.blueprint } : {}),
+                        }}
                         loading={roomLayouts.loading}
                       />
                       <p className="text-[11px] text-muted">
