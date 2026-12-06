@@ -11,6 +11,8 @@ function ResetPasswordForm() {
  const searchParams = useSearchParams();
  const router = useRouter();
  const token = searchParams.get('token');
+ // Lien d'invitation d'équipe : même formulaire, textes d'activation.
+ const isInvite = searchParams.get('invite') === '1';
 
  const [password, setPassword] = useState('');
  const [confirmPassword, setConfirmPassword] = useState('');
@@ -52,7 +54,9 @@ function ResetPasswordForm() {
  return (
  <div className="space-y-4">
  <Alert variant="error" title="Lien invalide">
- Ce lien de réinitialisation est invalide ou a expiré. Veuillez effectuer une nouvelle demande.
+ {isInvite
+ ? 'Ce lien d’invitation est invalide ou a expiré. Demandez à votre organisation de vous renvoyer l’invitation.'
+ : 'Ce lien de réinitialisation est invalide ou a expiré. Veuillez effectuer une nouvelle demande.'}
  </Alert>
  <Button href="/ask-reset-password" fullWidth>Faire une nouvelle demande</Button>
  </div>
@@ -62,10 +66,16 @@ function ResetPasswordForm() {
  return (
  <>
 
+ {isInvite && !success ? (
+ <Alert variant="info" className="mb-5" title="Bienvenue dans l’équipe">
+ Choisissez votre mot de passe pour activer votre compte. Vous l’utiliserez avec votre e-mail pour vous connecter.
+ </Alert>
+ ) : null}
+
  {error && <Alert variant="error" className="mb-5">{error}</Alert>}
 
  {success ? (
- <Alert variant="success" title="Mot de passe réinitialisé !">
+ <Alert variant="success" title={isInvite ? 'Compte activé !' : 'Mot de passe réinitialisé !'}>
  {success} Redirection vers la connexion…
  </Alert>
  ) : (
@@ -92,7 +102,7 @@ function ResetPasswordForm() {
  placeholder="••••••••"
  />
  <Button type="submit" fullWidth size="lg" loading={loading}>
- Réinitialiser le mot de passe
+ {isInvite ? 'Activer mon compte' : 'Réinitialiser le mot de passe'}
  </Button>
  </form>
  )}
