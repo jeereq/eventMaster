@@ -4,6 +4,16 @@ import { prisma } from '../db';
 import { createTtlCache } from '../utils/ttlCache';
 import { getJwtSecret } from '../config/security';
 import {
+  classifyEventRoute,
+  decideLicenseAccess,
+  EVENT_DAY_WINDOW_AFTER_HOURS,
+  EVENT_DAY_WINDOW_BEFORE_HOURS,
+  isWithinEventDayWindow,
+  LICENSE_GRACE_DAYS,
+  licenseGraceEndsAt,
+  type EventRouteClass,
+} from '../services/licenseAccessPolicy';
+import {
   parseSessionClaims,
   resolveSessionUser,
   type SessionUserState,
@@ -122,7 +132,34 @@ export function requireRole(roles: ('SUPER_ADMIN' | 'COMMERCIAL' | 'USER')[]) {
   };
 }
 
-export async function requireActiveLicense(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+/** Un événement de l'organisation (ou celui demandé) est-il dans la fenêtre « jour J » ? */
+async function hasEventInDayWindow(tenantId: string, route: EventRouteClass, now: Date): Promise<boolean> {
+  if (route.kind === 'event-desk') {
+    const event = await prisma.event.findFirst({
+      where: { id: route.eventId, tenantId },
+      select: { date: true, endsAt: true },
+    });
+    return Boolean(event && isWithinEventDayWindow(event, now));
+  }
+  if (route.kind === 'desk-list') {
+    const from = new Date(now.getTime() - EVENT_DAY_WINDOW_AFTER_HOURS * 3_600_000);
+    const to = new Date(now.getTime() + EVENT_DAY_WINDOW_BEFORE_HOURS * 3_600_000);
+    const candidates = await prisma.event.findMany({
+      where: { tenantId, date: { lte: to }, OR: [{ date: { gte: from } }, { endsAt: { gte: from } }] },
+      select: { date: true, endsAt: true },
+      take: 20,
+    });
+    return candidates.some((event) => isWithinEventDayWindow(event, now));
+  }
+  return false;
+}
+
+async function checkLicense(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+  route: EventRouteClass,
+) {
   if (!req.user) {
     return res.status(401).json({ error: 'Non authentifié.' });
   }
@@ -155,23 +192,60 @@ export async function requireActiveLicense(req: AuthenticatedRequest, res: Respo
       return next();
     }
 
-    if (!tenant.licenseActive) {
-      return res.status(403).json({ 
+    const now = new Date();
+    const decision = decideLicenseAccess({
+      licenseActive: tenant.licenseActive,
+      licenseExpiresAt: tenant.licenseExpiresAt,
+      method: req.method,
+      route,
+      now,
+    });
+    if (decision.allow) {
+      if (decision.mode !== 'active') res.setHeader('X-License-Mode', decision.mode);
+      return next();
+    }
+
+    if (decision.licenseError === 'INACTIVE') {
+      return res.status(403).json({
         error: 'Votre licence est inactive. Veuillez contacter l\'administrateur ou régulariser votre abonnement.',
-        licenseError: 'INACTIVE'
+        licenseError: 'INACTIVE',
       });
     }
 
-    if (tenant.licenseExpiresAt && new Date(tenant.licenseExpiresAt) < new Date()) {
-      return res.status(403).json({ 
-        error: `Votre licence a expiré le ${new Date(tenant.licenseExpiresAt).toLocaleDateString('fr-FR')}. Veuillez renouveler votre abonnement.`,
-        licenseError: 'EXPIRED'
-      });
+    // Jour J : l'accueil d'un événement proche reste ouvert, même après la période de grâce.
+    if (decision.needsEventDayCheck && (await hasEventInDayWindow(tenantId, route, now))) {
+      res.setHeader('X-License-Mode', 'event-day');
+      return next();
     }
 
-    next();
+    const expiredOn = new Date(tenant.licenseExpiresAt as Date).toLocaleDateString('fr-FR');
+    const graceEnd = licenseGraceEndsAt(tenant.licenseExpiresAt);
+    const inGrace = Boolean(graceEnd && now.getTime() < graceEnd.getTime());
+    return res.status(403).json({
+      error: inGrace
+        ? `Votre licence a expiré le ${expiredOn}. Pendant ${LICENSE_GRACE_DAYS} jours, vos données restent consultables et l’accueil des invités reste ouvert ; renouvelez votre abonnement pour créer ou modifier.`
+        : `Votre licence a expiré le ${expiredOn}. Veuillez renouveler votre abonnement.`,
+      licenseError: 'EXPIRED',
+      licenseGraceEndsAt: graceEnd ? graceEnd.toISOString() : null,
+    });
   } catch (error) {
     console.error('[Auth Middleware] Erreur lors de la vérification de la licence:', error);
     return res.status(500).json({ error: 'Erreur interne lors de la vérification de la licence.' });
   }
+}
+
+/**
+ * Licence requise. Expirée depuis moins de 7 jours : lecture seule.
+ * Désactivée par un admin : tout est bloqué.
+ */
+export async function requireActiveLicense(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  return checkLicense(req, res, next, { kind: 'other' });
+}
+
+/**
+ * Variante du routeur `/events` : en plus de la lecture seule, l'accueil (scan, check-in,
+ * notes protocole) reste ouvert pendant la grâce, puis pour les événements « jour J ».
+ */
+export async function requireActiveLicenseForEvents(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  return checkLicense(req, res, next, classifyEventRoute(req.method, req.path));
 }

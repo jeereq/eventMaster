@@ -9,6 +9,7 @@ import {
   canManageEvent,
   getAccessibleEventIds,
   resolveOrgAccess,
+  assertCanViewBilling,
 } from '../services/permissionsService';
 import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from '../services/roomLayoutService';
 import { loadEventLayoutBlueprint } from './eventRoomLayoutController';
@@ -41,6 +42,8 @@ import {
 import {
   extractEventPayoutAccount,
   payoutAccountError,
+  payoutChangeRequiresOwner,
+  PAYOUT_PHONE_OWNER_ONLY_ERROR,
   preserveServerOwnedEventPrep,
   resolvePayoutAccountUpdate,
   type PayoutAccountResolution,
@@ -679,6 +682,9 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
     const payoutError = payoutAccountError(payoutResolution);
     if (payoutError) {
       return res.status(400).json({ error: payoutError, field: 'payoutPhone' });
+    }
+    if (payoutChangeRequiresOwner(payoutResolution) && !(await assertCanViewBilling(userId, tenantId))) {
+      return res.status(403).json({ error: PAYOUT_PHONE_OWNER_ONLY_ERROR, field: 'payoutPhone' });
     }
     if (payoutResolution.kind === 'set') {
       updatedEventPrep = { ...updatedEventPrep, payoutAccount: payoutResolution.account };

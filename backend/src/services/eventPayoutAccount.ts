@@ -10,6 +10,41 @@ export interface EventPayoutAccount {
   holderName: string | null;
   updatedAt: string;
   updatedByUserId: string | null;
+  /** Numéro remplacé lors du dernier changement de numéro (null pour une première saisie). */
+  previousPhone: string | null;
+  /** Date du dernier remplacement de numéro (null pour une première saisie). */
+  phoneChangedAt: string | null;
+}
+
+/** Délai pendant lequel le reversement automatique attend après un changement de numéro. */
+export const PAYOUT_ACCOUNT_CHANGE_HOLD_HOURS = 48;
+
+/**
+ * Vrai si le numéro vient d'être remplacé (et non saisi pour la première fois) depuis moins
+ * de `PAYOUT_ACCOUNT_CHANGE_HOLD_HOURS` : le reversement automatique attend, le temps que
+ * le propriétaire puisse réagir à la notification.
+ */
+export function isPayoutAccountChangeOnHold(
+  account: Pick<EventPayoutAccount, 'phoneChangedAt'> | null,
+  now: Date = new Date(),
+  holdHours: number = PAYOUT_ACCOUNT_CHANGE_HOLD_HOURS,
+): boolean {
+  if (!account?.phoneChangedAt) return false;
+  const changedAt = Date.parse(account.phoneChangedAt);
+  if (!Number.isFinite(changedAt)) return false;
+  return now.getTime() - changedAt < holdHours * 3_600_000;
+}
+
+/** Seul le propriétaire remplace un numéro existant ; une première saisie reste ouverte aux gestionnaires. */
+export const PAYOUT_PHONE_OWNER_ONLY_ERROR =
+  'Seul le propriétaire de l’organisation peut changer le numéro Mobile Money de reversement.';
+
+export function payoutChangeRequiresOwner(resolution: PayoutAccountResolution): boolean {
+  return (
+    resolution.kind === 'set' &&
+    Boolean(resolution.previousPhone) &&
+    resolution.previousPhone !== resolution.account.phone
+  );
 }
 
 /** Même règle que FlexPay : 243 + 9 chiffres (accepte 0…, 00243…, +243…). */
@@ -36,6 +71,8 @@ export function extractEventPayoutAccount(eventPrep: unknown): EventPayoutAccoun
     holderName: typeof rec.holderName === 'string' && rec.holderName.trim() ? rec.holderName.trim().slice(0, 120) : null,
     updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : '',
     updatedByUserId: typeof rec.updatedByUserId === 'string' ? rec.updatedByUserId : null,
+    previousPhone: normalizePayoutPhone(rec.previousPhone),
+    phoneChangedAt: typeof rec.phoneChangedAt === 'string' ? rec.phoneChangedAt : null,
   };
 }
 
@@ -88,6 +125,9 @@ export function resolvePayoutAccountUpdate(params: {
         holderName,
         updatedAt: (params.now ?? new Date()).toISOString(),
         updatedByUserId: params.userId,
+        ...(existing && existing.phone !== phone
+          ? { previousPhone: existing.phone, phoneChangedAt: (params.now ?? new Date()).toISOString() }
+          : { previousPhone: existing?.previousPhone ?? null, phoneChangedAt: existing?.phoneChangedAt ?? null }),
       },
     };
   }
