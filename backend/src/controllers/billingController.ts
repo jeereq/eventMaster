@@ -64,7 +64,8 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
     return res.json({
       plan: tenant.plan,
       usage: {
-        events: tenant._count.events,
+        events: snapshot?.usage.events ?? tenant._count.events,
+        totalEvents: tenant._count.events,
         guests: snapshot?.usage.guests ?? 0,
         totalGuests: snapshot?.usage.totalGuests ?? 0,
         periodStart: snapshot?.usage.periodStart ?? null,

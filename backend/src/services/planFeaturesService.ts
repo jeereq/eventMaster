@@ -1,6 +1,6 @@
 import { prisma } from '../db';
 import { getPlanLimitsForTenant, PlanDefinition, formatPlanPriceFc } from '../config/plansConfig';
-import { countTenantGuestsForQuota } from './tenantPeriodService';
+import { countTenantEventsForQuota, countTenantGuestsForQuota } from './tenantPeriodService';
 
 export type PlanFeatureKey =
   | 'protocolQr'
@@ -27,6 +27,7 @@ export interface TenantPlanSnapshot {
   features: PlanDefinition;
   usage: {
     events: number;
+    totalEvents?: number;
     guests: number;
     totalGuests?: number;
     templates: number;
@@ -66,11 +67,12 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
 
   const features = getPlanLimitsForTenant(tenant.plan, tenant.accountKind, tenant.pendingPlan);
 
-  const [guestUsage, orgManagers] = await Promise.all([
+  const [guestUsage, orgManagers, periodEvents] = await Promise.all([
     countTenantGuestsForQuota(tenantId),
     prisma.user.count({
       where: { tenantId, role: 'USER', orgRole: 'MANAGER' },
     }),
+    countTenantEventsForQuota(tenantId),
   ]);
 
   return {
@@ -78,7 +80,8 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
     planName: features.name,
     features,
     usage: {
-      events: tenant._count.events,
+      events: periodEvents,
+      totalEvents: tenant._count.events,
       guests: guestUsage.periodGuests,
       totalGuests: guestUsage.totalHistoricalGuests,
       templates: tenant._count.templates,

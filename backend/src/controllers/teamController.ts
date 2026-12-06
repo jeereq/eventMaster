@@ -5,6 +5,8 @@ import { AuthenticatedRequest, invalidateSessionCache } from '../middleware/auth
 import { passwordPolicyError } from '../utils/passwordPolicy';
 import { isValidOrgRole, resolveOrgAccess, invalidateOrgAccessCache } from '../services/permissionsService';
 import { assertOrgManagerQuota, assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
+import { teamActionError } from '../services/teamHierarchyPolicy';
+import { reassignTasksCreatedBy } from '../services/adminDeleteService';
 import {
   ensureOrgCommercialReferralCode,
   DEFAULT_COMMISSION_RATE,
@@ -142,6 +144,15 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
       });
     }
 
+    const createError = teamActionError(
+      { ...access, isSupportSession: Boolean(req.user?.impersonatedBy) },
+      null,
+      orgRole,
+    );
+    if (createError) {
+      return res.status(403).json({ error: createError });
+    }
+
     if (orgRole === 'MANAGER') {
       try {
         await assertOrgManagerQuota(tenantId, true);
@@ -263,6 +274,15 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
     });
     if (!member) {
       return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    }
+
+    const updateError = teamActionError(
+      { ...access, isSupportSession: Boolean(req.user?.impersonatedBy) },
+      member.orgRole,
+      orgRole,
+    );
+    if (updateError) {
+      return res.status(403).json({ error: updateError });
     }
 
     if (orgRole === 'MANAGER' && member.orgRole !== 'MANAGER') {
@@ -533,6 +553,18 @@ export async function deleteTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(404).json({ error: 'Utilisateur introuvable dans votre organisation.' });
     }
 
+    const deleteError = teamActionError(
+      { ...access, isSupportSession: Boolean(req.user?.impersonatedBy) },
+      member.orgRole,
+      null,
+    );
+    if (deleteError) {
+      return res.status(403).json({ error: deleteError });
+    }
+
+    // Les tâches créées par le membre bloqueraient la suppression (clé étrangère stricte) :
+    // elles passent à un autre gestionnaire de l'organisation, sinon à la personne qui supprime.
+    await reassignTasksCreatedBy(memberId, userId);
     await prisma.user.delete({ where: { id: memberId } });
     invalidateSessionCache(memberId);
 

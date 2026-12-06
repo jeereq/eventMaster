@@ -1162,9 +1162,10 @@ function EventsPageInner() {
   const eventHiddenTabs = useMemo(() => {
     const hidden: EventWorkflowTab[] = [];
     if (!ticketingRelevant) hidden.push('ticketing');
-    if (!selectedEvent?.donations?.enabled) hidden.push('donations');
+    // Le rapport des dons (noms, montants) est réservé aux gestionnaires, pas à l'accueil.
+    if (!selectedEvent?.donations?.enabled || protocolDesk) hidden.push('donations');
     return hidden;
-  }, [ticketingRelevant, selectedEvent?.donations?.enabled]);
+  }, [ticketingRelevant, selectedEvent?.donations?.enabled, protocolDesk]);
 
   /** Sans onglet demandé dans l’URL, l’événement s’ouvre sur la vue d’ensemble. */
   const autoTabEventIdRef = useRef<string | null>(null);

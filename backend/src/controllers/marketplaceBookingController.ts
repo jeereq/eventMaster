@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { MarketplaceBookingStatus } from '@prisma/client';
 import { prisma } from '../db';
+import { countTenantEventsForQuota } from '../services/tenantPeriodService';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { resolveOrgAccess } from '../services/permissionsService';
 import { notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
@@ -697,7 +698,7 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
       if (booking.listing && booking.organizerTenantId && attachEvent) {
         const organizer = await prisma.tenant.findUnique({
           where: { id: booking.organizerTenantId },
-          include: { _count: { select: { events: true } } },
+          select: { plan: true, accountKind: true },
         });
         if (organizer?.accountKind !== 'CLIENT') {
           if (eventId) {
@@ -713,7 +714,10 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
             });
           } else {
             const limits = organizer ? getPlanLimitsForTenant(organizer.plan, organizer.accountKind) : null;
-            if (organizer && limits && organizer._count.events < limits.maxEvents) {
+            const eventsUsed = organizer && limits && limits.maxEvents > 0
+              ? await countTenantEventsForQuota(booking.organizerTenantId)
+              : 0;
+            if (organizer && limits && eventsUsed < limits.maxEvents) {
               const created = await prisma.event.create({
                 data: {
                   tenantId: booking.organizerTenantId,
