@@ -5,8 +5,6 @@ import {
   createTeamMember,
   updateTeamMember,
   deleteTeamMember,
-  updateMemberCommissionRate,
-  updateOrgCommercialSettings,
   resendTeamMemberVerification,
   getOrgNotificationSettings,
   updateOrgNotificationSettings,
@@ -24,12 +22,10 @@ router.get('/', getTeamMembers);
 router.post('/', createTeamMember);
 router.get('/notification-settings', getOrgNotificationSettings);
 router.put('/notification-settings', updateOrgNotificationSettings);
-router.put('/commercial-settings', updateOrgCommercialSettings);
 // Transfert de propriété : demande (code envoyé au propriétaire), confirmation, annulation.
 router.post('/transfer-ownership', requestOwnershipTransfer);
 router.post('/transfer-ownership/confirm', confirmOwnershipTransfer);
 router.delete('/transfer-ownership', cancelOwnershipTransfer);
-router.put('/:id/commission', updateMemberCommissionRate);
 router.post('/:id/resend-verification', resendTeamMemberVerification);
 router.put('/:id', updateTeamMember);
 router.delete('/:id', deleteTeamMember);

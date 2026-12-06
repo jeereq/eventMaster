@@ -73,7 +73,6 @@ export function useDashboardTitle(): { title: string } {
     if (pathname.startsWith('/dashboard/admin/events')) return 'Événements';
     if (pathname.startsWith('/dashboard/admin/guests')) return 'Invités';
     if (pathname.startsWith('/dashboard/commercial')) return 'Parrainage & commissions';
-    if (pathname.startsWith('/dashboard/org-commercial')) return 'Réseau commercial';
 
     if (pathname === '/dashboard' || pathname === '/dashboard/') {
       if (user?.role === 'SUPER_ADMIN' || user?.role === 'COMMERCIAL') {

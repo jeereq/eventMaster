@@ -587,60 +587,6 @@ export default function TeamManagement() {
         </>
       )}
 
-      {hasCommercialNetwork && canManageTeam && (
-        <section aria-labelledby="team-commission-title" className="space-y-3">
-          <div>
-            <h2 id="team-commission-title" className="text-sm font-semibold text-foreground">
-              Commission par défaut des commerciaux
-            </h2>
-            <p className="text-sm text-muted">Appliquée aux commerciaux qui n’ont pas leur propre taux.</p>
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-muted">1er paiement (%)</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={Math.round(defaultCommissionRate * 100)}
-                onChange={(e) => setDefaultCommissionRate(parseFloat(e.target.value) / 100 || 0)}
-                className="min-h-11 w-24 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm tabular-nums"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-muted">Paiements suivants (%)</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={Math.round(defaultRenewalCommissionRate * 100)}
-                onChange={(e) => setDefaultRenewalCommissionRate(parseFloat(e.target.value) / 100 || 0)}
-                className="min-h-11 w-24 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm tabular-nums"
-              />
-            </label>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={async () => {
-                try {
-                  await api.put('/team/commercial-settings', {
-                    defaultCommissionRate,
-                    defaultRenewalCommissionRate,
-                  });
-                  setSuccess('Commissions par défaut enregistrées.');
-                  await loadTeam();
-                } catch (err: any) {
-                  setError(err.message || 'Erreur lors de la mise à jour.');
-                }
-              }}
-            >
-              Enregistrer
-            </Button>
-          </div>
-        </section>
-      )}
-
       <Modal
         open={showForm && canManageTeam}
         onClose={closeForm}

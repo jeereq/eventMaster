@@ -5,15 +5,13 @@ import { prisma } from '../db';
 import { AuthenticatedRequest, invalidateSessionCache } from '../middleware/auth';
 import { passwordPolicyError } from '../utils/passwordPolicy';
 import { isValidOrgRole, resolveOrgAccess, invalidateOrgAccessCache } from '../services/permissionsService';
-import { assertOrgManagerQuota, assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
+import { assertOrgManagerQuota, PlanFeatureError } from '../services/planFeaturesService';
 import { teamActionError } from '../services/teamHierarchyPolicy';
 import { reassignTasksCreatedBy } from '../services/adminDeleteService';
 import { sendTeamInvitation, teamRoleLabel } from '../services/teamInvitationService';
 import {
-  ensureOrgCommercialReferralCode,
   DEFAULT_COMMISSION_RATE,
   DEFAULT_RENEWAL_COMMISSION_RATE,
-  normalizeCommissionRate,
   resolveCommissionRates,
 } from '../services/commercialService';
 import { setupUserOtpVerification } from './authController';
@@ -24,6 +22,7 @@ import {
   ownershipTransferTargetError,
   pendingTransferError,
   rolesAfterTransfer,
+  TEAM_WELCOME_GRANTS_PER_TENANT,
 } from '../services/teamAccountPolicy';
 import { resolvePhoneFields } from '../utils/phone';
 import { assertAuthOtpMethodAllowed, resolveAuthOtpMethod } from '../services/platformSettingsService';
@@ -228,12 +227,25 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
     }
 
     try {
-      await grantWelcomeAiTokens({
-        userId: newUser.id,
-        tenantId,
-        orgRole,
-        moment: 'team_create',
+      // Plafond par organisation : on réserve une place avant de créditer (atomique).
+      const reserved = await prisma.tenant.updateMany({
+        where: { id: tenantId, teamWelcomeGrantsCount: { lt: TEAM_WELCOME_GRANTS_PER_TENANT } },
+        data: { teamWelcomeGrantsCount: { increment: 1 } },
       });
+      if (reserved.count > 0) {
+        const grant = await grantWelcomeAiTokens({
+          userId: newUser.id,
+          tenantId,
+          orgRole,
+          moment: 'team_create',
+        });
+        if (grant.skipped) {
+          await prisma.tenant.update({
+            where: { id: tenantId },
+            data: { teamWelcomeGrantsCount: { decrement: 1 } },
+          });
+        }
+      }
     } catch (grantError) {
       console.error('[team] welcome AI tokens:', grantError);
     }
@@ -362,140 +374,6 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
   } catch (error: any) {
     console.error('Erreur updateTeamMember:', error);
     return res.status(500).json({ error: 'Impossible de mettre à jour l\'utilisateur.' });
-  }
-}
-
-export async function updateMemberCommissionRate(req: AuthenticatedRequest, res: Response) {
-  try {
-    const tenantId = req.user?.tenantId;
-    const userId = req.user?.id;
-    const memberId = req.params.id as string;
-
-    if (!tenantId || !userId) {
-      return res.status(403).json({ error: 'Organisation non identifiée.' });
-    }
-
-    const access = await resolveOrgAccess(userId, tenantId);
-    if (!access.canManageTeam) {
-      return res.status(403).json({ error: 'Seuls le propriétaire et les managers peuvent modifier les commissions.' });
-    }
-
-    try {
-      await assertPlanFeature(tenantId, 'commercialNetwork');
-    } catch (err) {
-      if (err instanceof PlanFeatureError) {
-        return res.status(403).json({ error: err.message });
-      }
-      throw err;
-    }
-
-    const { commissionRate, renewalCommissionRate } = req.body;
-    if (commissionRate === undefined && renewalCommissionRate === undefined) {
-      return res.status(400).json({ error: 'commissionRate ou renewalCommissionRate est requis.' });
-    }
-
-    const member = await prisma.user.findFirst({
-      where: { id: memberId, tenantId, role: 'USER', orgRole: 'COMMERCIAL' },
-    });
-
-    if (!member) {
-      return res.status(404).json({ error: 'Commercial organisation introuvable.' });
-    }
-
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: {
-        defaultOrgCommercialCommissionRate: true,
-        defaultOrgCommercialRenewalCommissionRate: true,
-      },
-    });
-
-    const rates = resolveCommissionRates({
-      first: commissionRate ?? member.commissionRate,
-      renewal: renewalCommissionRate ?? member.renewalCommissionRate,
-      firstFallback: tenant?.defaultOrgCommercialCommissionRate ?? DEFAULT_COMMISSION_RATE,
-      renewalFallback:
-        tenant?.defaultOrgCommercialRenewalCommissionRate ?? DEFAULT_RENEWAL_COMMISSION_RATE,
-    });
-
-    const updated = await prisma.user.update({
-      where: { id: memberId },
-      data: {
-        commissionRate: rates.first,
-        renewalCommissionRate: rates.renewal,
-      },
-      select: userSelect,
-    });
-
-    return res.json({
-      message: 'Taux de commission mis à jour.',
-      member: { ...updated, commissionRate: rates.first, renewalCommissionRate: rates.renewal },
-    });
-  } catch (error: any) {
-    console.error('Erreur updateMemberCommissionRate:', error);
-    return res.status(500).json({ error: 'Impossible de mettre à jour la commission.' });
-  }
-}
-
-export async function updateOrgCommercialSettings(req: AuthenticatedRequest, res: Response) {
-  try {
-    const tenantId = req.user?.tenantId;
-    const userId = req.user?.id;
-
-    if (!tenantId || !userId) {
-      return res.status(403).json({ error: 'Organisation non identifiée.' });
-    }
-
-    const access = await resolveOrgAccess(userId, tenantId);
-    if (!access.canManageTeam) {
-      return res.status(403).json({ error: 'Seuls le propriétaire et les managers peuvent modifier les paramètres commerciaux.' });
-    }
-
-    try {
-      await assertPlanFeature(tenantId, 'commercialNetwork');
-    } catch (err) {
-      if (err instanceof PlanFeatureError) {
-        return res.status(403).json({ error: err.message });
-      }
-      throw err;
-    }
-
-    const { defaultCommissionRate, defaultRenewalCommissionRate } = req.body;
-    if (defaultCommissionRate === undefined && defaultRenewalCommissionRate === undefined) {
-      return res.status(400).json({ error: 'Un taux de commission est requis.' });
-    }
-
-    const data: {
-      defaultOrgCommercialCommissionRate?: number;
-      defaultOrgCommercialRenewalCommissionRate?: number;
-    } = {};
-    if (defaultCommissionRate !== undefined) {
-      data.defaultOrgCommercialCommissionRate = normalizeCommissionRate(defaultCommissionRate);
-    }
-    if (defaultRenewalCommissionRate !== undefined) {
-      data.defaultOrgCommercialRenewalCommissionRate = normalizeCommissionRate(
-        defaultRenewalCommissionRate,
-        DEFAULT_RENEWAL_COMMISSION_RATE,
-      );
-    }
-
-    const tenant = await prisma.tenant.update({
-      where: { id: tenantId },
-      data,
-      select: {
-        defaultOrgCommercialCommissionRate: true,
-        defaultOrgCommercialRenewalCommissionRate: true,
-      },
-    });
-
-    return res.json({
-      message: 'Commissions par défaut mises à jour.',
-      defaultCommissionRate: tenant.defaultOrgCommercialCommissionRate,
-      defaultRenewalCommissionRate: tenant.defaultOrgCommercialRenewalCommissionRate,
-    });
-  } catch (error: any) {
-    console.error('Erreur updateOrgCommercialSettings:', error);
-    return res.status(500).json({ error: 'Impossible de mettre à jour les paramètres.' });
   }
 }
 

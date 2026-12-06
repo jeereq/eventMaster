@@ -154,6 +154,8 @@ model Tenant {
   ownershipTransferCodeHash    String?
   ownershipTransferExpiresAt   DateTime?
   ownershipTransferAttempts    Int       @default(0)
+  /// Jetons IA de bienvenue déjà offerts aux membres d'équipe (plafonné, survit aux suppressions).
+  teamWelcomeGrantsCount       Int       @default(0)
   referredByCommercialId String?
   referredByCommercial   User? @relation("CommercialReferral", fields: [referredByCommercialId], references: [id], onDelete: SetNull)
   referredByOrgUserId    String?
