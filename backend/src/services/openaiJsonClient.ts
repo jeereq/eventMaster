@@ -172,3 +172,47 @@ export async function requestOpenAiJson(input: {
     clearTimeout(timer);
   }
 }
+
+/**
+ * Transcrit une piste audio (ex. narration d’une vidéo de salle).
+ * Best-effort : renvoie une chaîne vide si l’audio est absent ou illisible.
+ */
+export async function transcribeOpenAiAudio(input: {
+  audioUrl: string;
+  language?: string;
+  prompt?: string;
+  timeoutMs?: number;
+}): Promise<string> {
+  const key = getOpenAiApiKey();
+  if (!key) return '';
+  const model = String(process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-mini-transcribe').trim();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 90_000);
+  try {
+    const audio = await fetch(input.audioUrl, { signal: controller.signal });
+    if (!audio.ok) return '';
+    const bytes = await audio.arrayBuffer();
+    // Moins de 2 Ko : pas de piste audio exploitable. Au-delà de 25 Mo, l’API refuse.
+    if (bytes.byteLength < 2048 || bytes.byteLength > 25 * 1024 * 1024) return '';
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: 'audio/mpeg' }), 'narration.mp3');
+    form.append('model', model);
+    form.append('response_format', 'json');
+    if (input.language) form.append('language', input.language);
+    if (input.prompt) form.append('prompt', input.prompt.slice(0, 500));
+    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+    });
+    if (!response.ok) return '';
+    const payload = (await response.json().catch(() => ({}))) as { text?: string };
+    return typeof payload.text === 'string' ? payload.text.trim().slice(0, 2000) : '';
+  } catch (error) {
+    console.warn('[openaiTranscribe] skipped:', (error as Error)?.message);
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}

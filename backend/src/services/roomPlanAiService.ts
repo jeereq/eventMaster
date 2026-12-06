@@ -9,9 +9,10 @@ import {
   ROOM_PLAN_VIDEO_INLINE_MAX_BYTES,
   clampRoomPlanVideoSeconds,
   fetchRoomPlanCompactVideo,
+  roomPlanVideoAudioUrl,
   roomPlanVideoKeyframeUrls,
 } from './roomPlanVideo.ts';
-import { requestOpenAiJson, getOpenAiApiKey } from './openaiJsonClient.ts';
+import { requestOpenAiJson, getOpenAiApiKey, transcribeOpenAiAudio } from './openaiJsonClient.ts';
 import { isOpenAiStudioModel } from './aiStudioModels.ts';
 import {
   ROOM_PLAN_BRIEF_REFORMULATION_SYSTEM,
@@ -1552,7 +1553,8 @@ async function requestRoomPlanJson(input: {
   failMessage: string;
   model?: string;
 }): Promise<RoomPlanVisionDraft> {
-  const preferOpenAi = isOpenAiStudioModel(input.model);
+  // Sans clé Gemini, OpenAI prend le relais même si le modèle choisi est Gemini.
+  const preferOpenAi = isOpenAiStudioModel(input.model) || (!getGeminiApiKey() && Boolean(getOpenAiApiKey()));
   const imageUrls = input.imageUrl ? [input.imageUrl] : undefined;
 
   const askGemini = () => requestGeminiJson({
@@ -1659,11 +1661,18 @@ function roomPlanVideoUserText(input: {
   rawBrief: string;
   englishNote: string;
   frames?: number;
+  /** Transcription de la narration, quand le modèle ne reçoit que des images. */
+  transcript?: string;
 }): string {
   const source = input.frames
-    ? `You receive ${input.frames} key frames in chronological order from a ${Math.round(input.durationS)} s walkthrough video (no audio).`
+    ? `You receive ${input.frames} key frames in chronological order from a ${Math.round(input.durationS)} s walkthrough video.`
     : `You receive the walkthrough video itself (${Math.round(input.durationS)} s max, with audio).`;
-  return `${source}
+  const narration = input.frames
+    ? input.transcript
+      ? `\nTRANSCRIPT OF WHAT THE PERSON SAID WHILE FILMING (facts such as dimensions win over visual estimates):\n"""\n${input.transcript.slice(0, 2000)}\n"""`
+      : '\nNo usable audio narration.'
+    : '';
+  return `${source}${narration}
 User-declared room (hint only — the VIDEO wins, and dimensions spoken in the video win over everything): type=${input.roomType}, width=${input.widthM} m, length=${input.heightM} m.
 Use THESE meters for canvas.widthM / heightM unless the video clearly contradicts them.
 ${
@@ -1739,7 +1748,7 @@ export async function analyzeRoomPlanVideo(input: {
   const system = `${systemPrompt()}\n\n${ROOM_PLAN_VIDEO_SYSTEM_ADDENDUM}`;
   const failMessage = 'Impossible d’analyser la vidéo de la salle.';
   const keyframes = roomPlanVideoKeyframeUrls(input.videoUrl, durationS);
-  const textFor = (frames?: number) => roomPlanVideoUserText({
+  const textFor = (frames?: number, transcript?: string) => roomPlanVideoUserText({
     roomType,
     widthM: input.widthM,
     heightM: input.heightM,
@@ -1747,21 +1756,29 @@ export async function analyzeRoomPlanVideo(input: {
     rawBrief,
     englishNote,
     frames,
+    transcript,
   });
 
   let parsed: unknown;
-  const preferOpenAi = isOpenAiStudioModel(input.model) && Boolean(getOpenAiApiKey());
+  // OpenAI ne lit pas la vidéo : images clés + transcription de la narration.
+  // Il sert aussi quand aucune clé Gemini n’est configurée.
+  const preferOpenAi = Boolean(getOpenAiApiKey()) && (isOpenAiStudioModel(input.model) || !getGeminiApiKey());
   if (preferOpenAi) {
     try {
+      const transcript = await transcribeOpenAiAudio({
+        audioUrl: roomPlanVideoAudioUrl(input.videoUrl),
+        language: 'fr',
+        prompt: 'Visite d’une salle de réception : dimensions en mètres, scène, portes, tables.',
+      });
       parsed = await requestOpenAiJson({
         system,
-        userText: textFor(keyframes.length),
+        userText: textFor(keyframes.length, transcript),
         imageUrls: keyframes,
         maxImages: keyframes.length,
         temperature: 0.2,
         timeoutMs: 150_000,
         failMessage,
-        model: input.model,
+        model: isOpenAiStudioModel(input.model) ? input.model : undefined,
       });
     } catch (error) {
       console.warn('[roomPlanAi] OpenAI video frames failed, falling back to Gemini:', (error as Error)?.message);

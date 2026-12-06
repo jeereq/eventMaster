@@ -69,6 +69,11 @@ export function roomPlanCompactVideoUrl(videoUrl: string): string {
   return withTransformation(videoUrl, `c_limit,w_720,h_720,q_auto:low,vc_h264,du_${ROOM_PLAN_VIDEO_MAX_SECONDS}`, 'mp4');
 }
 
+/** Piste audio en MP3 (narration), coupée à 90 s, pour la transcription. */
+export function roomPlanVideoAudioUrl(videoUrl: string): string {
+  return withTransformation(videoUrl, `du_${ROOM_PLAN_VIDEO_MAX_SECONDS}`, 'mp3');
+}
+
 /** Image JPEG extraite à la seconde donnée. */
 export function roomPlanVideoFrameUrl(videoUrl: string, seconds: number, width = 1280): string {
   const offset = Math.max(0, Math.round(seconds * 10) / 10);

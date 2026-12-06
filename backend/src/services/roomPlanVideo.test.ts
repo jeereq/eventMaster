@@ -75,11 +75,19 @@ describe('adaptRoomPlanVideoWarnings', () => {
 
 describe('analyzeRoomPlanVideo', () => {
   const originalFetch = globalThis.fetch;
-  const originalKey = process.env.GEMINI_API_KEY;
+  const savedEnv = {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
+    GOOGLE_AI_API_KEY: process.env.GOOGLE_AI_API_KEY,
+    NANO_BANANA_API_KEY: process.env.NANO_BANANA_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  };
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalKey;
+    for (const [name, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
   const modelAnswer = {
@@ -96,8 +104,46 @@ describe('analyzeRoomPlanVideo', () => {
     warnings: [],
   };
 
+  it('sans clé Gemini, passe par OpenAI : images clés + narration transcrite', async () => {
+    for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_AI_API_KEY', 'NANO_BANANA_API_KEY']) delete process.env[name];
+    process.env.OPENAI_API_KEY = 'sk-test';
+    const urls: string[] = [];
+    let chatBody: { messages: Array<{ role: string; content: unknown }> } | undefined;
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      urls.push(href);
+      if (href.endsWith('.mp3')) return new Response(new Uint8Array(4096), { status: 200 });
+      if (href.includes('/audio/transcriptions')) {
+        return new Response(JSON.stringify({ text: 'La salle fait 30 mètres sur 18.' }), { status: 200 });
+      }
+      chatBody = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify(modelAnswer) } }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const draft = await analyzeRoomPlanVideo({
+      videoUrl: VIDEO,
+      durationS: 48,
+      widthM: 20,
+      heightM: 12,
+      model: 'gemini-3.1-pro-preview',
+    });
+
+    assert.ok(urls.some((u) => u.includes('/video/upload/du_90/') && u.endsWith('.mp3')));
+    assert.ok(urls.some((u) => u.includes('api.openai.com/v1/chat/completions')));
+    assert.ok(!urls.some((u) => u.includes('generativelanguage')));
+    const user = chatBody!.messages.find((m) => m.role === 'user')!.content as Array<Record<string, unknown>>;
+    const text = String(user.find((part) => part.type === 'text')?.text);
+    assert.match(text, /30 mètres sur 18/);
+    assert.equal(user.filter((part) => part.type === 'image_url').length, 8);
+    assert.ok(draft.items.some((item) => item.kind === 'stage'));
+  });
+
   it('envoie la vidéo allégée à Gemini en ligne et renvoie un brouillon de plan', async () => {
     process.env.GEMINI_API_KEY = 'test-key';
+    delete process.env.OPENAI_API_KEY;
     const calls: Array<{ url: string; body?: unknown }> = [];
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
       const href = String(url);
@@ -125,6 +171,7 @@ describe('analyzeRoomPlanVideo', () => {
 
   it('retombe sur les images clés si la vidéo ne peut pas être préparée', async () => {
     process.env.GEMINI_API_KEY = 'test-key';
+    delete process.env.OPENAI_API_KEY;
     const geminiBodies: unknown[] = [];
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
       const href = String(url);
