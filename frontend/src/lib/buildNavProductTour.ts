@@ -185,7 +185,6 @@ export function buildNavTourOptions(input: {
 function firstLoginHome(guideId: UserGuideId, access?: OrgAccess | null): string {
   if (guideId === 'client') return '/dashboard';
   if (guideId === 'org_protocol' || access?.isProtocolOnly) return '/dashboard';
-  if (guideId === 'org_commercial') return '/dashboard/org-commercial';
   if (guideId === 'commercial_platform') return '/dashboard?tab=tenants';
   if (guideId === 'super_admin') return '/dashboard?tab=overview';
   return '/dashboard';
@@ -263,8 +262,7 @@ export function buildFirstLoginTour(
       return steps;
 
     case 'org_commercial':
-      push('nav-org-commercial');
-      steps.push(firstLoginFinish(home, 'Ensuite : partagez votre lien de parrainage.'));
+      steps.push(firstLoginFinish(home, 'Ensuite : explorez le catalogue.'));
       return steps;
 
     case 'commercial_platform':

@@ -234,7 +234,6 @@ function buildRoleMobileBottomItems({
   // 3. Commercial d'Organisation
   if (access?.level === 'commercial') {
     return [
-      { id: 'network', name: 'Réseau', href: '/dashboard/org-commercial', icon: Briefcase },
       { id: 'catalogue', name: 'Explorer', href: '/dashboard/catalogue', icon: Store },
       { id: 'quotes', name: 'Devis', href: '/dashboard/quotes', icon: Inbox },
       { id: 'menu', name: 'Plus', href: '#menu', icon: Menu, isMenuTrigger: true },

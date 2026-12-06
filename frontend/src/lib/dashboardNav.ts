@@ -330,9 +330,6 @@ export function buildDashboardNav(opts: DashboardNavInput): NavSection[] {
 
  if (access?.level === 'commercial') {
   return buildNavSections(
-   navSection('Réseau', [
-    { name: 'Réseau commercial', href: '/dashboard/org-commercial', tourId: 'nav-org-commercial', icon: 'Briefcase' as const },
-   ]),
    navSection('Compte', compteNavItems()),
   );
  }

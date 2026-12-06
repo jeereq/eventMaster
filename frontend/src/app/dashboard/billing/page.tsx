@@ -20,7 +20,6 @@ import QuotaUsagePanel from '@/components/QuotaUsagePanel';
 import SmsCreditsPanel from '@/components/billing/SmsCreditsPanel';
 import SubscriptionFlexPayModal from '@/components/SubscriptionFlexPayModal';
 import SubscriptionDiscountRequestModal from '@/components/SubscriptionDiscountRequestModal';
-import { commercialPercent } from '@/lib/platformRates';
 import { cn } from '@/lib/cn';
 import {
   LANDING_PLANS,
@@ -91,7 +90,7 @@ type PlansCatalogResponse = {
   };
 } & Record<string, DynamicPlanRow | unknown>;
 
-function capabilityLabels(commercialPct: number): Array<{
+function capabilityLabels(): Array<{
   key: keyof NonNullable<BillingStatus['capabilities']>;
   label: string;
 }> {
@@ -104,7 +103,6 @@ function capabilityLabels(commercialPct: number): Array<{
     { key: 'roomThemesFixtures', label: 'Thèmes & fixtures salles' },
     { key: 'guestAvatars', label: 'Invités simulés (avatars) dans la salle' },
     { key: 'guestPhotoAvatars', label: 'Avatars d’invités avec photo' },
-    { key: 'commercialNetwork', label: `Réseau commercial (${commercialPct} %)` },
     { key: 'adminReports', label: 'Rapports avancés' },
   ];
 }
@@ -686,7 +684,7 @@ function BillingPageInner() {
               </summary>
               <p className="pb-1 text-xs text-muted leading-relaxed">
                 {[
-                  ...capabilityLabels(commercialPercent(site))
+                  ...capabilityLabels()
                     .filter(({ key }) => billing.capabilities![key] === true)
                     .map(({ label }) => label),
                   `Éditeur salles ${(editorLevelLabel(billing.capabilities.roomEditorLevel) ?? billing.capabilities.roomEditorLevel)?.toLowerCase()}`,

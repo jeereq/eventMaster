@@ -63,3 +63,9 @@ export function pendingTransferError(pending: PendingTransfer, maxAttempts: numb
 export function rolesAfterTransfer(): { newOwnerOrgRole: null; previousOwnerOrgRole: 'MANAGER' } {
   return { newOwnerOrgRole: null, previousOwnerOrgRole: 'MANAGER' };
 }
+
+/**
+ * Nombre maximal de membres d'équipe qui reçoivent des jetons IA de bienvenue, par organisation :
+ * on ne peut pas créer des comptes à la chaîne pour cumuler des jetons.
+ */
+export const TEAM_WELCOME_GRANTS_PER_TENANT = 5;
