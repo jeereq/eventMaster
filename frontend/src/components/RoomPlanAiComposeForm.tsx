@@ -28,7 +28,7 @@ export type RoomPlanComposeVideo = {
 export const ROOM_VIDEO_TIPS = [
   'Partez d’un coin et faites un tour lent de la salle, téléphone à l’horizontale.',
   'Longez les murs et filmez chaque porte, fenêtre, la scène et le bar.',
-  'Dites les dimensions à voix haute si vous les connaissez (« 25 mètres sur 14 »).',
+  'Dites les dimensions à voix haute si vous les connaissez («\u00a025 mètres sur 14\u00a0»).',
   'Allumez la salle et évitez les mouvements brusques.',
   '30 à 90 secondes suffisent.',
 ];
