@@ -8,6 +8,7 @@ const HIDDEN_PREFIXES = [
   // Visionneuse intégrée dans le site d'un propriétaire : aucun bouton flottant par-dessus.
   '/embed/',
   '/rsvp/',
+  '/mes-invitations',
   '/invite/',
   '/print',
   '/login',

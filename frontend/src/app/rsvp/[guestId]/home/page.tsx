@@ -264,6 +264,13 @@ export default function GuestHomePage() {
         </section>
       )}
 
+      <p className="px-1 text-center text-xs text-muted">
+        Invité aussi par d’autres organisateurs ?{' '}
+        <Link href="/mes-invitations" className="font-semibold text-primary hover:underline">
+          Retrouvez tout dans Mes invitations
+        </Link>
+      </p>
+
       {data.invitations.length === 0 && (
         <div className="text-center py-12 space-y-3">
           <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">

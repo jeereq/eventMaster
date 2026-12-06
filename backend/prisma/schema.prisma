@@ -1889,3 +1889,15 @@ model Film {
 
   @@index([tenantId])
 }
+
+/// Espace invité : code à usage unique envoyé sur le numéro d'un invité (WhatsApp, repli SMS).
+model GuestSpaceOtp {
+  id        String   @id @default(uuid())
+  /// Numéro au format E.164 (+243…).
+  phone     String   @unique
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  sentAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+}
