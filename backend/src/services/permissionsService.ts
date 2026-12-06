@@ -49,10 +49,18 @@ export async function resolveOrgAccess(userId: string, tenantId: string): Promis
 }
 
 async function computeOrgAccess(userId: string, tenantId: string): Promise<OrgAccess> {
-  const user = await prisma.user.findFirst({
+  // Organisation d'origine, sinon appartenance supplémentaire (multi-organisation).
+  const home = await prisma.user.findFirst({
     where: { id: userId, tenantId, role: 'USER' },
     select: { id: true, orgRole: true },
   });
+  const membership = home
+    ? null
+    : await prisma.orgMembership.findFirst({
+        where: { userId, tenantId, user: { role: 'USER' } },
+        select: { userId: true, orgRole: true },
+      });
+  const user = home ?? (membership ? { id: membership.userId, orgRole: membership.orgRole } : null);
 
   const none: OrgAccess = {
     level: 'none',

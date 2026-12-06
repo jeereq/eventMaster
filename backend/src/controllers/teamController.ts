@@ -22,6 +22,9 @@ import {
 import { resolvePhoneFields } from '../utils/phone';
 import { assertAuthOtpMethodAllowed, resolveAuthOtpMethod } from '../services/platformSettingsService';
 import { grantWelcomeAiTokens } from '../services/welcomeAiTokens';
+import { notifyUsers } from '../services/platformNotificationService';
+import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
+import { membershipAddError } from '../services/orgMembershipPolicy';
 import {
   getTenantNotificationSettings,
   updateTenantNotificationSettings,
@@ -54,11 +57,23 @@ export async function getTeamMembers(req: AuthenticatedRequest, res: Response) {
 
     const access = await resolveOrgAccess(userId, tenantId);
 
-    const members = await prisma.user.findMany({
-      where: { tenantId, role: 'USER' },
-      select: userSelect,
-      orderBy: { createdAt: 'asc' },
-    });
+    const [homeMembers, memberships] = await Promise.all([
+      prisma.user.findMany({
+        where: { tenantId, role: 'USER' },
+        select: userSelect,
+        orderBy: { createdAt: 'asc' },
+      }),
+      // Multi-organisation : comptes d'une autre organisation qui ont aussi accès à celle-ci.
+      prisma.orgMembership.findMany({
+        where: { tenantId, user: { role: 'USER' } },
+        orderBy: { createdAt: 'asc' },
+        select: { orgRole: true, createdAt: true, user: { select: userSelect } },
+      }),
+    ]);
+    const members = [
+      ...homeMembers.map((m) => ({ ...m, viaMembership: false })),
+      ...memberships.map((m) => ({ ...m.user, orgRole: m.orgRole, createdAt: m.createdAt, viaMembership: true })),
+    ];
 
     const tenant = await prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -148,9 +163,43 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: memberPasswordError });
     }
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true, name: true, role: true, tenantId: true, memberships: { where: { tenantId }, select: { id: true } } },
+    });
     if (existingUser) {
-      return res.status(400).json({ error: 'Un utilisateur avec cette adresse e-mail existe déjà.' });
+      // Multi-organisation : un compte existant rejoint l'organisation sans nouveau mot de passe.
+      const refusal = membershipAddError({
+        role: existingUser.role,
+        homeTenantId: existingUser.tenantId,
+        alreadyMember: existingUser.memberships.length > 0,
+        targetTenantId: tenantId,
+      });
+      if (refusal) return res.status(400).json({ error: refusal });
+      await prisma.orgMembership.create({
+        data: { userId: existingUser.id, tenantId, orgRole, invitedById: userId },
+      });
+      invalidateSessionCache(existingUser.id);
+      invalidateOrgAccessCache(existingUser.id, tenantId);
+      const org = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+      void notifyUsers([existingUser.id], {
+        type: PLATFORM_NOTIFICATION_TYPE.ORG_MEMBERSHIP_ADDED,
+        title: `Vous avez rejoint ${org?.name || 'une organisation'}`,
+        message: `Vous êtes ${teamRoleLabel(orgRole).toLowerCase()} de ${org?.name || 'cette organisation'}. Choisissez-la dans le sélecteur d’organisation de votre tableau de bord.`,
+        metadata: { tenantId, href: '/dashboard' },
+      });
+      return res.status(201).json({
+        message: `${existingUser.name || email} avait déjà un compte EventMaster : l’organisation s’ajoute à son sélecteur, avec ses identifiants habituels.`,
+        member: {
+          id: existingUser.id,
+          name: existingUser.name,
+          email,
+          orgRole,
+          isOwner: false,
+          orgRoleLabel: orgRole,
+          viaMembership: true,
+        },
+      });
     }
 
     // Invitation : mot de passe aléatoire inconnu de tous, remplacé quand le membre ouvre son lien.
@@ -265,9 +314,13 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'orgRole doit être MANAGER ou PROTOCOL.' });
     }
 
-    const member = await prisma.user.findFirst({
+    const homeMember = await prisma.user.findFirst({
       where: { id: memberId, tenantId, role: 'USER' },
     });
+    const membership = homeMember
+      ? null
+      : await prisma.orgMembership.findFirst({ where: { userId: memberId, tenantId, user: { role: 'USER' } } });
+    const member = homeMember ?? (membership ? { orgRole: membership.orgRole } : null);
     if (!member) {
       return res.status(404).json({ error: 'Utilisateur introuvable.' });
     }
@@ -292,19 +345,22 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
       }
     }
 
-    const updated = await prisma.user.update({
-      where: { id: memberId },
-      data: { orgRole },
-      select: userSelect,
-    });
+    if (membership) {
+      await prisma.orgMembership.update({ where: { id: membership.id }, data: { orgRole } });
+    } else {
+      await prisma.user.update({ where: { id: memberId }, data: { orgRole } });
+    }
+    const updated = await prisma.user.findUniqueOrThrow({ where: { id: memberId }, select: userSelect });
     invalidateOrgAccessCache(memberId, tenantId);
 
     return res.json({
       message: 'Rôle mis à jour.',
       member: {
         ...updated,
+        orgRole,
         isOwner: false,
         orgRoleLabel: orgRole,
+        viaMembership: Boolean(membership),
       },
     });
   } catch (error: any) {
@@ -398,9 +454,13 @@ export async function deleteTeamMember(req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Impossible de supprimer le propriétaire de l\'organisation.' });
     }
 
-    const member = await prisma.user.findFirst({
+    const homeMember = await prisma.user.findFirst({
       where: { id: memberId, tenantId, role: 'USER' },
     });
+    const membership = homeMember
+      ? null
+      : await prisma.orgMembership.findFirst({ where: { userId: memberId, tenantId } });
+    const member = homeMember ?? (membership ? { orgRole: membership.orgRole } : null);
 
     if (!member) {
       return res.status(404).json({ error: 'Utilisateur introuvable dans votre organisation.' });
@@ -413,6 +473,18 @@ export async function deleteTeamMember(req: AuthenticatedRequest, res: Response)
     );
     if (deleteError) {
       return res.status(403).json({ error: deleteError });
+    }
+
+    if (membership) {
+      // Compte d'une autre organisation : on retire seulement son accès à celle-ci.
+      await prisma.$transaction([
+        prisma.eventStaff.deleteMany({ where: { userId: memberId, event: { tenantId } } }),
+        prisma.roomStaff.deleteMany({ where: { userId: memberId, room: { tenantId } } }),
+        prisma.orgMembership.delete({ where: { id: membership.id } }),
+      ]);
+      invalidateSessionCache(memberId);
+      invalidateOrgAccessCache(memberId, tenantId);
+      return res.json({ message: 'Accès retiré : le compte reste actif dans son organisation d’origine.' });
     }
 
     // Les tâches créées par le membre bloqueraient la suppression (clé étrangère stricte) :

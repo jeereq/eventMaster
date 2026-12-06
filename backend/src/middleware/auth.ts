@@ -37,6 +37,8 @@ export interface AuthTokenPayload {
   /** Version des sessions de l'utilisateur au moment de la signature (voir User.tokenVersion). */
   tv: number;
   impersonatedBy?: string;
+  /** Organisation active (multi-organisation), quand ce n'est pas celle d'origine. */
+  at?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -65,9 +67,16 @@ async function loadSessionState(userId: string): Promise<SessionUserState | null
   if (cached !== undefined) return cached;
   const row = await prisma.user.findUnique({
     where: { id: userId },
-    select: { role: true, tenantId: true, tokenVersion: true },
+    select: { role: true, tenantId: true, tokenVersion: true, memberships: { select: { tenantId: true } } },
   });
-  const state = row ? { role: row.role, tenantId: row.tenantId, tokenVersion: row.tokenVersion } : null;
+  const state = row
+    ? {
+        role: row.role,
+        tenantId: row.tenantId,
+        tokenVersion: row.tokenVersion,
+        memberTenantIds: row.memberships.map((m) => m.tenantId),
+      }
+    : null;
   sessionStateCache.set(userId, state);
   return state;
 }

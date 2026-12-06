@@ -38,6 +38,8 @@ interface TeamMember {
   invitedAt?: string | null;
   createdAt: string;
   isOwner: boolean;
+  /** Compte d'une autre organisation, ajouté ici comme membre (multi-organisation). */
+  viaMembership?: boolean;
 }
 
 const orgRoleLabels: Record<string, string> = {
@@ -352,6 +354,9 @@ export default function TeamManagement() {
         </a>,
       );
     }
+    if (member.viaMembership) {
+      parts.push(<span key="via">Compte d’une autre organisation</span>);
+    }
     return parts;
   };
 
@@ -369,7 +374,7 @@ export default function TeamManagement() {
     const dateLabel = `${pending ? 'Invité le' : 'Depuis le'} ${formatDay(member.createdAt)}`;
     // Un manager ne gère que le protocole ; les managers relèvent du propriétaire.
     const canEdit = canManageTeam && !member.isOwner && (viewerIsOwner || member.orgRole !== 'MANAGER');
-    const canReceiveOwnership = viewerIsOwner && !pending && member.orgRole === 'MANAGER' && member.id !== user?.id;
+    const canReceiveOwnership = viewerIsOwner && !pending && !member.viaMembership && member.orgRole === 'MANAGER' && member.id !== user?.id;
 
     return (
       <li

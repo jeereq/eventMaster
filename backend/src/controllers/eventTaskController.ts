@@ -1,3 +1,4 @@
+import { listTenantMembers } from '../services/orgMembershipService';
 import { Response } from 'express';
 import { EventTaskKind, EventTaskStatus } from '@prisma/client';
 import { prisma } from '../db';
@@ -93,10 +94,7 @@ async function listAssignable(tenantId: string, eventId: string): Promise<Assign
       where: { eventId },
       include: { user: { select: { id: true, name: true, email: true, orgRole: true } } },
     }),
-    prisma.user.findMany({
-      where: { tenantId, role: 'USER', orgRole: { in: ['MANAGER', 'PROTOCOL'] } },
-      select: { id: true, name: true, email: true, orgRole: true },
-    }),
+    listTenantMembers(tenantId, ['MANAGER', 'PROTOCOL']),
   ]);
 
   const map = new Map<string, Assignable>();

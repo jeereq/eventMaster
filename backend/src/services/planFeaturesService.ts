@@ -1,3 +1,4 @@
+import { countTenantManagers } from './orgMembershipService';
 import { prisma } from '../db';
 import { getPlanLimitsForTenant, PlanDefinition, formatPlanPriceFc } from '../config/plansConfig';
 import { countTenantEventsForQuota, countTenantGuestsForQuota } from './tenantPeriodService';
@@ -76,9 +77,7 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
 
   const [guestUsage, orgManagers, periodEvents] = await Promise.all([
     countTenantGuestsForQuota(tenantId),
-    prisma.user.count({
-      where: { tenantId, role: 'USER', orgRole: 'MANAGER' },
-    }),
+    countTenantManagers(tenantId),
     countTenantEventsForQuota(tenantId),
   ]);
 

@@ -5,6 +5,7 @@ import { resolveOrgAccess } from '../services/permissionsService';
 import { getTenantPlanSnapshot } from '../services/planFeaturesService';
 import { excessCount, parseOverageKind, unarchiveError, type OverageKind } from '../services/planOveragePolicy';
 import { isUnlimitedQuota } from '../config/quotaLimits';
+import { listTenantMembers } from '../services/orgMembershipService';
 
 const LABELS: Record<OverageKind, string> = { rooms: 'salles', services: 'prestations', templates: 'modèles' };
 
@@ -59,11 +60,7 @@ export async function getPlanOverage(req: AuthenticatedRequest, res: Response) {
         orderBy: [{ archivedAt: 'asc' }, { createdAt: 'desc' }],
         select: { id: true, name: true, archivedAt: true, createdAt: true },
       }),
-      prisma.user.findMany({
-        where: { tenantId, role: 'USER', orgRole: 'MANAGER' },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, name: true, email: true },
-      }),
+      listTenantMembers(tenantId, ['MANAGER']),
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { managerId: true } }),
     ]);
 
@@ -109,7 +106,9 @@ export async function getPlanOverage(req: AuthenticatedRequest, res: Response) {
         used: usage.orgManagers,
         max: isUnlimitedQuota(features.maxOrgManagers) ? null : features.maxOrgManagers,
         excess: excessCount(usage.orgManagers, features.maxOrgManagers),
-        items: managers.filter((m) => m.id !== tenant?.managerId),
+        items: managers
+          .filter((m) => m.id !== tenant?.managerId)
+          .map((m) => ({ id: m.id, name: m.name, email: m.email })),
       },
     });
   } catch (error) {

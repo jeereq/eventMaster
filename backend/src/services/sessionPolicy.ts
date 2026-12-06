@@ -10,14 +10,19 @@ export type SessionRole = 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER';
 
 export type SessionUserState = {
   role: SessionRole;
+  /** Organisation d'origine du compte. */
   tenantId: string | null;
   tokenVersion: number;
+  /** Autres organisations dont l'utilisateur est membre (multi-organisation). */
+  memberTenantIds?: string[];
 };
 
 export type SessionClaims = {
   userId: string;
   tokenVersion: number;
   impersonatedBy?: string;
+  /** Organisation active choisie par l'utilisateur (claim « at »), si ce n'est pas celle d'origine. */
+  activeTenantId?: string;
 };
 
 /**
@@ -31,20 +36,28 @@ export function parseSessionClaims(payload: unknown): SessionClaims | null {
   if (typeof raw.userId !== 'string' || !raw.userId) return null;
   const tokenVersion = raw.tv === undefined ? 0 : raw.tv;
   if (typeof tokenVersion !== 'number' || !Number.isInteger(tokenVersion)) return null;
-  return {
+  const claims: SessionClaims = {
     userId: raw.userId,
     tokenVersion,
     impersonatedBy: typeof raw.impersonatedBy === 'string' && raw.impersonatedBy ? raw.impersonatedBy : undefined,
   };
+  if (typeof raw.at === 'string' && raw.at) claims.activeTenantId = raw.at;
+  return claims;
 }
 
 /** Utilisateur de la requête, ou null si la session est révoquée ou l'utilisateur supprimé. */
 export function resolveSessionUser(claims: SessionClaims, state: SessionUserState | null) {
   if (!state) return null;
   if (claims.tokenVersion !== state.tokenVersion) return null;
+  // L'organisation active n'est retenue que si l'appartenance existe toujours en base ;
+  // sinon (membre retiré entre-temps) la session revient à l'organisation d'origine.
+  const active =
+    claims.activeTenantId && state.role === 'USER' && (state.memberTenantIds || []).includes(claims.activeTenantId)
+      ? claims.activeTenantId
+      : state.tenantId;
   return {
     id: claims.userId,
-    tenantId: state.tenantId,
+    tenantId: active,
     role: state.role,
     impersonatedBy: claims.impersonatedBy,
   };

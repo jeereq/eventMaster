@@ -206,6 +206,7 @@ model Tenant {
   managerId     String?
   manager       User?      @relation("TenantManager", fields: [managerId], references: [id])
   films         Film[]
+  memberships   OrgMembership[] @relation("TenantMemberships")
 }
 
 model User {
@@ -277,6 +278,7 @@ model User {
   aiRoomPlanComposeRuns AiRoomPlanComposeRun[]
   aiTokenLedgers        AiTokenLedger[]
   studioJobs            StudioJob[]
+  memberships   OrgMembership[] @relation("UserMemberships")
 }
 
 model Event {
@@ -1909,4 +1911,21 @@ model GuestSpaceOtp {
   attempts  Int      @default(0)
   sentAt    DateTime @default(now())
   createdAt DateTime @default(now())
+}
+
+/// Multi-organisation : appartenance d'un utilisateur à une organisation autre que la sienne.
+/// L'organisation d'origine reste User.tenantId / User.orgRole ; celle-ci s'y ajoute.
+model OrgMembership {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation("UserMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  tenantId    String
+  tenant      Tenant   @relation("TenantMemberships", fields: [tenantId], references: [id], onDelete: Cascade)
+  orgRole     OrgRole
+  invitedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, tenantId])
+  @@index([tenantId, orgRole])
 }

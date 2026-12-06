@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { register, login, verifyEmail, verifyOtp, resendOtp, getProfile, refreshSession, updateProfile, forgotPassword, resetPassword } from '../controllers/authController';
+import { register, login, verifyEmail, verifyOtp, resendOtp, getProfile, refreshSession, updateProfile, forgotPassword, resetPassword, listOrganizations, switchOrganization, leaveOrganization } from '../controllers/authController';
 import { requireAuth } from '../middleware/auth';
 import { acceptUserLegalHandler, getUserLegalStatusHandler } from '../controllers/legalController';
 
@@ -17,5 +17,8 @@ router.post('/legal-accept', requireAuth, acceptUserLegalHandler);
 router.get('/profile', requireAuth, getProfile);
 router.post('/refresh', requireAuth, refreshSession);
 router.put('/profile', requireAuth, updateProfile);
+router.get('/organizations', requireAuth, listOrganizations);
+router.post('/switch-organization', requireAuth, switchOrganization);
+router.delete('/organizations/:tenantId', requireAuth, leaveOrganization);
 
 export default router;

@@ -34,4 +34,13 @@ describe('sessions révocables', () => {
       impersonatedBy: undefined,
     });
   });
+
+  it('organisation active : seulement si l’appartenance existe encore', () => {
+    const claims = parseSessionClaims({ userId: 'u1', tv: 2, at: 'tenant-b' });
+    assert.ok(claims);
+    assert.equal(claims.activeTenantId, 'tenant-b');
+    assert.equal(resolveSessionUser(claims, { ...state, memberTenantIds: ['tenant-b'] })?.tenantId, 'tenant-b');
+    assert.equal(resolveSessionUser(claims, { ...state, memberTenantIds: [] })?.tenantId, 'tenant-a');
+    assert.equal(resolveSessionUser(claims, { ...state, role: 'COMMERCIAL', memberTenantIds: ['tenant-b'] })?.tenantId, 'tenant-a');
+  });
 });

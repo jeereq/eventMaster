@@ -11,8 +11,10 @@ import { isPlanAllowedForAccountKind, resolvePendingSignupPlan } from '../config
 import { recordUserLegalAcceptance } from '../services/legalService';
 import {
   ACCOUNT_KIND_SUPERADMIN_ONLY,
+  invalidateOrgAccessCache,
   resolveOrgAccess,
 } from '../services/permissionsService';
+import { listUserOrganizations } from '../services/orgMembershipService';
 import { resolveCommercialByReferralCode } from '../services/commercialService';
 import {
   generateOtpCode,
@@ -126,8 +128,9 @@ function publicUser(user: {
 
 function buildAuthToken(
   user: { id: string; tenantId: string | null; role: string; tokenVersion: number },
-  options?: { impersonatedBy?: string; expiresIn?: string },
+  options?: { impersonatedBy?: string; expiresIn?: string; activeTenantId?: string | null },
 ) {
+  const active = options?.activeTenantId;
   return signUserToken(
     {
       userId: user.id,
@@ -135,6 +138,8 @@ function buildAuthToken(
       role: user.role as 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER',
       tv: user.tokenVersion,
       impersonatedBy: options?.impersonatedBy,
+      // Organisation active (multi-organisation) : seulement si ce n'est pas celle d'origine.
+      ...(active && active !== user.tenantId ? { at: active } : {}),
     },
     // Une session support reste courte même quand elle est rafraîchie.
     options?.expiresIn || (options?.impersonatedBy ? '2h' : '24h'),
@@ -562,41 +567,118 @@ export async function verifyEmail(req: Request, res: Response) {
   }
 }
 
+async function sendSessionProfile(
+  req: AuthenticatedRequest,
+  res: Response,
+  userId: string,
+  activeTenantId: string | null,
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { tenant: true },
+  });
+
+  if (!user) {
+    return res.status(404).json({ error: 'Utilisateur non trouvé.' });
+  }
+
+  // Multi-organisation : l'organisation active peut différer de celle d'origine (déjà vérifiée).
+  const tenantId = activeTenantId ?? user.tenantId;
+  const tenant =
+    tenantId && tenantId !== user.tenantId
+      ? await prisma.tenant.findUnique({ where: { id: tenantId } })
+      : user.tenant;
+  const [access, organizations] = await Promise.all([
+    tenantId ? resolveOrgAccess(user.id, tenantId) : Promise.resolve(null),
+    user.role === 'USER' ? listUserOrganizations(user.id) : Promise.resolve([]),
+  ]);
+
+  const token = buildAuthToken(user, {
+    impersonatedBy: req.user?.impersonatedBy,
+    activeTenantId: tenant?.id ?? null,
+  });
+
+  return res.json({
+    token,
+    user: {
+      ...publicUser({ ...user, orgRole: access ? access.orgRole : user.orgRole }),
+      impersonatedBy: req.user?.impersonatedBy || null,
+    },
+    tenant: tenant ? formatTenantResponse(tenant) : null,
+    access,
+    organizations,
+    activeTenantId: tenant?.id ?? null,
+  });
+}
+
 export async function getProfile(req: AuthenticatedRequest, res: Response) {
   try {
     if (!req.user) {
       return res.status(401).json({ error: 'Non authentifié.' });
     }
-
-    const user = await prisma.user.findUnique({
-      where: { id: req.user.id },
-      include: { tenant: true },
-    });
-
-    if (!user) {
-      return res.status(404).json({ error: 'Utilisateur non trouvé.' });
-    }
-
-    const access = user.tenantId
-      ? await resolveOrgAccess(user.id, user.tenantId)
-      : null;
-
-    const token = buildAuthToken(user, {
-      impersonatedBy: req.user.impersonatedBy,
-    });
-
-    return res.json({
-      token,
-      user: {
-        ...publicUser(user),
-        impersonatedBy: req.user.impersonatedBy || null,
-      },
-      tenant: user.tenant ? formatTenantResponse(user.tenant) : null,
-      access,
-    });
+    return await sendSessionProfile(req, res, req.user.id, req.user.tenantId);
   } catch (error: any) {
     console.error('Erreur lors de la récupération du profil:', error);
     return res.status(500).json({ error: 'Erreur interne lors de la récupération du profil.' });
+  }
+}
+
+/** Organisations du compte (multi-organisation). */
+export async function listOrganizations(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Non authentifié.' });
+    const organizations = req.user.role === 'USER' ? await listUserOrganizations(req.user.id) : [];
+    return res.json({ organizations, activeTenantId: req.user.tenantId });
+  } catch (error) {
+    console.error('Erreur lors de la liste des organisations:', error);
+    return res.status(500).json({ error: 'Erreur interne lors de la liste des organisations.' });
+  }
+}
+
+/** Bascule la session vers une autre organisation du compte : renvoie un nouveau jeton. */
+export async function switchOrganization(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Non authentifié.' });
+    if (req.user.role !== 'USER') {
+      return res.status(403).json({ error: 'Seuls les comptes organisation peuvent changer d’organisation.' });
+    }
+    const tenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId : '';
+    const organizations = await listUserOrganizations(req.user.id);
+    if (!organizations.some((o) => o.tenantId === tenantId)) {
+      return res.status(403).json({ error: 'Vous n’êtes pas membre de cette organisation.' });
+    }
+    return await sendSessionProfile(req, res, req.user.id, tenantId);
+  } catch (error) {
+    console.error('Erreur lors du changement d’organisation:', error);
+    return res.status(500).json({ error: 'Erreur interne lors du changement d’organisation.' });
+  }
+}
+
+/** Quitte une organisation secondaire (jamais celle d'origine). */
+export async function leaveOrganization(req: AuthenticatedRequest, res: Response) {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Non authentifié.' });
+    const tenantId = String(req.params.tenantId || '');
+    const membership = await prisma.orgMembership.findUnique({
+      where: { userId_tenantId: { userId: req.user.id, tenantId } },
+      select: { id: true },
+    });
+    if (!membership) {
+      return res.status(404).json({ error: 'Appartenance introuvable (l’organisation d’origine ne peut pas être quittée ici).' });
+    }
+    await prisma.$transaction([
+      prisma.eventStaff.deleteMany({ where: { userId: req.user.id, event: { tenantId } } }),
+      prisma.roomStaff.deleteMany({ where: { userId: req.user.id, room: { tenantId } } }),
+      prisma.orgMembership.delete({ where: { id: membership.id } }),
+    ]);
+    invalidateSessionCache(req.user.id);
+    invalidateOrgAccessCache(req.user.id, tenantId);
+    // Si on quittait l'organisation active, on revient à celle d'origine.
+    const stillActive = req.user.tenantId !== tenantId ? req.user.tenantId : null;
+    return await sendSessionProfile(req, res, req.user.id, stillActive);
+  } catch (error) {
+    console.error('Erreur lors du départ de l’organisation:', error);
+    return res.status(500).json({ error: 'Erreur interne lors du départ de l’organisation.' });
   }
 }
 
@@ -710,7 +792,7 @@ export async function updateProfile(req: AuthenticatedRequest, res: Response) {
       user: publicUser(result.user),
       tenant: result.tenant ? formatTenantResponse(result.tenant) : null,
       ...(changesPassword
-        ? { token: buildAuthToken(result.user, { impersonatedBy: req.user.impersonatedBy }) }
+        ? { token: buildAuthToken(result.user, { impersonatedBy: req.user.impersonatedBy, activeTenantId: req.user.tenantId }) }
         : {}),
     });
   } catch (error: any) {

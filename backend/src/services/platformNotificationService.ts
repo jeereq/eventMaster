@@ -444,7 +444,18 @@ export async function listTenantOperatorIds(tenantId: string): Promise<string[]>
     },
   });
   if (!tenant) return [];
-  return [...new Set([tenant.managerId, ...tenant.users.map((user) => user.id)].filter((id): id is string => Boolean(id)))];
+  // Managers venus d'une autre organisation (multi-organisation) inclus.
+  const extraManagers = await prisma.orgMembership.findMany({
+    where: { tenantId, orgRole: 'MANAGER' },
+    select: { userId: true },
+  });
+  return [
+    ...new Set(
+      [tenant.managerId, ...tenant.users.map((user) => user.id), ...extraManagers.map((m) => m.userId)].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  ];
 }
 
 export async function notifyTenantOperators(

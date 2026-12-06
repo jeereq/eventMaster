@@ -125,8 +125,24 @@ export interface PlanQuotaInfo {
   };
 }
 
+/** Organisation du compte (multi-organisation). */
+export interface UserOrganization {
+  tenantId: string;
+  name: string;
+  accountKind: string | null;
+  orgRole: string | null;
+  isOwner: boolean;
+  isHome: boolean;
+}
+
+const ORGANIZATIONS_KEY = 'organizations';
+
 interface AuthContextType {
   user: User | null;
+  /** Organisations du compte : celle d'origine en premier. Plus d'une → sélecteur. */
+  organizations: UserOrganization[];
+  switchOrganization: (tenantId: string) => Promise<void>;
+  leaveOrganization: (tenantId: string) => Promise<void>;
   tenant: Tenant | null;
   access: OrgAccess | null;
   planFeatures: PlanCapabilities | null;
@@ -203,6 +219,8 @@ function persistSession(payload: {
   access: OrgAccess | null;
 }) {
   setAuthToken(payload.token);
+  // Liste des organisations rechargée par /auth/refresh pour la nouvelle session.
+  localStorage.removeItem('organizations');
   localStorage.setItem('user', JSON.stringify(payload.user));
   if (payload.tenant) {
     localStorage.setItem('tenant', JSON.stringify(payload.tenant));
@@ -234,6 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [access, setAccess] = useState<OrgAccess | null>(null);
+  const [organizations, setOrganizations] = useState<UserOrganization[]>([]);
   const [planFeatures, setPlanFeatures] = useState<PlanCapabilities | null>(null);
   const [planName, setPlanName] = useState<string | null>(null);
   const [planQuota, setPlanQuota] = useState<PlanQuotaInfo | null>(null);
@@ -261,6 +280,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(JSON.parse(savedUser));
       if (savedTenant) setTenant(JSON.parse(savedTenant));
       if (savedAccess) setAccess(JSON.parse(savedAccess));
+      try {
+        const savedOrgs = localStorage.getItem(ORGANIZATIONS_KEY);
+        if (savedOrgs) setOrganizations(JSON.parse(savedOrgs));
+      } catch {
+        /* liste illisible : rechargée au prochain rafraîchissement */
+      }
       setSupportSession(Boolean(readSupportBackup()) || Boolean(JSON.parse(savedUser)?.impersonatedBy));
 
       void refreshLiveSession();
@@ -273,7 +298,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user?: User;
     tenant?: Tenant | null;
     access?: OrgAccess | null;
+    organizations?: UserOrganization[];
   }) => {
+    if (Array.isArray(data.organizations)) {
+      setOrganizations(data.organizations);
+      localStorage.setItem(ORGANIZATIONS_KEY, JSON.stringify(data.organizations));
+    }
     if (data.token) {
       setAuthToken(data.token);
       setToken(data.token);
@@ -488,6 +518,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('user');
       localStorage.removeItem('tenant');
       localStorage.removeItem('access');
+      localStorage.removeItem(ORGANIZATIONS_KEY);
       sessionStorage.removeItem(SUPPORT_BACKUP_KEY);
     } catch {
       // Ignorer les erreurs d'accès à localStorage en navigation privée
@@ -496,6 +527,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setTenant(null);
     setAccess(null);
+    setOrganizations([]);
     setPlanFeatures(null);
     setPlanQuota(null);
     setPlanName(null);
@@ -641,6 +673,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /** Bascule vers une autre organisation du compte puis recharge le tableau de bord. */
+  const switchOrganization = async (tenantId: string) => {
+    const data = await api.post('/auth/switch-organization', { tenantId });
+    applySessionPayload(data);
+    window.location.assign('/dashboard');
+  };
+
+  /** Quitte une organisation secondaire (l'organisation d'origine ne se quitte pas). */
+  const leaveOrganization = async (tenantId: string) => {
+    const wasActive = tenant?.id === tenantId;
+    const data = await api.delete(`/auth/organizations/${encodeURIComponent(tenantId)}`);
+    applySessionPayload(data);
+    if (wasActive) window.location.assign('/dashboard');
+  };
+
   const enterSupportSession = (payload: SupportSessionPayload) => {
     if (typeof window === 'undefined') return;
     if (!readSupportBackup()) {
@@ -683,7 +730,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, tenant, access, planFeatures, planQuota, planName, token, loading, supportSession, sessionExpired,
+      user, tenant, access, organizations, switchOrganization, leaveOrganization, planFeatures, planQuota, planName, token, loading, supportSession, sessionExpired,
       login, register, verifyOtp, resendOtp,
       logout, refreshBilling, refreshPlanFeatures, refreshProfile, updateUserAndTenant, updateBranding,
       enterSupportSession, exitSupportSession,
