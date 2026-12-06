@@ -192,17 +192,12 @@ export async function register(req: Request, res: Response) {
     const passwordHash = await bcrypt.hash(password, 10);
 
     let referredByCommercialId: string | null = null;
-    let referredByOrgUserId: string | null = null;
     if (referralCode) {
       const commercial = await resolveCommercialByReferralCode(String(referralCode));
       if (!commercial) {
         return res.status(400).json({ error: 'Code parrainage commercial invalide.' });
       }
-      if (commercial.type === 'platform') {
-        referredByCommercialId = commercial.id;
-      } else {
-        referredByOrgUserId = commercial.id;
-      }
+      referredByCommercialId = commercial.id;
     }
 
     const accountKind = parseAccountKind(rawAccountKind);
@@ -223,7 +218,6 @@ export async function register(req: Request, res: Response) {
           pendingPlan: pendingPlan ?? undefined,
           accountKind,
           referredByCommercialId,
-          referredByOrgUserId,
         },
       });
 

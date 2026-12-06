@@ -109,12 +109,6 @@ export const NAV_TOUR_META: Record<string, NavTourMeta> = {
       'Votre espace commercial : code de parrainage, organisations référées, commissions mensuelles et statistiques de performance.',
     route: '/dashboard/commercial',
   },
-  'nav-org-commercial': {
-    title: 'Réseau commercial',
-    description:
-      'Espace dédié au commercial de l\'organisation : partagez votre code de parrainage, suivez les organisations parrainées et vos commissions internes.',
-    route: '/dashboard/org-commercial',
-  },
   'nav-dashboard': {
     title: 'Tableau de bord',
     description:

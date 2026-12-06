@@ -9,7 +9,6 @@ export function orgRoleLabel(orgRole?: string | null, isOwner?: boolean): string
   if (isOwner) return 'Propriétaire';
   if (orgRole === 'MANAGER') return 'Manager';
   if (orgRole === 'PROTOCOL') return 'Protocole';
-  if (orgRole === 'COMMERCIAL') return 'Commercial org.';
   return '';
 }
 

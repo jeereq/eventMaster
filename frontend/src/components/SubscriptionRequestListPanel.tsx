@@ -66,7 +66,6 @@ export default function SubscriptionRequestListPanel({
       const commercial =
         req.tenant?.referredByCommercial?.name ||
         req.tenant?.referredByCommercial?.email ||
-        req.tenant?.referredByOrgUser?.name ||
         '';
       const matchesSearch =
         !q ||
@@ -259,11 +258,7 @@ export default function SubscriptionRequestListPanel({
                   {(req.tenant?.plan || 'FREE')} → {req.requestedPlan}
                 </StatusPill>
               );
-              const commercial =
-                req.tenant?.referredByCommercial?.name ||
-                (req.tenant?.referredByOrgUser?.orgRole === 'COMMERCIAL'
-                  ? req.tenant.referredByOrgUser.name
-                  : null);
+              const commercial = req.tenant?.referredByCommercial?.name || null;
               const isRowBusy = busyId === req.id;
               const actions =
                 req.status === 'PENDING' || req.status === 'QUOTED' ? (

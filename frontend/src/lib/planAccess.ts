@@ -74,7 +74,6 @@ export function getFeatureLockMessage(
     roomThemesFixtures: 'Les thèmes avancés et décors 2D de salle nécessitent un forfait supérieur',
     guestAvatars: 'Les invités simulés (avatars dans la salle) sont inclus à partir du forfait Business',
     guestPhotoAvatars: 'Les avatars d’invités avec la photo de la personne sont inclus à partir du forfait Premium (et dans les forfaits Particulier et Salle)',
-    commercialNetwork: 'L’accès au réseau commercial est réservé aux offres supérieures',
     adminReports: 'Les analyses et rapports détaillés sont réservés aux forfaits supérieurs',
   };
   const base = labels[feature] || 'Cette fonctionnalité avancée nécessite un forfait supérieur';

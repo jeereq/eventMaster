@@ -11,7 +11,6 @@ export type PlanFeatureKey =
   | 'roomThemesFixtures'
   | 'guestPhotoAvatars'
   | 'guestAvatars'
-  | 'commercialNetwork'
   | 'adminReports';
 
 const ROOM_TYPES_BY_LEVEL: Record<PlanDefinition['roomEditorLevel'], string[]> = {
@@ -246,7 +245,6 @@ export function formatPlanFeaturesResponse(snapshot: TenantPlanSnapshot) {
       roomThemesFixtures: f.roomThemesFixtures,
       guestPhotoAvatars: f.guestPhotoAvatars,
       guestAvatars: f.guestAvatars,
-      commercialNetwork: f.commercialNetwork,
       adminReports: f.adminReports,
       roomEditorLevel: f.roomEditorLevel,
       allowedRoomTypes: ROOM_TYPES_BY_LEVEL[f.roomEditorLevel],

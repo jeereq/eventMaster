@@ -11,9 +11,7 @@ import {
   formatBillingPeriodLabel,
   isPlatformCommercialAccount,
   listMonthlyPayouts,
-  listOrgSaaSPayouts,
   markCommercialPeriodPaid,
-  markOrgPeriodPaid,
 } from './commercialPayoutService';
 
 export type PayoutKind = 'platform' | 'org';
@@ -35,16 +33,8 @@ async function resolveUnpaidAmount(params: {
     const row = rows.find((r) => r.commercialId === params.commercialId);
     return Math.round(row?.unpaidCommission || 0);
   }
-  if (!params.tenantId) return 0;
-  const result = await listOrgSaaSPayouts({
-    payerTenantId: params.tenantId,
-    period: params.period,
-    settlement: 'due',
-    page: 1,
-    pageSize: 500,
-  });
-  const row = result.items.find((r) => r.commercialId === params.commercialId);
-  return Math.round(row?.unpaidCommission || 0);
+  // Les commerciaux d'organisation n'existent plus : rien n'est dû hors plateforme.
+  return 0;
 }
 
 /**
@@ -242,21 +232,12 @@ export async function finalizeCommercialFlexPayPayout(opts: {
       note,
     });
   } else {
-    if (!transfer.tenantId) {
-      await prisma.commercialPayoutTransfer.update({
-        where: { id: transfer.id },
-        data: { status: 'FAILED' },
-      });
-      return { handled: true as const, paid: false, transferId: transfer.id, error: 'NO_TENANT' };
-    }
-    await markOrgPeriodPaid({
-      payerTenantId: transfer.tenantId,
-      commercialId: transfer.commercialId,
-      period: transfer.billingPeriod,
-      paidByUserId: transfer.initiatedByUserId,
-      proofUrl,
-      note,
+    // Ancien versement « org » : les commerciaux d'organisation ont été retirés.
+    await prisma.commercialPayoutTransfer.update({
+      where: { id: transfer.id },
+      data: { status: 'FAILED' },
     });
+    return { handled: true as const, paid: false, transferId: transfer.id, error: 'ORG_REMOVED' };
   }
 
   await prisma.commercialPayoutTransfer.update({

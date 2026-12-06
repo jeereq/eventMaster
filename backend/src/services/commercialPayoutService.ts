@@ -305,14 +305,6 @@ export function isPlatformCommercialAccount(user: { role: string; tenantId?: str
   return user.role === 'COMMERCIAL' && !user.tenantId;
 }
 
-export function isOrgCommercialAccount(user: {
-  role: string;
-  orgRole?: string | null;
-  tenantId?: string | null;
-}) {
-  return user.role === 'USER' && user.orgRole === 'COMMERCIAL' && Boolean(user.tenantId);
-}
-
 export const MIN_PAYOUT_REASON = 8;
 
 export type PlatformPayoutRow = {
@@ -338,7 +330,7 @@ function payoutKey(commercialId: string, period: string) {
 }
 
 async function fetchAndAggregatePayouts(params: {
-  commercialWhere: { role: 'COMMERCIAL' | 'USER'; tenantId: string | null; orgRole?: 'COMMERCIAL' };
+  commercialWhere: { role: 'COMMERCIAL'; tenantId: null };
   period?: string;
   q?: string;
   settlement?: 'due' | 'paid' | 'all';
@@ -460,23 +452,6 @@ export async function listPlatformSaaSPayouts(params: {
   });
 }
 
-export async function listOrgSaaSPayouts(params: {
-  payerTenantId: string;
-  period?: string;
-  settlement?: 'due' | 'paid' | 'all';
-  proof?: 'yes' | 'no' | 'all';
-  q?: string;
-  page?: number;
-  pageSize?: number;
-}) {
-  return fetchAndAggregatePayouts({
-    ...params,
-    commercialWhere: { role: 'USER', tenantId: params.payerTenantId, orgRole: 'COMMERCIAL' },
-    payer: 'organization',
-    accept: isOrgCommercialAccount,
-  });
-}
-
 export async function unsettlePlatformPeriodPayout(params: {
   commercialId: string;
   period: string;
@@ -487,106 +462,6 @@ export async function unsettlePlatformPeriodPayout(params: {
   });
   if (!commercial || !isPlatformCommercialAccount(commercial)) {
     return { updated: 0, error: 'NOT_PLATFORM' as const };
-  }
-
-  const result = await prisma.commercialCommission.updateMany({
-    where: {
-      commercialId: params.commercialId,
-      billingPeriod: params.period,
-      paidAt: { not: null },
-    },
-    data: {
-      paidAt: null,
-      paidByUserId: null,
-      payoutProofUrl: null,
-      payoutNote: null,
-    },
-  });
-
-  return { updated: result.count };
-}
-
-export async function markOrgPeriodPaid(params: {
-  commercialId: string;
-  period: string;
-  paidByUserId: string;
-  payerTenantId: string;
-  proofUrl?: string | null;
-  note?: string | null;
-}) {
-  const commercial = await prisma.user.findUnique({
-    where: { id: params.commercialId },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      phone: true,
-      role: true,
-      orgRole: true,
-      tenantId: true,
-    },
-  });
-  if (!commercial || !isOrgCommercialAccount(commercial)) {
-    return { updated: 0, error: 'NOT_ORG' as const };
-  }
-  if (commercial.tenantId !== params.payerTenantId) {
-    return { updated: 0, error: 'WRONG_TENANT' as const };
-  }
-
-  const now = new Date();
-  const result = await prisma.commercialCommission.updateMany({
-    where: {
-      commercialId: params.commercialId,
-      billingPeriod: params.period,
-      paidAt: null,
-    },
-    data: {
-      paidAt: now,
-      paidByUserId: params.paidByUserId,
-      payoutProofUrl: params.proofUrl || null,
-      payoutNote: params.note || null,
-    },
-  });
-
-  if (result.count === 0) {
-    return { updated: 0 };
-  }
-
-  const rows = await listMonthlyPayouts(params.period);
-  const row = rows.find((item) => item.commercialId === params.commercialId);
-  const amount = formatAmountFc(row?.paidCommission || 0);
-  const periodLabel = formatBillingPeriodLabel(params.period);
-  const href = `${FRONTEND_URL}/dashboard/org-commercial`;
-
-  const text = `Bonjour${commercial.name ? ` ${commercial.name}` : ''},\n\nVotre commission ${periodLabel} (${amount}) a été marquée comme versée par votre organisation, hors plateforme.${params.proofUrl ? `\nRéférence : ${params.proofUrl}` : ''}\n\nSuivi : ${href}\n\n— EventMaster`;
-
-  await createPlatformNotification({
-    userId: commercial.id,
-    type: MONTHLY_PAYOUT_PAID_TYPE,
-    title: `Versement effectué — ${periodLabel}`,
-    message: `${amount} marqué comme versé par votre organisation (hors plateforme).`,
-    metadata: { period: params.period, href, proofUrl: params.proofUrl || null },
-    email: { subject: `EventMaster — Versement ${periodLabel} effectué`, text },
-    whatsapp: `EventMaster — Versement ${periodLabel} effectué : ${amount} (hors plateforme, par votre organisation).`,
-  });
-
-  return { updated: result.count };
-}
-
-export async function unsettleOrgPeriodPayout(params: {
-  commercialId: string;
-  period: string;
-  payerTenantId: string;
-}) {
-  const commercial = await prisma.user.findUnique({
-    where: { id: params.commercialId },
-    select: { role: true, orgRole: true, tenantId: true },
-  });
-  if (!commercial || !isOrgCommercialAccount(commercial)) {
-    return { updated: 0, error: 'NOT_ORG' as const };
-  }
-  if (commercial.tenantId !== params.payerTenantId) {
-    return { updated: 0, error: 'WRONG_TENANT' as const };
   }
 
   const result = await prisma.commercialCommission.updateMany({

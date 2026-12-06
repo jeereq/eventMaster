@@ -31,11 +31,8 @@ interface TeamMember {
   email: string;
   phone: string | null;
   phoneCountryCode?: string | null;
-  orgRole: 'MANAGER' | 'PROTOCOL' | 'COMMERCIAL' | null;
+  orgRole: 'MANAGER' | 'PROTOCOL' | null;
   orgRoleLabel: string;
-  referralCode?: string | null;
-  commissionRate?: number | null;
-  renewalCommissionRate?: number | null;
   isEmailVerified: boolean;
   /** Invité par lien, mot de passe pas encore choisi. */
   invitedAt?: string | null;
@@ -47,7 +44,6 @@ const orgRoleLabels: Record<string, string> = {
   OWNER: 'Propriétaire',
   MANAGER: 'Manager organisation',
   PROTOCOL: 'Protocole organisation',
-  COMMERCIAL: 'Commercial organisation',
 };
 
 const ROLE_OPTIONS = [
@@ -60,12 +56,6 @@ const ROLE_OPTIONS = [
     id: 'PROTOCOL' as const,
     label: 'Protocole',
     description: 'Accueil, check-in et suivi invités. Reçoit 4 jetons IA à la création.',
-  },
-  {
-    id: 'COMMERCIAL' as const,
-    label: 'Commercial',
-    description: 'Apporte des clients et suit ses commissions.',
-    requiresCommercial: true,
   },
 ];
 
@@ -104,8 +94,6 @@ export default function TeamManagement() {
   const [membersPageSize, setMembersPageSize] = usePageSize('org-team', 10);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [canManageTeam, setCanManageTeam] = useState(false);
-  const [defaultCommissionRate, setDefaultCommissionRate] = useState(0.3);
-  const [defaultRenewalCommissionRate, setDefaultRenewalCommissionRate] = useState(0.2);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -116,9 +104,7 @@ export default function TeamManagement() {
   const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [phoneNational, setPhoneNational] = useState('');
   const [password, setPassword] = useState('');
-  const [orgRole, setOrgRole] = useState<'MANAGER' | 'PROTOCOL' | 'COMMERCIAL'>('MANAGER');
-  const [commissionRate, setCommissionRate] = useState('30');
-  const [renewalCommissionRate, setRenewalCommissionRate] = useState('20');
+  const [orgRole, setOrgRole] = useState<'MANAGER' | 'PROTOCOL'>('MANAGER');
   const [verificationMethod, setVerificationMethod] = useState<AuthOtpMethod>(defaultAuthOtpMethod(authChannels));
   /** Membre ouvert dans le panneau latéral « Modifier ». */
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
@@ -128,8 +114,6 @@ export default function TeamManagement() {
   /** Membre dont le retrait attend la confirmation. */
   const [memberToRemove, setMemberToRemove] = useState<TeamMember | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [editCommissionValue, setEditCommissionValue] = useState('');
-  const [editRenewalCommissionValue, setEditRenewalCommissionValue] = useState('');
   const [resendingId, setResendingId] = useState<string | null>(null);
   /** Par défaut, le membre reçoit un lien et choisit lui-même son mot de passe. */
   const [setPasswordMyself, setSetPasswordMyself] = useState(false);
@@ -144,8 +128,6 @@ export default function TeamManagement() {
     setVerificationMethod(defaultAuthOtpMethod(authChannels));
   }, [authChannels]);
 
-  const hasCommercialNetwork = planFeatures?.commercialNetwork === true;
-
   const managerCount = members.filter((m) => m.orgRole === 'MANAGER' || m.isOwner).length;
   /** Le propriétaire gère les managers et peut transférer la propriété. */
   const viewerIsOwner = members.some((m) => m.isOwner && m.id === user?.id);
@@ -159,12 +141,6 @@ export default function TeamManagement() {
       const data = await api.get('/team');
       setMembers(data.members || []);
       setCanManageTeam(Boolean(data.access?.canManageTeam ?? data.isManager));
-      if (data.orgCommercialSettings?.defaultCommissionRate != null) {
-        setDefaultCommissionRate(data.orgCommercialSettings.defaultCommissionRate);
-      }
-      if (data.orgCommercialSettings?.defaultRenewalCommissionRate != null) {
-        setDefaultRenewalCommissionRate(data.orgCommercialSettings.defaultRenewalCommissionRate);
-      }
     } catch (err: any) {
       setError(err.message || 'Impossible de charger l\'équipe.');
     } finally {
@@ -186,8 +162,6 @@ export default function TeamManagement() {
     setPassword('');
     setSetPasswordMyself(false);
     setOrgRole(managersAtLimit || !viewerIsOwner ? 'PROTOCOL' : 'MANAGER');
-    setCommissionRate(String(Math.round(defaultCommissionRate * 100)));
-    setRenewalCommissionRate(String(Math.round(defaultRenewalCommissionRate * 100)));
     setVerificationMethod('EMAIL');
   };
 
@@ -229,10 +203,6 @@ export default function TeamManagement() {
         orgRole,
         verificationMethod,
       };
-      if (orgRole === 'COMMERCIAL') {
-        payload.commissionRate = parseFloat(commissionRate) / 100;
-        payload.renewalCommissionRate = parseFloat(renewalCommissionRate) / 100;
-      }
       const data = await api.post('/team', payload);
       setSuccess(data.message || 'Utilisateur créé.');
       closeForm();
@@ -246,12 +216,10 @@ export default function TeamManagement() {
 
   const memberName = (member: TeamMember) => member.name || member.email;
 
-  /** Panneau latéral : la liste reste visible, l'édition (rôle, commission) prend quelques secondes. */
+  /** Panneau latéral : la liste reste visible, l'édition du rôle prend quelques secondes. */
   const openEdit = (member: TeamMember) => {
     setEditingMember(member);
     setEditRole(member.orgRole);
-    setEditCommissionValue(String(Math.round((member.commissionRate ?? defaultCommissionRate) * 100)));
-    setEditRenewalCommissionValue(String(Math.round((member.renewalCommissionRate ?? defaultRenewalCommissionRate) * 100)));
     setEditError('');
   };
 
@@ -263,12 +231,6 @@ export default function TeamManagement() {
     try {
       if (editRole && editRole !== editingMember.orgRole) {
         await api.put(`/team/${editingMember.id}`, { orgRole: editRole });
-      }
-      if (editingMember.orgRole === 'COMMERCIAL') {
-        await api.put(`/team/${editingMember.id}/commission`, {
-          commissionRate: parseFloat(editCommissionValue) / 100,
-          renewalCommissionRate: parseFloat(editRenewalCommissionValue) / 100,
-        });
       }
       setSuccess(`${memberName(editingMember)} : modifications enregistrées.`);
       setEditingMember(null);
@@ -364,7 +326,7 @@ export default function TeamManagement() {
 
   if (user?.role !== 'USER' || !tenant) return null;
 
-  const visibleRoles = ROLE_OPTIONS.filter((r) => !r.requiresCommercial || hasCommercialNetwork);
+  const visibleRoles = ROLE_OPTIONS;
 
   const roleName = (member: TeamMember) =>
     member.isOwner
@@ -373,9 +335,6 @@ export default function TeamManagement() {
         ?? orgRoleLabels[member.orgRoleLabel]
         ?? member.orgRoleLabel;
 
-  const rateSummary = (member: TeamMember) =>
-    `${Math.round((member.commissionRate ?? defaultCommissionRate) * 100)} % puis ${Math.round((member.renewalCommissionRate ?? defaultRenewalCommissionRate) * 100)} %`;
-
   const isPending = (member: TeamMember) => (!member.isEmailVerified || Boolean(member.invitedAt)) && !member.isOwner;
   const activeMembers = members.filter((m) => !isPending(m));
   const pendingMembers = members.filter(isPending);
@@ -383,7 +342,7 @@ export default function TeamManagement() {
   const managersLimited = maxManagers !== null && maxManagers < 9999;
   const rowGrid = pendingMembers.length > 0 && canManageTeam ? ROW_GRID_WITH_RESEND : ROW_GRID;
 
-  /** Téléphone, code et commission : ce qui distingue la personne, sans pastille ni icône. */
+  /** Téléphone : ce qui distingue la personne, sans pastille ni icône. */
   const memberDetails = (member: TeamMember) => {
     const parts: React.ReactNode[] = [];
     if (member.phone) {
@@ -392,10 +351,6 @@ export default function TeamManagement() {
           {member.phone}
         </a>,
       );
-    }
-    if (member.orgRole === 'COMMERCIAL') {
-      if (member.referralCode) parts.push(<span key="code">Code {member.referralCode}</span>);
-      parts.push(<span key="rate" className="tabular-nums">{rateSummary(member)}</span>);
     }
     return parts;
   };
@@ -680,26 +635,6 @@ export default function TeamManagement() {
             })}
           </fieldset>
 
-          {orgRole === 'COMMERCIAL' && (
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="1er paiement (%)"
-                type="number"
-                min={0}
-                max={100}
-                value={commissionRate}
-                onChange={(e) => setCommissionRate(e.target.value)}
-              />
-              <Input
-                label="Paiements suivants (%)"
-                type="number"
-                min={0}
-                max={100}
-                value={renewalCommissionRate}
-                onChange={(e) => setRenewalCommissionRate(e.target.value)}
-              />
-            </div>
-          )}
 
 
           <div className="space-y-2">
@@ -751,33 +686,9 @@ export default function TeamManagement() {
           <form id="team-member-edit-form" onSubmit={handleSaveEdit} className="space-y-6">
             {editError ? <Alert variant="error">{editError}</Alert> : null}
 
-            {editingMember.orgRole === 'COMMERCIAL' ? (
-              <fieldset className="space-y-3">
-                <legend className="text-sm font-semibold text-foreground">Commission</legend>
-                <div className="grid grid-cols-2 gap-3">
-                  <Input
-                    label="Premier paiement (%)"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={editCommissionValue}
-                    onChange={(e) => setEditCommissionValue(e.target.value)}
-                  />
-                  <Input
-                    label="Paiements suivants (%)"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={editRenewalCommissionValue}
-                    onChange={(e) => setEditRenewalCommissionValue(e.target.value)}
-                  />
-                </div>
-              </fieldset>
-            ) : (
               <fieldset className="space-y-2">
                 <legend className="text-sm font-semibold text-foreground">Rôle</legend>
                 {visibleRoles
-                  .filter((role) => role.id !== 'COMMERCIAL')
                   .map((role) => {
                     const current = editingMember.orgRole === role.id;
                     const blocked = !current && role.id === 'MANAGER' && managersAtLimit;
@@ -802,7 +713,6 @@ export default function TeamManagement() {
                     );
                   })}
               </fieldset>
-            )}
           </form>
         ) : null}
       </Modal>

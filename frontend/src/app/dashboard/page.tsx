@@ -202,7 +202,7 @@ interface AdminUserItem {
   phoneCountryCode?: string | null;
   verificationMethod?: string | null;
  role: 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER';
- orgRole?: 'MANAGER' | 'PROTOCOL' | 'COMMERCIAL' | null;
+ orgRole?: 'MANAGER' | 'PROTOCOL' | null;
  isEmailVerified: boolean;
  tenantId: string | null;
  tenantName: string;
@@ -2061,7 +2061,6 @@ function DashboardPageContent() {
  <option value="ALL">Rôle org.</option>
  <option value="MANAGER">Manager</option>
  <option value="PROTOCOL">Protocole</option>
- <option value="COMMERCIAL">Commercial org.</option>
  </select>
                       <select value={filterVerified} onChange={(e) => setFilterVerified(e.target.value)} className={filterSelectClass} aria-label="Filtrer par vérification">
  <option value="ALL">Vérification</option>
@@ -3812,7 +3811,6 @@ function DashboardPageContent() {
                               { label: 'Propriétaires (gérants)', value: adminData?.stats.owners ?? 0, color: 'text-festive-accent' },
  { label: 'Managers d’organisation', value: adminData?.orgRoleCounts?.MANAGER ?? 0, color: 'text-primary' },
  { label: 'Protocole', value: adminData?.orgRoleCounts?.PROTOCOL ?? 0, color: 'text-sky-600 dark:text-sky-400' },
-                              { label: 'Commerciaux org.', value: adminData?.orgRoleCounts?.COMMERCIAL ?? 0, color: 'text-festive-accent' },
                               { label: 'Sans rôle org.', value: adminData?.orgRoleCounts?.NONE ?? 0, color: 'text-muted' },
                               { label: 'Staff salle / événement', value: adminData?.stats.staffUsers ?? 0, color: 'text-foreground dark:text-foreground' },
                               { label: 'Clients catalogue', value: adminData?.stats.clientUsers ?? 0, color: 'text-primary' },
@@ -4016,7 +4014,6 @@ function DashboardPageContent() {
                               { label: 'Propriétaires', value: adminData?.stats.owners ?? 0 },
  { label: 'Managers', value: platformInsights?.team?.managerUsers ?? adminData?.orgRoleCounts?.MANAGER ?? 0 },
  { label: 'Protocole', value: platformInsights?.team?.protocolUsers ?? adminData?.orgRoleCounts?.PROTOCOL ?? 0 },
- { label: 'Commerciaux org.', value: adminData?.orgRoleCounts?.COMMERCIAL ?? 0 },
  { label: 'Sans rôle org.', value: adminData?.orgRoleCounts?.NONE ?? 0 },
                               { label: 'Staff salle / événement', value: adminData?.stats.staffUsers ?? 0 },
                               { label: 'Clients catalogue', value: adminData?.stats.clientUsers ?? 0 },

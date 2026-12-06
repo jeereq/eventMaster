@@ -98,12 +98,6 @@ export function getFirstLoginWelcome(input: {
         body: 'Votre accès protocole est prêt. On vous montre le tableau de bord, le desk Protocole (scan QR et tâches), puis les réalisations à consulter.',
         cta: 'Lancer la visite',
       };
-    case 'org_commercial':
-      return {
-        title: hello,
-        body: 'Votre espace commercial est prêt. On vous montre le parrainage, les organisations suivies et les commissions.',
-        cta: 'Lancer la visite',
-      };
     case 'commercial_platform':
       return {
         title: hello,

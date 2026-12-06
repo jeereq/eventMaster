@@ -20,7 +20,6 @@ const GUIDE_LABELS: Record<UserGuideId, string> = {
   vendor: 'Salle & Prestataire',
   org_manager: 'Manager organisation',
   org_protocol: 'Protocole organisation',
-  org_commercial: 'Commercial organisation',
   staff_scope: 'Staff salle / événement',
   client: 'Client catalogue',
   guest: 'Invité',
@@ -54,10 +53,6 @@ export function resolveUserGuideRole({ role, access, accountKind }: ResolveUserG
 
   if (access?.orgRole === 'PROTOCOL') {
     return { guideId: 'org_protocol', label: GUIDE_LABELS.org_protocol };
-  }
-
-  if (access?.orgRole === 'COMMERCIAL') {
-    return { guideId: 'org_commercial', label: GUIDE_LABELS.org_commercial };
   }
 
   if (access?.level === 'staff') {

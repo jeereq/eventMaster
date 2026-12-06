@@ -185,7 +185,7 @@ export function buildMobileBottomItems(
   if (input.role === 'SUPER_ADMIN') return buildRoleMobileBottomItems(input);
   // Salle / prestataire : la barre sert le travail quotidien (devis, planning, fiches) ;
   // Simulateur et Réalisations restent dans le menu « Plus ».
-  if (input.accountKind === 'VENDOR' && !input.isClientAccount && input.access?.level !== 'commercial' && !input.access?.isProtocolOnly) {
+  if (input.accountKind === 'VENDOR' && !input.isClientAccount && !input.access?.isProtocolOnly) {
     return buildRoleMobileBottomItems(input);
   }
   const items = withSimulatorTab(buildRoleMobileBottomItems(input));
@@ -227,15 +227,6 @@ function buildRoleMobileBottomItems({
       { id: 'requests', name: 'Demandes', href: '/dashboard?tab=subscription-requests', tab: 'subscription-requests', icon: Clock },
       { id: 'commissions', name: 'Gains', href: '/dashboard/commercial', icon: Briefcase },
       { id: 'invoices', name: 'Factures', href: '/dashboard?tab=invoices', tab: 'invoices', icon: FileText },
-      { id: 'menu', name: 'Plus', href: '#menu', icon: Menu, isMenuTrigger: true },
-    ];
-  }
-
-  // 3. Commercial d'Organisation
-  if (access?.level === 'commercial') {
-    return [
-      { id: 'catalogue', name: 'Explorer', href: '/dashboard/catalogue', icon: Store },
-      { id: 'quotes', name: 'Devis', href: '/dashboard/quotes', icon: Inbox },
       { id: 'menu', name: 'Plus', href: '#menu', icon: Menu, isMenuTrigger: true },
     ];
   }

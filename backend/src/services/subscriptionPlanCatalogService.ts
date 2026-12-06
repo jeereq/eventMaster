@@ -60,7 +60,6 @@ export function rowToPlanDefinition(row: SubscriptionPlan): PlanDefinition {
     guestAvatars: row.guestAvatars,
     adminReports: row.adminReports,
     roomEditorLevel: row.roomEditorLevel as PlanDefinition['roomEditorLevel'],
-    commercialNetwork: row.commercialNetwork,
     supportLevel: row.supportLevel as PlanDefinition['supportLevel'],
   };
 }
@@ -92,7 +91,6 @@ export function planDefinitionToDbData(key: PlanTypeKey, def: PlanDefinition) {
     guestAvatars: def.guestAvatars,
     adminReports: def.adminReports,
     roomEditorLevel: def.roomEditorLevel,
-    commercialNetwork: def.commercialNetwork,
     supportLevel: def.supportLevel,
     sortOrder: PLAN_SORT_ORDER[key],
     isActive: true,

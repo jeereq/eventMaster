@@ -183,7 +183,6 @@ export interface DashboardNavInput {
  workspace: WorkspaceModules;
  accountKind?: string | null;
  isClientAccount: boolean;
- commercialNetwork?: boolean;
  tenantPlan?: string | null;
  audience?: string | null;
  commercialPermissions?: CommercialGrantedPermissions | null;
@@ -324,12 +323,6 @@ export function buildDashboardNav(opts: DashboardNavInput): NavSection[] {
    navSection('Gains', [
     { name: 'Parrainage & commissions', href: '/dashboard/commercial', tourId: 'nav-commercial', icon: 'Briefcase' as const },
    ]),
-   navSection('Compte', compteNavItems()),
-  );
- }
-
- if (access?.level === 'commercial') {
-  return buildNavSections(
    navSection('Compte', compteNavItems()),
   );
  }

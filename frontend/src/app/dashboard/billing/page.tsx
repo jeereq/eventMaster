@@ -69,7 +69,6 @@ interface BillingStatus {
     roomThemesFixtures: boolean;
     guestPhotoAvatars?: boolean;
     guestAvatars?: boolean;
-    commercialNetwork: boolean;
     adminReports: boolean;
     roomEditorLevel: string;
     supportLevel: string;
