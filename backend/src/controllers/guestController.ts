@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { exceedsQuota } from '../config/quotaLimits';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
@@ -92,7 +93,7 @@ export async function createGuest(req: AuthenticatedRequest, res: Response) {
     if (tenant) {
       const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
       const { periodGuests } = await countTenantGuestsForQuota(tenantId);
-      if (limits.maxGuests <= 0 || periodGuests >= limits.maxGuests) {
+      if (exceedsQuota(periodGuests, 1, limits.maxGuests)) {
         return res.status(403).json({
           error:
             limits.maxGuests <= 0
@@ -275,7 +276,7 @@ export async function importGuests(req: AuthenticatedRequest, res: Response) {
     if (tenant) {
       const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
       const { periodGuests } = await countTenantGuestsForQuota(tenantId);
-      if (limits.maxGuests <= 0 || periodGuests + guests.length > limits.maxGuests) {
+      if (exceedsQuota(periodGuests, guests.length, limits.maxGuests)) {
         return res.status(403).json({
           error:
             limits.maxGuests <= 0

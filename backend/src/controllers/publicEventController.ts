@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { isUnlimitedQuota } from '../config/quotaLimits';
 import { prisma } from '../db';
 import { getJwtSecret } from '../config/security';
 import { ConcurrencyLimitError, withSalesSlot } from '../services/eventSalesGate';
@@ -797,7 +798,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
     const { periodGuests } = outOfGuestQuota
       ? { periodGuests: 0 }
       : await countTenantGuestsForQuota(event.tenantId);
-    if (!outOfGuestQuota && periodGuests + quantity > limits.maxGuests) {
+    if (!outOfGuestQuota && !isUnlimitedQuota(limits.maxGuests) && periodGuests + quantity > limits.maxGuests) {
       return res.status(403).json({ error: 'Plus de places du côté de l’organisateur (quota d’invités atteint pour la période en cours).' });
     }
 

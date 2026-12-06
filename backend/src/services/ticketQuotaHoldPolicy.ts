@@ -1,3 +1,5 @@
+import { isUnlimitedQuota } from '../config/quotaLimits.ts';
+
 /**
  * Une commande de billets en attente de paiement « bloque » ses places (quota d'invités de
  * l'organisation et stock de billets) pendant ce délai. Sans cela, deux acheteurs simultanés
@@ -16,6 +18,7 @@ export function ticketQuotaAllows(input: {
   quantity: number;
   maxGuests: number;
 }): boolean {
+  if (isUnlimitedQuota(input.maxGuests)) return true;
   return input.periodGuests + Math.max(0, input.heldByPendingOrders) + input.quantity <= input.maxGuests;
 }
 

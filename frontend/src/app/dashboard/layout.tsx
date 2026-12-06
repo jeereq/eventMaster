@@ -1,5 +1,6 @@
 'use client';
 import { isEventDeskPath, licenseBannerText, resolveLicenseUiState } from '@/lib/licenseAccess';
+import { planOverageItems, planOverageSummary } from '@/lib/planOverage';
 import { useMessagingChannels } from '@/hooks/useMessagingChannels';
 
 import React, { useEffect, useState, useSyncExternalStore, Suspense } from 'react';
@@ -540,6 +541,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   licenseApplies &&
   (licenseState.kind === 'inactive' || (licenseState.kind === 'expired' && !isEventDeskPath(pathname)));
  const licenseBanner = licenseApplies ? licenseBannerText(licenseState) : null;
+ // Forfait dépassé (rétrogradation, fin d'offre) : on explique quoi faire au lieu de laisser des 403 muets.
+ const overageBanner =
+  !licenseBanner && licenseApplies && canOpenBilling ? planOverageSummary(planOverageItems(planQuota)) : null;
 
  if (isBlocked) {
  return (
@@ -609,6 +613,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <p className="text-xs sm:text-sm font-medium leading-snug">{licenseBanner}</p>
             <Link href="/dashboard/billing" className="text-xs sm:text-sm font-semibold underline underline-offset-2 shrink-0">
               Renouveler
+            </Link>
+          </div>
+        </div>
+      ) : null}
+      {overageBanner ? (
+        <div role="status" className="border-b border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/60 dark:text-amber-100">
+          <div className="page-container flex flex-wrap items-center justify-between gap-2 py-2">
+            <p className="text-xs sm:text-sm font-medium leading-snug">{overageBanner}</p>
+            <Link href="/dashboard/billing" className="text-xs sm:text-sm font-semibold underline underline-offset-2 shrink-0">
+              Voir les forfaits
             </Link>
           </div>
         </div>

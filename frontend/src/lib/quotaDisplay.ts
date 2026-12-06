@@ -1,3 +1,4 @@
+/** Seuil unique « illimité » pour tous les quotas (9999 et 99999 valent illimité). */
 export function isUnlimitedQuota(max: number, threshold = 9999): boolean {
   return max >= threshold;
 }
@@ -7,14 +8,13 @@ export function getQuotaRemaining(used: number, max: number, unlimitedThreshold 
   return Math.max(0, max - used);
 }
 
-export function formatQuotaMax(max: number, guests = false): string {
-  const threshold = guests ? 99999 : 9999;
-  if (isUnlimitedQuota(max, threshold)) return 'Illimité';
+export function formatQuotaMax(max: number): string {
+  if (isUnlimitedQuota(max)) return 'Illimité';
   return max.toLocaleString('fr-FR');
 }
 
-export function formatQuotaRemaining(used: number, max: number, guests = false): string {
-  const remaining = getQuotaRemaining(used, max, guests ? 99999 : 9999);
+export function formatQuotaRemaining(used: number, max: number): string {
+  const remaining = getQuotaRemaining(used, max);
   if (remaining === null) return 'Illimité';
   return `${remaining.toLocaleString('fr-FR')} restant${remaining !== 1 ? 's' : ''}`;
 }

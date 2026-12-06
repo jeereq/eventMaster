@@ -253,7 +253,7 @@ export function formatPlanFeaturesResponse(snapshot: TenantPlanSnapshot) {
     },
     formattedLimits: {
       maxEvents: f.maxEvents >= 9999 ? 'Illimité' : String(f.maxEvents),
-      maxGuests: f.maxGuests >= 99999 ? 'Illimité' : String(f.maxGuests),
+      maxGuests: f.maxGuests >= 9999 ? 'Illimité' : String(f.maxGuests),
       maxTemplates: f.maxTemplates >= 9999 ? 'Illimité' : String(f.maxTemplates),
       maxRooms: f.maxRooms >= 9999 ? 'Illimité' : String(f.maxRooms),
       maxServices: f.maxServices >= 9999 ? 'Illimité' : String(f.maxServices),

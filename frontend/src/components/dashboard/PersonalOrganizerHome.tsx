@@ -49,7 +49,7 @@ interface WorkspaceStats {
 const OCCASIONS = ['Mariage', 'Dot', 'Anniversaire', 'Baptême', 'Fête privée'];
 
 function isUnlimited(max?: number | null) {
-  // La base stocke 99999 pour « illimité » (forfait Particulier +200) : seuil partagé 9999.
+  // Seuil unique « illimité » (9999), y compris pour les invités stockés à 99999.
   return max == null || max < 0 || isUnlimitedQuota(max);
 }
 
