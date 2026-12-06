@@ -8,6 +8,7 @@ import eventRoutes from './routes/eventRoutes';
 import filmRoutes from './routes/filmRoutes';
 import templateRoutes from './routes/templateRoutes';
 import rsvpRoutes from './routes/rsvpRoutes';
+import guestSpaceRoutes from './routes/guestSpaceRoutes';
 import billingRoutes from './routes/billingRoutes';
 import adminRoutes from './routes/adminRoutes';
 import publicRoutes from './routes/publicRoutes';
@@ -130,6 +131,14 @@ app.use('/api/films', filmRoutes);
 app.use('/api/templates', templateRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/rsvp', rsvpRoutes);
+// Espace invité : l'envoi et la vérification des codes suivent la limite des routes d'authentification.
+const guestSpaceCodeLimiter = rateLimit({
+  windowMs: rateLimits.windowMs,
+  limit: rateLimits.authMax,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+});
+app.use('/api/guest-space', (req, res, next) => (req.method === 'POST' ? guestSpaceCodeLimiter(req, res, next) : next()), guestSpaceRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
