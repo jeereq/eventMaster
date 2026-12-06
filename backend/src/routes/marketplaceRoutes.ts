@@ -17,6 +17,8 @@ import {
   updateBooking,
   convertInquiryToBooking,
   acceptInquiryQuote,
+  setBookingEventShare,
+  getBookingEventSummary,
 } from '../controllers/marketplaceBookingController';
 import {
   getDepositSettings,
@@ -99,6 +101,9 @@ router.get('/reviews/received', listReceivedReviews);
 router.post('/reviews/:id/reply', replyToReview);
 router.post('/bookings', createBooking);
 router.patch('/bookings/:id', updateBooking);
+// Partage des effectifs et repas d'un événement avec le prestataire (sans noms ni contacts).
+router.patch('/bookings/:id/event-share', setBookingEventShare);
+router.get('/bookings/:id/event-summary', getBookingEventSummary);
 router.get('/listing-relation', getListingRelation);
 router.get('/favorites', listFavorites);
 router.post('/favorites', addFavorite);

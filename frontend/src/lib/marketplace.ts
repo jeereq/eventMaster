@@ -632,6 +632,8 @@ export interface MarketplaceBookingItem {
   notes: string | null;
   createdAt: string;
   event: { id: string; title: string; date: string } | null;
+  /** L'organisateur partage les effectifs et repas de l'événement avec le prestataire. */
+  eventShareEnabled?: boolean;
   viewerRole?: 'vendor' | 'organizer';
   /** Dates bloquées / confirmées sur la fiche du prestataire. */
   blockedDates?: string[];
@@ -1637,4 +1639,14 @@ export function catalogueItemToMapMarker(item: CatalogueItem) {
     distanceKm: item.distanceKm ?? null,
     roomTypeLabel: item.kind === 'venue' ? item.categoryLabel : null,
   };
+}
+
+/** Effectifs partagés par l'organisateur avec le prestataire (sans noms ni contacts). */
+export interface SharedEventSummary {
+  event: { title: string; date: string; location: string | null };
+  organizerName: string | null;
+  sharedAt: string | null;
+  guests: { total: number; accepted: number; declined: number; pending: number; checkedIn: number };
+  meals: { label: string; count: number }[];
+  allergies: { label: string; count: number }[];
 }

@@ -3,7 +3,8 @@ import { MarketplaceBookingStatus } from '@prisma/client';
 import { prisma } from '../db';
 import { countTenantEventsForQuota } from '../services/tenantPeriodService';
 import { AuthenticatedRequest } from '../middleware/auth';
-import { resolveOrgAccess } from '../services/permissionsService';
+import { canManageEvent, resolveOrgAccess } from '../services/permissionsService';
+import { eventShareError, summarizeGuestsForVendor } from '../services/bookingEventSharePolicy';
 import { notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
@@ -96,6 +97,7 @@ function serializeBooking(row: {
   notes: string | null;
   beveragePriceId?: string | null;
   beveragePackCount?: number | null;
+  eventShareEnabled?: boolean;
   beveragePrice?: { unitLabel: string; brand: { name: string } } | null;
   beverageLines?: { packCount: number; brandName: string; unitLabel: string }[];
   createdAt: Date;
@@ -148,6 +150,7 @@ function serializeBooking(row: {
       row.vendorTenant?.marketplaceOnlineDeposit && row.vendorTenant?.marketplacePayoutPhone && isOnlineDepositAvailable(),
     ),
     depositPayment: serializeDepositPayment(row.depositPayments?.[0]),
+    eventShareEnabled: Boolean(row.eventShareEnabled),
   };
 }
 
@@ -1137,5 +1140,108 @@ export async function createVendorBeverageBooking(req: AuthenticatedRequest, res
   } catch (error) {
     console.error('createVendorBeverageBooking:', error);
     return res.status(500).json({ error: 'Impossible de créer la réservation.' });
+  }
+}
+
+/**
+ * PATCH /marketplace/bookings/:id/event-share — l'organisateur partage (ou non) les effectifs
+ * et repas de l'événement lié avec le prestataire. Jamais les noms ni contacts des invités.
+ */
+export async function setBookingEventShare(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const userId = req.user?.id;
+    const id = req.params.id as string;
+    if (!tenantId || !userId) return res.status(403).json({ error: 'Organisation non identifiée.' });
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Le champ enabled est requis (true ou false).' });
+    }
+    const enabled = req.body.enabled as boolean;
+
+    const booking = await prisma.marketplaceBooking.findFirst({
+      where: { id, organizerTenantId: tenantId },
+      include: bookingInclude,
+    });
+    if (!booking) return res.status(404).json({ error: 'Réservation introuvable.' });
+
+    if (enabled) {
+      const shareError = eventShareError(booking);
+      if (shareError) return res.status(400).json({ error: shareError });
+    }
+    if (booking.eventId && !(await canManageEvent(userId, tenantId, booking.eventId))) {
+      return res.status(403).json({ error: 'Seuls les gestionnaires de cet événement peuvent le partager.' });
+    }
+
+    const updated = await prisma.marketplaceBooking.update({
+      where: { id },
+      data: { eventShareEnabled: enabled, eventSharedAt: enabled ? new Date() : null },
+      include: bookingInclude,
+    });
+
+    if (enabled && !booking.eventShareEnabled) {
+      const vendorHref = `${FRONTEND_URL}/dashboard/bookings?tab=bookings&role=vendor&bookingId=${booking.id}`;
+      const organizerName = booking.organizerTenant?.name || 'L’organisateur';
+      void notifyTenantOperators(booking.vendorTenantId, {
+        type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+        title: 'Effectifs partagés',
+        message: `${organizerName} partage avec vous les effectifs et les repas de « ${booking.event?.title || 'son événement'} ».`,
+        metadata: { bookingId: booking.id, href: vendorHref },
+      });
+    }
+
+    return res.json({
+      booking: serializeBooking(updated),
+      message: enabled
+        ? 'Le prestataire voit maintenant les effectifs et les repas (sans les noms ni contacts).'
+        : 'Le partage est arrêté.',
+    });
+  } catch (error) {
+    console.error('setBookingEventShare:', error);
+    return res.status(500).json({ error: 'Impossible de modifier le partage.' });
+  }
+}
+
+/** GET /marketplace/bookings/:id/event-summary — le prestataire lit les effectifs partagés. */
+export async function getBookingEventSummary(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const id = req.params.id as string;
+    if (!tenantId) return res.status(403).json({ error: 'Organisation non identifiée.' });
+
+    const booking = await prisma.marketplaceBooking.findFirst({
+      where: { id, vendorTenantId: tenantId },
+      select: {
+        eventId: true,
+        eventShareEnabled: true,
+        eventSharedAt: true,
+        organizerTenant: { select: { name: true } },
+      },
+    });
+    if (!booking) return res.status(404).json({ error: 'Réservation introuvable.' });
+    if (!booking.eventShareEnabled || !booking.eventId) {
+      return res.status(403).json({ error: 'L’organisateur ne partage pas les effectifs de cet événement.' });
+    }
+
+    const [event, guests] = await Promise.all([
+      prisma.event.findUnique({
+        where: { id: booking.eventId },
+        select: { title: true, date: true, location: true },
+      }),
+      prisma.guest.findMany({
+        where: { eventId: booking.eventId },
+        select: { rsvp: true, checkedInAt: true, preferences: true },
+      }),
+    ]);
+    if (!event) return res.status(404).json({ error: 'Événement introuvable.' });
+
+    return res.json({
+      event,
+      organizerName: booking.organizerTenant?.name || null,
+      sharedAt: booking.eventSharedAt,
+      ...summarizeGuestsForVendor(guests),
+    });
+  } catch (error) {
+    console.error('getBookingEventSummary:', error);
+    return res.status(500).json({ error: 'Impossible de charger les effectifs.' });
   }
 }

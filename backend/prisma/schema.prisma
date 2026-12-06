@@ -1084,6 +1084,9 @@ model MarketplaceBooking {
   beveragePriceId    String?
   beveragePrice      VendorBeveragePrice?      @relation(fields: [beveragePriceId], references: [id], onDelete: SetNull)
   beveragePackCount  Int?
+  /// Partage des effectifs et repas de l'événement avec le prestataire (activé par l'organisateur).
+  eventShareEnabled  Boolean                   @default(false)
+  eventSharedAt      DateTime?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
   review             MarketplaceReview?
