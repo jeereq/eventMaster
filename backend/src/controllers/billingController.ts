@@ -41,7 +41,7 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
         _count: {
           select: {
             events: true,
-            templates: true,
+            templates: { where: { archivedAt: null } },
           },
         },
       },
@@ -51,7 +51,7 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
       return res.status(404).json({ error: 'Tenant non trouvé' });
     }
 
-    const roomCount = await prisma.organizationRoom.count({ where: { tenantId } });
+    const roomCount = await prisma.organizationRoom.count({ where: { tenantId, archivedAt: null } });
     const orgManagerCount = await prisma.user.count({
       where: { tenantId, role: 'USER', orgRole: 'MANAGER' },
     });

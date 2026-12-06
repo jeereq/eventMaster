@@ -23,3 +23,14 @@ describe('dépassement du forfait', () => {
     assert.deepEqual(planOverageItems(quota({ templates: 20000 }, { maxTemplates: 9999 })), []);
   });
 });
+
+describe('targetPlanOverage / downgradeWarning', () => {
+  it('signale le surplus du forfait visé', async () => {
+    const { targetPlanOverage, downgradeWarning } = await import('./planOverage.ts');
+    const usage = { templates: 1, rooms: 5, services: 0, orgManagers: 3 };
+    const items = targetPlanOverage(usage, { maxRooms: 2, maxOrgManagers: 3 });
+    assert.deepEqual(items.map((i) => i.key), ['rooms']);
+    assert.match(downgradeWarning(items) || '', /^Avec ce forfait, vous dépasseriez : 5 salles pour 2 incluses\. Rien ne sera supprimé/);
+    assert.equal(downgradeWarning(targetPlanOverage(usage, { maxRooms: 9999 })), null);
+  });
+});

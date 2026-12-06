@@ -58,7 +58,15 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     include: {
-      _count: { select: { events: true, templates: true, rooms: true, serviceOfferings: true } },
+      // Les éléments archivés (dépassement de forfait) restent consultables mais ne comptent plus.
+      _count: {
+        select: {
+          events: true,
+          templates: { where: { archivedAt: null } },
+          rooms: { where: { archivedAt: null } },
+          serviceOfferings: { where: { archivedAt: null } },
+        },
+      },
     },
   });
 

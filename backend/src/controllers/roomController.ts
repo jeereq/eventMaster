@@ -238,6 +238,9 @@ export async function updateRoom(req: AuthenticatedRequest, res: Response) {
     if (!existing) {
       return res.status(404).json({ error: 'Salle introuvable.' });
     }
+    if (existing.archivedAt) {
+      return res.status(409).json({ error: 'Cette salle est archivée (dépassement de forfait). Réactivez-la depuis Facturation pour la modifier.' });
+    }
 
     const { name, description, capacity, floor, location, roomType, layoutParams, layoutBlueprint } = req.body;
 

@@ -621,9 +621,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div role="status" className="border-b border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/60 dark:text-amber-100">
           <div className="page-container flex flex-wrap items-center justify-between gap-2 py-2">
             <p className="text-xs sm:text-sm font-medium leading-snug">{overageBanner}</p>
-            <Link href="/dashboard/billing" className="text-xs sm:text-sm font-semibold underline underline-offset-2 shrink-0">
-              Voir les forfaits
-            </Link>
+            <span className="flex items-center gap-3 shrink-0">
+              <Link href="/dashboard/billing/depassement" className="text-xs sm:text-sm font-semibold underline underline-offset-2">
+                Choisir quoi archiver
+              </Link>
+              <Link href="/dashboard/billing" className="text-xs sm:text-sm font-semibold underline underline-offset-2">
+                Voir les forfaits
+              </Link>
+            </span>
           </div>
         </div>
       ) : null}

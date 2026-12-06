@@ -715,6 +715,8 @@ model Template {
   tenantId      String?
   tenant        Tenant?      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name          String
+  /// Archivé (dépassement de forfait) : conservé en lecture seule, hors quota.
+  archivedAt    DateTime?
   content       Json
   showOnLanding Boolean      @default(false)
   /** Jetons IA consommés quand ce modèle est utilisé comme base de composition. */
@@ -868,6 +870,8 @@ model OrganizationRoom {
   tenantId         String
   tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name             String
+  /// Archivée (dépassement de forfait) : conservée en lecture seule, hors quota, retirée du catalogue.
+  archivedAt       DateTime?
   description      String?
   capacity         Int?
   floor            String?
@@ -1122,6 +1126,8 @@ model ServiceOffering {
   vendorProfileId   String
   vendorProfile     VendorProfile    @relation(fields: [vendorProfileId], references: [id], onDelete: Cascade)
   slug              String           @unique
+  /// Archivée (dépassement de forfait) : conservée en lecture seule, hors quota, retirée du catalogue.
+  archivedAt        DateTime?
   category          ServiceCategory
   title             String
   description       String?

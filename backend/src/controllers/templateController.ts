@@ -172,7 +172,7 @@ export async function createTemplate(req: AuthenticatedRequest, res: Response) {
     if (!isSuperAdmin && finalTenantId) {
       const tenant = await prisma.tenant.findUnique({
         where: { id: finalTenantId },
-        include: { _count: { select: { templates: true } } },
+        include: { _count: { select: { templates: { where: { archivedAt: null } } } } },
       });
 
       if (tenant) {
@@ -275,6 +275,9 @@ export async function updateTemplate(req: AuthenticatedRequest, res: Response) {
     if (!existingTemplate) {
       return res.status(404).json({ error: 'Template non trouvé ou non autorisé' });
     }
+    if (existingTemplate.archivedAt && !isSuperAdmin) {
+      return res.status(409).json({ error: 'Ce modèle est archivé (dépassement de forfait). Réactivez-le depuis Facturation pour le modifier.' });
+    }
 
     const effectiveTenantId = isSuperAdmin
       ? (targetTenantId !== undefined ? targetTenantId : existingTemplate.tenantId)
@@ -373,7 +376,7 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
 
     const tenant = await prisma.tenant.findUnique({
       where: { id: finalTenantId },
-      include: { _count: { select: { templates: true } } },
+      include: { _count: { select: { templates: { where: { archivedAt: null } } } } },
     });
 
     if (!tenant) {

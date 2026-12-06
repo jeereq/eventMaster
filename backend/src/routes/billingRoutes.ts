@@ -1,3 +1,4 @@
+import { getPlanOverage, setOverageArchive } from '../controllers/planOverageController';
 import { Router } from 'express';
 import { getBillingStatus, createCheckoutSession, mockUpgrade, getPlanFeatures, getTenantInvoices } from '../controllers/billingController';
 import { getInvoiceDetail, downloadInvoicePdf, sendInvoiceByEmail } from '../controllers/invoiceController';
@@ -15,6 +16,10 @@ router.get('/invoices/:id', getInvoiceDetail);
 router.get('/invoices/:id/pdf', downloadInvoicePdf);
 router.post('/invoices/:id/send', sendInvoiceByEmail);
 router.get('/plan-features', getPlanFeatures);
+// Dépassement du forfait après une rétrogradation : archiver ce qui dépasse.
+router.get('/overage', getPlanOverage);
+router.post('/overage/:kind/:id/archive', setOverageArchive);
+router.post('/overage/:kind/:id/unarchive', setOverageArchive);
 router.get('/sms-credits', getSmsCredits);
 router.post('/sms-credits/checkout', checkoutSmsCredits);
 router.get('/sms-credits/orders/:orderId', getSmsCreditOrder);
