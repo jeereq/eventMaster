@@ -1,4 +1,5 @@
 import { prisma } from '../db';
+import { isUnlimitedQuota } from '../config/quotaLimits';
 import { TICKET_TX_OPTIONS } from '../config/database';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import { countTenantGuestsForQuota } from './tenantPeriodService';
@@ -77,7 +78,7 @@ export async function fulfillTicketOrder(orderId: string, stripeSession?: {
 
     const { periodGuests } = await countTenantGuestsForQuota(event.tenantId);
     const limits = getPlanLimitsForTenant(event.tenant.plan, event.tenant.accountKind);
-    if (periodGuests + order.quantity > limits.maxGuests) {
+    if (!isUnlimitedQuota(limits.maxGuests) && periodGuests + order.quantity > limits.maxGuests) {
       // La place a été bloquée à la création de la commande : un billet payé est toujours honoré,
       // même si le quota est dépassé de justesse (ex. paiement arrivé après expiration du blocage).
       console.warn(

@@ -27,10 +27,9 @@ export default function QuotaUsagePanel({ quota, className = '' }: QuotaUsagePan
     label: string;
     used: number;
     max: number;
-    guests?: boolean;
   }> = [
     { key: 'events', label: 'Événements', used: quota.usage.events, max: quota.limits.maxEvents },
-    { key: 'guests', label: 'Invités', used: quota.usage.guests, max: quota.limits.maxGuests, guests: true },
+    { key: 'guests', label: 'Invités', used: quota.usage.guests, max: quota.limits.maxGuests },
     { key: 'templates', label: 'Modèles', used: quota.usage.templates, max: quota.limits.maxTemplates },
     { key: 'rooms', label: 'Salles', used: quota.usage.rooms ?? 0, max: quota.limits.maxRooms ?? 0 },
     { key: 'services', label: 'Prestations', used: quota.usage.services ?? 0, max: quota.limits.maxServices ?? 0 },
@@ -41,8 +40,8 @@ export default function QuotaUsagePanel({ quota, className = '' }: QuotaUsagePan
 
   return (
     <ul className={cn('grid gap-x-6 gap-y-3 grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]', className)}>
-      {visible.map(({ key, label, used, max, guests }) => {
-        const cap = guests ? 99999 : 9999;
+      {visible.map(({ key, label, used, max }) => {
+        const cap = 9999;
         const pct = getQuotaPercentage(used, max, cap);
         const limited = max < cap;
 
@@ -51,7 +50,7 @@ export default function QuotaUsagePanel({ quota, className = '' }: QuotaUsagePan
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-medium text-foreground truncate">{label}</span>
               <span className={cn('tabular-nums shrink-0', limited && pct >= 100 ? 'font-semibold text-danger' : 'text-muted')}>
-                {used.toLocaleString('fr-FR')} / {formatQuotaMax(max, guests)}
+                {used.toLocaleString('fr-FR')} / {formatQuotaMax(max)}
               </span>
             </div>
             {limited ? (
@@ -98,7 +97,7 @@ export function PlanQuotaLimits({
   const rows = [
     { label: 'Événements', max: maxEvents },
     { label: 'Modèles', max: maxTemplates },
-    { label: 'Invités', max: maxGuests, guests: true },
+    { label: 'Invités', max: maxGuests },
     { label: 'Salles', max: maxRooms },
     { label: 'Prestations', max: maxServices },
     { label: 'Managers', max: maxOrgManagers },
@@ -113,10 +112,10 @@ export function PlanQuotaLimits({
     >
       {rows
         .filter(({ max }) => max > 0)
-        .map(({ label, max, guests }) => (
+        .map(({ label, max }) => (
           <li key={label} className="flex justify-between gap-2">
             <span>{label}</span>
-            <span className="font-semibold text-foreground tabular-nums">{formatQuotaMax(max, guests)}</span>
+            <span className="font-semibold text-foreground tabular-nums">{formatQuotaMax(max)}</span>
           </li>
         ))}
     </ul>

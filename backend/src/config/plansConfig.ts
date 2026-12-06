@@ -146,7 +146,7 @@ function personalPlan(
     maxTemplates: 9999,
     maxRooms: 2,
     maxServices: 0,
-    maxOrgManagers: 1,
+    maxOrgManagers: 3,
     customTemplates: true,
     customRsvpFields: true,
     mockupOcr: true,
