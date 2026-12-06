@@ -401,7 +401,7 @@ export default function AdminGuestsPage() {
                 }
                 status={viewMode === 'list' ? rsvpChip : undefined}
                 aside={viewMode === 'list' ? (pdfChip || categoryChip) : undefined}
-                actions={
+                actions={canBulkDelete ? (
                   <OverflowMenu
                     align="right"
                     triggerLabel={`Autres actions pour ${g.firstName} ${g.lastName}`}
@@ -430,6 +430,7 @@ export default function AdminGuestsPage() {
                       },
                     ]}
                   />
+                  ) : undefined
                 }
               />
             );

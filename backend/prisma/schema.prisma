@@ -567,7 +567,7 @@ model GuestProtocolNote {
 model CommercialCommission {
   id               String   @id @default(uuid())
   commercialId     String
-  commercial       User     @relation(fields: [commercialId], references: [id], onDelete: Cascade)
+  commercial       User     @relation(fields: [commercialId], references: [id], onDelete: Restrict)
   tenantId         String
   tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   plan             PlanType
@@ -595,7 +595,7 @@ model CommercialPayoutTransfer {
   /** platform | org */
   kind                     String
   commercialId             String
-  commercial               User     @relation(fields: [commercialId], references: [id], onDelete: Cascade)
+  commercial               User     @relation(fields: [commercialId], references: [id], onDelete: Restrict)
   /** Rempli pour les versements org (tenant payeur). */
   tenantId                 String?
   billingPeriod            String

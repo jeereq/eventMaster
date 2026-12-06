@@ -32,8 +32,8 @@ const DELEGATED_RIGHTS: Array<{
   { key: 'canManageTemplates', label: 'Modèles d’invitation', hint: 'Conception et publication sur la vitrine.' },
   { key: 'canManageMessageTemplates', label: 'Messages automatiques', hint: 'WhatsApp, SMS et e-mail.' },
   { key: 'canManageCatalog', label: 'Catalogue prestataires', hint: 'Salles, offres et matériel.' },
-  { key: 'canManageEvents', label: 'Événements plateforme', hint: 'Supervision de toutes les organisations.' },
-  { key: 'canManageGuests', label: 'Listes d’invités', hint: 'Suivi, pointage et exports.' },
+  { key: 'canManageEvents', label: 'Événements plateforme', hint: 'Uniquement les organisations qu’il a apportées.' },
+  { key: 'canManageGuests', label: 'Listes d’invités', hint: 'Ses organisations seulement, chaque consultation est journalisée.' },
   { key: 'canManageShowcasePlans', label: 'Plans 2D / 3D vitrine', hint: 'Édition et publication des plans témoins.' },
 ];
 
