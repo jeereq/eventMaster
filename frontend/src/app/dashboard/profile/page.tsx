@@ -22,6 +22,7 @@ import {
 import { Alert, SkeletonProfileView, Button, Input, PhoneInput } from '@/components/ui';
 import { parseStoredPhone } from '@/components/ui/PhoneInput';
 import UserAvatar from '@/components/UserAvatar';
+import OrganizationsCard from '@/components/dashboard/OrganizationsCard';
 import { DEFAULT_PHONE_COUNTRY_CODE } from '@/lib/phone';
 import { ACCOUNT_KIND_LABELS, type TenantAccountKind } from '@/lib/marketplace';
 import { isProtocolUser } from '@/lib/protocolAccess';
@@ -266,6 +267,8 @@ function ProfilePageContent() {
 
       {error && <Alert variant="error">{error}</Alert>}
       {success && <Alert variant="success">{success}</Alert>}
+
+      <OrganizationsCard />
 
       <form onSubmit={handleUpdateProfile} className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

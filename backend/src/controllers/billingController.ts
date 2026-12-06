@@ -1,3 +1,4 @@
+import { countTenantManagers } from '../services/orgMembershipService';
 import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
@@ -52,9 +53,7 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
     }
 
     const roomCount = await prisma.organizationRoom.count({ where: { tenantId, archivedAt: null } });
-    const orgManagerCount = await prisma.user.count({
-      where: { tenantId, role: 'USER', orgRole: 'MANAGER' },
-    });
+    const orgManagerCount = await countTenantManagers(tenantId);
 
     const limits = getPlansFromSettings();
     const currentLimits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind, tenant.pendingPlan);

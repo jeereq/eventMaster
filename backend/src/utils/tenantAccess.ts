@@ -50,8 +50,14 @@ export async function verifyTenantMember(userId: string, tenantId: string | null
   if (!tenantId) return false;
   const user = await prisma.user.findFirst({
     where: { id: userId, tenantId, role: 'USER' },
+    select: { id: true },
   });
-  return Boolean(user);
+  if (user) return true;
+  const membership = await prisma.orgMembership.findFirst({
+    where: { userId, tenantId, user: { role: 'USER' } },
+    select: { id: true },
+  });
+  return Boolean(membership);
 }
 
 export async function verifyEventBelongsToTenant(eventId: string, tenantId: string) {

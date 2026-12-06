@@ -75,11 +75,11 @@ export async function updateTenantNotificationSettings(
     // Sécurité : s'assurer que les utilisateurs sélectionnés appartiennent bien à cette organisation
     const cleanIds = input.customUserIds.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()));
     if (cleanIds.length > 0) {
-      const validOrgUsers = await prisma.user.findMany({
-        where: { tenantId, id: { in: cleanIds } },
-        select: { id: true },
-      });
-      validatedCustomUserIds = validOrgUsers.map((u) => u.id);
+      const [validOrgUsers, validMembers] = await Promise.all([
+        prisma.user.findMany({ where: { tenantId, id: { in: cleanIds } }, select: { id: true } }),
+        prisma.orgMembership.findMany({ where: { tenantId, userId: { in: cleanIds } }, select: { userId: true } }),
+      ]);
+      validatedCustomUserIds = [...new Set([...validOrgUsers.map((u) => u.id), ...validMembers.map((m) => m.userId)])];
     } else {
       validatedCustomUserIds = [];
     }
@@ -130,12 +130,17 @@ export async function resolveNotificationRecipients(params: {
       users: {
         select: { id: true, orgRole: true },
       },
+      memberships: { select: { userId: true, orgRole: true } },
     },
   });
 
   if (!tenant) {
     return { shouldNotify: false, recipientUserIds: [] };
   }
+  const tenantUsers = [
+    ...tenant.users,
+    ...tenant.memberships.map((m) => ({ id: m.userId, orgRole: m.orgRole })),
+  ];
 
   const settings = sanitizeSettings(tenant.notificationSettings);
 
@@ -167,11 +172,11 @@ export async function resolveNotificationRecipients(params: {
   }
 
   if (settings.recipientMode === 'OWNER_AND_MANAGERS') {
-    tenant.users
+    tenantUsers
       .filter((u) => u.orgRole === 'MANAGER')
       .forEach((u) => recipientIds.add(u.id));
   } else if (settings.recipientMode === 'CUSTOM') {
-    const orgUserIds = new Set(tenant.users.map((u) => u.id));
+    const orgUserIds = new Set(tenantUsers.map((u) => u.id));
     settings.customUserIds
       .filter((id) => orgUserIds.has(id))
       .forEach((id) => recipientIds.add(id));

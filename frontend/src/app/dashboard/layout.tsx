@@ -35,6 +35,7 @@ import DashboardMobileBottomBar, {
 } from '@/components/dashboard/DashboardMobileBottomBar';
 import DashboardMobileMenuSheet from '@/components/dashboard/DashboardMobileMenuSheet';
 import UserAvatar from '@/components/UserAvatar';
+import OrganizationSwitcher from '@/components/dashboard/OrganizationSwitcher';
 import { Tooltip, OverflowMenu } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
@@ -685,6 +686,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <SiteBrandMark href="/dashboard" showLabel={!sidebarCollapsed} />
           </div>
 
+          {!sidebarCollapsed && user?.role === 'USER' ? (
+            <OrganizationSwitcher className="border-b border-border px-3 py-2.5" />
+          ) : null}
+
           <div className={cn('flex-1 min-h-0 overflow-y-auto overscroll-contain', sidebarCollapsed ? 'px-2 py-3' : 'px-2.5 py-3')}>
             <Suspense
               fallback={
@@ -757,6 +762,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <div className="p-3 rounded-2xl bg-primary/5 border border-primary/15">
               <div className="font-bold text-foreground text-sm truncate" title={tenant.name}>{tenant.name}</div>
               <TenantPlanLink isClient={isClientAccount} planLabel={tenantPlanLabel} canOpen={canOpenBilling} onNavigate={() => setMobileMenuOpen(false)} />
+              <OrganizationSwitcher className="mt-2.5" />
             </div>
           ) : null}
 

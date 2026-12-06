@@ -1,3 +1,4 @@
+import { isTenantMember } from '../services/orgMembershipService';
 import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
@@ -389,8 +390,9 @@ export async function assignRoomStaff(req: AuthenticatedRequest, res: Response) 
     const room = await prisma.organizationRoom.findFirst({ where: { id: roomId, tenantId } });
     if (!room) return res.status(404).json({ error: 'Salle introuvable.' });
 
-    const targetUser = await prisma.user.findFirst({ where: { id: targetUserId, tenantId, role: 'USER' } });
-    if (!targetUser) return res.status(404).json({ error: 'Utilisateur introuvable dans l\'organisation.' });
+    if (!(await isTenantMember(targetUserId, tenantId))) {
+      return res.status(404).json({ error: 'Utilisateur introuvable dans l\'organisation.' });
+    }
 
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { managerId: true } });
     if (tenant?.managerId === targetUserId) {
