@@ -99,6 +99,8 @@ export async function requestOpenAiJson(input: {
   timeoutMs?: number;
   failMessage?: string;
   model?: string;
+  /** Nombre d’images envoyées au maximum (4 par défaut). */
+  maxImages?: number;
 }): Promise<unknown> {
   const key = getOpenAiApiKey();
   if (!key) {
@@ -110,7 +112,7 @@ export async function requestOpenAiJson(input: {
   const temperature = input.temperature ?? 0.3;
   const userContent: Array<Record<string, unknown>> = [
     { type: 'text', text: input.userText },
-    ...(input.imageUrls || []).slice(0, 4).map((url) => ({
+    ...(input.imageUrls || []).slice(0, Math.max(1, input.maxImages ?? 4)).map((url) => ({
       type: 'image_url',
       image_url: { url: optimizeCloudinaryUrl(url), detail: 'high' as const },
     })),

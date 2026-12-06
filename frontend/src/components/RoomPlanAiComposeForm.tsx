@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { AlertCircle, ImagePlus, PenLine, Upload, Users, X } from '@/components/icons';
-import { ROOM_PLAN_PHOTO_ACCEPT } from '@/lib/roomPlanAi';
+import { AlertCircle, ImagePlus, PenLine, Upload, Users, Video, X } from '@/components/icons';
+import { ROOM_PLAN_PHOTO_ACCEPT, ROOM_PLAN_VIDEO_ACCEPT, ROOM_PLAN_VIDEO_MAX_SECONDS } from '@/lib/roomPlanAi';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
@@ -12,7 +12,32 @@ import { cn } from '@/lib/cn';
  * L’hôte garde l’appel IA, les jetons et l’application du plan.
  */
 
-export type RoomPlanComposeIntent = 'brief' | 'photo';
+export type RoomPlanComposeIntent = 'brief' | 'photo' | 'video';
+
+/** Vidéo de la salle (Studio IA du tableau de bord uniquement). */
+export type RoomPlanComposeVideo = {
+  file: File | null;
+  previewUrl: string;
+  /** Durée lue par le navigateur, 0 si inconnue. */
+  durationS: number;
+  onPick: (file: File | undefined) => void;
+  onRemove: () => void;
+};
+
+/** Conseils de tournage : ce qui aide l’IA à reconstituer la salle. */
+export const ROOM_VIDEO_TIPS = [
+  'Partez d’un coin et faites un tour lent de la salle, téléphone à l’horizontale.',
+  'Longez les murs et filmez chaque porte, fenêtre, la scène et le bar.',
+  'Dites les dimensions à voix haute si vous les connaissez (« 25 mètres sur 14 »).',
+  'Allumez la salle et évitez les mouvements brusques.',
+  '30 à 90 secondes suffisent.',
+];
+
+function formatSeconds(total: number): string {
+  const s = Math.round(total);
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`;
+}
 
 export const ROOM_SCENARIOS = [
   { label: '💍 Mariage 100 pl.', prompt: 'Mariage princier 100 convives, tables rondes avec chemin d’honneur, piste de danse centrale et estrade d’honneur.' },
@@ -50,6 +75,7 @@ export default function RoomPlanAiComposeForm({
   onShowExamples,
   beforeBrief,
   note,
+  video,
 }: {
   idPrefix: string;
   intent: RoomPlanComposeIntent;
@@ -71,8 +97,11 @@ export default function RoomPlanAiComposeForm({
   beforeBrief?: React.ReactNode;
   /** Rappel affiché sous le formulaire (ex. salle actuelle, plan remplacé). */
   note?: React.ReactNode;
+  /** Ajoute le point de départ « Vidéo » (absent du simulateur public). */
+  video?: RoomPlanComposeVideo;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   return (
@@ -90,10 +119,35 @@ export default function RoomPlanAiComposeForm({
         }}
       />
 
-      <div role="radiogroup" aria-label="Point de départ" className="grid grid-cols-2 gap-1 p-1 rounded-[var(--radius-card)] bg-surface-muted border border-border">
+      {video ? (
+        <input
+          ref={videoRef}
+          type="file"
+          accept={ROOM_PLAN_VIDEO_ACCEPT}
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Ajouter une vidéo de la salle"
+          onChange={(event) => {
+            video.onPick(event.target.files?.[0]);
+            event.target.value = '';
+          }}
+        />
+      ) : null}
+
+      <div
+        role="radiogroup"
+        aria-label="Point de départ"
+        className={cn(
+          'grid gap-1 p-1 rounded-[var(--radius-card)] bg-surface-muted border border-border',
+          video ? 'grid-cols-3' : 'grid-cols-2',
+        )}
+      >
         {([
           { id: 'brief', label: 'Décrire l’événement', shortLabel: 'Décrire', hint: 'Quelques mots suffisent', icon: PenLine },
           { id: 'photo', label: 'Partir d’une photo', shortLabel: 'Photo', hint: 'Photo ou plan de la salle', icon: ImagePlus },
+          ...(video
+            ? [{ id: 'video', label: 'Partir d’une vidéo', shortLabel: 'Vidéo', hint: 'Filmez la salle en marchant', icon: Video }] as const
+            : []),
         ] as const).map((option) => {
           const active = intent === option.id;
           const Icon = option.icon;
@@ -177,23 +231,104 @@ export default function RoomPlanAiComposeForm({
         </div>
       ) : null}
 
+      {intent === 'video' && video ? (
+        <div className="space-y-3">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingOver(true);
+            }}
+            onDragLeave={() => setIsDraggingOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingOver(false);
+              const dropped = e.dataTransfer.files?.[0];
+              if (dropped) video.onPick(dropped);
+            }}
+            className={cn(
+              'rounded-[var(--radius-card)] border-2 border-dashed transition overflow-hidden',
+              isDraggingOver ? 'border-primary bg-primary/10' : 'border-border bg-surface',
+            )}
+          >
+            {video.file && video.previewUrl ? (
+              <div className="flex flex-col sm:flex-row gap-3 p-3">
+                <video
+                  src={video.previewUrl}
+                  controls
+                  muted
+                  playsInline
+                  preload="metadata"
+                  aria-label="Vidéo à analyser"
+                  className="w-full sm:w-48 h-32 object-cover rounded-[var(--radius-button)] border border-border bg-black"
+                />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="text-sm font-semibold text-foreground truncate">{video.file.name}</p>
+                  <p className="text-xs text-muted">
+                    {(video.file.size / (1024 * 1024)).toFixed(1)} Mo
+                    {video.durationS > 0 ? ` · ${formatSeconds(video.durationS)}` : ''}
+                    {' · '}l’IA assemble toutes les vues en un seul plan.
+                  </p>
+                  {video.durationS > ROOM_PLAN_VIDEO_MAX_SECONDS ? (
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      Seules les {ROOM_PLAN_VIDEO_MAX_SECONDS} premières secondes seront lues.
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => videoRef.current?.click()}>
+                      Changer de vidéo
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={video.onRemove}>
+                      Retirer
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => videoRef.current?.click()}
+                className="w-full flex flex-col items-center justify-center gap-2 px-4 py-8 text-center hover:bg-surface-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
+                <span className="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                  <Video className="w-5 h-5" aria-hidden />
+                </span>
+                <span className="text-sm font-semibold text-foreground">Filmez la salle ou choisissez une vidéo</span>
+                <span className="text-xs text-muted">MP4, MOV ou WebM jusqu’à 80 Mo · 30 à 90 secondes</span>
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-[var(--radius-card)] border border-border bg-surface-muted/50 p-3">
+            <p className="text-xs font-semibold text-foreground mb-1.5">Pour un bon résultat</p>
+            <ol className="space-y-1 text-xs text-muted list-decimal pl-4 leading-relaxed">
+              {ROOM_VIDEO_TIPS.map((tip) => (
+                <li key={tip}>{tip}</li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      ) : null}
+
       {beforeBrief}
 
       <label className="block space-y-1.5" htmlFor={`${idPrefix}-brief`}>
         <span className="flex items-center justify-between gap-2">
           <span className="font-display text-lg font-semibold text-foreground">
-            {intent === 'photo' ? 'Précisions (facultatif)' : 'Votre événement'}
+            {intent === 'brief' ? 'Votre événement' : 'Précisions (facultatif)'}
           </span>
           <span className="text-xs text-muted tabular-nums">{prompt.length}/1500</span>
         </span>
         <textarea
           id={`${idPrefix}-brief`}
-          rows={intent === 'photo' ? 2 : 4}
+          rows={intent === 'brief' ? 4 : 2}
           maxLength={1500}
           value={prompt}
           disabled={busy}
           onChange={(event) => onPromptChange(event.target.value)}
-          placeholder={intent === 'photo'
+          placeholder={intent === 'video'
+            ? 'Ex. La salle fait 25 m sur 14, la scène est au fond, 2 portes d’entrée…'
+            : intent === 'photo'
             ? 'Ex. Garder la scène au fond, 10 tables rondes…'
             : 'Ex. Mariage de 120 invités, tables rondes, piste de danse au centre, estrade d’honneur…'}
           className="w-full rounded-[var(--radius-button)] border border-border bg-surface px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 resize-y"

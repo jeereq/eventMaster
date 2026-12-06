@@ -1,4 +1,16 @@
-import { parseGeminiJson, requestGeminiJson, getGeminiApiKey } from './geminiJsonClient.ts';
+import {
+  deleteGeminiFile,
+  parseGeminiJson,
+  requestGeminiJson,
+  getGeminiApiKey,
+  uploadGeminiFile,
+} from './geminiJsonClient.ts';
+import {
+  ROOM_PLAN_VIDEO_INLINE_MAX_BYTES,
+  clampRoomPlanVideoSeconds,
+  fetchRoomPlanCompactVideo,
+  roomPlanVideoKeyframeUrls,
+} from './roomPlanVideo.ts';
 import { requestOpenAiJson, getOpenAiApiKey } from './openaiJsonClient.ts';
 import { isOpenAiStudioModel } from './aiStudioModels.ts';
 import {
@@ -1630,6 +1642,173 @@ Analyze the image, infer every visible element, then produce the import JSON.`;
   });
 }
 
+const ROOM_PLAN_VIDEO_SYSTEM_ADDENDUM = `VIDEO WALKTHROUGH MODE
+The input is a phone video (or ordered key frames of one) filmed while walking through ONE venue.
+- Build ONE merged top-view plan of the whole venue from all viewpoints. The same table seen in several frames is ONE item: never duplicate objects across frames.
+- Track the camera path to place walls, doors, windows, stage, bar and furniture relative to each other (left/right turns, distance walked).
+- Use the audio track: when the person says dimensions ("la salle fait 25 mètres sur 14", "la scène fait 6 mètres"), counts or names of areas, treat them as facts that beat visual estimates.
+- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, chair seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
+- Close the outline: every wall seen in the video goes in "walls", with its doors and windows.
+- Set view="perspective" and appearance.imageRole="photo". Lower confidence when parts of the room were never filmed, and say which parts in "warnings" (in French).`;
+
+function roomPlanVideoUserText(input: {
+  roomType: string;
+  widthM: number;
+  heightM: number;
+  durationS: number;
+  rawBrief: string;
+  englishNote: string;
+  frames?: number;
+}): string {
+  const source = input.frames
+    ? `You receive ${input.frames} key frames in chronological order from a ${Math.round(input.durationS)} s walkthrough video (no audio).`
+    : `You receive the walkthrough video itself (${Math.round(input.durationS)} s max, with audio).`;
+  return `${source}
+User-declared room (hint only — the VIDEO wins, and dimensions spoken in the video win over everything): type=${input.roomType}, width=${input.widthM} m, length=${input.heightM} m.
+Use THESE meters for canvas.widthM / heightM unless the video clearly contradicts them.
+${
+  input.englishNote
+    ? `ORIGINAL USER NOTE:
+"""
+${input.rawBrief}
+"""
+
+ENGLISH SCENE NOTE (layout intent only — never invent furniture missing from the video):
+"""
+${input.englishNote.slice(0, 1400)}
+"""`
+    : 'No user note.'
+}
+Watch the whole walkthrough, merge all viewpoints into a single plan, then produce the import JSON.`;
+}
+
+/** Les consignes « photo en perspective » ne parlent pas d’une vidéo : on les remplace. */
+export function adaptRoomPlanVideoWarnings(draft: RoomPlanVisionDraft): RoomPlanVisionDraft {
+  const warnings = draft.warnings
+    .filter((w) => !w.startsWith('Photo en perspective'))
+    .map((w) => w.replace('L’image sert de repère', 'La vidéo sert de repère'));
+  warnings.push('Plan reconstitué depuis une vidéo : vérifiez les dimensions de la salle et la position des portes.');
+  return { ...draft, warnings };
+}
+
+async function prepareGeminiVideoPart(videoUrl: string): Promise<{
+  part: Record<string, unknown>;
+  cleanup: () => Promise<void>;
+}> {
+  const video = await fetchRoomPlanCompactVideo(videoUrl);
+  if (video.buffer.byteLength <= ROOM_PLAN_VIDEO_INLINE_MAX_BYTES) {
+    return {
+      part: { inline_data: { mime_type: video.mimeType, data: video.buffer.toString('base64') } },
+      cleanup: async () => undefined,
+    };
+  }
+  const file = await uploadGeminiFile({
+    buffer: video.buffer,
+    mimeType: video.mimeType,
+    displayName: 'eventmaster-room-walkthrough.mp4',
+  });
+  return {
+    part: { file_data: { mime_type: file.mimeType, file_uri: file.uri } },
+    cleanup: () => deleteGeminiFile(file.name),
+  };
+}
+
+export async function analyzeRoomPlanVideo(input: {
+  videoUrl: string;
+  durationS?: number;
+  roomType?: string;
+  widthM: number;
+  heightM: number;
+  brief?: string;
+  model?: string;
+}): Promise<RoomPlanVisionDraft> {
+  const roomType = input.roomType && ROOM_TYPES.has(input.roomType) ? input.roomType : 'CUSTOM';
+  const durationS = clampRoomPlanVideoSeconds(input.durationS);
+  const rawBrief = (input.brief || '').trim().slice(0, 1500);
+  let englishNote = '';
+  if (rawBrief.length >= 8) {
+    const reformed = await reformulateRoomPlanBriefToEnglish({
+      brief: rawBrief,
+      roomType,
+      widthM: input.widthM,
+      heightM: input.heightM,
+      model: input.model,
+    });
+    englishNote = reformed.englishSceneBrief;
+  }
+  const system = `${systemPrompt()}\n\n${ROOM_PLAN_VIDEO_SYSTEM_ADDENDUM}`;
+  const failMessage = 'Impossible d’analyser la vidéo de la salle.';
+  const keyframes = roomPlanVideoKeyframeUrls(input.videoUrl, durationS);
+  const textFor = (frames?: number) => roomPlanVideoUserText({
+    roomType,
+    widthM: input.widthM,
+    heightM: input.heightM,
+    durationS,
+    rawBrief,
+    englishNote,
+    frames,
+  });
+
+  let parsed: unknown;
+  const preferOpenAi = isOpenAiStudioModel(input.model) && Boolean(getOpenAiApiKey());
+  if (preferOpenAi) {
+    try {
+      parsed = await requestOpenAiJson({
+        system,
+        userText: textFor(keyframes.length),
+        imageUrls: keyframes,
+        maxImages: keyframes.length,
+        temperature: 0.2,
+        timeoutMs: 150_000,
+        failMessage,
+        model: input.model,
+      });
+    } catch (error) {
+      console.warn('[roomPlanAi] OpenAI video frames failed, falling back to Gemini:', (error as Error)?.message);
+      if (!getGeminiApiKey()) throw error;
+    }
+  }
+
+  if (parsed === undefined) {
+    const geminiModel = isOpenAiStudioModel(input.model) ? undefined : input.model;
+    let video: Awaited<ReturnType<typeof prepareGeminiVideoPart>> | null = null;
+    try {
+      video = await prepareGeminiVideoPart(input.videoUrl);
+    } catch (error) {
+      // Vidéo illisible pour Gemini : on retombe sur les images clés.
+      console.warn('[roomPlanAi] video part unavailable, using key frames:', (error as Error)?.message);
+    }
+    try {
+      parsed = video
+        ? await requestGeminiJson({
+          system,
+          userText: textFor(),
+          mediaParts: [video.part],
+          temperature: 0.2,
+          timeoutMs: 180_000,
+          failMessage,
+          model: geminiModel,
+        })
+        : await requestGeminiJson({
+          system,
+          userText: textFor(keyframes.length),
+          imageUrls: keyframes,
+          maxImages: keyframes.length,
+          temperature: 0.2,
+          timeoutMs: 150_000,
+          failMessage,
+          model: geminiModel,
+        });
+    } finally {
+      if (video) await video.cleanup();
+    }
+  }
+
+  return adaptRoomPlanVideoWarnings(
+    parseRoomPlanVisionDraft(parsed, { widthM: input.widthM, heightM: input.heightM }),
+  );
+}
+
 export async function composeRoomPlanFromBrief(input: {
   brief: string;
   roomType?: string;
@@ -1682,8 +1861,21 @@ export async function composeRoomPlanAi(input: {
   widthM: number;
   heightM: number;
   model?: string;
+  videoUrl?: string;
+  videoDurationS?: number;
 }): Promise<RoomPlanVisionDraft> {
   const brief = (input.brief || '').trim();
+  if (input.videoUrl) {
+    return analyzeRoomPlanVideo({
+      videoUrl: input.videoUrl,
+      durationS: input.videoDurationS,
+      roomType: input.roomType,
+      widthM: input.widthM,
+      heightM: input.heightM,
+      brief,
+      model: input.model,
+    });
+  }
   if (input.imageUrl) {
     return analyzeRoomPlanPhoto({
       imageUrl: input.imageUrl,

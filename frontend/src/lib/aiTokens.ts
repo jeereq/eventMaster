@@ -14,6 +14,8 @@ export const AI_SIMULATION_TOKEN_COST = 1;
 export const AI_INVITATION_COMPOSE_TOKEN_COST = 2;
 /** 3 jetons = 1 composition ou lecture de plan de salle. */
 export const AI_ROOM_PLAN_TOKEN_COST = 3;
+/** Plan de salle lu depuis une vidéo (même valeur que le serveur). */
+export const AI_ROOM_PLAN_VIDEO_TOKEN_COST = 6;
 
 /** Coût invitation : prix du modèle source, sinon défaut plateforme. */
 export function resolveInvitationComposeTokenCostClient(
