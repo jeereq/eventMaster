@@ -102,6 +102,7 @@ const GuestProtocolPanel = dynamic(() => import('./GuestProtocolPanel'), { ssr: 
 const EventTaskPanel = dynamic(() => import('@/components/EventTaskPanel'), { ssr: false });
 const ProtocolTasksPanel = dynamic(() => import('@/components/ProtocolTasksPanel'), { ssr: false });
 const ProtocolTasksInbox = dynamic(() => import('@/components/ProtocolTasksInbox'), { ssr: false });
+const SharedProtocolEventsStrip = dynamic(() => import('@/components/SharedProtocolEventsStrip'), { ssr: false });
 const EventPrepPanel = dynamic(() => import('@/components/EventPrepPanel'), { ssr: false });
 const OrgTicketingView = dynamic(() => import('@/components/OrgTicketingView'), { ssr: false });
 const EventDonationsReportView = dynamic(() => import('@/components/EventDonationsReportView'), { ssr: false });
@@ -2357,6 +2358,7 @@ Merci de confirmer votre présence :
             </div>
           ) : (
             <>
+              {protocolDesk ? <SharedProtocolEventsStrip /> : null}
               {events.length > 0 && (
                 <CatalogueFilterBar
                   search={eventSearch}

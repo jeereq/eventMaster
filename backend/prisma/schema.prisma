@@ -1087,6 +1087,8 @@ model MarketplaceBooking {
   /// Partage des effectifs et repas de l'événement avec le prestataire (activé par l'organisateur).
   eventShareEnabled  Boolean                   @default(false)
   eventSharedAt      DateTime?
+  /// Le protocole de la salle peut scanner les invités de l'événement (activé par l'organisateur).
+  eventProtocolShareEnabled Boolean               @default(false)
   /// Annulation d'une réservation confirmée : qui a annulé et acompte à rendre (barème).
   cancelledBy        String?
   refundDueFc        Int?
@@ -1110,6 +1112,7 @@ model MarketplaceBooking {
   @@index([eventDate])
   @@index([beveragePriceId])
   @@index([disputeStatus])
+  @@index([eventId, vendorTenantId])
 }
 
 model ServiceOffering {
