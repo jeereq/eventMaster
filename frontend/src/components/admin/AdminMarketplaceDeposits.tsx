@@ -22,7 +22,7 @@ interface AdminDepositRow {
   commissionFc: number;
   payoutAmountFc: number;
   paidAt: string | null;
-  payoutStatus: 'NONE' | 'PENDING' | 'SUCCESS' | 'FAILED';
+  payoutStatus: 'NONE' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
   payoutPhoneMasked: string | null;
   payoutMessage: string | null;
   payoutAt: string | null;
@@ -56,6 +56,7 @@ const PAYOUT_LABEL: Record<AdminDepositRow['payoutStatus'], { label: string; var
   PENDING: { label: 'Reversement en cours', variant: 'warning' },
   SUCCESS: { label: 'Reversé', variant: 'success' },
   FAILED: { label: 'Reversement échoué', variant: 'danger' },
+  CANCELLED: { label: 'Reversement annulé (remboursé)', variant: 'default' },
 };
 
 /** Acomptes payés en ligne : contrôle des reversements aux prestataires. */
@@ -182,7 +183,7 @@ export default function AdminMarketplaceDeposits() {
             const pay = PAYMENT_LABEL[row.status];
             const payout = PAYOUT_LABEL[row.payoutStatus];
             const canRetry =
-              row.status === 'PENDING' || (row.status === 'PAID' && row.payoutStatus !== 'SUCCESS');
+              row.status === 'PENDING' || (row.status === 'PAID' && row.payoutStatus !== 'SUCCESS' && row.payoutStatus !== 'CANCELLED');
             return (
               <li key={row.id} className="rounded-[var(--radius-card)] border border-border bg-surface p-4 space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-3">

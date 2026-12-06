@@ -1,3 +1,4 @@
+import { depositPayoutHeld, NO_OPEN_DISPUTE } from './bookingCancellationPolicy';
 import { randomUUID } from 'crypto';
 import { prisma } from '../db';
 import {
@@ -415,9 +416,13 @@ export async function sendDepositPayout(paymentId: string) {
     if (!isFlexPayPayoutConfigured()) return { status: 'NOT_CONFIGURED' as const };
     const payment = await prisma.marketplaceDepositPayment.findUnique({
       where: { id: paymentId },
-      include: { vendorTenant: { select: { marketplacePayoutPhone: true } }, booking: { select: { id: true } } },
+      include: {
+        vendorTenant: { select: { marketplacePayoutPhone: true } },
+        booking: { select: { id: true, status: true, disputeStatus: true, refundDueFc: true, refundedAt: true } },
+      },
     });
     if (!payment || payment.status !== 'PAID') return { status: 'NOT_PAID' as const };
+    if (depositPayoutHeld(payment.booking)) return { status: 'HELD' as const };
     if (payment.payoutAmountFc <= 0) {
       await prisma.marketplaceDepositPayment.updateMany({
         where: { id: payment.id, payoutStatus: 'NONE' },
@@ -538,7 +543,7 @@ export async function reconcileMarketplaceDeposits() {
 
   if (!isFlexPayPayoutConfigured()) return;
   const toSend = await prisma.marketplaceDepositPayment.findMany({
-    where: { status: 'PAID', payoutStatus: 'NONE' },
+    where: { status: 'PAID', payoutStatus: 'NONE', booking: NO_OPEN_DISPUTE },
     select: { id: true },
     take: 50,
   });

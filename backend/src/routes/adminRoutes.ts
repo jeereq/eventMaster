@@ -112,6 +112,9 @@ import {
   setAdminReviewVisibility,
   listAdminDeposits,
   retryAdminDeposit,
+  listAdminDisputes,
+  resolveAdminDispute,
+  markAdminRefunded,
 } from '../controllers/adminMarketplaceModerationController';
 import {
   deleteAdminBeverageBrand,
@@ -236,6 +239,9 @@ router.get('/catalog/reviews', requireAdminOrCommercialPerm('canManageCatalog'),
 router.patch('/catalog/reviews/:id/visibility', requireAdminOrCommercialPerm('canManageCatalog'), setAdminReviewVisibility);
 router.get('/catalog/deposits', requireAdminOrCommercialPerm('canManageCatalog'), listAdminDeposits);
 router.post('/catalog/deposits/:id/retry', requireAdminOrCommercialPerm('canManageCatalog'), retryAdminDeposit);
+router.get('/catalog/disputes', requireAdminOrCommercialPerm('canManageCatalog'), listAdminDisputes);
+router.post('/catalog/disputes/:id/resolve', requireAdminOrCommercialPerm('canManageCatalog'), resolveAdminDispute);
+router.post('/catalog/disputes/:id/refunded', requireAdminOrCommercialPerm('canManageCatalog'), markAdminRefunded);
 router.patch('/catalog/venues/:id/visibility', requireAdminOrCommercialPerm('canManageCatalog'), setVenueListingVisibility);
 router.patch('/catalog/offerings/:id/visibility', requireAdminOrCommercialPerm('canManageCatalog'), setServiceOfferingVisibility);
 router.patch('/catalog/venues/:id/unpublish', requireAdminOrCommercialPerm('canManageCatalog'), unpublishVenueListing);

@@ -1087,6 +1087,18 @@ model MarketplaceBooking {
   /// Partage des effectifs et repas de l'événement avec le prestataire (activé par l'organisateur).
   eventShareEnabled  Boolean                   @default(false)
   eventSharedAt      DateTime?
+  /// Annulation d'une réservation confirmée : qui a annulé et acompte à rendre (barème).
+  cancelledBy        String?
+  refundDueFc        Int?
+  refundedAt         DateTime?
+  refundedBy         String?
+  /// Litige : OPEN tant que le Super Admin n'a pas tranché, puis RESOLVED. Bloque le reversement de l'acompte.
+  disputeStatus      String?
+  disputeReason      String?
+  disputeOpenedAt    DateTime?
+  disputeOpenedBy    String?
+  disputeResolvedAt  DateTime?
+  disputeResolution  String?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
   review             MarketplaceReview?
@@ -1097,6 +1109,7 @@ model MarketplaceBooking {
   @@index([organizerTenantId, status])
   @@index([eventDate])
   @@index([beveragePriceId])
+  @@index([disputeStatus])
 }
 
 model ServiceOffering {

@@ -5,7 +5,8 @@ import { countTenantEventsForQuota } from '../services/tenantPeriodService';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { canManageEvent, resolveOrgAccess } from '../services/permissionsService';
 import { eventShareError, summarizeGuestsForVendor } from '../services/bookingEventSharePolicy';
-import { notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
+import { cancellationTerms, disputeError } from '../services/bookingCancellationPolicy';
+import { notifyPlatformStaff, notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import { computeMarketplaceAmounts, billedMarketplaceAmount, getMarketplaceBillingRates, getVendorBillingRates } from '../config/marketplaceBilling';
@@ -98,6 +99,15 @@ function serializeBooking(row: {
   beveragePriceId?: string | null;
   beveragePackCount?: number | null;
   eventShareEnabled?: boolean;
+  cancelledBy?: string | null;
+  refundDueFc?: number | null;
+  refundedAt?: Date | null;
+  disputeStatus?: string | null;
+  disputeReason?: string | null;
+  disputeOpenedAt?: Date | null;
+  disputeOpenedBy?: string | null;
+  disputeResolvedAt?: Date | null;
+  disputeResolution?: string | null;
   beveragePrice?: { unitLabel: string; brand: { name: string } } | null;
   beverageLines?: { packCount: number; brandName: string; unitLabel: string }[];
   createdAt: Date;
@@ -151,6 +161,19 @@ function serializeBooking(row: {
     ),
     depositPayment: serializeDepositPayment(row.depositPayments?.[0]),
     eventShareEnabled: Boolean(row.eventShareEnabled),
+    cancelledBy: row.cancelledBy ?? null,
+    refundDueFc: row.refundDueFc ?? null,
+    refundedAt: row.refundedAt ?? null,
+    dispute: row.disputeStatus
+      ? {
+          status: row.disputeStatus,
+          reason: row.disputeReason ?? null,
+          openedAt: row.disputeOpenedAt ?? null,
+          openedBy: row.disputeOpenedBy ?? null,
+          resolvedAt: row.disputeResolvedAt ?? null,
+          resolution: row.disputeResolution ?? null,
+        }
+      : null,
   };
 }
 
@@ -586,6 +609,111 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         },
       );
       return res.json({ booking: serializeBooking(updated), message: 'Réservation acceptée. En attente de l’acompte.' });
+    }
+
+    // Annulation d'une réservation confirmée : barème sur l'acompte payé en ligne.
+    if (action === 'cancel' && booking.status === 'CONFIRMED') {
+      if (!isVendor && !isOrganizer) return res.status(403).json({ error: 'Accès refusé.' });
+      if (isOrganizer && !isVendor && booking.organizerTenantId === tenantId) {
+        const access = await resolveOrgAccess(userId, tenantId);
+        if (!access.canCreateEvents) {
+          return res.status(403).json({ error: 'Seuls le propriétaire et les managers peuvent annuler une réservation confirmée.' });
+        }
+      }
+      if (booking.disputeStatus === 'OPEN') {
+        return res.status(400).json({ error: 'Un litige est ouvert : l’équipe EventMaster doit d’abord trancher.' });
+      }
+      const party = isVendor ? 'VENDOR' : 'ORGANIZER';
+      const paid = await prisma.marketplaceDepositPayment.findFirst({
+        where: { bookingId: booking.id, status: 'PAID' },
+        orderBy: { paidAt: 'desc' },
+        select: { amountFc: true },
+      });
+      const terms = cancellationTerms({ party, eventDate: booking.eventDate, now: new Date(), paidDepositFc: paid?.amountFc ?? 0 });
+      if ('error' in terms) return res.status(400).json({ error: terms.error });
+      const reason = req.body?.reason ? String(req.body.reason).trim().slice(0, 500) : null;
+      if (party === 'VENDOR' && !reason) {
+        return res.status(400).json({ error: 'Indiquez le motif de l’annulation à l’organisateur.' });
+      }
+      const changed = await prisma.marketplaceBooking.updateMany({
+        where: { id, status: 'CONFIRMED' },
+        data: {
+          status: 'CANCELLED',
+          cancelledBy: party,
+          declineReason: reason,
+          declinedAt: new Date(),
+          refundDueFc: paid ? terms.refundFc : null,
+          eventShareEnabled: false,
+        },
+      });
+      if (changed.count === 0) return res.status(409).json({ error: 'La réservation a changé entre-temps. Rechargez la page.' });
+      const updated = await prisma.marketplaceBooking.findUniqueOrThrow({ where: { id }, include: bookingInclude });
+      const title = booking.offering?.title || booking.listing?.headline || booking.listing?.room.name || 'Réservation';
+      const who = party === 'VENDOR' ? 'le prestataire' : 'l’organisateur';
+      const refundLine = paid
+        ? terms.refundFc > 0
+          ? ` Acompte à rembourser par EventMaster : ${terms.refundFc.toLocaleString('fr-FR')} FC (${Math.round(terms.refundRate * 100)} %).`
+          : ' Selon le barème, l’acompte n’est pas remboursé.'
+        : '';
+      const reasonSuffix = reason ? ` Motif : ${reason}` : '';
+      void notifyBookingStatus(booking, {
+        title: `Réservation confirmée annulée — ${title}`,
+        vendorMessage: `La réservation du ${booking.eventDate.toLocaleDateString('fr-FR', { timeZone: 'Africa/Kinshasa' })} pour « ${title} » a été annulée par ${who}.${refundLine}${reasonSuffix}`,
+        organizerMessage: `La réservation du ${booking.eventDate.toLocaleDateString('fr-FR', { timeZone: 'Africa/Kinshasa' })} pour « ${title} » a été annulée par ${who}.${refundLine}${reasonSuffix}`,
+        organizerWhatsApp: `Votre réservation pour « ${title} » a été annulée par ${who}.${refundLine}`,
+      });
+      if (paid && terms.refundFc > 0) {
+        void notifyPlatformStaff({
+          type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+          title: `Remboursement d’acompte à faire — ${title}`,
+          message: `${terms.refundFc.toLocaleString('fr-FR')} FC à rendre à l’organisateur (annulation par ${who}).`,
+          metadata: { bookingId: booking.id, href: `${FRONTEND_URL}/dashboard/admin/catalogue?tab=disputes` },
+        });
+      }
+      return res.json({ booking: serializeBooking(updated), message: `Réservation annulée.${refundLine}` });
+    }
+
+    if (action === 'dispute') {
+      if (!isVendor && !isOrganizer) return res.status(403).json({ error: 'Accès refusé.' });
+      const reason = String(req.body?.reason || '').trim().slice(0, 1000);
+      if (reason.length < 10) return res.status(400).json({ error: 'Décrivez le problème en quelques mots (10 caractères minimum).' });
+      const hasPaid = await prisma.marketplaceDepositPayment.count({ where: { bookingId: booking.id, status: 'PAID' } });
+      const refusal = disputeError({
+        status: booking.status,
+        eventDate: booking.eventDate,
+        eventEndDate: booking.eventEndDate,
+        disputeStatus: booking.disputeStatus,
+        hasPaidDeposit: hasPaid > 0,
+      }, new Date());
+      if (refusal) return res.status(400).json({ error: refusal });
+      const party = isVendor ? 'VENDOR' : 'ORGANIZER';
+      const changed = await prisma.marketplaceBooking.updateMany({
+        where: { id, OR: [{ disputeStatus: null }, { disputeStatus: { not: 'OPEN' } }] },
+        data: {
+          disputeStatus: 'OPEN',
+          disputeReason: reason,
+          disputeOpenedAt: new Date(),
+          disputeOpenedBy: party,
+          disputeResolvedAt: null,
+          disputeResolution: null,
+        },
+      });
+      if (changed.count === 0) return res.status(409).json({ error: 'Un litige est déjà ouvert sur cette réservation.' });
+      const updated = await prisma.marketplaceBooking.findUniqueOrThrow({ where: { id }, include: bookingInclude });
+      const title = booking.offering?.title || booking.listing?.headline || booking.listing?.room.name || 'Réservation';
+      const who = party === 'VENDOR' ? 'le prestataire' : 'l’organisateur';
+      void notifyBookingStatus(booking, {
+        title: `Litige signalé — ${title}`,
+        vendorMessage: `Un litige a été signalé par ${who} sur « ${title} ». L’équipe EventMaster va vous contacter ; le reversement de l’acompte est suspendu en attendant.`,
+        organizerMessage: `Un litige a été signalé par ${who} sur « ${title} ». L’équipe EventMaster va vous contacter.`,
+      });
+      void notifyPlatformStaff({
+        type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+        title: `Litige marketplace — ${title}`,
+        message: `Signalé par ${who} : ${reason.slice(0, 200)}`,
+        metadata: { bookingId: booking.id, href: `${FRONTEND_URL}/dashboard/admin/catalogue?tab=disputes` },
+      });
+      return res.json({ booking: serializeBooking(updated), message: 'Litige signalé. L’équipe EventMaster revient vers vous.' });
     }
 
     if (action === 'decline' || action === 'cancel') {

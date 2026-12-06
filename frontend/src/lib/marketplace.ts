@@ -634,6 +634,12 @@ export interface MarketplaceBookingItem {
   event: { id: string; title: string; date: string } | null;
   /** L'organisateur partage les effectifs et repas de l'événement avec le prestataire. */
   eventShareEnabled?: boolean;
+  /** Qui a annulé une réservation confirmée. */
+  cancelledBy?: 'ORGANIZER' | 'VENDOR' | null;
+  /** Acompte à rendre à l'organisateur (barème ou décision d'un litige). */
+  refundDueFc?: number | null;
+  refundedAt?: string | null;
+  dispute?: BookingDispute | null;
   viewerRole?: 'vendor' | 'organizer';
   /** Dates bloquées / confirmées sur la fiche du prestataire. */
   blockedDates?: string[];
@@ -646,6 +652,15 @@ export function bookingPipelineIndex(item: MarketplaceBookingItem): number {
   return 0;
 }
 
+export interface BookingDispute {
+  status: 'OPEN' | 'RESOLVED';
+  reason: string | null;
+  openedAt: string | null;
+  openedBy: 'ORGANIZER' | 'VENDOR' | null;
+  resolvedAt: string | null;
+  resolution: string | null;
+}
+
 export interface MarketplaceDepositPayment {
   id: string;
   status: 'PENDING' | 'PAID' | 'FAILED';
@@ -654,7 +669,7 @@ export interface MarketplaceDepositPayment {
   commissionFc: number;
   payoutAmountFc: number;
   paidAt: string | null;
-  payoutStatus: 'NONE' | 'PENDING' | 'SUCCESS' | 'FAILED';
+  payoutStatus: 'NONE' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
   payoutAt: string | null;
   createdAt: string;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Building2, Clock, CreditCard, FileText, Loader2, LogIn, Store, Users, Wallet, Download,
 } from '@/components/icons';
@@ -54,9 +54,10 @@ import { useRememberListReturn } from '@/lib/catalogueQuery';
 import AdminBeverageBrands from '@/components/admin/AdminBeverageBrands';
 import AdminMarketplaceReviews from '@/components/admin/AdminMarketplaceReviews';
 import AdminMarketplaceDeposits from '@/components/admin/AdminMarketplaceDeposits';
+import AdminMarketplaceDisputes from '@/components/admin/AdminMarketplaceDisputes';
 import { confirmSupportSession } from '@/lib/confirmSupportSession';
 
-type CatalogTab = 'venues' | 'offerings' | 'rentals' | 'inquiries' | 'bookings' | 'commissions' | 'deposits' | 'reviews' | 'brands';
+type CatalogTab = 'venues' | 'offerings' | 'rentals' | 'inquiries' | 'bookings' | 'commissions' | 'deposits' | 'disputes' | 'reviews' | 'brands';
 
 interface Overview {
   venues: { total: number; publicCount: number };
@@ -301,7 +302,8 @@ export default function AdminCataloguePage() {
   const { site } = usePlatformSite();
   const commissionPct = commissionPercent(site);
   const depositPct = depositPercent(site);
-  const [tab, setTab] = useState<CatalogTab>('venues');
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState<CatalogTab>(() => (searchParams.get('tab') === 'disputes' ? 'disputes' : 'venues'));
   const [overview, setOverview] = useState<Overview | null>(null);
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
@@ -368,7 +370,7 @@ export default function AdminCataloguePage() {
 
   const load = useCallback(async () => {
     if (!canAccess) return;
-    if (tab === 'brands' || tab === 'reviews' || tab === 'deposits') {
+    if (tab === 'brands' || tab === 'reviews' || tab === 'deposits' || tab === 'disputes') {
       setLoading(false);
       return;
     }
@@ -537,7 +539,12 @@ export default function AdminCataloguePage() {
     { id: 'inquiries', label: 'Demandes', count: overview?.inquiries.total, detail: overview ? `${overview.inquiries.newCount} nouvelles` : undefined },
     { id: 'bookings', label: 'Réservations', count: overview?.bookings.total, detail: overview ? `${overview.bookings.requestedCount} demandées` : undefined },
     { id: 'commissions', label: `Commissions ${commissionPct} %`, count: overview?.commissions?.dueCount },
-    ...(user?.role === 'SUPER_ADMIN' ? [{ id: 'deposits' as const, label: 'Acomptes en ligne' }] : []),
+    ...(user?.role === 'SUPER_ADMIN'
+      ? [
+          { id: 'deposits' as const, label: 'Acomptes en ligne' },
+          { id: 'disputes' as const, label: 'Litiges et remboursements' },
+        ]
+      : []),
     { id: 'reviews', label: 'Avis' },
     { id: 'brands', label: 'Marques' },
   ];
@@ -714,7 +721,7 @@ export default function AdminCataloguePage() {
         aria-labelledby={`catalog-tab-${tab}`}
         className="space-y-6"
       >
-      {tab === 'brands' ? <AdminBeverageBrands /> : tab === 'reviews' ? <AdminMarketplaceReviews /> : tab === 'deposits' ? <AdminMarketplaceDeposits /> : <>
+      {tab === 'brands' ? <AdminBeverageBrands /> : tab === 'reviews' ? <AdminMarketplaceReviews /> : tab === 'deposits' ? <AdminMarketplaceDeposits /> : tab === 'disputes' ? <AdminMarketplaceDisputes /> : <>
       <CatalogueFilterBar
         search={qInput}
         onSearchChange={setQInput}

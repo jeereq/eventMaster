@@ -51,7 +51,7 @@ import {
 } from '@/lib/marketplace';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import AvailabilityCalendar from '@/components/AvailabilityCalendar';
-import { Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
+import { AlertTriangle, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useAuth } from '@/context/AuthContext';
 import { ReviewStars, ReviewStarsInput } from '@/components/marketplace/ReviewStars';
@@ -62,6 +62,7 @@ import { formatDayDistance } from '@/lib/relativeDate';
 import CommissionPayButton from '@/components/marketplace/CommissionPayButton';
 import { segmentedItem, SEGMENTED_TRACK } from '@/components/ui/segmented';
 import type { MarketplaceDepositPayment } from '@/lib/marketplace';
+import { canReportDispute, cancellationPreview } from '@/lib/bookingCancellation';
 
 const KIND_OPTIONS = [
   { id: 'all', label: 'Tous' },
@@ -260,6 +261,9 @@ export default function MarketplaceBookingsPanel({
   const [cancelCustomReason, setCancelCustomReason] = useState('');
   const [cancelNotes, setCancelNotes] = useState('');
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [disputeModal, setDisputeModal] = useState<MarketplaceBookingItem | null>(null);
+  const [disputeText, setDisputeText] = useState('');
+  const [disputeSubmitting, setDisputeSubmitting] = useState(false);
 
   // Avis client (après la date) et réponse du prestataire
   const [reviewModal, setReviewModal] = useState<MarketplaceBookingItem | null>(null);
@@ -955,7 +959,10 @@ export default function MarketplaceBookingsPanel({
                           }}
                         />
                       ) : null}
-                      {canAct && (item.status === 'ACCEPTED' || (item.status === 'REQUESTED' && !isVendor)) ? (
+                      {canAct &&
+                      (item.status === 'ACCEPTED' ||
+                        (item.status === 'REQUESTED' && !isVendor) ||
+                        (item.status === 'CONFIRMED' && item.dispute?.status !== 'OPEN' && new Date(item.eventDate) >= startOfToday())) ? (
                         <IconButton
                           label="Annuler la réservation"
                           icon={XCircle}
@@ -965,6 +972,16 @@ export default function MarketplaceBookingsPanel({
                             setCancelReasonChoice(DECLINE_BOOKING_REASONS[0]);
                             setCancelCustomReason('');
                             setCancelNotes('');
+                          }}
+                        />
+                      ) : null}
+                      {canAct && canReportDispute(item, new Date()) ? (
+                        <IconButton
+                          label="Signaler un litige"
+                          icon={AlertTriangle}
+                          onClick={() => {
+                            setDisputeModal(item);
+                            setDisputeText('');
                           }}
                         />
                       ) : null}
@@ -1018,7 +1035,11 @@ export default function MarketplaceBookingsPanel({
                             ? 'sur votre Mobile Money'
                             : item.depositPayment.payoutStatus === 'FAILED'
                               ? '· reversement à relancer par EventMaster'
-                              : '· reversement en cours'}
+                              : item.depositPayment.payoutStatus === 'CANCELLED'
+                                ? '· reversement annulé (acompte remboursé au client)'
+                                : item.dispute?.status === 'OPEN' || ((item.refundDueFc ?? 0) > 0 && !item.refundedAt)
+                                  ? '· reversement suspendu (litige ou remboursement en cours)'
+                                  : '· reversement en cours'}
                         </p>
                       ) : null}
                     </div>
@@ -1055,6 +1076,7 @@ export default function MarketplaceBookingsPanel({
                       ) : null}
                     </div>
                   ) : null}
+                  <BookingDisputeInfo item={item} isVendor={isVendor} />
                   {item.status === 'CANCELLED' && item.declineReason ? (
                     <DealDeclineBlock title="Réservation annulée" reason={item.declineReason} />
                   ) : null}
@@ -1281,6 +1303,16 @@ export default function MarketplaceBookingsPanel({
         }
       >
         <div className="space-y-4 py-2">
+          {cancelModal?.item.status === 'CONFIRMED' ? (
+            <Alert variant="warning">
+              {cancellationPreview({
+                party: cancelModal.item.viewerRole === 'vendor' ? 'VENDOR' : 'ORGANIZER',
+                eventDate: cancelModal.item.eventDate,
+                now: new Date(),
+                paidDepositFc: cancelModal.item.depositPayment?.status === 'PAID' ? cancelModal.item.depositPayment.amountFc : 0,
+              })?.message || 'La date est passée : signalez plutôt un litige.'}
+            </Alert>
+          ) : null}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-foreground">
               Motif de l’annulation *
@@ -1336,6 +1368,62 @@ export default function MarketplaceBookingsPanel({
               className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent transition resize-none"
             />
           </div>
+        </div>
+      </Modal>
+
+      {/* MODALE LITIGE */}
+      <Modal
+        open={Boolean(disputeModal)}
+        onClose={() => {
+          if (!disputeSubmitting) setDisputeModal(null);
+        }}
+        title="Signaler un litige"
+        description={
+          disputeModal
+            ? `Décrivez le problème sur « ${disputeModal.title} ». L’équipe EventMaster contacte les deux parties et tranche ; le reversement de l’acompte est suspendu en attendant.`
+            : undefined
+        }
+        size="md"
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <Button type="button" variant="ghost" disabled={disputeSubmitting} onClick={() => setDisputeModal(null)}>
+              Retour
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              loading={disputeSubmitting}
+              disabled={disputeText.trim().length < 10}
+              leftIcon={<AlertTriangle className="w-4 h-4" />}
+              onClick={async () => {
+                if (!disputeModal) return;
+                setDisputeSubmitting(true);
+                try {
+                  await run(disputeModal.id, 'dispute', { reason: disputeText.trim() });
+                  setDisputeModal(null);
+                } finally {
+                  setDisputeSubmitting(false);
+                }
+              }}
+            >
+              Envoyer le signalement
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-1.5 py-2">
+          <label htmlFor="booking-dispute-reason" className="text-xs font-semibold text-foreground">
+            Que s’est-il passé ? *
+          </label>
+          <textarea
+            id="booking-dispute-reason"
+            rows={4}
+            maxLength={1000}
+            value={disputeText}
+            onChange={(e) => setDisputeText(e.target.value)}
+            placeholder="Ex : la salle n’était pas disponible à l’heure convenue, prestation incomplète…"
+            className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent transition resize-none"
+          />
         </div>
       </Modal>
 
@@ -1507,6 +1595,42 @@ export default function MarketplaceBookingsPanel({
           </div>
         ) : null}
       </Modal>
+    </div>
+  );
+}
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** Litige et remboursement d'acompte d'une réservation, vus par l'une ou l'autre partie. */
+function BookingDisputeInfo({ item, isVendor }: { item: MarketplaceBookingItem; isVendor: boolean }) {
+  const refund = item.refundDueFc ?? 0;
+  if (!item.dispute && refund <= 0) return null;
+  const opener = item.dispute?.openedBy === 'VENDOR' ? 'le prestataire' : 'l’organisateur';
+  return (
+    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-1 text-xs">
+      {item.dispute ? (
+        <>
+          <p className="font-semibold text-foreground inline-flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
+            {item.dispute.status === 'OPEN' ? `Litige en cours, signalé par ${opener}` : 'Litige tranché par EventMaster'}
+          </p>
+          {item.dispute.reason ? <p className="text-muted whitespace-pre-line">{item.dispute.reason}</p> : null}
+          {item.dispute.resolution ? (
+            <p className="text-foreground/80 whitespace-pre-line">Décision : {item.dispute.resolution}</p>
+          ) : null}
+        </>
+      ) : null}
+      {refund > 0 ? (
+        <p className="text-foreground/80">
+          {item.refundedAt
+            ? `Acompte remboursé à ${isVendor ? 'l’organisateur' : 'vous'} : ${formatFc(refund)}.`
+            : `Acompte à rembourser à ${isVendor ? 'l’organisateur' : 'vous'} par EventMaster : ${formatFc(refund)}.`}
+        </p>
+      ) : null}
     </div>
   );
 }
