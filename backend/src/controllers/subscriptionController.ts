@@ -12,6 +12,7 @@ import { getPlansConfiguration, PAID_PLAN_KEYS, isPlanAllowedForAccountKind, isP
 import { issueTenantPlanInvoice, computeExtendedExpiry } from '../services/tenantBillingService';
 import { computeApprovedAmount, getPlanAmount } from '../services/invoiceService';
 import { auditReq } from '../services/adminAuditService';
+import { commercialDiscountError, manualApprovalCountsAsPaid } from '../services/commercialApprovalPolicy';
 import { notifyPlatformStaff } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
 import {
@@ -253,7 +254,7 @@ export async function quoteSubscriptionDiscount(req: AuthenticatedRequest, res: 
 
     const request = await prisma.subscriptionRequest.findUnique({
       where: { id: requestId },
-      select: { tenantId: true },
+      select: { tenantId: true, requestedPlan: true, durationDays: true },
     });
     if (!request) {
       return res.status(404).json({ error: 'Demande d\'abonnement non trouvée.' });
@@ -262,6 +263,22 @@ export async function quoteSubscriptionDiscount(req: AuthenticatedRequest, res: 
       const owns = await assertCommercialOwnsTenant(req.user.id, request.tenantId);
       if (!owns) {
         return res.status(403).json({ error: 'Vous ne pouvez valider que les demandes des organisations que vous avez parrainées.' });
+      }
+      const quoteDays = resolveDurationDaysForPlan(request.requestedPlan, request.durationDays);
+      const quoteBase = getPlanAmount(request.requestedPlan, quoteDays);
+      const discountError = commercialDiscountError({
+        role: req.user.role,
+        defaultFinalAmount: computeApprovedAmount(
+          quoteBase,
+          resolveDefaultSubscriptionDiscountOptions(request.requestedPlan, quoteDays),
+        ).finalAmount,
+        proposedFinalAmount: computeApprovedAmount(quoteBase, {
+          discountPercent: parsedDiscount,
+          approvedAmount: parsedApproved,
+        }).finalAmount,
+      });
+      if (discountError) {
+        return res.status(403).json({ error: discountError });
       }
     }
 
@@ -456,6 +473,20 @@ export async function approveSubscriptionRequest(req: AuthenticatedRequest, res:
       approvedAmount: resolvedApproved,
     });
 
+    const discountError = commercialDiscountError({
+      role: req.user?.role,
+      defaultFinalAmount: computeApprovedAmount(
+        baseAmount,
+        resolveDefaultSubscriptionDiscountOptions(request.requestedPlan, durationDays),
+      ).finalAmount,
+      proposedFinalAmount: pricing.finalAmount,
+    });
+    if (discountError) {
+      return res.status(403).json({ error: discountError });
+    }
+    // Une approbation manuelle n'est un encaissement que si un Super Admin la fait.
+    const approvalCountsAsPaid = manualApprovalCountsAsPaid(req.user?.role);
+
     // Expiration : prolongation si même forfait actif, sinon nouvelle période (changement de plan)
     const tenantBefore = request.tenant;
     const isSamePlanRenewal =
@@ -536,6 +567,7 @@ export async function approveSubscriptionRequest(req: AuthenticatedRequest, res:
             periodEnd,
           },
           subscriptionRequestId: requestId,
+          paid: approvalCountsAsPaid,
         });
         if (invoiceResult.invoice) {
           console.log(
@@ -561,7 +593,10 @@ export async function approveSubscriptionRequest(req: AuthenticatedRequest, res:
     });
 
     return res.json({
-      message: successMessage,
+      message: approvalCountsAsPaid
+        ? successMessage
+        : `${successMessage} La facture reste à encaisser : la commission sera due une fois le paiement confirmé.`,
+      invoicePaid: approvalCountsAsPaid,
       request: updatedRequest,
       pricing,
       commercialNotified: [],

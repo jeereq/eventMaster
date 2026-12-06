@@ -11,6 +11,8 @@ import {
   resendInvoiceByEmail,
 } from '../services/invoiceService';
 import { auditReq } from '../services/adminAuditService';
+import { recordCommercialCommission } from '../services/commercialService';
+import { sourceForInvoiceType } from '../services/tenantBillingService';
 
 async function assertInvoiceAccess(req: AuthenticatedRequest, invoiceId: string) {
   const invoice = await findInvoiceById(invoiceId);
@@ -135,6 +137,21 @@ export async function markAdminInvoicePaid(req: AuthenticatedRequest, res: Respo
     }
     if (result.error === 'ALREADY_PAID') {
       return res.status(400).json({ error: 'Cette facture est déjà marquée payée.' });
+    }
+
+    // Facture approuvée par un commercial sans encaissement : la commission devient due maintenant.
+    if (result.invoice.commercialCommissions.length === 0 && result.invoice.amount > 0) {
+      try {
+        await recordCommercialCommission({
+          tenantId: result.invoice.tenantId,
+          plan: result.invoice.plan,
+          source: sourceForInvoiceType(result.invoice.type),
+          invoiceAmount: result.invoice.amount,
+          platformInvoiceId: result.invoice.id,
+        });
+      } catch (commissionError) {
+        console.error('Erreur commission après paiement déclaré:', commissionError);
+      }
     }
 
     await auditReq(req, {

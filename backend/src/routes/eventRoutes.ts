@@ -37,13 +37,13 @@ import {
 import { getInvitations, createInvitation, updateInvitation, deleteInvitation, sendInvitation } from '../controllers/invitationController';
 import { getEventShares, getEventFeed, createEventPost, updateEventPost, deleteEventPost, deleteGuestShare, toggleLikeEventPost } from '../controllers/feedController';
 import { getEventDonationsReport, exportEventDonationsReport } from '../controllers/donationReportController';
-import { requireAuth, requireActiveLicense } from '../middleware/auth';
+import { requireAuth, requireActiveLicenseForEvents } from '../middleware/auth';
 
 const router = Router();
 
 // Apply requireAuth and requireActiveLicense middleware to all event-related routes
 router.use(requireAuth);
-router.use(requireActiveLicense);
+router.use(requireActiveLicenseForEvents);
 
 // Events CRUD
 router.get('/', getEvents);

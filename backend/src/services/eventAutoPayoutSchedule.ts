@@ -26,7 +26,8 @@ export type AutoPayoutSkipReason =
   | 'BLOCKED'
   | 'PENDING'
   | 'LAST_FAILED_SAME_PHONE'
-  | 'MISSING_PHONE';
+  | 'MISSING_PHONE'
+  | 'ACCOUNT_RECENTLY_CHANGED';
 
 /** Décide si un événement part dans le reversement automatique de la nuit. */
 export function autoPayoutDecision(params: {
@@ -39,6 +40,8 @@ export function autoPayoutDecision(params: {
   /** Dernier versement de l'événement (le plus récent), s'il y en a un. */
   lastTransfer: { status: string; phone: string } | null;
   payoutPhone: string | null;
+  /** Numéro remplacé il y a moins de 48 h : on laisse au propriétaire le temps de réagir. */
+  payoutAccountOnHold?: boolean;
 }): { send: true } | { send: false; reason: AutoPayoutSkipReason } {
   if (params.remainingFc <= 0) return { send: false, reason: 'NOTHING_DUE' };
   if (params.isBlockedByAdmin) return { send: false, reason: 'BLOCKED' };
@@ -46,6 +49,7 @@ export function autoPayoutDecision(params: {
   if (params.remainingFc < params.minFc) return { send: false, reason: 'BELOW_MINIMUM' };
   if (params.hasPendingTransfer) return { send: false, reason: 'PENDING' };
   if (!params.payoutPhone) return { send: false, reason: 'MISSING_PHONE' };
+  if (params.payoutAccountOnHold) return { send: false, reason: 'ACCOUNT_RECENTLY_CHANGED' };
   // Un refus FlexPay sur ce même numéro se répéterait chaque nuit : on attend qu'un admin
   // relance à la main ou que l'organisateur change de numéro.
   if (params.lastTransfer?.status === 'FAILED' && params.lastTransfer.phone === params.payoutPhone) {

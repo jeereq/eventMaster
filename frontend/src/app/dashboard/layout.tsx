@@ -1,4 +1,5 @@
 'use client';
+import { isEventDeskPath, licenseBannerText, resolveLicenseUiState } from '@/lib/licenseAccess';
 import { useMessagingChannels } from '@/hooks/useMessagingChannels';
 
 import React, { useEffect, useState, useSyncExternalStore, Suspense } from 'react';
@@ -532,9 +533,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  );
  }
 
- const isLicenseExpired = tenant?.licenseExpiresAt && new Date(tenant.licenseExpiresAt) < new Date();
- const isLicenseInactive = tenant && !tenant.licenseActive;
- const isBlocked = !supportSession && !isClientAccount && user.role !== 'SUPER_ADMIN' && user.role !== 'COMMERCIAL' && (isLicenseInactive || isLicenseExpired);
+ // Licence expirée : 7 jours de lecture seule, puis seul le desk d'accueil (jour J) reste ouvert.
+ const licenseState = resolveLicenseUiState(tenant);
+ const licenseApplies = !supportSession && !isClientAccount && user.role !== 'SUPER_ADMIN' && user.role !== 'COMMERCIAL';
+ const isBlocked =
+  licenseApplies &&
+  (licenseState.kind === 'inactive' || (licenseState.kind === 'expired' && !isEventDeskPath(pathname)));
+ const licenseBanner = licenseApplies ? licenseBannerText(licenseState) : null;
 
  if (isBlocked) {
  return (
@@ -599,6 +604,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
       >
       <SupportSessionBanner />
+      {licenseBanner ? (
+        <div role="status" className="border-b border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/60 dark:text-amber-100">
+          <div className="page-container flex flex-wrap items-center justify-between gap-2 py-2">
+            <p className="text-xs sm:text-sm font-medium leading-snug">{licenseBanner}</p>
+            <Link href="/dashboard/billing" className="text-xs sm:text-sm font-semibold underline underline-offset-2 shrink-0">
+              Renouveler
+            </Link>
+          </div>
+        </div>
+      ) : null}
       <div
         className="flex-1 min-h-0 flex flex-col md:flex-row"
         style={{ ['--em-sidebar-width' as string]: sidebarCollapsed ? '5.25rem' : '16.75rem' }}

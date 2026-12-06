@@ -47,4 +47,12 @@ describe('reversement automatique de minuit', () => {
     );
     assert.deepEqual(autoPayoutDecision({ ...base, lastTransfer: failed, payoutPhone: '243991112222' }), { send: true });
   });
+
+  it('attend après un changement récent de numéro', () => {
+    assert.deepEqual(autoPayoutDecision({ ...base, payoutAccountOnHold: true }), {
+      send: false,
+      reason: 'ACCOUNT_RECENTLY_CHANGED',
+    });
+    assert.deepEqual(autoPayoutDecision({ ...base, payoutAccountOnHold: false }), { send: true });
+  });
 });

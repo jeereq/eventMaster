@@ -48,6 +48,13 @@ export function sourceForAction(action: TenantBillingAction): string {
   return 'ADMIN_PLAN_CHANGE';
 }
 
+/** Source de commission selon le type de facture (paiement confirmé après coup). */
+export function sourceForInvoiceType(type: InvoiceType): string {
+  if (type === 'RENEWAL') return 'ADMIN_RENEWAL';
+  if (type === 'SUBSCRIPTION_APPROVAL') return 'ADMIN_ACTIVATION';
+  return 'ADMIN_PLAN_CHANGE';
+}
+
 export function notificationEventForBilling(
   action: TenantBillingAction,
   subscriptionRequestId?: string,
@@ -64,7 +71,13 @@ export async function issueTenantPlanInvoice(params: {
   plan: PlanType;
   billing: TenantBillingOptions;
   subscriptionRequestId?: string;
+  /**
+   * L'argent est-il encaissé ? `false` (approbation manuelle d'un commercial) : facture « envoyée »,
+   * sans commission ; elle sera payée par FlexPay ou déclarée payée par un Super Admin.
+   */
+  paid?: boolean;
 }): Promise<TenantBillingResult> {
+  const paid = params.paid !== false;
   const durationDays = resolveDurationDaysForPlan(params.plan, params.billing.durationDays);
   const periodStart = params.billing.periodStart ?? new Date();
   const periodEnd =
@@ -108,16 +121,19 @@ export async function issueTenantPlanInvoice(params: {
     periodEnd,
     includeManagers: true,
     subscriptionRequestId: params.subscriptionRequestId,
-    status: 'PAID',
+    status: paid ? 'PAID' : 'SENT',
   });
 
-  const commissionRecords = await recordCommercialCommission({
-    tenantId: params.tenantId,
-    plan: params.plan,
-    source: sourceForAction(params.billing.action),
-    invoiceAmount: pricing.finalAmount,
-    platformInvoiceId: invoice?.id,
-  });
+  // Pas de commission sur un montant qui n'a pas été encaissé.
+  const commissionRecords = paid
+    ? await recordCommercialCommission({
+        tenantId: params.tenantId,
+        plan: params.plan,
+        source: sourceForAction(params.billing.action),
+        invoiceAmount: pricing.finalAmount,
+        platformInvoiceId: invoice?.id,
+      })
+    : [];
 
   const commissionsByUserId = Object.fromEntries(
     commissionRecords.map((r) => [r.commercialId, r.commissionAmount]),

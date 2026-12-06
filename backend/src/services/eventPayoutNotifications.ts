@@ -1,5 +1,5 @@
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
-import { maskPayoutPhone } from './eventPayoutAccount';
+import { maskPayoutPhone, PAYOUT_ACCOUNT_CHANGE_HOLD_HOURS } from './eventPayoutAccount';
 import { notifyPlatformStaff, notifyTenantOperators } from './platformNotificationService';
 
 /**
@@ -128,7 +128,11 @@ export async function notifyEventPayoutAccountChanged(params: {
     title: `Numéro de reversement modifié — ${params.eventTitle}`,
     message:
       `Le numéro Mobile Money de reversement de « ${params.eventTitle} » est passé de ${maskPayoutPhone(params.previousPhone)} ` +
-      `à ${maskPayoutPhone(params.newPhone)}. Si vous n’êtes pas à l’origine de ce changement, corrigez-le et contactez le support.`,
+      `à ${maskPayoutPhone(params.newPhone)}. ` +
+      (params.previousPhone !== params.newPhone
+        ? `Par sécurité, le reversement automatique attend ${PAYOUT_ACCOUNT_CHANGE_HOLD_HOURS} h. `
+        : '') +
+      `Si vous n’êtes pas à l’origine de ce changement, corrigez-le et contactez le support.`,
     metadata: {
       eventId: params.eventId,
       changedByUserId: params.changedByUserId,

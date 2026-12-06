@@ -4,7 +4,7 @@ import { loadPlatformSettings, sanitizeEventAutoPayoutSettings } from './platfor
 import { isFlexPayPayoutConfigured } from './flexPayPayoutClient';
 import { computeEventPayoutAmounts } from './eventPayoutAmounts';
 import { eventPayoutRates, isEventEnded } from './eventPayoutService';
-import { extractEventPayoutAccount } from './eventPayoutAccount';
+import { extractEventPayoutAccount, isPayoutAccountChangeOnHold } from './eventPayoutAccount';
 import {
   AUTO_PAYOUT_ACTOR_ID,
   initiateEventFlexPayPayout,
@@ -176,6 +176,7 @@ export async function runEventAutoPayouts(opts?: { now?: Date; force?: boolean }
         hasPendingTransfer: evTransfers.some((t) => t.status === 'PENDING'),
         lastTransfer: evTransfers[0] ?? null,
         payoutPhone: account?.phone ?? null,
+        payoutAccountOnHold: isPayoutAccountChangeOnHold(account, now),
       });
 
       if (!decision.send) {
