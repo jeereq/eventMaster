@@ -4,6 +4,8 @@ import React, { Suspense, useEffect, useState, useMemo, useCallback, useRef } fr
 import { createPortal } from 'react-dom';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isEventChange } from '@/lib/realtimeStream';
 import EventDateTile from '@/components/events/EventDateTile';
 import StatFilters from '@/components/events/StatFilters';
 import { KpiCard } from '@/components/dashboard/KpiCard';
@@ -1241,6 +1243,14 @@ function EventsPageInner() {
     }
   }, [selectedEvent]);
 
+  // Temps réel : réponses à l'invitation, billets vendus, arrivées validées à l'accueil
+  // ou invités ajoutés par un collègue apparaissent sans recharger la page.
+  useRealtimeRefresh(
+    (message) => isEventChange(message, selectedEvent?.id, ['guests', 'protocol', 'tickets', 'donations']),
+    refreshGuests,
+    { eventId: selectedEvent?.id ?? null, debounceMs: 1_000 },
+  );
+
   const loadEvents = async () => {
     try {
       if (user?.role === 'SUPER_ADMIN') {
@@ -1262,6 +1272,13 @@ function EventsPageInner() {
       loadEvents();
     }
   }, [user]);
+
+  // Fiche créée, modifiée ou supprimée par un collègue : la liste des événements suit.
+  useRealtimeRefresh(
+    (message) => message.type === 'event.changed' && message.data.kind === 'event',
+    () => loadEvents(),
+    { enabled: Boolean(user) && user?.role !== 'SUPER_ADMIN', debounceMs: 1_000 },
+  );
 
   const resetEventForm = () => {
     setEventFormTarget(null);

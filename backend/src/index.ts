@@ -20,6 +20,9 @@ import uploadRoutes from './routes/uploadRoutes';
 import notificationRoutes from './routes/notificationRoutes';
 import marketplaceRoutes from './routes/marketplaceRoutes';
 import beverageBrandRoutes from './routes/beverageBrandRoutes';
+import realtimeRoutes, { closeAllRealtimeStreams } from './routes/realtimeRoutes';
+import { publishGuestPortalMutations } from './middleware/realtimePublish';
+import { startRealtimeBridge, stopRealtimeBridge } from './services/realtime/realtimeBus';
 import { handleStripeWebhook } from './controllers/billingController';
 import { prisma } from './db';
 import { startReminderWorker } from './services/reminderService';
@@ -130,7 +133,7 @@ app.use('/api/events', eventRoutes);
 app.use('/api/films', filmRoutes);
 app.use('/api/templates', templateRoutes);
 app.use('/api/uploads', uploadRoutes);
-app.use('/api/rsvp', rsvpRoutes);
+app.use('/api/rsvp', publishGuestPortalMutations, rsvpRoutes);
 // Espace invité : l'envoi et la vérification des codes suivent la limite des routes d'authentification.
 const guestSpaceCodeLimiter = rateLimit({
   windowMs: rateLimits.windowMs,
@@ -148,6 +151,8 @@ app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/beverage-brands', beverageBrandRoutes);
 app.use('/api/commercial', commercialRoutes);
 app.use('/api/notifications', notificationRoutes);
+// Temps réel (Server-Sent Events) : notifications, devis, réservations, accueil, fil d'actualité.
+app.use('/api/realtime', realtimeRoutes);
 app.post('/api/billing/webhook', handleStripeWebhook);
 app.use('/api/billing', billingRoutes);
 
@@ -177,7 +182,9 @@ async function bootstrap() {
     console.warn('[EventMaster Server] Impossible de synchroniser les modèles de messages invités.', error);
   }
 
-  app.listen(PORT, () => {
+  void startRealtimeBridge();
+
+  const server = app.listen(PORT, () => {
     console.log(`[EventMaster Server] running on http://localhost:${PORT}`);
 
     if (!isSendGridConfigured()) {
@@ -204,6 +211,19 @@ async function bootstrap() {
     startSmsCreditWorker();
     startMarketPriceRefreshWorker();
   });
+
+  // Les flux temps réel restent ouverts : à l'arrêt (redéploiement), on ferme proprement
+  // pour que les navigateurs se reconnectent aussitôt à la nouvelle instance.
+  const shutdown = () => {
+    void stopRealtimeBridge();
+    closeAllRealtimeStreams();
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    // Les requêtes en cours ont 10 s pour se terminer.
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 void bootstrap();

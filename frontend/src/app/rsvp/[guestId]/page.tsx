@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic';
 import { useParams, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
+import { useEventFeedStream } from '@/hooks/useEventFeedStream';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { downloadMedia, getMediaExtension, sanitizeFilenamePart } from '@/lib/downloadMedia';
 import GuestPortalShell, { GuestPortalTabBar, GuestPortalCard, GuestEventHero } from '@/components/GuestPortalShell';
@@ -261,23 +262,36 @@ export default function RsvpPage() {
     }
   };
 
-  useEffect(() => {
-    if (!submitted || !(guest?.rsvp === 'ACCEPTED' || rsvpStatus === 'ACCEPTED')) return;
+  // Fil et livre d'or en temps réel : une publication de l'organisateur ou le partage d'un autre
+  // invité apparaît aussitôt. Le relevé périodique reste en secours (plus lent quand le flux est actif).
+  const guestFeedOpen = submitted
+    && (guest?.rsvp === 'ACCEPTED' || rsvpStatus === 'ACCEPTED')
+    && (activeGuestTab === 'feed' || activeGuestTab === 'guestbook');
+  const feedStreamStatus = useEventFeedStream(guest?.event?.id, {
+    guestToken: guestAccessToken,
+    enabled: guestFeedOpen,
+    onChange: () => {
+      if (activeGuestTab === 'feed') loadGuestFeed(true);
+      else if (activeGuestTab === 'guestbook') loadGuestbookShares(true);
+    },
+  });
+  const guestFeedPollMs = feedStreamStatus === 'live' ? 60_000 : 10_000;
 
-    if (activeGuestTab === 'feed') {
-      loadGuestFeed();
-      const interval = setInterval(() => {
-        loadGuestFeed(true);
-      }, 10000); // 10s silent polling
-      return () => clearInterval(interval);
-    } else if (activeGuestTab === 'guestbook') {
-      loadGuestbookShares();
-      const interval = setInterval(() => {
-        loadGuestbookShares(true);
-      }, 10000); // 10s silent polling
-      return () => clearInterval(interval);
-    }
+  useEffect(() => {
+    if (!guestFeedOpen) return;
+    if (activeGuestTab === 'feed') loadGuestFeed();
+    else loadGuestbookShares();
   }, [submitted, guest, rsvpStatus, activeGuestTab]);
+
+  useEffect(() => {
+    if (!guestFeedOpen) return;
+    // Relevé silencieux de secours.
+    const interval = setInterval(() => {
+      if (activeGuestTab === 'feed') loadGuestFeed(true);
+      else loadGuestbookShares(true);
+    }, guestFeedPollMs);
+    return () => clearInterval(interval);
+  }, [guestFeedOpen, guest, activeGuestTab, guestFeedPollMs]);
 
   const handleGuestbookMultiplePhotosUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;

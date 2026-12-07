@@ -1,4 +1,6 @@
 import { PlanType, Prisma } from '@prisma/client';
+import { publishRealtime } from './realtime/realtimeBus';
+import { isValidRealtimeId, userTopic } from './realtime/realtimePolicy';
 import { prisma } from '../db';
 import { getPlanLimits } from '../config/plansConfig';
 import { familyForType, typesForFamily, type NotificationChannel } from '../config/platformNotificationTypes';
@@ -344,6 +346,16 @@ async function persistPlatformNotification(
       metadata: (params.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
     },
   });
+  // Temps réel : la cloche, la boîte de réception et l'écran concerné (devis, réservation…)
+  // se mettent à jour sans attendre. Pas de contenu sensible : type et identifiants seulement.
+  publishRealtime([userTopic(params.userId)], {
+    type: 'notification.created',
+    data: {
+      id: notification.id,
+      type: notification.type,
+      metadata: realtimeNotificationRefs(params.metadata),
+    },
+  });
   void fanOutChannels(notification, {
     channels: params.channels,
     email: params.email,
@@ -475,10 +487,14 @@ export async function markNotificationRead(userId: string, notificationId: strin
   });
   if (!notification) return null;
 
-  return prisma.platformNotification.update({
+  const updated = await prisma.platformNotification.update({
     where: { id: notificationId },
     data: { readAt: notification.readAt ?? new Date() },
   });
+  if (!notification.readAt) {
+    publishRealtime([userTopic(userId)], { type: 'notification.read', data: { id: notificationId } });
+  }
+  return updated;
 }
 
 export async function markAllNotificationsRead(userId: string) {
@@ -486,5 +502,19 @@ export async function markAllNotificationsRead(userId: string) {
     where: { userId, readAt: null },
     data: { readAt: new Date() },
   });
+  if (result.count > 0) {
+    publishRealtime([userTopic(userId)], { type: 'notification.read', data: { all: true } });
+  }
   return result.count;
+}
+
+/** Identifiants utiles aux écrans (événement, devis, réservation…), sans texte libre. */
+function realtimeNotificationRefs(metadata: Record<string, unknown> | undefined): Record<string, string> {
+  const refs: Record<string, string> = {};
+  if (!metadata) return refs;
+  for (const [key, value] of Object.entries(metadata)) {
+    if (!/Id$/.test(key)) continue;
+    if (typeof value === 'string' && isValidRealtimeId(value)) refs[key] = value;
+  }
+  return refs;
 }

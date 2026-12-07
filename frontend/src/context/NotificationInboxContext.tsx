@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
+import { useFallbackPollInterval, useRealtimeRefresh } from '@/context/RealtimeContext';
 import { notificationFamily, PLATFORM_NOTIFICATION_TYPE } from '@/config/platformNotifications';
 import { notifyAiTokensInsufficient } from '@/lib/aiTokenEvents';
 import {
@@ -21,6 +22,8 @@ export interface PlatformNotificationItem {
 }
 
 const NOTIFICATION_POLL_INTERVAL_MS = 15_000;
+/** Temps réel actif : les nouvelles notifications arrivent seules, le relevé périodique n'est qu'un filet. */
+const NOTIFICATION_POLL_LIVE_MS = 90_000;
 export const UNREAD_BADGE_CAP = 9;
 
 export function formatUnreadBadge(count: number): string | null {
@@ -82,13 +85,23 @@ export function NotificationInboxProvider({ children }: { children: React.ReactN
     }
   }, [site.audioNotifications]);
 
+  const pollMs = useFallbackPollInterval(NOTIFICATION_POLL_LIVE_MS, NOTIFICATION_POLL_INTERVAL_MS);
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+  useEffect(() => {
     const interval = setInterval(() => {
       void refresh();
-    }, NOTIFICATION_POLL_INTERVAL_MS);
+    }, pollMs);
     return () => clearInterval(interval);
-  }, [refresh]);
+  }, [refresh, pollMs]);
+
+  // Nouvelle notification, ou lue depuis un autre onglet / appareil : la cloche suit aussitôt.
+  useRealtimeRefresh(
+    (message) => message.type === 'notification.created' || message.type === 'notification.read',
+    refresh,
+    { debounceMs: 300 },
+  );
 
   const markRead = useCallback(async (id: string) => {
     try {

@@ -5,6 +5,7 @@ import { Loader2, Smartphone, CreditCard, CheckCircle2, RefreshCw, ArrowLeft, XC
 import { Alert, Button, ConfirmDialog } from '@/components/ui';
 import { FLEXPAY_MOBILE_OPERATORS_LABEL } from '@/lib/flexPayOperators';
 import { CANCEL_PAYMENT_CONFIRM, CLOSE_PAYMENT_CONFIRM } from '@/lib/pendingTicketPayment';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
 
 export type PaymentPendingStatus = 'pending' | 'paid' | 'failed' | 'error';
 
@@ -89,6 +90,14 @@ export default function PaymentPendingView({
       setChecking(false);
     }
   };
+
+  // Temps réel (tableau de bord) : dès qu'une notification arrive (paiement reçu, forfait activé,
+  // acompte réglé…), on vérifie tout de suite au lieu d'attendre le prochain relevé.
+  useRealtimeRefresh(
+    (message) => message.type === 'notification.created' || message.type === 'event.changed',
+    () => runCheck(true),
+    { debounceMs: 300, enabled: status === 'pending' || status === 'error' },
+  );
 
   useEffect(() => {
     let cancelled = false;
