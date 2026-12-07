@@ -28,3 +28,36 @@ export function withLayoutSource<T extends object>(tablePlan: T, source: EventLa
 export function mainLayoutSource(layoutName: string | null | undefined): EventLayoutSource {
   return { id: MAIN_LAYOUT_ID, name: mainLayoutName(layoutName) };
 }
+
+type PlanTable = { id?: unknown; pricingZoneId?: unknown; [key: string]: unknown };
+
+/**
+ * Plan importé de la salle, complété par ce que le formulaire de l'événement envoie.
+ * Le formulaire ne connaît que des tables simplifiées (nom, forme, position) : elles ne remplacent
+ * jamais les tables importées (rangées, chaises, sièges, rotation, images). On ne reprend d'elles
+ * que la zone tarifaire choisie par table ; le reste du formulaire (zones, partage des voisins) est gardé.
+ */
+export function mergeFormPlanIntoImportedPlan<T extends { tables?: unknown }>(
+  imported: T,
+  formPlan: unknown,
+): T & Record<string, unknown> {
+  if (!formPlan || typeof formPlan !== 'object' || Array.isArray(formPlan)) return imported;
+  const { tables: formTables, ...formRest } = formPlan as { tables?: unknown; [key: string]: unknown };
+  const zoneByTable = new Map<string, string>();
+  if (Array.isArray(formTables)) {
+    for (const table of formTables as PlanTable[]) {
+      if (table && typeof table.id === 'string' && typeof table.pricingZoneId === 'string' && table.pricingZoneId) {
+        zoneByTable.set(table.id, table.pricingZoneId);
+      }
+    }
+  }
+  const importedTables = Array.isArray(imported.tables) ? (imported.tables as PlanTable[]) : [];
+  return {
+    ...formRest,
+    ...imported,
+    tables: importedTables.map((table) => {
+      const zone = typeof table.id === 'string' ? zoneByTable.get(table.id) : undefined;
+      return zone ? { ...table, pricingZoneId: zone } : table;
+    }),
+  };
+}

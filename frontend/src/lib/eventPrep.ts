@@ -419,6 +419,8 @@ export type EventVenuePlan = {
   slug: string;
   name: string;
   orgName: string | null;
+  /** Disposition reprise (`main` = la principale). */
+  layoutId: string;
   layoutName: string;
   /** `null` quand la salle ne publie pas de plan. */
   blueprint: Record<string, unknown> | null;
@@ -436,6 +438,7 @@ export function readEventVenuePlan(eventPrep: unknown): EventVenuePlan | null {
     slug,
     name: typeof plan.name === 'string' && plan.name ? plan.name : slug,
     orgName: typeof plan.orgName === 'string' && plan.orgName ? plan.orgName : null,
+    layoutId: typeof plan.layoutId === 'string' && plan.layoutId ? plan.layoutId : 'main',
     layoutName: typeof plan.layoutName === 'string' ? plan.layoutName : '',
     blueprint: blueprint as Record<string, unknown> | null,
   };
