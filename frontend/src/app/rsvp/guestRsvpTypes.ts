@@ -16,6 +16,8 @@ export interface GuestTicketPlacement {
 export interface GuestDonationsConfig {
   enabled: boolean;
   cause: string | null;
+  /** Nom choisi par l'organisateur à la place de « Don » (ex. « Cadeau des mariés »). */
+  label?: string | null;
   targetAmountFc: number | null;
   minAmountFc: number;
   suggestedAmountsFc: number[];

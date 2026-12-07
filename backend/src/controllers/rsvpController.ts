@@ -822,6 +822,8 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
     let donationsData: {
       enabled: boolean;
       cause: string | null;
+      /** Nom choisi par l'organisateur à la place de « Don ». */
+      label: string | null;
       targetAmountFc: number | null;
       minAmountFc: number;
       suggestedAmountsFc: number[];
@@ -859,6 +861,7 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
       donationsData = {
         enabled: true,
         cause: donationsConfig.cause,
+        label: donationsConfig.label,
         targetAmountFc: donationsConfig.targetAmountFc,
         minAmountFc: donationsConfig.minAmountFc || donationsAccess.minAmountFc || 1000,
         suggestedAmountsFc: donationsConfig.suggestedAmountsFc || donationsAccess.defaultSuggestedAmountsFc,

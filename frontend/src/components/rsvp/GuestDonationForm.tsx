@@ -32,6 +32,7 @@ import {
   sanitizeDonationInput,
   type DonationCurrency,
 } from '@/lib/donationCurrency';
+import { donationWording } from '@/lib/donationsAccess';
 
 export interface GuestDonationFormProps {
   guestId: string;
@@ -58,6 +59,8 @@ export default function GuestDonationForm({
   const { min: minAmount, suggested: suggestedList } = resolveDonationOptions(donations, currency);
   const rate = donations.usdExchangeRateCdf || 0;
   const fmt = (amount: number) => formatDonationAmount(amount, currency);
+  // Nom choisi par l'organisateur (« Cadeau des mariés »…) à la place de « don ».
+  const texts = donationWording(donations.label);
 
   const [selectedAmount, setSelectedAmount] = useState<number>(suggestedList[0] || minAmount);
   const [customAmount, setCustomAmount] = useState<string>('');
@@ -142,7 +145,7 @@ export default function GuestDonationForm({
         onDonationSuccess?.();
       }
     } catch (err: any) {
-      setError(err?.message || 'Erreur lors de l’initialisation de votre don.');
+      setError(err?.message || `Erreur lors de l’initialisation de ${texts.yours}.`);
     } finally {
       setSubmitting(false);
     }
@@ -176,10 +179,11 @@ export default function GuestDonationForm({
         </div>
         <div className="space-y-1">
           <h3 className="text-xl font-display font-semibold text-foreground">
-            Merci infiniment pour votre don !
+            Merci infiniment pour {texts.yours} !
           </h3>
           <p className="text-sm text-rose-700 dark:text-rose-300 font-bold tabular-nums">
-            Contribution solidaire de {formatDonationAmount(confirmedAmount, confirmedCurrency)}
+            {texts.custom ? `${texts.custom} : ` : 'Contribution solidaire de '}
+            {formatDonationAmount(confirmedAmount, confirmedCurrency)}
           </p>
           <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed pt-1">
             Votre soutien est bien enregistré et apporte une aide précieuse aux organisateurs de la cause.
@@ -209,8 +213,8 @@ export default function GuestDonationForm({
         <PaymentPendingView
           realtimePayment={pendingOrderId ? { kind: 'ticket', id: pendingOrderId } : null}
           method={paymentMethod}
-          title="Validation de votre don solidaire"
-          description={`Une demande de débit de ${formatDonationAmount(confirmedAmount, confirmedCurrency)} a été envoyée sur votre téléphone. Validez avec votre code PIN pour confirmer votre don.`}
+          title={texts.custom ? `Validation : ${texts.custom}` : 'Validation de votre don solidaire'}
+          description={`Une demande de débit de ${formatDonationAmount(confirmedAmount, confirmedCurrency)} a été envoyée sur votre téléphone. Validez avec votre code PIN pour confirmer ${texts.yours}.`}
           onPoll={handlePollPayment}
           onPaid={() => {
             setDonationSuccess(true);
@@ -233,7 +237,7 @@ export default function GuestDonationForm({
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-bold">
             <Heart className="w-3.5 h-3.5 fill-rose-500/30" />
-            Campagne solidaire
+            {texts.custom || 'Campagne solidaire'}
           </span>
           {donations.progressPercent != null && (
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted">
@@ -245,7 +249,7 @@ export default function GuestDonationForm({
 
         <div>
           <h3 className="text-base sm:text-lg font-display font-semibold text-foreground">
-            {donations.cause || 'Soutenir cet événement'}
+            {donations.cause || texts.custom || 'Soutenir cet événement'}
           </h3>
           <p className="text-xs text-muted leading-tight">
             Paiement sécurisé par Mobile Money ou Carte bancaire.
@@ -266,7 +270,7 @@ export default function GuestDonationForm({
             </div>
             <div
               role="progressbar"
-              aria-label="Progression de la collecte de dons"
+              aria-label={texts.custom ? `Progression de la collecte : ${texts.custom}` : 'Progression de la collecte de dons'}
               aria-valuenow={donations.collectedAmountFc}
               aria-valuemin={0}
               aria-valuemax={donations.targetAmountFc}
@@ -305,7 +309,7 @@ export default function GuestDonationForm({
           <label className="block text-sm font-semibold text-foreground">
             Montant
           </label>
-          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2" role="radiogroup" aria-label="Montant du don">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2" role="radiogroup" aria-label={texts.custom ? `Montant : ${texts.custom}` : 'Montant du don'}>
             {suggestedList.map((amt) => {
               const isSelected = !customAmount && selectedAmount === amt;
               return (
@@ -357,7 +361,7 @@ export default function GuestDonationForm({
               )}
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-foreground">
-                  Don anonyme
+                  {texts.custom ? 'Contribution anonyme' : 'Don anonyme'}
                 </p>
                 <p className="text-xs text-muted truncate">
                   {isAnonymous ? 'Nom masqué sur la cagnotte' : `Au nom de ${guestName}`}
@@ -368,7 +372,7 @@ export default function GuestDonationForm({
               type="checkbox"
               checked={isAnonymous}
               onChange={(e) => setIsAnonymous(e.target.checked)}
-              aria-label="Faire ce don de manière anonyme"
+              aria-label={texts.custom ? 'Rester anonyme' : 'Faire ce don de manière anonyme'}
               className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 shrink-0 cursor-pointer"
             />
           </label>

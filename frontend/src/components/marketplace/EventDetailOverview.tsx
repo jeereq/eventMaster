@@ -24,6 +24,7 @@ import { cn } from '@/lib/cn';
 import { sizedMediaUrl, type PublicEventCard, type PublicEventPost } from '@/lib/marketplace';
 import { normalizeEventProgram, type EventProgramSlot } from '@/lib/eventProgram';
 import TicketPricingGrid from '@/components/TicketPricingGrid';
+import { donationWording } from '@/lib/donationsAccess';
 
 export interface EventDetailOverviewProps {
   event: PublicEventCard;
@@ -134,6 +135,8 @@ export default function EventDetailOverview({
   const timeLabel = formatTime(event.date);
   const donations = event.donations;
   const hasDonations = Boolean(donations && donations.enabled);
+  // Nom choisi par l'organisateur (« Cadeau des mariés »…) à la place de « don ».
+  const donationTexts = donationWording(donations?.label);
   // Devise imposée par l'organisateur : montants affichés dans celle-ci.
   const fmtEvent = (amountFc: number | null | undefined) =>
     event.currency ? formatEventPrice(amountFc, event.currency, event.usdExchangeRateCdf) : formatFc(amountFc);
@@ -356,8 +359,10 @@ export default function EventDetailOverview({
                 <span className="w-8 h-8 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                   <Heart className="w-4 h-4 fill-rose-500/30" />
                 </span>
-                <h2 className="text-base font-bold text-foreground">Collecte de dons solidaires</h2>
-                <Badge variant="danger" className="text-xs">Action solidaire</Badge>
+                <h2 className="text-base font-bold text-foreground">
+                  {donationTexts.custom || 'Collecte de dons solidaires'}
+                </h2>
+                {!donationTexts.custom && <Badge variant="danger" className="text-xs">Action solidaire</Badge>}
               </div>
               <p className="text-xs sm:text-sm text-muted leading-relaxed pl-10">
                 {donations.cause || 'Votre contribution soutient directement les initiatives et projets de cet événement.'}
@@ -372,7 +377,7 @@ export default function EventDetailOverview({
                 className="bg-rose-700 hover:bg-rose-800 text-white shrink-0 self-start sm:self-center font-bold min-h-10"
                 leftIcon={<Heart className="w-4 h-4" />}
               >
-                Faire un don solidaire
+                {donationTexts.custom || 'Faire un don solidaire'}
               </Button>
             )}
           </div>
@@ -389,7 +394,7 @@ export default function EventDetailOverview({
               </div>
               <div
                 role="progressbar"
-                aria-label="Progression de la collecte de dons"
+                aria-label={donationTexts.custom ? `Progression de la collecte : ${donationTexts.custom}` : 'Progression de la collecte de dons'}
                 aria-valuenow={donations.collectedAmountFc || 0}
                 aria-valuemin={0}
                 aria-valuemax={donations.targetAmountFc}
@@ -402,8 +407,14 @@ export default function EventDetailOverview({
                 />
               </div>
               <div className="flex items-center justify-between text-xs text-muted">
-                <span>{donations.donorsCount || 0} donateur{(donations.donorsCount || 0) > 1 ? 's' : ''} mobilisé{(donations.donorsCount || 0) > 1 ? 's' : ''}</span>
-                <span>Montant minimum d’un don : {minDonationLabel}</span>
+                <span>
+                  {donationTexts.custom
+                    ? `${donations.donorsCount || 0} contribution${(donations.donorsCount || 0) > 1 ? 's' : ''}`
+                    : `${donations.donorsCount || 0} donateur${(donations.donorsCount || 0) > 1 ? 's' : ''} mobilisé${(donations.donorsCount || 0) > 1 ? 's' : ''}`}
+                </span>
+                <span>
+                  {donationTexts.custom ? 'Montant minimum' : 'Montant minimum d’un don'} : {minDonationLabel}
+                </span>
               </div>
             </div>
           ) : (
