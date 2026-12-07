@@ -5,6 +5,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
 import { countTenantEventsForQuota } from '../services/tenantPeriodService';
 import { getPlanLimitsForTenant, tenantCanPublishEvents } from '../config/plansConfig';
+import { planUpgradeErrorBody, suggestPlanUpgrade } from '../services/planUpgradeAdvisor';
 import {
   canAccessEvent,
   canManageEvent,
@@ -75,12 +76,15 @@ async function rejectPublicEventForB2c(
   if (!wantsPublic) return false;
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { plan: true, pendingPlan: true },
+    select: { plan: true, pendingPlan: true, accountKind: true },
   });
   if (tenant && !tenantCanPublishEvents(tenant.plan, tenant.pendingPlan)) {
-    res.status(403).json({
-      error: 'Les forfaits Particulier sont réservés aux événements privés. Passez à un forfait organisation pour publier un événement.',
-    });
+    res.status(403).json(
+      planUpgradeErrorBody(
+        'Les forfaits Particulier sont réservés aux événements privés : un événement public demande un forfait organisation.',
+        suggestPlanUpgrade(tenant, { kind: 'publicEvents' }),
+      ),
+    );
     return true;
   }
   return false;
@@ -415,12 +419,14 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
       // Quota par période payée (séances de cinéma exclues), essai gratuit : total historique.
       const eventsUsed = limits.maxEvents > 0 && limits.maxEvents < 9999 ? await countTenantEventsForQuota(tenantId) : 0;
       if (limits.maxEvents <= 0 || eventsUsed >= limits.maxEvents) {
-        return res.status(403).json({
-          error:
+        return res.status(403).json(
+          planUpgradeErrorBody(
             limits.maxEvents <= 0
-              ? `La création d’événements n’est pas incluse dans votre forfait ${limits.name}. Choisissez un forfait organisateur.`
-              : `Quota d'événements atteint pour la période en cours de votre forfait ${limits.name} (${eventsUsed}/${limits.maxEvents}). Il se renouvelle au prochain cycle de facturation, ou passez à un forfait supérieur.`,
-        });
+              ? `La création d’événements n’est pas incluse dans votre forfait ${limits.name}.`
+              : `Quota d'événements atteint pour la période en cours de votre forfait ${limits.name} (${eventsUsed}/${limits.maxEvents}). Il se renouvelle au prochain cycle de facturation.`,
+            suggestPlanUpgrade(tenant, { kind: 'quota', quota: 'events', needed: eventsUsed + 1 }),
+          ),
+        );
       }
     }
 

@@ -1,6 +1,7 @@
 import { notifyAiTokensInsufficient } from '@/lib/aiTokenEvents';
 import { isAuthExemptPath, notifySessionExpired } from '@/lib/sessionEvents';
 import { getAuthToken } from '@/lib/authSession';
+import { isPlanUpgradeSuggestion, notifyPlanUpgradeRequired } from '@/lib/planUpgrade';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.API_URL || 'http://localhost:5001/api';
 // const API_URL = "https://eventmaster-backend-ysgk.onrender.com/api"
@@ -71,6 +72,12 @@ async function request(path: string, options: FetchOptions = {}) {
       }
       if (response.status === 402) {
         notifyAiTokensInsufficient(err.message);
+      }
+      // Action bloquée par l'abonnement : le serveur nomme le forfait le moins cher qui la permet.
+      // Sauf quand l'écran propose déjà une autre issue (ex. garder un modèle en brouillon) :
+      // il affiche alors lui-même le forfait conseillé.
+      if (response.status === 403 && isPlanUpgradeSuggestion(data.upgrade) && data.canSaveAsDraft !== true) {
+        notifyPlanUpgradeRequired({ message: err.message, upgrade: data.upgrade });
       }
       throw err;
     }

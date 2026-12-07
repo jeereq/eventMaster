@@ -5,13 +5,16 @@ import { prisma } from '../db';
 import { canAccessRoom, canManageRoom } from '../services/permissionsService';
 import {
   PlanFeatureError,
+  advancedBlueprintError,
   allowsRoomBlueprint,
+  suggestUpgradeForSnapshot,
   assertThemesFixturesForBlueprint,
   assertGuestPhotosForBlueprint,
   getTenantPlanSnapshot,
 } from '../services/planFeaturesService';
 import { isLayoutQuotaReached, maxSavedLayoutsForLevel } from '../config/venueLayoutQuota';
 import { computeLayoutStats } from '../services/venueLayoutStats';
+import { planUpgradeErrorBody } from '../services/planUpgradeAdvisor';
 import {
   isBlueprintShape,
   isBlueprintTooLarge,
@@ -83,9 +86,7 @@ async function assertBlueprintAllowedByPlan(tenantId: string, roomType: string, 
   const snapshot = await getTenantPlanSnapshot(tenantId);
   if (!snapshot) throw new PlanFeatureError('Organisation introuvable.');
   if (!allowsRoomBlueprint(snapshot.features, roomType)) {
-    throw new PlanFeatureError(
-      `Les plans de salle avancés ne sont pas inclus dans votre forfait ${snapshot.planName}.`,
-    );
+    throw advancedBlueprintError(snapshot, roomType);
   }
   await assertThemesFixturesForBlueprint(tenantId, blueprint);
   await assertGuestPhotosForBlueprint(tenantId, blueprint);
@@ -94,7 +95,7 @@ async function assertBlueprintAllowedByPlan(tenantId: string, roomType: string, 
 
 function handlePlanError(err: unknown, res: Response): boolean {
   if (err instanceof PlanFeatureError) {
-    res.status(403).json({ error: err.message });
+    res.status(403).json(err.toResponseBody());
     return true;
   }
   return false;
@@ -217,9 +218,11 @@ export async function createRoomLayout(req: AuthenticatedRequest, res: Response)
     if (!blueprint) return;
 
     let maxLayouts: number;
+    let planSnapshot: Awaited<ReturnType<typeof assertBlueprintAllowedByPlan>>;
     try {
       const snapshot = await assertBlueprintAllowedByPlan(ctx.tenantId, room.roomType, blueprint);
       maxLayouts = maxSavedLayoutsForLevel(snapshot.features.roomEditorLevel);
+      planSnapshot = snapshot;
     } catch (err) {
       if (handlePlanError(err, res)) return;
       throw err;
@@ -232,9 +235,12 @@ export async function createRoomLayout(req: AuthenticatedRequest, res: Response)
       isPublic: req.body?.isPublic !== false,
     });
     if (!created) {
-      return res.status(403).json({
-        error: `Quota de dispositions atteint (${maxLayouts} par salle avec votre forfait). Passez à un forfait supérieur.`,
-      });
+      return res.status(403).json(
+        planUpgradeErrorBody(
+          `Quota de dispositions atteint (${maxLayouts} par salle avec votre forfait ${planSnapshot.planName}).`,
+          suggestUpgradeForSnapshot(planSnapshot, { kind: 'savedLayouts', needed: maxLayouts + 1 }),
+        ),
+      );
     }
     return res.status(201).json(created);
   } catch (error) {
@@ -349,9 +355,11 @@ export async function duplicateRoomLayout(req: AuthenticatedRequest, res: Respon
     if (!source) return res.status(404).json({ error: LAYOUT_NOT_FOUND });
 
     let maxLayouts: number;
+    let planSnapshot: Awaited<ReturnType<typeof assertBlueprintAllowedByPlan>>;
     try {
       const snapshot = await assertBlueprintAllowedByPlan(ctx.tenantId, room.roomType, source.blueprint);
       maxLayouts = maxSavedLayoutsForLevel(snapshot.features.roomEditorLevel);
+      planSnapshot = snapshot;
     } catch (err) {
       if (handlePlanError(err, res)) return;
       throw err;
@@ -365,9 +373,12 @@ export async function duplicateRoomLayout(req: AuthenticatedRequest, res: Respon
       isPublic: false,
     });
     if (!created) {
-      return res.status(403).json({
-        error: `Quota de dispositions atteint (${maxLayouts} par salle avec votre forfait). Passez à un forfait supérieur.`,
-      });
+      return res.status(403).json(
+        planUpgradeErrorBody(
+          `Quota de dispositions atteint (${maxLayouts} par salle avec votre forfait ${planSnapshot.planName}).`,
+          suggestUpgradeForSnapshot(planSnapshot, { kind: 'savedLayouts', needed: maxLayouts + 1 }),
+        ),
+      );
     }
     return res.status(201).json(created);
   } catch (error) {

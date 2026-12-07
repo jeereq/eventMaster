@@ -707,7 +707,7 @@ export async function composeTemplateWithAi(req: AuthenticatedRequest, res: Resp
     return res.json(await runCompose());
   } catch (error: unknown) {
     if (error instanceof PlanFeatureError) {
-      return res.status(error.statusCode).json({ error: error.message });
+      return res.status(error.statusCode).json(error.toResponseBody());
     }
     const err = error as { status?: number; message?: string };
     if (err?.status) {

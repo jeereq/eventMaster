@@ -7,7 +7,6 @@ import {
   featureRefusal,
   hasRoomFor,
   parseDraftFlag,
-  suggestPlanFor,
 } from './templateDraftPolicy.ts';
 
 const plans = getDefaultPlans();
@@ -53,24 +52,6 @@ describe('hasRoomFor', () => {
   });
 });
 
-describe('suggestPlanFor', () => {
-  it('propose le forfait le moins cher de la même famille', () => {
-    const hint = suggestPlanFor('STANDARD', 'ORGANIZER', plans, (p) => p.maxTemplates > 5);
-    assert.equal(hint?.planKey, 'PREMIUM_1');
-    assert.equal(hint?.planName, plans.PREMIUM_1.name);
-    assert.equal(hint?.href, '/dashboard/billing?plan=PREMIUM_1');
-  });
-
-  it('ne propose pas un forfait Cinéma à un organisateur', () => {
-    const hint = suggestPlanFor('PREMIUM_2', 'ORGANIZER', plans, (p) => p.maxTemplates > 10);
-    assert.equal(hint?.planKey, 'AGENCY');
-  });
-
-  it('renvoie null si aucun forfait ne convient', () => {
-    assert.equal(suggestPlanFor('FREE', 'ORGANIZER', plans, () => false), null);
-  });
-});
-
 describe('refus de quota', () => {
   it('quota de modèles utilisables plein : propose le brouillon et le forfait supérieur', () => {
     const refusal = activeQuotaRefusal({
@@ -83,9 +64,11 @@ describe('refus de quota', () => {
     assert.ok(refusal);
     assert.equal(refusal.code, 'PLAN_UPGRADE_REQUIRED');
     assert.equal(refusal.canSaveAsDraft, true);
-    assert.equal(refusal.upgrade?.planKey, 'PREMIUM_2');
+    assert.ok(refusal.upgrade);
+    assert.equal(typeof refusal.upgrade.change, 'string');
+    assert.ok(plans[refusal.upgrade.planKey!].maxTemplates > 8);
     assert.match(refusal.error, /8\/8/);
-    assert.match(refusal.error, /Premium Plus/);
+    assert.match(refusal.error, new RegExp(refusal.upgrade.planName));
     assert.match(refusal.error, /brouillon/);
   });
 
@@ -107,7 +90,7 @@ describe('refus de quota', () => {
     assert.ok(refusal);
     assert.equal(refusal.canSaveAsDraft, false);
     assert.ok(refusal.upgrade);
-    assert.ok(plans[refusal.upgrade.planKey].maxTemplateDrafts > plans.STANDARD.maxTemplateDrafts);
+    assert.ok(plans[refusal.upgrade.planKey!].maxTemplateDrafts > plans.STANDARD.maxTemplateDrafts);
     assert.match(refusal.error, /brouillons/);
   });
 
@@ -117,11 +100,12 @@ describe('refus de quota', () => {
       accountKind: 'ORGANIZER',
       limits: plans.STANDARD,
       plans,
+      usage: { templates: 2, templateDrafts: 0 },
       feature: 'customTemplates',
       canSaveAsDraft: true,
     });
-    assert.equal(refusal.upgrade?.planKey, 'PREMIUM_1');
-    assert.match(refusal.error, /Premium/);
+    assert.ok(refusal.upgrade?.planKey && plans[refusal.upgrade.planKey].customTemplates);
+    assert.match(refusal.error, new RegExp(refusal.upgrade!.planName));
     assert.match(refusal.error, /brouillon/);
   });
 });

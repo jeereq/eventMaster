@@ -3,6 +3,7 @@ import { exceedsQuota } from '../config/quotaLimits';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
+import { planUpgradeErrorBody, suggestPlanUpgrade } from '../services/planUpgradeAdvisor';
 import { countTenantGuestsForQuota } from '../services/tenantPeriodService';
 import {
   canManageGuests,
@@ -94,12 +95,14 @@ export async function createGuest(req: AuthenticatedRequest, res: Response) {
       const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
       const { periodGuests } = await countTenantGuestsForQuota(tenantId);
       if (exceedsQuota(periodGuests, 1, limits.maxGuests)) {
-        return res.status(403).json({
-          error:
+        return res.status(403).json(
+          planUpgradeErrorBody(
             limits.maxGuests <= 0
-              ? `La gestion des invités n’est pas incluse dans votre forfait ${limits.name}. Choisissez un forfait organisateur.`
-              : `Quota d'invités atteint pour la période en cours de votre forfait ${limits.name} (${periodGuests}/${limits.maxGuests >= 9999 ? 'illimité' : limits.maxGuests}). Votre quota se renouvelle au prochain cycle de facturation ou passez à un forfait supérieur.`,
-        });
+              ? `La gestion des invités n’est pas incluse dans votre forfait ${limits.name}.`
+              : `Quota d'invités atteint pour la période en cours de votre forfait ${limits.name} (${periodGuests}/${limits.maxGuests >= 9999 ? 'illimité' : limits.maxGuests}). Votre quota se renouvelle au prochain cycle de facturation.`,
+            suggestPlanUpgrade(tenant, { kind: 'quota', quota: 'guests', needed: periodGuests + 1 }),
+          ),
+        );
       }
     }
 
@@ -277,12 +280,14 @@ export async function importGuests(req: AuthenticatedRequest, res: Response) {
       const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
       const { periodGuests } = await countTenantGuestsForQuota(tenantId);
       if (exceedsQuota(periodGuests, guests.length, limits.maxGuests)) {
-        return res.status(403).json({
-          error:
+        return res.status(403).json(
+          planUpgradeErrorBody(
             limits.maxGuests <= 0
-              ? `La gestion des invités n’est pas incluse dans votre forfait ${limits.name}. Choisissez un forfait organisateur.`
-              : `Quota d'invités dépassé pour la période en cours de votre forfait ${limits.name} (${periodGuests} utilisés sur ${limits.maxGuests >= 9999 ? 'illimité' : limits.maxGuests}). Votre quota se renouvelle au prochain cycle ou passez à un forfait supérieur.`,
-        });
+              ? `La gestion des invités n’est pas incluse dans votre forfait ${limits.name}.`
+              : `Quota d'invités dépassé pour la période en cours de votre forfait ${limits.name} (${periodGuests} utilisés sur ${limits.maxGuests >= 9999 ? 'illimité' : limits.maxGuests}, ${guests.length} à importer). Votre quota se renouvelle au prochain cycle.`,
+            suggestPlanUpgrade(tenant, { kind: 'quota', quota: 'guests', needed: periodGuests + guests.length }),
+          ),
+        );
       }
     }
 

@@ -2,7 +2,8 @@ import { Response } from 'express';
 import { prisma } from '../db';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { resolveOrgAccess } from '../services/permissionsService';
-import { getTenantPlanSnapshot } from '../services/planFeaturesService';
+import { getTenantPlanSnapshot, suggestUpgradeForSnapshot } from '../services/planFeaturesService';
+import { planUpgradeErrorBody } from '../services/planUpgradeAdvisor';
 import { excessCount, parseOverageKind, unarchiveError, type OverageKind } from '../services/planOveragePolicy';
 import { isUnlimitedQuota } from '../config/quotaLimits';
 import { listTenantMembers } from '../services/orgMembershipService';
@@ -135,7 +136,11 @@ export async function setOverageArchive(req: AuthenticatedRequest, res: Response
       const active = kind === 'rooms' ? snapshot.usage.rooms : kind === 'services' ? snapshot.usage.services : snapshot.usage.templates;
       const max = kind === 'rooms' ? snapshot.features.maxRooms : kind === 'services' ? snapshot.features.maxServices : snapshot.features.maxTemplates;
       const refusal = unarchiveError(active, max, LABELS[kind]);
-      if (refusal) return res.status(403).json({ error: refusal });
+      if (refusal) {
+        return res
+          .status(403)
+          .json(planUpgradeErrorBody(refusal, suggestUpgradeForSnapshot(snapshot, { kind: 'quota', quota: kind, needed: active + 1 })));
+      }
     }
 
     const archivedAt = archive ? new Date() : null;

@@ -188,7 +188,7 @@ export async function startSmsCreditPurchase(params: {
 }): Promise<StartSmsCreditResult> {
   const settings = getSmsCreditSettings();
   if (String(params.plan || 'FREE').toUpperCase() === 'FREE') {
-    return { ok: false, status: 403, error: 'Les SMS ne sont pas disponibles sur l’essai gratuit : choisissez un forfait payant.' };
+    return { ok: false, status: 403, error: 'Les SMS ne sont pas disponibles sur l’essai gratuit.' };
   }
   if (!isOnlineDepositAvailable()) {
     return { ok: false, status: 400, error: 'Le paiement en ligne est momentanément indisponible.' };

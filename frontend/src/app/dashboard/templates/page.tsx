@@ -151,7 +151,7 @@ interface TemplateItem {
 /** Refus de forfait renvoyé par l’API (quota, option manquante) avec le forfait conseillé. */
 interface TemplatePlanRefusal {
  error: string;
- upgrade?: { planKey: string; planName: string; href: string } | null;
+ upgrade?: { planKey: string | null; planName: string; href: string; priceLabel?: string } | null;
  canSaveAsDraft?: boolean;
 }
 
@@ -3175,9 +3175,15 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  }
  } catch (err: unknown) {
  const refusal = readPlanRefusal(err);
- if (refusal) {
+ if (refusal?.canSaveAsDraft) {
+ // Le brouillon reste possible : la fenêtre propose les deux issues.
  setSaveRefusal(refusal);
  setSaveUpgradeModalOpen(true);
+ return;
+ }
+ if (refusal) {
+ // L’alerte globale de mise à niveau affiche déjà le forfait conseillé.
+ setError(refusal.error);
  return;
  }
  const message = err instanceof Error ? err.message : 'Erreur lors de la sauvegarde du modèle.';

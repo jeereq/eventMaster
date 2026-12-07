@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '../lib/api';
+import { parsePlanUpgradeHints, setPlanUpgradeHints } from '@/lib/planUpgrade';
 import type { PlanId } from '@/config/landingPricing';
 import { applyBrandToDocument, type TenantBranding } from '@/lib/brandTheme';
 import type { TenantAccountKind } from '@/lib/marketplace';
@@ -535,6 +536,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setPlanFeatures(null);
     setPlanQuota(null);
     setPlanName(null);
+    setPlanUpgradeHints(null);
     setSupportSession(false);
     setSessionExpired(false);
     if (typeof window !== 'undefined') {
@@ -559,6 +561,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadPlanFeatures = async () => {
     try {
       const data = await api.get('/billing/plan-features');
+      // Forfait conseillé pour chaque verrou (lu par les messages de lib/planAccess).
+      setPlanUpgradeHints(parsePlanUpgradeHints(data.upgradeHints));
       setPlanName(typeof data.planName === 'string' && data.planName ? data.planName : null);
       setPlanFeatures(
         data.capabilities
