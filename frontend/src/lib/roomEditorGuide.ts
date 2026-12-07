@@ -181,6 +181,11 @@ function menu(group: ToolGroup, button: string, say: string): GuideStep[] {
   return [openMenu(group), inMenu(group, `btn:${button}`, say)];
 }
 
+/** Invités simulés allumés (les réglages remplissage, tenue et danse n'apparaissent qu'ensuite). */
+function guestsOn(): GuideStep {
+  return { ...inMenu('display', 'btn:Invités', 'Cliquez « Invités simulés » pour peupler la salle : les réglages des invités apparaissent juste à côté.'), open: true };
+}
+
 const SELECT_WORDS: Record<string, string> = {
   any: 'un élément (table, chaise, décor…)',
   many: 'au moins deux éléments : cliquez le premier, puis Maj+clic sur les autres',
@@ -793,7 +798,7 @@ add(
     category: 'tables',
     title: 'Arrondir les angles d’une table',
     keywords: ['angles arrondis', 'coins', 'arrondi', 'rayon d angle'],
-    steps: [pick('table', 'une table rectangulaire ou carrée'), side('field:Arrondi des angles', 'Tapez le rayon d’arrondi des coins, en mètres.', 'next')],
+    steps: [pick('table', 'une table rectangulaire ou carrée'), { ...side('field:Arrondi des angles', 'Glissez le curseur « Rayon d’angle » : à gauche angle vif, à droite coins bien arrondis.', 'change'), hint: 'Le réglage apparaît pour les tables rectangulaires, carrées ou ovales. Changez d’abord la forme de la table.' }],
     result: 'Les coins sont arrondis.',
   },
   {
@@ -1441,7 +1446,7 @@ add(
     steps: [
       ...menu('building', 'Colonne', 'Cliquez « Colonne ».'),
       pick('fixture', 'la colonne'),
-      side('field:Forme colonne', 'Choisissez ronde, carrée ou cannelée.'),
+      side('field:Forme du fût', 'Dans « Forme du fût », choisissez ronde, carrée ou cannelée.'),
     ],
     result: 'La colonne est posée ; les flèches « Position » la déplacent.',
   },
@@ -1732,7 +1737,7 @@ add(
     category: 'guests',
     title: 'Régler le taux de remplissage',
     keywords: ['remplissage', 'taux d occupation', 'moitie pleine', 'pourcentage invites'],
-    steps: [openMenu('display'), inMenu('display', 'field:Remplissage', 'Choisissez la part des places occupées.', 'change')],
+    steps: [openMenu('display'), guestsOn(), inMenu('display', 'field:Remplissage', 'Choisissez la part des places occupées.', 'change')],
     result: 'Le nombre d’invités suit le remplissage.',
   },
   {
@@ -1740,7 +1745,7 @@ add(
     category: 'guests',
     title: 'Choisir la tenue des invités',
     keywords: ['tenue', 'dress code', 'habits', 'costume', 'robe', 'tenue de soiree', 'decontracte'],
-    steps: [openMenu('display'), info('Dans le menu « Affichage », choisissez le code vestimentaire des invités (soirée, cocktail, décontracté…).', 'css:#editor-tool-group-display', 'tools')],
+    steps: [openMenu('display'), guestsOn(), info('Dans le menu « Affichage », choisissez le code vestimentaire des invités (soirée, cocktail, décontracté…).', 'css:#editor-tool-group-display', 'tools')],
     result: 'Les invités portent la tenue choisie.',
   },
   {
@@ -1748,7 +1753,11 @@ add(
     category: 'guests',
     title: 'Faire danser les invités',
     keywords: ['danse', 'danser', 'piste animee', 'fete'],
-    steps: menu('display', 'Danse', 'Cliquez « Danse » : des invités rejoignent la piste.'),
+    steps: [
+      openMenu('display'),
+      guestsOn(),
+      { ...inMenu('display', 'btn:Danse', 'Cliquez « Danse » : des invités rejoignent la piste.'), hint: 'Le bouton « Danse » apparaît quand le plan a une piste de danse : ajoutez-en une (guide « Ajouter une piste de danse »).' },
+    ],
     result: 'Les invités dansent sur la piste.',
   },
   {
@@ -1988,6 +1997,36 @@ add(
   },
 );
 
+/**
+ * Tournures courantes relevées en testant l'assistant, rattachées au bon guide (les guides générés
+ * par les briques `decorAdd`, `landscape`… n'ont pas leurs mots-clés écrits à la main).
+ */
+const EXTRA_KEYWORDS: Record<string, string[]> = {
+  rotate: ['tourner une table', 'tourner la table', 'tourner une chaise', 'tourner l element'],
+  align: ['espacer', 'espacer les tables', 'ecarter les tables'],
+  bom: ['compter', 'compter les chaises', 'compter les tables', 'combien de chaises', 'total des places'],
+  'led-wall': ['ajouter un ecran', 'grand ecran', 'ecran video'],
+  'export-png': ['pdf', 'imprimer', 'impression', 'partager le plan', 'envoyer le plan'],
+  walkthrough: ['se promener', 'promener', 'visite virtuelle'],
+  orbit: ['dezoomer', 'zoom arriere', 'zoom avant'],
+  'floor-photo': ['importer un plan', 'plan existant'],
+  'table-name': ['numeroter les tables', 'plan de table'],
+  undo: ['derniere action'],
+  'view-3d': ['passer en 3d'],
+  'view-2d': ['passer en 2d'],
+  'light-preset': ['tamise', 'lumiere tamisee', 'changer l eclairage'],
+  tour: ['comment ca marche', 'par ou commencer', 'premiers pas'],
+  stage: ['ajouter une scene', 'mettre une scene', 'poser une scene'],
+  partition: ['ajouter un mur', 'dessiner un mur', 'mur interieur', 'separer la salle', 'diviser la salle'],
+  'roof-style': ['tente', 'barnum'],
+  'open-space': ['supprimer les murs', 'enlever les murs'],
+  'move-drag': ['deplacer une table', 'deplacer un element'],
+};
+for (const a of A) {
+  const extra = EXTRA_KEYWORDS[a.id];
+  if (extra) a.keywords = [...a.keywords, ...extra.filter((k) => !a.keywords.includes(k))];
+}
+
 export const EDITOR_GUIDE_ACTIONS: EditorGuideAction[] = A;
 
 const ACTION_BY_ID = new Map(EDITOR_GUIDE_ACTIONS.map((a) => [a.id, a]));
@@ -2038,7 +2077,7 @@ function stem(word: string): string {
 }
 
 /** Verbes et noms passe-partout : ils comptent peu, l'objet de la question décide. */
-const GENERIC = new Set(['ajout', 'mettr', 'chang', 'voir', 'modifi', 'utilis', 'cre', 'regl', 'avoir', 'sall', 'plan', 'element', 'nouvel', 'nouveau', 'fair', 'veux', 'aim', 'choisir', 'pos']);
+const GENERIC = new Set(['ajout', 'ouvrir', 'mettr', 'chang', 'voir', 'modifi', 'utilis', 'cre', 'regl', 'avoir', 'sall', 'plan', 'element', 'nouvel', 'nouveau', 'fair', 'veux', 'aim', 'choisir', 'pos']);
 
 export function guideTokens(s: string): string[] {
   return normalizeGuideText(s)
@@ -2056,12 +2095,33 @@ const INDEX: Indexed[] = EDITOR_GUIDE_ACTIONS.map((action) => ({
   body: normalizeGuideText([...action.steps.map((s) => s.say), action.result, action.shortcut ?? ''].join(' ')),
 }));
 
+/**
+ * Poids d'un mot selon sa rareté dans les titres et mots-clés : « table » ou « mur » reviennent dans
+ * des dizaines de guides et départagent peu ; « aligner », « verrouiller » désignent une seule action.
+ */
+const DOC_FREQ = (() => {
+  const df = new Map<string, number>();
+  for (const e of INDEX) {
+    const words = new Set([...e.title.split(' '), ...e.keywords.flatMap((k) => k.split(' '))].map(stem));
+    for (const w of words) df.set(w, (df.get(w) ?? 0) + 1);
+  }
+  return df;
+})();
+
+function rarity(s: string): number {
+  const df = DOC_FREQ.get(s) ?? 1;
+  return df <= 4 ? 1 : Math.max(0.35, Math.sqrt(4 / df));
+}
+
 function scoreAction(entry: Indexed, tokens: string[], phrase: string): number {
   let score = 0;
+  let matched = 0;
+  const whole = phrase.trim();
   for (const k of entry.keywords) {
-    if (k.includes(' ') && phrase.includes(` ${k} `)) score += 8;
+    if (k === whole) score += 10;
+    else if (k.includes(' ') && phrase.includes(` ${k} `)) score += 8;
   }
-  if (phrase.trim() === entry.title) score += 20;
+  if (whole === entry.title) score += 20;
   const titleWords = new Set(entry.title.split(' ').map(stem));
   const keyWords = new Set(entry.keywords.flatMap((k) => k.split(' ')).map(stem));
   const bodyWords = new Set(entry.body.split(' ').map(stem));
@@ -2069,10 +2129,14 @@ function scoreAction(entry: Indexed, tokens: string[], phrase: string): number {
     const s = stem(tok);
     if (s.length < 2) continue;
     const weak = GENERIC.has(s);
-    if (keyWords.has(s)) score += weak ? 1 : 4;
-    if (titleWords.has(s)) score += weak ? 1 : 3;
+    const w = weak ? 1 : rarity(s);
+    if (keyWords.has(s)) score += weak ? 1 : 4 * w;
+    if (titleWords.has(s)) score += weak ? 1 : 3 * w;
     else if (bodyWords.has(s)) score += 0.5;
+    if (!weak && (keyWords.has(s) || titleWords.has(s))) matched += 1;
   }
+  // Plusieurs mots de la question dans le même guide (« taille » + « table ») : il est plus précis.
+  if (matched > 1) score += 2 * (matched - 1);
   return score;
 }
 
@@ -2090,16 +2154,27 @@ export function searchEditorGuide(query: string, limit = 6): EditorGuideMatch[] 
 }
 
 const OVERVIEW_PATTERNS = [
-  /\b(tout|toutes|tous)\b.*\b(action|fonction|possibilite|faire|option)/,
+  /\b(tout|toutes|tous)\b.*\b(actions?|fonctions?|fonctionnalites?|possibilites?|options?)\b/,
+  /\b(tout|toutes|tous) ce (que|qu) (je|on) (peux|peut|puis)\b/,
   /\bque (puis|peut|peux|peut on|est ce que je peux)\b.*\bfaire\b/,
-  /\b(liste|descriptif|description|sommaire|menu|recapitulatif|resume)\b/,
+  /\bque (sais|savez) (tu|vous) faire\b/,
   /\bquelles? (sont les )?(actions|fonctions|fonctionnalites|possibilites|options)\b/,
-  /^(aide|help|\?)$/,
+  /^(aide|aidez|help|au secours|\?)( moi| moi svp| svp| stp)?$/,
 ];
+
+/** Mots qui accompagnent une demande de liste sans désigner d'élément de l'éditeur. */
+const LIST_WORDS = new Set(['liste', 'sommaire', 'menu', 'recapitulatif', 'resume', 'catalogue']);
+const LIST_FILLER = new Set([
+  'donne', 'donner', 'donnez', 'montre', 'montrer', 'montrez', 'affiche', 'afficher', 'voir', 'ouvre', 'ouvrir', 'complete', 'complet', 'entiere', 'toute', 'toutes', 'tous', 'tout',
+  'actions', 'action', 'fonctions', 'fonctionnalites', 'possibilites', 'options', 'commandes', 'guides', 'editeur', 'outils', 'assistant',
+]);
 
 export function isOverviewQuestion(query: string): boolean {
   const q = normalizeGuideText(query);
-  return OVERVIEW_PATTERNS.some((re) => re.test(q));
+  if (OVERVIEW_PATTERNS.some((re) => re.test(q))) return true;
+  // « la liste », « donne-moi la liste des actions » : oui ; « liste des invités », « menu des tables » : non.
+  const words = q.split(' ').filter((w) => w && !STOPWORDS.has(w));
+  return words.some((w) => LIST_WORDS.has(w)) && words.every((w) => LIST_WORDS.has(w) || LIST_FILLER.has(w));
 }
 
 export type EditorGuideAnswer =
