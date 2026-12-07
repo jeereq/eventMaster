@@ -6,8 +6,8 @@ import Link from 'next/link';
 import { ArrowRight, Zap, Crown, Info } from '@/components/icons';
 import { Tooltip } from '@/components/ui';
 import {
-  FEATURE_GUIDES,
-  QUOTA_GUIDES,
+  getFeatureGuide,
+  getQuotaGuide,
   getFeatureLockMessage,
   getQuotaLockMessage,
   isUnlimitedQuota,
@@ -15,6 +15,7 @@ import {
 } from '@/lib/planAccess';
 import type { PlanCapabilities, PlanQuotaInfo } from '@/context/AuthContext';
 import { cn } from '@/lib/cn';
+import { upgradeCtaLabel } from '@/lib/planUpgrade';
 
 interface PlanLimitCalloutProps {
   kind?: QuotaKind;
@@ -38,7 +39,7 @@ export default function PlanLimitCallout({
   if (kind && !quotaMsg && !feature) return null;
   if (feature && !featureMsg && !quotaMsg) return null;
 
-  const guide = (kind ? QUOTA_GUIDES[kind] : null) || (feature ? FEATURE_GUIDES[feature] : null);
+  const guide = (kind ? getQuotaGuide(kind) : null) || (feature ? getFeatureGuide(feature) : null);
   if (!guide) return null;
 
   // Calcul du quota si kind est présent
@@ -84,6 +85,12 @@ export default function PlanLimitCallout({
           {usage !== null && limit !== null ? (
             <span className="font-normal text-muted tabular-nums"> · {usage} / {limit}</span>
           ) : null}
+          {guide.upgrade?.planKey ? (
+            <span className="block text-xs font-normal text-muted">
+              Forfait conseillé : <span className="font-medium text-foreground">{guide.upgrade.planName}</span>
+              <span className="tabular-nums"> · {guide.upgrade.priceLabel}</span>
+            </span>
+          ) : null}
         </p>
         {guide.how ? (
           <Tooltip side="top" content={<span className="block max-w-[16rem] whitespace-normal"><ChannelText text={guide.how} /></span>}>
@@ -101,7 +108,7 @@ export default function PlanLimitCallout({
         href={guide.href}
         className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary-solid px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary-solid-hover"
       >
-        Changer de forfait
+        {upgradeCtaLabel(guide.upgrade)}
         <ArrowRight className="h-3.5 w-3.5" aria-hidden />
       </Link>
     </div>

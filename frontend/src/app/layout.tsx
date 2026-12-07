@@ -18,6 +18,7 @@ import NavigationScrollTop from "@/components/NavigationScrollTop";
 import NavigationTrail from '@/components/NavigationTrail';
 import SessionExpiredDialog from "@/components/SessionExpiredDialog";
 import AiTokenShortageAlert from "@/components/AiTokenShortageAlert";
+import PlanUpgradeAlert from "@/components/PlanUpgradeAlert";
 import { fetchPublicSiteSnapshot, getMetadataBase } from "@/lib/publicSiteServer";
 
 /*
@@ -161,6 +162,7 @@ html.em-splash-boot,html.em-splash-boot body{background:#f6f7f8!important;overfl
               <StudioJobsProvider>
               <SessionExpiredDialog />
               <AiTokenShortageAlert />
+              <PlanUpgradeAlert />
               <PwaInstallProvider>
                 <BrandFaviconSync />
                 <PWARegister />

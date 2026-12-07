@@ -788,7 +788,7 @@ export async function upsertRoomListing(req: AuthenticatedRequest, res: Response
         await assertVenueCatalogPublish(tenantId);
       } catch (err) {
         if (err instanceof PlanFeatureError) {
-          return res.status(403).json({ error: err.message });
+          return res.status(403).json(err.toResponseBody());
         }
         throw err;
       }
@@ -1545,7 +1545,7 @@ export async function upsertService(req: AuthenticatedRequest, res: Response) {
         await assertServiceQuota(tenantId);
       } catch (err) {
         if (err instanceof PlanFeatureError) {
-          return res.status(403).json({ error: err.message });
+          return res.status(403).json(err.toResponseBody());
         }
         throw err;
       }

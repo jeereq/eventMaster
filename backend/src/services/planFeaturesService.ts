@@ -1,7 +1,23 @@
 import { countTenantManagers } from './orgMembershipService';
 import { prisma } from '../db';
-import { getPlanLimitsForTenant, PlanDefinition, formatPlanPriceFc } from '../config/plansConfig';
+import {
+  formatPlanPriceFc,
+  getPlanLimitsForTenant,
+  PlanDefinition,
+  planAllowsCinema,
+  tenantCanPublishEvents,
+} from '../config/plansConfig';
 import { countTenantEventsForQuota, countTenantGuestsForQuota } from './tenantPeriodService';
+import {
+  EDITOR_LEVEL_ORDER,
+  PLAN_UPGRADE_REQUIRED_CODE,
+  ROOM_TYPES_BY_EDITOR_LEVEL,
+  suggestPlanUpgrade,
+  withUpgradeHint,
+  type PlanQuotaKind,
+  type PlanRequirement,
+  type PlanUpgradeSuggestion,
+} from './planUpgradeAdvisor';
 
 export type PlanFeatureKey =
   | 'protocolQr'
@@ -14,16 +30,13 @@ export type PlanFeatureKey =
   | 'guestAvatars'
   | 'adminReports';
 
-const ROOM_TYPES_BY_LEVEL: Record<PlanDefinition['roomEditorLevel'], string[]> = {
-  basic: ['SIMPLE'],
-  standard: ['SIMPLE', 'BANQUET', 'CONFERENCE'],
-  advanced: ['SIMPLE', 'BANQUET', 'CONFERENCE', 'AMPHITHEATER', 'TENT'],
-  complete: ['SIMPLE', 'BANQUET', 'CONFERENCE', 'AMPHITHEATER', 'TENT', 'CUSTOM'],
-};
+const ROOM_TYPES_BY_LEVEL = ROOM_TYPES_BY_EDITOR_LEVEL;
 
 export interface TenantPlanSnapshot {
   plan: string;
   planName: string;
+  accountKind?: string | null;
+  pendingPlan?: string | null;
   features: PlanDefinition;
   usage: {
     events: number;
@@ -84,6 +97,8 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
   return {
     plan: tenant.plan,
     planName: features.name,
+    accountKind: tenant.accountKind,
+    pendingPlan: tenant.pendingPlan,
     features,
     usage: {
       events: periodEvents,
@@ -103,18 +118,88 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
 
 export class PlanFeatureError extends Error {
   statusCode = 403;
-  constructor(message: string) {
-    super(message);
+  /** Forfait le moins cher qui permet l'action (absent si l'organisation est introuvable). */
+  upgrade: PlanUpgradeSuggestion | null;
+  constructor(message: string, upgrade: PlanUpgradeSuggestion | null = null) {
+    super(withUpgradeHint(message, upgrade));
     this.name = 'PlanFeatureError';
+    this.upgrade = upgrade;
+  }
+
+  /** Corps JSON de la réponse 403 : message, code et forfait conseillé. */
+  toResponseBody() {
+    return this.upgrade
+      ? { error: this.message, code: PLAN_UPGRADE_REQUIRED_CODE, upgrade: this.upgrade }
+      : { error: this.message };
   }
 }
+
+/** Réponse 403 pour une `PlanFeatureError` ; renvoie false pour toute autre erreur. */
+export function sendPlanFeatureError(err: unknown, res: { status: (code: number) => { json: (body: unknown) => unknown } }): boolean {
+  if (!(err instanceof PlanFeatureError)) return false;
+  res.status(err.statusCode).json(err.toResponseBody());
+  return true;
+}
+
+function snapshotUsage(snapshot: TenantPlanSnapshot): Record<PlanQuotaKind, number> {
+  return {
+    events: snapshot.usage.events,
+    guests: snapshot.usage.guests,
+    templates: snapshot.usage.templates,
+    rooms: snapshot.usage.rooms,
+    services: snapshot.usage.services,
+    orgManagers: snapshot.usage.orgManagers,
+  };
+}
+
+/** Forfait le moins cher qui permet l'action, pour cette organisation. */
+export function suggestUpgradeForSnapshot(
+  snapshot: TenantPlanSnapshot,
+  requirement: PlanRequirement,
+): PlanUpgradeSuggestion {
+  return suggestPlanUpgrade(
+    { plan: snapshot.plan, accountKind: snapshot.accountKind, usage: snapshotUsage(snapshot) },
+    requirement,
+  );
+}
+
+/** Même chose en relisant l'organisation (contrôles faits hors du snapshot). */
+export async function suggestUpgradeForTenant(
+  tenantId: string,
+  requirement: PlanRequirement,
+): Promise<PlanUpgradeSuggestion | null> {
+  const snapshot = await getTenantPlanSnapshot(tenantId);
+  return snapshot ? suggestUpgradeForSnapshot(snapshot, requirement) : null;
+}
+
+/** Erreur de forfait accompagnée du forfait conseillé. */
+export async function planFeatureErrorFor(
+  tenantId: string,
+  requirement: PlanRequirement,
+  message: string,
+): Promise<PlanFeatureError> {
+  return new PlanFeatureError(message, await suggestUpgradeForTenant(tenantId, requirement));
+}
+
+const FEATURE_LOCKED_MESSAGES: Record<PlanFeatureKey, string> = {
+  protocolQr: 'Le protocole QR (accueil le jour J) n’est pas inclus',
+  seatNotifications: 'L’envoi automatique du placement (PDF, place, GPS) n’est pas inclus',
+  customTemplates: 'Les modèles d’invitation personnalisés ne sont pas inclus',
+  customRsvpFields: 'Les champs de réponse sur mesure ne sont pas inclus',
+  mockupOcr: 'L’import de maquette avec reconnaissance du texte (OCR) n’est pas inclus',
+  roomThemesFixtures: 'Les thèmes, sols et décors de salle ne sont pas inclus',
+  guestPhotoAvatars: 'Les avatars d’invités avec photo ne sont pas inclus',
+  guestAvatars: 'Les invités simulés dans la salle ne sont pas inclus',
+  adminReports: 'Les rapports et analyses détaillés ne sont pas inclus',
+};
 
 export async function assertPlanFeature(tenantId: string, feature: PlanFeatureKey): Promise<PlanDefinition> {
   const snapshot = await getTenantPlanSnapshot(tenantId);
   if (!snapshot) throw new PlanFeatureError('Organisation introuvable.');
   if (!planHasFeature(snapshot.features, feature)) {
     throw new PlanFeatureError(
-      `Fonctionnalité non incluse dans votre forfait ${snapshot.planName}. Passez à un forfait supérieur.`,
+      `${FEATURE_LOCKED_MESSAGES[feature]} dans votre forfait ${snapshot.planName}.`,
+      suggestUpgradeForSnapshot(snapshot, { kind: 'feature', feature }),
     );
   }
   return snapshot.features;
@@ -128,8 +213,9 @@ export async function assertRoomQuota(tenantId: string): Promise<void> {
   if (snapshot.usage.rooms >= max) {
     throw new PlanFeatureError(
       max <= 0
-        ? `La création de salles n’est pas incluse dans ${snapshot.planName}. Choisissez un forfait Business (ou supérieur), Salle ou Salle & presta.`
-        : `Quota de salles atteint (${max} max pour ${snapshot.planName}). Passez à un forfait supérieur.`,
+        ? `La création de salles n’est pas incluse dans ${snapshot.planName}.`
+        : `Quota de salles atteint (${max} max pour ${snapshot.planName}).`,
+      suggestUpgradeForSnapshot(snapshot, { kind: 'quota', quota: 'rooms', needed: snapshot.usage.rooms + 1 }),
     );
   }
 }
@@ -142,8 +228,9 @@ export async function assertServiceQuota(tenantId: string): Promise<void> {
   if (snapshot.usage.services >= max) {
     throw new PlanFeatureError(
       max <= 0
-        ? `La publication de prestations n’est pas incluse dans ${snapshot.planName}. Choisissez un forfait Business (ou supérieur), Prestataire ou Salle & presta.`
-        : `Quota de prestations atteint (${max} max pour ${snapshot.planName}). Passez à un forfait supérieur.`,
+        ? `La publication de prestations n’est pas incluse dans ${snapshot.planName}.`
+        : `Quota de prestations atteint (${max} max pour ${snapshot.planName}).`,
+      suggestUpgradeForSnapshot(snapshot, { kind: 'quota', quota: 'services', needed: snapshot.usage.services + 1 }),
     );
   }
 }
@@ -156,7 +243,8 @@ export async function assertVenueCatalogPublish(tenantId: string): Promise<void>
   const isCatalogOrB2BPlan = audience === 'VENUE' || audience === 'CATALOG' || audience === 'B2B';
   if ((!isCatalogOrB2BPlan && !isTrial) || maxRooms <= 0) {
     throw new PlanFeatureError(
-      `La publication d’une salle au catalogue n’est pas incluse dans ${name}. Choisissez un forfait B2B, Salle ou Salle & presta avec quota de salles.`,
+      `La publication d’une salle au catalogue n’est pas incluse dans ${name}.`,
+      suggestUpgradeForSnapshot(snapshot, { kind: 'venueCatalog' }),
     );
   }
 }
@@ -169,7 +257,12 @@ export async function assertOrgManagerQuota(tenantId: string, addingManager = tr
   if (max >= 9999) return;
   if (snapshot.usage.orgManagers >= max) {
     throw new PlanFeatureError(
-      `Quota de managers organisation atteint (${max} max pour ${snapshot.planName}). Passez à un forfait supérieur.`,
+      `Quota de managers organisation atteint (${max} max pour ${snapshot.planName}).`,
+      suggestUpgradeForSnapshot(snapshot, {
+        kind: 'quota',
+        quota: 'orgManagers',
+        needed: snapshot.usage.orgManagers + 1,
+      }),
     );
   }
 }
@@ -210,9 +303,37 @@ export async function assertGuestPhotosForBlueprint(tenantId: string, blueprint:
   if (!snapshot) throw new PlanFeatureError('Organisation introuvable.');
   if (!planHasFeature(snapshot.features, 'guestPhotoAvatars')) {
     throw new PlanFeatureError(
-      `Les avatars d’invités avec photo ne sont pas inclus dans votre forfait ${snapshot.planName}. Retirez les photos ou passez à un forfait supérieur.`,
+      `Les avatars d’invités avec photo ne sont pas inclus dans votre forfait ${snapshot.planName}. Retirez les photos, ou changez de forfait.`,
+      suggestUpgradeForSnapshot(snapshot, { kind: 'feature', feature: 'guestPhotoAvatars' }),
     );
   }
+}
+
+const ROOM_TYPE_LABELS: Record<string, string> = {
+  SIMPLE: 'Simple',
+  BANQUET: 'Banquet',
+  CONFERENCE: 'Conférence',
+  AMPHITHEATER: 'Amphithéâtre',
+  TENT: 'Chapiteau',
+  CUSTOM: 'Sur mesure',
+};
+
+function roomTypeLabel(roomType: string): string {
+  return ROOM_TYPE_LABELS[roomType] || roomType;
+}
+
+/** Plan de salle avancé (rangées, gradins…) refusé : niveau d'éditeur insuffisant. */
+export function advancedBlueprintError(snapshot: TenantPlanSnapshot, roomType: string): PlanFeatureError {
+  return new PlanFeatureError(
+    `Les plans de salle avancés ne sont pas inclus dans votre forfait ${snapshot.planName}.`,
+    suggestUpgradeForSnapshot(snapshot, { kind: 'editorLevel', level: roomType === 'CUSTOM' ? 'complete' : 'standard' }),
+  );
+}
+
+export async function advancedBlueprintErrorFor(tenantId: string, roomType: string): Promise<PlanFeatureError> {
+  const snapshot = await getTenantPlanSnapshot(tenantId);
+  if (!snapshot) return new PlanFeatureError('Organisation introuvable.');
+  return advancedBlueprintError(snapshot, roomType);
 }
 
 export async function assertRoomTypeForPlan(tenantId: string, roomType: string): Promise<PlanDefinition> {
@@ -220,7 +341,8 @@ export async function assertRoomTypeForPlan(tenantId: string, roomType: string):
   if (!snapshot) throw new PlanFeatureError('Organisation introuvable.');
   if (!isRoomTypeAllowed(snapshot.features, roomType)) {
     throw new PlanFeatureError(
-      `Le type de salle « ${roomType} » n'est pas disponible avec le forfait ${snapshot.planName}.`,
+      `Le type de salle « ${roomTypeLabel(roomType)} » n’est pas disponible avec le forfait ${snapshot.planName}.`,
+      suggestUpgradeForSnapshot(snapshot, { kind: 'roomType', roomType }),
     );
   }
   return snapshot.features;
@@ -267,5 +389,66 @@ export function formatPlanFeaturesResponse(snapshot: TenantPlanSnapshot) {
       maxOrgManagers: f.maxOrgManagers >= 9999 ? 'Illimité' : String(f.maxOrgManagers),
       price: formatPlanPriceFc(f.monthlyPriceFc),
     },
+    upgradeHints: buildPlanUpgradeHints(snapshot),
+  };
+}
+
+const HINT_FEATURES: PlanFeatureKey[] = [
+  'protocolQr',
+  'seatNotifications',
+  'customTemplates',
+  'customRsvpFields',
+  'mockupOcr',
+  'roomThemesFixtures',
+  'guestPhotoAvatars',
+  'guestAvatars',
+  'adminReports',
+];
+
+const HINT_QUOTAS: Array<{ quota: PlanQuotaKind; limit: keyof PlanDefinition }> = [
+  { quota: 'events', limit: 'maxEvents' },
+  { quota: 'guests', limit: 'maxGuests' },
+  { quota: 'templates', limit: 'maxTemplates' },
+  { quota: 'rooms', limit: 'maxRooms' },
+  { quota: 'services', limit: 'maxServices' },
+  { quota: 'orgManagers', limit: 'maxOrgManagers' },
+];
+
+/**
+ * Forfait conseillé pour chaque limite du forfait actuel, pour que l'interface nomme
+ * l'abonnement à prendre avant même que l'utilisateur ne tente l'action.
+ * null : déjà inclus (ou illimité).
+ */
+export function buildPlanUpgradeHints(snapshot: TenantPlanSnapshot) {
+  const f = snapshot.features;
+  const usage = snapshotUsage(snapshot);
+  const suggest = (requirement: PlanRequirement) => suggestUpgradeForSnapshot(snapshot, requirement);
+
+  const features = {} as Record<PlanFeatureKey, PlanUpgradeSuggestion | null>;
+  for (const feature of HINT_FEATURES) {
+    features[feature] = planHasFeature(f, feature) ? null : suggest({ kind: 'feature', feature });
+  }
+
+  const quotas = {} as Record<PlanQuotaKind, PlanUpgradeSuggestion | null>;
+  for (const { quota, limit } of HINT_QUOTAS) {
+    const max = Number(f[limit]) || 0;
+    quotas[quota] = max >= 9999
+      ? null
+      : suggest({ kind: 'quota', quota, needed: Math.max(usage[quota], Math.max(max, 0)) + 1 });
+  }
+
+  const currentLevel = EDITOR_LEVEL_ORDER.indexOf(f.roomEditorLevel);
+  const editorLevels = {} as Record<string, PlanUpgradeSuggestion | null>;
+  for (const [index, level] of EDITOR_LEVEL_ORDER.entries()) {
+    editorLevels[level] = index <= currentLevel ? null : suggest({ kind: 'editorLevel', level });
+  }
+
+  const canPublishEvents = tenantCanPublishEvents(snapshot.plan, snapshot.pendingPlan) && f.maxEvents > 0;
+  return {
+    features,
+    quotas,
+    editorLevels,
+    publicEvents: canPublishEvents ? null : suggest({ kind: 'publicEvents' }),
+    cinema: planAllowsCinema(snapshot.plan) ? null : suggest({ kind: 'cinema' }),
   };
 }

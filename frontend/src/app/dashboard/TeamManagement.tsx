@@ -14,7 +14,8 @@ import { SEGMENTED_TRACK, segmentedItem } from '@/components/ui/segmented';
 import { cn } from '@/lib/cn';
 import UserAvatar from '@/components/UserAvatar';
 import { DEFAULT_PHONE_COUNTRY_CODE, composeE164 } from '@/lib/phone';
-import { getQuotaActionMessage, QUOTA_GUIDES } from '@/lib/planAccess';
+import { getQuotaActionMessage, getQuotaGuide } from '@/lib/planAccess';
+import { upgradeCtaLabel } from '@/lib/planUpgrade';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import {
   allowsAuthOtpChoice,
@@ -478,8 +479,8 @@ export default function TeamManagement() {
                   {managersAtLimit ? (
                     <>
                       {' · '}
-                      <Link href={QUOTA_GUIDES.orgManagers.href} className="font-medium text-primary hover:underline">
-                        Changer de forfait
+                      <Link href={getQuotaGuide('orgManagers').href} className="font-medium text-primary hover:underline">
+                        {upgradeCtaLabel(getQuotaGuide('orgManagers').upgrade)}
                       </Link>
                     </>
                   ) : null}
@@ -628,8 +629,8 @@ export default function TeamManagement() {
                       ) : blocked ? (
                         <>
                           {managerCount} sur {maxManagers} déjà utilisé{managerCount > 1 ? 's' : ''} ·{' '}
-                          <Link href={QUOTA_GUIDES.orgManagers.href} className="font-medium text-primary hover:underline">
-                            Changer de forfait
+                          <Link href={getQuotaGuide('orgManagers').href} className="font-medium text-primary hover:underline">
+                            {upgradeCtaLabel(getQuotaGuide('orgManagers').upgrade)}
                           </Link>
                         </>
                       ) : role.description}

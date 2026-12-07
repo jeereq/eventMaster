@@ -12,6 +12,7 @@ import {
   assertThemesFixturesForBlueprint,
   assertGuestPhotosForBlueprint,
   PlanFeatureError,
+  advancedBlueprintErrorFor,
 } from '../services/planFeaturesService';
 import {
   generateRoomBlueprint,
@@ -174,13 +175,11 @@ export async function createRoom(req: AuthenticatedRequest, res: Response) {
       const plan = await assertRoomTypeForPlan(tenantId, resolvedType);
       await assertRoomQuota(tenantId);
       if (layoutBlueprint && !allowsRoomBlueprint(plan, resolvedType)) {
-        return res.status(403).json({
-          error: `Les plans de salle avancés ne sont pas inclus dans votre forfait ${plan.name}.`,
-        });
+        throw await advancedBlueprintErrorFor(tenantId, resolvedType);
       }
     } catch (err) {
       if (err instanceof PlanFeatureError) {
-        return res.status(403).json({ error: err.message });
+        return res.status(403).json(err.toResponseBody());
       }
       throw err;
     }
@@ -192,7 +191,7 @@ export async function createRoom(req: AuthenticatedRequest, res: Response) {
       await assertGuestPhotosForBlueprint(tenantId, blueprint);
     } catch (err) {
       if (err instanceof PlanFeatureError) {
-        return res.status(403).json({ error: err.message });
+        return res.status(403).json(err.toResponseBody());
       }
       throw err;
     }
@@ -265,13 +264,11 @@ export async function updateRoom(req: AuthenticatedRequest, res: Response) {
     try {
       const plan = await assertRoomTypeForPlan(tenantId, nextType);
       if (layoutBlueprint !== undefined && layoutBlueprint && !allowsRoomBlueprint(plan, nextType)) {
-        return res.status(403).json({
-          error: `Les plans de salle avancés ne sont pas inclus dans votre forfait ${plan.name}.`,
-        });
+        throw await advancedBlueprintErrorFor(tenantId, nextType);
       }
     } catch (err) {
       if (err instanceof PlanFeatureError) {
-        return res.status(403).json({ error: err.message });
+        return res.status(403).json(err.toResponseBody());
       }
       throw err;
     }
@@ -294,7 +291,7 @@ export async function updateRoom(req: AuthenticatedRequest, res: Response) {
         await assertGuestPhotosForBlueprint(tenantId, nextBlueprint);
       } catch (err) {
         if (err instanceof PlanFeatureError) {
-          return res.status(403).json({ error: err.message });
+          return res.status(403).json(err.toResponseBody());
         }
         throw err;
       }
