@@ -144,6 +144,8 @@ export type EventConfigPayload = {
   latitude: number | null;
   longitude: number | null;
   roomId: string | null;
+  /** Salle du catalogue (y compris d’une autre organisation) ; `null` retire celle déjà liée. */
+  venueSlug?: string | null;
   isPublic: boolean;
   ticketingEnabled: boolean;
   ticketPriceFc: number;

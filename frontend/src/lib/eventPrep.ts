@@ -413,3 +413,30 @@ export function eventPrepFromAiRecommendation(
     summary: result.summary || packed.notes,
   });
 }
+
+/** Plan d’une salle du catalogue repris dans l’événement (écrit par le serveur dans `eventPrep.venuePlan`). */
+export type EventVenuePlan = {
+  slug: string;
+  name: string;
+  orgName: string | null;
+  layoutName: string;
+  /** `null` quand la salle ne publie pas de plan. */
+  blueprint: Record<string, unknown> | null;
+};
+
+export function readEventVenuePlan(eventPrep: unknown): EventVenuePlan | null {
+  if (!eventPrep || typeof eventPrep !== 'object') return null;
+  const raw = (eventPrep as Record<string, unknown>).venuePlan;
+  if (!raw || typeof raw !== 'object') return null;
+  const plan = raw as Record<string, unknown>;
+  const slug = typeof plan.slug === 'string' ? plan.slug : '';
+  if (!slug) return null;
+  const blueprint = plan.blueprint && typeof plan.blueprint === 'object' && !Array.isArray(plan.blueprint) ? plan.blueprint : null;
+  return {
+    slug,
+    name: typeof plan.name === 'string' && plan.name ? plan.name : slug,
+    orgName: typeof plan.orgName === 'string' && plan.orgName ? plan.orgName : null,
+    layoutName: typeof plan.layoutName === 'string' ? plan.layoutName : '',
+    blueprint: blueprint as Record<string, unknown> | null,
+  };
+}

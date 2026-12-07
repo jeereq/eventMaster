@@ -1,5 +1,5 @@
 import { eventImposedCurrency, eventUsdRate, withEventDonationCurrency } from '../services/eventCurrency';
-import { resolveEventRoomBlueprint } from '../services/eventLayoutBlueprint';
+import { resolveEventPlanBlueprint } from '../services/eventLayoutBlueprint';
 import { commissionRateForNewOrder } from '../services/eventCommissionRates';
 import { assignMultipleSeatsInTablePlan } from '../services/seatSelectionService';
 import { Request, Response } from 'express';
@@ -618,11 +618,10 @@ export async function getGuestRsvpDetails(req: Request, res: Response) {
       }
 
       // Disposition importée dans l'événement (décor, scène) plutôt que le plan principal de la salle.
-      const room = eventObj.room
-        ? {
-            ...(eventObj.room as any),
-            layoutBlueprint: await resolveEventRoomBlueprint(eventObj.roomId, eventObj.tablePlan, eventObj.room.layoutBlueprint),
-          }
+      // Sans salle de l'organisation : plan repris d'une salle publique (préparatifs).
+      const planBlueprint = await resolveEventPlanBlueprint(eventObj);
+      const room = eventObj.room || planBlueprint
+        ? { ...((eventObj.room as any) || {}), layoutBlueprint: planBlueprint }
         : (eventObj.room as any);
       if (room?.layoutBlueprint) {
         roomLayoutPreview = sanitizeLayoutBlueprint(room.layoutBlueprint);

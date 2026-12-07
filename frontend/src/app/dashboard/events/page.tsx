@@ -58,7 +58,7 @@ import { eventDashboardHref, eventsListHref, isEventWorkspaceTab, type EventWork
 import { isB2cPlanId, formatFc } from '@/config/landingPricing';
 import { formatEventPlace } from '@/lib/eventPlace';
 import { EVENT_KIND_LABELS, type EventConfigPayload, type EventKindId } from '@/lib/eventConfig';
-import { eventPrepSummary, hasEventPrepShortlist, parseEventPrep } from '@/lib/eventPrep';
+import { eventPrepSummary, hasEventPrepShortlist, parseEventPrep, readEventVenuePlan } from '@/lib/eventPrep';
 import {
   displayGuestEmail,
   isPlaceholderGuestEmail,
@@ -1395,6 +1395,7 @@ Merci de confirmer votre présence :
         latitude: form.latitude,
         longitude: form.longitude,
         roomId: form.roomId,
+        venueSlug: form.venueSlug,
         isPublic: form.isPublic,
         ticketingEnabled: form.ticketingEnabled,
         ticketPriceFc: form.ticketPriceFc,
@@ -3339,10 +3340,12 @@ Merci de confirmer votre présence :
                     guests={guests}
                     initialTablePlan={selectedEvent.tablePlan}
                     onSave={handleSaveTablePlan}
-                    roomName={selectedEvent.room?.name}
+                    roomName={selectedEvent.room?.name ?? readEventVenuePlan(selectedEvent.eventPrep)?.name}
                     roomLayoutBlueprint={
                       (selectedEvent.room?.layoutBlueprint as RoomLayoutBlueprint | undefined)
                       ?? (orgRooms.find((r) => r.id === selectedEvent.roomId)?.layoutBlueprint as RoomLayoutBlueprint | undefined)
+                      // Plan repris d’une salle du catalogue (autre organisation) depuis les préparatifs.
+                      ?? (selectedEvent.roomId ? undefined : readEventVenuePlan(selectedEvent.eventPrep)?.blueprint as RoomLayoutBlueprint | undefined)
                       ?? null
                     }
                     previewLightingPreset={normalizeEventProgram(selectedEvent.eventProgram).slots[0]?.lighting}
