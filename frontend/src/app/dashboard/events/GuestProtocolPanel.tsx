@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isEventChange } from '@/lib/realtimeStream';
+import RealtimeLiveBadge from '@/components/realtime/RealtimeLiveBadge';
 import { useAuth } from '@/context/AuthContext';
 import {
   QrCode, ScanLine, XCircle, MessageSquare, Loader2, UserCheck, Armchair,
@@ -162,6 +165,28 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
   useEffect(() => {
     loadGuests();
   }, [loadGuests]);
+
+  // Temps réel : une arrivée validée sur un autre téléphone, un billet vendu ou un invité ajouté
+  // apparaît ici sans recharger. On relit autant de lignes que celles déjà affichées.
+  const guestsCountRef = useRef(0);
+  useEffect(() => {
+    guestsCountRef.current = guests.length;
+  }, [guests.length]);
+  const refreshLive = useCallback(async () => {
+    const limit = Math.min(200, Math.max(PAGE_SIZE, guestsCountRef.current));
+    const params = new URLSearchParams({ limit: String(limit), offset: '0', filter: listFilter });
+    if (searchTerm) params.set('q', searchTerm);
+    const data = (await api.get(`/events/${eventId}/protocol/guests?${params.toString()}`)) as ProtocolPage;
+    setGuests(data.items);
+    setCounts(data.counts);
+    setHasMore(data.hasMore);
+    setSelectedGuest((current) => (current ? data.items.find((g) => g.id === current.id) ?? current : current));
+  }, [eventId, listFilter, searchTerm]);
+  useRealtimeRefresh(
+    (message) => isEventChange(message, eventId, ['protocol', 'guests', 'tickets']),
+    refreshLive,
+    { eventId },
+  );
 
   const loadMore = async () => {
     setLoadingMore(true);
@@ -452,6 +477,7 @@ export default function GuestProtocolPanel({ eventId }: { eventId: string }) {
 
       <div className={cn('space-y-4', isKioskMode && 'w-full xl:w-96 shrink-0 xl:sticky xl:top-8')}>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <RealtimeLiveBadge className="mr-auto" />
           <Button
             type="button"
             onClick={() => {

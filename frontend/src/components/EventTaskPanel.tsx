@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, ClipboardList, Clock, Flag, Loader2, Pencil, Plus, Sparkles, Trash2, UserRound } from '@/components/icons';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isEventChange } from '@/lib/realtimeStream';
 import { Alert, Button, ConfirmDialog, EmptyState, StatusPill, ViewModeToggle, useViewMode, listStackClass } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import EventTaskNotifications from '@/components/EventTaskNotifications';
@@ -43,8 +45,8 @@ export default function EventTaskPanel({ eventId }: { eventId: string }) {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
     setError('');
     try {
       const data = (await api.get(`/events/${eventId}/tasks`)) as {
@@ -66,6 +68,13 @@ export default function EventTaskPanel({ eventId }: { eventId: string }) {
     if (eventId) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId]);
+
+  // Temps réel : une tâche cochée ou assignée par un collègue apparaît aussitôt.
+  useRealtimeRefresh(
+    (message) => isEventChange(message, eventId, ['tasks']),
+    () => load({ silent: true }),
+    { eventId },
+  );
 
   const visible = useMemo(() => {
     const byStatus = filter === 'open' ? tasks.filter((item) => isOpenEventTask(item.status)) : tasks;

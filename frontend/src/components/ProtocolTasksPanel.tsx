@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Check, ClipboardList, Loader2, Play, ScanLine } from '@/components/icons';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isEventChange } from '@/lib/realtimeStream';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import {
   EVENT_TASK_KIND_LABELS,
@@ -39,8 +41,8 @@ export default function ProtocolTasksPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'day' | 'mine' | 'all'>('day');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
     setError('');
     try {
       const data = (await api.get(`/events/${eventId}/tasks`)) as { tasks?: EventTaskItem[] };
@@ -55,6 +57,13 @@ export default function ProtocolTasksPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Temps réel : une tâche cochée ou assignée par un collègue apparaît aussitôt.
+  useRealtimeRefresh(
+    (message) => isEventChange(message, eventId, ['tasks']),
+    () => load({ silent: true }),
+    { eventId },
+  );
 
   const visible = useMemo(() => {
     const open = tasks.filter((t) => isOpenEventTask(t.status));

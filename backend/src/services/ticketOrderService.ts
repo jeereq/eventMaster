@@ -1,4 +1,6 @@
 import { prisma } from '../db';
+import { publishRealtime } from './realtime/realtimeBus';
+import { eventTopic } from './realtime/realtimePolicy';
 import { isUnlimitedQuota } from '../config/quotaLimits';
 import { TICKET_TX_OPTIONS } from '../config/database';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
@@ -43,6 +45,21 @@ export async function countPaidTicketsForBuyer(eventId: string, buyerEmail: stri
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
 export async function fulfillTicketOrder(orderId: string, stripeSession?: {
+  id?: string;
+  payment_intent?: string | null;
+}) {
+  const result = await fulfillTicketOrderOnce(orderId, stripeSession);
+  // Temps réel : billetterie, liste d'invités et accueil de l'événement se mettent à jour.
+  if (result?.eventId) {
+    publishRealtime([eventTopic(result.eventId)], {
+      type: 'event.changed',
+      data: { eventId: result.eventId, kind: 'tickets', orderId: result.id },
+    });
+  }
+  return result;
+}
+
+async function fulfillTicketOrderOnce(orderId: string, stripeSession?: {
   id?: string;
   payment_intent?: string | null;
 }) {

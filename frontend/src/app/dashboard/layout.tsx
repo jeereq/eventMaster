@@ -28,6 +28,7 @@ import {
   UnreadCountBadge,
   useNotificationInbox,
 } from '@/context/NotificationInboxContext';
+import { RealtimeProvider } from '@/context/RealtimeContext';
 import DashboardTopBar, { useDashboardTitle } from '@/components/DashboardTopBar';
 import DashboardMobileBottomBar, {
   buildMobileBottomItems,
@@ -602,6 +603,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  }
  >
  <TourProvider>
+  <RealtimeProvider>
   <NotificationInboxProvider>
       {/* Onglet Cinéma : toute la coque (barre latérale, en-tête) prend les couleurs de la salle obscure. */}
       <div
@@ -878,6 +880,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     </div>
     </div>
   </NotificationInboxProvider>
+  </RealtimeProvider>
   </TourProvider>
  </Suspense>
  );

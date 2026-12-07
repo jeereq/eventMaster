@@ -4,6 +4,8 @@ import { getAuthToken } from '@/lib/authSession';
 import { isPlanUpgradeSuggestion, notifyPlanUpgradeRequired } from '@/lib/planUpgrade';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.API_URL || 'http://localhost:5001/api';
+/** Adresse de l'API (ex. pour le flux temps réel, lu hors de `request`). */
+export const API_BASE_URL = API_URL;
 // const API_URL = "https://eventmaster-backend-ysgk.onrender.com/api"
 // API_URL=http://localhost:5001/api var environnement local
 // API_URL=https://eventmaster.itmafrica.com var environnement production

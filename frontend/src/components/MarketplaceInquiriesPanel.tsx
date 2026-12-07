@@ -3,6 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { useFallbackPollInterval, useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isNotificationOf, notificationRef } from '@/lib/realtimeStream';
+import { PLATFORM_NOTIFICATION_TYPE } from '@/config/platformNotifications';
 import {
   Alert,
   Button,
@@ -55,6 +58,8 @@ import {
 } from '@/components/icons';
 
 const THREAD_POLL_MS = 4_000;
+/** Temps réel actif : simple filet de sécurité. */
+const THREAD_LIVE_POLL_MS = 30_000;
 
 const KIND_OPTIONS = [
   { id: 'all', label: 'Tous' },
@@ -434,13 +439,25 @@ export default function MarketplaceInquiriesPanel({
     void loadThread(item);
   };
 
+  // Temps réel : la réponse de l'autre partie arrive avec sa notification ; le relevé ne sert plus que de filet.
+  const threadPollMs = useFallbackPollInterval(THREAD_LIVE_POLL_MS, THREAD_POLL_MS);
   useEffect(() => {
     if (!threadTarget || inquiryChatClosed(threadTarget)) return;
     const interval = window.setInterval(() => {
       void loadThread(threadTarget, { silent: true });
-    }, THREAD_POLL_MS);
+    }, threadPollMs);
     return () => window.clearInterval(interval);
-  }, [threadTarget?.id, threadTarget?.closedAt, threadTarget?.status]);
+  }, [threadTarget?.id, threadTarget?.closedAt, threadTarget?.status, threadPollMs]);
+  useRealtimeRefresh(
+    (message) =>
+      Boolean(threadTarget)
+      && isNotificationOf(message, [PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_INQUIRY])
+      && notificationRef(message, 'inquiryId') === threadTarget?.id,
+    () => {
+      if (threadTarget) return loadThread(threadTarget, { silent: true });
+    },
+    { debounceMs: 150, enabled: Boolean(threadTarget) },
+  );
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ block: 'end' });

@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useFallbackPollInterval, useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isEventChange } from '@/lib/realtimeStream';
 import { downloadMedia, downloadMediaBatch, getMediaExtension, sanitizeFilenamePart } from '@/lib/downloadMedia';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -139,16 +141,30 @@ export default function EventFeedManager({ eventId, canPublishOnListing = false,
     }
   };
 
+  // Temps réel actif : publications, commentaires et partages des invités arrivent seuls ;
+  // le relevé périodique ne sert plus que de filet.
+  const pollMs = useFallbackPollInterval(60_000, 10_000);
   useEffect(() => {
     if (!eventId) return;
     loadFeed();
     loadShares();
+  }, [eventId]);
+  useEffect(() => {
+    if (!eventId) return;
     const interval = setInterval(() => {
       loadFeed(true);
       loadShares(true);
-    }, 10000);
+    }, pollMs);
     return () => clearInterval(interval);
-  }, [eventId]);
+  }, [eventId, pollMs]);
+  useRealtimeRefresh(
+    (message) => isEventChange(message, eventId, ['feed']),
+    () => {
+      loadFeed(true);
+      loadShares(true);
+    },
+    { eventId },
+  );
 
   const filteredShares = useMemo(() => {
     if (!shareSearch.trim()) return shares;

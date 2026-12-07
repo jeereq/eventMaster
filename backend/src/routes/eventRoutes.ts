@@ -40,11 +40,16 @@ import { getEventShares, getEventFeed, createEventPost, updateEventPost, deleteE
 import { getEventDonationsReport, exportEventDonationsReport } from '../controllers/donationReportController';
 import { requireAuth, requireActiveLicenseForEvents } from '../middleware/auth';
 
+import { publishEventCreation, publishEventMutations } from '../middleware/realtimePublish';
+
 const router = Router();
 
 // Apply requireAuth and requireActiveLicense middleware to all event-related routes
 router.use(requireAuth);
 router.use(requireActiveLicenseForEvents);
+// Temps réel : chaque écriture réussie sur un événement est signalée aux écrans qui le suivent.
+router.use(publishEventCreation);
+router.use('/:eventId', publishEventMutations);
 
 // Events CRUD
 router.get('/', getEvents);
