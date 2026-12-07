@@ -102,7 +102,9 @@ export default function DashboardListingDetail({ kind }: { kind: 'venue' | 'serv
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const isClient = tenant?.accountKind === 'CLIENT' || access?.level === 'client';
-  const canTransact = Boolean(tenant?.id) && !isSuperAdmin;
+  // Fiche de sa propre organisation : aperçu seulement (on ne réserve pas sa propre offre).
+  const [isOwnListing, setIsOwnListing] = useState(false);
+  const canTransact = Boolean(tenant?.id) && !isSuperAdmin && !isOwnListing;
   const linkedEventId = searchParams.get('event') || undefined;
   const defaultBackHref = isSuperAdmin
     ? '/dashboard/admin/catalogue'
@@ -179,7 +181,7 @@ export default function DashboardListingDetail({ kind }: { kind: 'venue' | 'serv
       activityPreview={venue?.activityPreview || service?.activityPreview}
       relatedServices={venue?.relatedServices || service?.relatedServices}
       relatedVenues={venue?.relatedVenues || service?.relatedVenues}
-      preview={!isClient}
+      preview={isSuperAdmin || isOwnListing}
       shareKind={shareKind}
       shareUrl={slug ? listingPublicUrl(shareKind, slug) : undefined}
       heroAction={isClient && slug ? (
@@ -250,7 +252,14 @@ export default function DashboardListingDetail({ kind }: { kind: 'venue' | 'serv
           />
         ) : null
       }
-      relationStatus={slug ? <ListingRelationStatus kind={kind} slug={slug} /> : null}
+      relationStatus={slug ? (
+        <ListingRelationStatus
+          kind={kind}
+          slug={slug}
+          listingTitle={venue?.headline || service?.title}
+          onRelation={(relation) => setIsOwnListing(relation?.viewerRole === 'vendor')}
+        />
+      ) : null}
       map={item ? (
         lat != null && lng != null ? (
           <ListingMapPanel

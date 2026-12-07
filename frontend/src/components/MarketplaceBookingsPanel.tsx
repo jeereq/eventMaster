@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -60,8 +60,11 @@ import OnlineDepositSettings from '@/components/marketplace/OnlineDepositSetting
 import VendorUnavailabilitySettings from '@/components/marketplace/VendorUnavailabilitySettings';
 import { formatDayDistance } from '@/lib/relativeDate';
 import CommissionPayButton from '@/components/marketplace/CommissionPayButton';
-import { segmentedItem, SEGMENTED_TRACK } from '@/components/ui/segmented';
-import type { MarketplaceDepositPayment } from '@/lib/marketplace';
+import DepositPaymentModal, {
+  useDepositPaymentWatch,
+  type DepositPaymentNotice,
+  type DepositPaymentWatch,
+} from '@/components/marketplace/DepositPaymentModal';
 import { canReportDispute, cancellationPreview } from '@/lib/bookingCancellation';
 
 const KIND_OPTIONS = [
@@ -312,89 +315,19 @@ export default function MarketplaceBookingsPanel({
   // Paiement de l'acompte en ligne (si le prestataire l'a activé)
   const searchParams = useSearchParams();
   const [payModal, setPayModal] = useState<MarketplaceBookingItem | null>(null);
-  const [payMethod, setPayMethod] = useState<'mobile' | 'card'>('mobile');
-  const [payPhone, setPayPhone] = useState('');
-  const [paySubmitting, setPaySubmitting] = useState(false);
-  const [payError, setPayError] = useState('');
   // Retour de la page de paiement par carte : on reprend le suivi du paiement.
-  const [payWatch, setPayWatch] = useState<{ bookingId: string; paymentId: string } | null>(() => {
+  const [payWatch, setPayWatch] = useState<DepositPaymentWatch | null>(() => {
     const paymentId = searchParams.get('paymentId');
     const bookingId = searchParams.get('bookingId');
     return searchParams.get('deposit') === 'return' && paymentId && bookingId ? { bookingId, paymentId } : null;
   });
-  const [payNotice, setPayNotice] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(() => {
+  const [payNotice, setPayNotice] = useState<DepositPaymentNotice | null>(() => {
     const state = searchParams.get('deposit');
     if (state === 'return') return { tone: 'info', text: 'Paiement en cours de vérification…' };
     if (state === 'canceled') return { tone: 'info', text: 'Paiement de l’acompte interrompu. Vous pouvez réessayer.' };
     return null;
   });
-  const onChangedRef = useRef(onChanged);
-  useEffect(() => {
-    onChangedRef.current = onChanged;
-  });
-
-  // Suivi du paiement : la validation Mobile Money peut prendre une minute.
-  useEffect(() => {
-    if (!payWatch) return;
-    let stopped = false;
-    let attempts = 0;
-    const tick = async () => {
-      if (stopped) return;
-      attempts += 1;
-      try {
-        const data = await api.get(`/marketplace/bookings/${payWatch.bookingId}/deposit-payment/${payWatch.paymentId}`);
-        const payment = data.payment as MarketplaceDepositPayment | null;
-        if (payment?.status === 'PAID') {
-          setPayNotice({ tone: 'success', text: 'Acompte payé. Le prestataire va confirmer la réservation.' });
-          setPayWatch(null);
-          await onChangedRef.current();
-          return;
-        }
-        if (payment?.status === 'FAILED') {
-          setPayNotice({ tone: 'error', text: 'Le paiement a échoué ou a été refusé. Vous pouvez réessayer.' });
-          setPayWatch(null);
-          await onChangedRef.current();
-          return;
-        }
-      } catch {
-        /* nouvel essai au prochain passage */
-      }
-      if (attempts >= 40) {
-        setPayNotice({ tone: 'info', text: 'Paiement toujours en attente. Il sera pris en compte dès que l’opérateur le confirme.' });
-        setPayWatch(null);
-        return;
-      }
-      window.setTimeout(tick, 4000);
-    };
-    const first = window.setTimeout(tick, 3000);
-    return () => {
-      stopped = true;
-      window.clearTimeout(first);
-    };
-  }, [payWatch]);
-
-  const submitPayment = async () => {
-    if (!payModal) return;
-    setPaySubmitting(true);
-    setPayError('');
-    try {
-      const data = await api.post(`/marketplace/bookings/${payModal.id}/deposit-payment`, {
-        paymentMethod: payMethod,
-        phone: payMethod === 'mobile' ? payPhone : undefined,
-      });
-      if (data.paymentMethod === 'card' && data.redirectUrl) {
-        window.location.href = data.redirectUrl;
-        return;
-      }
-      setPayModal(null);
-      setPayNotice({ tone: 'info', text: data.message || 'Validez le paiement sur votre téléphone.' });
-      setPayWatch({ bookingId: payModal.id, paymentId: data.paymentId });
-    } catch (err: unknown) {
-      setPayError(err instanceof Error ? err.message : 'Impossible de lancer le paiement.');
-    } finally {
-      setPaySubmitting(false);
-    }
-  };
+  useDepositPaymentWatch(payWatch, setPayWatch, setPayNotice, onChanged);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = usePageSize('marketplace-desk-bookings', 9);
@@ -862,8 +795,6 @@ export default function MarketplaceBookingsPanel({
                   loading={Boolean(payWatch && payWatch.bookingId === item.id)}
                   onClick={() => {
                     setPayModal(item);
-                    setPayMethod('mobile');
-                    setPayError('');
                   }}
                   leftIcon={<CreditCard className="w-3.5 h-3.5" />}
                 >
@@ -1449,69 +1380,17 @@ export default function MarketplaceBookingsPanel({
         </div>
       </Modal>
 
-      {/* MODALE DÉCLARATION / VALIDATION D'ACOMPTE */}
-      <Modal
-        open={Boolean(payModal)}
-        onClose={() => {
-          if (!paySubmitting) setPayModal(null);
+      <DepositPaymentModal
+        booking={payModal}
+        onClose={() => setPayModal(null)}
+        onStarted={(watch, message) => {
+          setPayModal(null);
+          setPayNotice({ tone: 'info', text: message });
+          setPayWatch(watch);
         }}
-        title="Payer l’acompte en ligne"
-        description={payModal ? `Acompte de ${formatFc(payModal.depositFc)} pour « ${payModal.title} » auprès de ${payModal.vendorName}.` : undefined}
-        size="md"
-        footer={(
-          <div className="flex items-center justify-end gap-2 w-full">
-            <Button variant="ghost" disabled={paySubmitting} onClick={() => setPayModal(null)}>
-              Annuler
-            </Button>
-            <Button loading={paySubmitting} disabled={payMethod === 'mobile' && !payPhone.trim()} onClick={submitPayment}>
-              {payModal ? `Payer ${formatFc(payModal.depositFc)}` : 'Payer'}
-            </Button>
-          </div>
-        )}
-      >
-        {payModal ? (
-          <div className="space-y-4 py-2">
-            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3.5 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-muted">Montant total :</span>
-                <span className="font-semibold text-foreground">{formatFc(payModal.amountFc)}</span>
-              </div>
-              <div className="flex items-center justify-between pt-1 border-t border-primary/15">
-                <span className="font-semibold text-foreground">Acompte à payer maintenant :</span>
-                <span className="text-sm font-bold text-primary">{formatFc(payModal.depositFc)}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs text-muted">
-                <span>Reste à régler avec le prestataire :</span>
-                <span className="font-medium text-foreground">{formatFc(payModal.amountFc - payModal.depositFc)}</span>
-              </div>
-            </div>
-            <div className={cn('inline-flex', SEGMENTED_TRACK)} role="radiogroup" aria-label="Moyen de paiement">
-              <button type="button" role="radio" aria-checked={payMethod === 'mobile'} className={segmentedItem(payMethod === 'mobile', 'px-3 py-1.5 text-xs')} onClick={() => setPayMethod('mobile')}>
-                Mobile Money
-              </button>
-              <button type="button" role="radio" aria-checked={payMethod === 'card'} className={segmentedItem(payMethod === 'card', 'px-3 py-1.5 text-xs')} onClick={() => setPayMethod('card')}>
-                Carte bancaire
-              </button>
-            </div>
-            {payMethod === 'mobile' ? (
-              <Input
-                label="Numéro M-Pesa, Orange Money, Airtel Money ou Afrimoney"
-                placeholder="Ex : 0812345678"
-                inputMode="tel"
-                value={payPhone}
-                onChange={(e) => setPayPhone(e.target.value)}
-              />
-            ) : (
-              <p className="text-xs text-muted">Vous serez redirigé vers la page de paiement sécurisée (Visa, Mastercard).</p>
-            )}
-            <p className="text-xs text-muted leading-relaxed">
-              Le paiement passe par EventMaster, qui le reverse au prestataire. Vous pouvez aussi le payer directement et cliquer sur « Déjà versé ».
-            </p>
-            {payError ? <Alert variant="error">{payError}</Alert> : null}
-          </div>
-        ) : null}
-      </Modal>
+      />
 
+      {/* MODALE DÉCLARATION / VALIDATION D'ACOMPTE */}
       <Modal
         open={Boolean(depositModal)}
         onClose={() => {
