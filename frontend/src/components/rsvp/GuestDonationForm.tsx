@@ -207,6 +207,7 @@ export default function GuestDonationForm({
     return (
       <div className={cn('rounded-3xl border border-border bg-surface p-5 sm:p-6 space-y-4 shadow-sm', className)}>
         <PaymentPendingView
+          realtimePayment={pendingOrderId ? { kind: 'ticket', id: pendingOrderId } : null}
           method={paymentMethod}
           title="Validation de votre don solidaire"
           description={`Une demande de débit de ${formatDonationAmount(confirmedAmount, confirmedCurrency)} a été envoyée sur votre téléphone. Validez avec votre code PIN pour confirmer votre don.`}

@@ -140,9 +140,17 @@ export function publishRealtime(topics: Array<string | null | undefined>, messag
 /** Abonne un écouteur à des sujets ; renvoie la fonction de désabonnement. */
 export function subscribeRealtime(topics: string[], listener: Listener): () => void {
   const unique = [...new Set(topics)];
-  for (const topic of unique) emitter.on(topic, listener);
+  // Un message adressé à plusieurs sujets du même flux (ex. compte + organisation) n'est remis qu'une fois :
+  // la diffusion passe le même objet à chaque sujet, l'un après l'autre.
+  let last: RealtimeMessage | null = null;
+  const once: Listener = (message) => {
+    if (message === last) return;
+    last = message;
+    listener(message);
+  };
+  for (const topic of unique) emitter.on(topic, once);
   return () => {
-    for (const topic of unique) emitter.off(topic, listener);
+    for (const topic of unique) emitter.off(topic, once);
   };
 }
 

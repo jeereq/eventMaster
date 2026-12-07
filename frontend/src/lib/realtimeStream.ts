@@ -148,6 +148,24 @@ export function isEventChange(
   return kinds.includes(message.data.kind as EventChangeKind);
 }
 
+/** Paiements dont le serveur signale chaque changement de statut. */
+export type RealtimePaymentKind = 'ticket' | 'subscription' | 'ai_tokens' | 'deposit' | 'commission' | 'sms';
+
+/** Le statut d'un paiement a changé (payé, échoué, annulé) ; filtre facultatif par type et identifiant. */
+export function isPaymentChange(
+  message: RealtimeServerMessage,
+  kind?: RealtimePaymentKind | readonly RealtimePaymentKind[],
+  id?: string | null,
+): boolean {
+  if (message.type !== 'payment.changed') return false;
+  if (kind) {
+    const kinds = Array.isArray(kind) ? kind : [kind];
+    if (!kinds.includes(message.data.kind as RealtimePaymentKind)) return false;
+  }
+  if (id !== undefined && message.data.id !== id) return false;
+  return true;
+}
+
 /** Nouvelle notification d'un des types voulus (ex. devis, réservation). */
 export function isNotificationOf(message: RealtimeServerMessage, types: readonly string[]): boolean {
   return message.type === 'notification.created' && types.includes(String(message.data.type || ''));

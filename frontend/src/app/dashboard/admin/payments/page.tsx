@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronDown, CreditCard, Heart, Loader2, Wallet } from '@/components/icons';
 import AdminFinanceDetailsModal, { type AdminPaymentDetail } from '@/components/admin/AdminFinanceDetailsModal';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isPaymentChange } from '@/lib/realtimeStream';
 import { useAuth } from '@/context/AuthContext';
 import AdminMoneyNav from '@/components/admin/AdminMoneyNav';
 import {
@@ -260,9 +262,9 @@ export default function AdminPaymentsPage() {
     }
   }, [user?.role, filterParams]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
     if (user?.role !== 'SUPER_ADMIN') return;
-    setLoading(true);
+    if (!opts?.silent) setLoading(true);
     setError('');
     try {
       const params = filterParams();
@@ -283,6 +285,13 @@ export default function AdminPaymentsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Temps réel : chaque paiement confirmé, refusé ou annulé met à jour la liste et les compteurs.
+  useRealtimeRefresh(
+    (message) => isPaymentChange(message),
+    () => Promise.all([load({ silent: true }), loadOverview()]),
+    { enabled: user?.role === 'SUPER_ADMIN', debounceMs: 1_500 },
+  );
 
   if (authLoading || user?.role !== 'SUPER_ADMIN') {
     return (

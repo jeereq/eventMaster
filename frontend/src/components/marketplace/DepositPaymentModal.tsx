@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isPaymentChange } from '@/lib/realtimeStream';
 import { Alert, Button, Input, Modal } from '@/components/ui';
 import { segmentedItem, SEGMENTED_TRACK } from '@/components/ui/segmented';
 import { formatFc } from '@/config/landingPricing';
@@ -38,24 +40,30 @@ export function useDepositPaymentWatch(
     setNoticeRef.current = setNotice;
   });
 
+  /** Vérification immédiate, appelée quand le serveur signale un changement de ce paiement. */
+  const checkNowRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     if (!watch) return;
     let stopped = false;
+    let running = false;
     let attempts = 0;
     let timer: number | undefined;
     const tick = async () => {
-      if (stopped) return;
+      if (stopped || running) return;
+      running = true;
       attempts += 1;
       try {
         const data = await api.get(`/marketplace/bookings/${watch.bookingId}/deposit-payment/${watch.paymentId}`);
         const status = (data.payment as { status?: string } | null)?.status;
         if (status === 'PAID') {
+          stopped = true;
           setNoticeRef.current({ tone: 'success', text: 'Acompte payé. Le prestataire va confirmer la réservation.' });
           setWatchRef.current(null);
           await settledRef.current?.();
           return;
         }
         if (status === 'FAILED') {
+          stopped = true;
           setNoticeRef.current({ tone: 'error', text: 'Le paiement a échoué ou a été refusé. Vous pouvez réessayer.' });
           setWatchRef.current(null);
           await settledRef.current?.();
@@ -63,6 +71,8 @@ export function useDepositPaymentWatch(
         }
       } catch {
         /* nouvel essai au prochain passage */
+      } finally {
+        running = false;
       }
       if (stopped) return;
       if (attempts >= 40) {
@@ -73,11 +83,23 @@ export function useDepositPaymentWatch(
       timer = window.setTimeout(tick, 4000);
     };
     timer = window.setTimeout(tick, 3000);
+    checkNowRef.current = () => {
+      if (stopped || running) return;
+      window.clearTimeout(timer);
+      void tick();
+    };
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      checkNowRef.current = () => undefined;
     };
   }, [watch]);
+  // Temps réel : confirmation ou refus de l'opérateur, vérifiés aussitôt.
+  useRealtimeRefresh(
+    (message) => isPaymentChange(message, 'deposit', watch?.paymentId ?? null),
+    () => checkNowRef.current(),
+    { enabled: Boolean(watch), debounceMs: 200 },
+  );
 }
 
 /**

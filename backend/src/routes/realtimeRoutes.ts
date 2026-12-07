@@ -11,12 +11,15 @@ import {
   feedTopic,
   formatSseFrame,
   formatSseHeartbeat,
+  isPublicPaymentKind,
   isValidRealtimeId,
+  paymentTopic,
   parseEventIdsParam,
   REALTIME_HEARTBEAT_MS,
   REALTIME_MAX_PUBLIC_STREAMS_PER_IP,
   REALTIME_MAX_STREAMS_PER_USER,
   REALTIME_RETRY_MS,
+  STAFF_PAYMENTS_TOPIC,
   tenantTopic,
   userTopic,
   type RealtimeMessage,
@@ -126,6 +129,7 @@ router.get('/stream', requireAuth, async (req: AuthenticatedRequest, res: Respon
     userTopic(user.id),
     ...(user.tenantId ? [tenantTopic(user.tenantId)] : []),
     ...allowed.map(eventTopic),
+    ...(user.role === 'SUPER_ADMIN' && !user.impersonatedBy ? [STAFF_PAYMENTS_TOPIC] : []),
   ];
   openStream(
     req,
@@ -169,6 +173,32 @@ router.get('/events/:eventId/feed', optionalAuth, async (req: AuthenticatedReque
     return res.status(429).json({ error: 'Trop de connexions temps réel ouvertes.' });
   }
   openStream(req, res, [feedTopic(eventId)], { eventId }, () => counter.release(counterKey));
+});
+
+/**
+ * GET /api/realtime/payments/:kind/:id
+ * Écran « paiement en cours » d'un acheteur, connecté ou non : un seul message quand le statut
+ * change (payé, échoué, annulé). Réservé aux paiements dont la vérification est déjà publique
+ * avec ce même identifiant (billets, dons, jetons IA) ; les autres arrivent par le flux du compte.
+ */
+router.get('/payments/:kind/:id', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const kind = String(req.params.kind || '');
+  const id = String(req.params.id || '');
+  if (!isPublicPaymentKind(kind) || !isValidRealtimeId(id)) {
+    return res.status(404).json({ error: 'Paiement introuvable.' });
+  }
+  const exists = await (kind === 'ticket'
+    ? prisma.ticketOrder.count({ where: { id } })
+    : prisma.aiTokenOrder.count({ where: { id } })
+  ).catch(() => 0);
+  if (!exists) return res.status(404).json({ error: 'Paiement introuvable.' });
+
+  const counter = req.user?.id ? userStreams : publicStreams;
+  const counterKey = req.user?.id ? req.user.id : `ip:${req.ip || 'inconnu'}`;
+  if (!counter.tryAcquire(counterKey)) {
+    return res.status(429).json({ error: 'Trop de connexions temps réel ouvertes.' });
+  }
+  openStream(req, res, [paymentTopic(kind, id)], { kind, id }, () => counter.release(counterKey));
 });
 
 export default router;

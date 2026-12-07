@@ -116,6 +116,7 @@ function SuccessInner() {
         {showPending && (
           <div className="space-y-3">
             <PaymentPendingView
+              realtimePayment={orderId ? { kind: 'ticket', id: orderId } : null}
               method={method || (provider === 'flexpay' ? 'mobile' : 'card')}
               description={
                 method === 'mobile' || (!method && provider === 'flexpay')

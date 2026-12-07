@@ -95,3 +95,26 @@ describe('createConnectionCounter', () => {
     assert.equal(counter.count('u'), 0);
   });
 });
+
+describe('paiements', () => {
+  it('n’ouvre au public que billets, dons et jetons IA', async () => {
+    const { isPublicPaymentKind, paymentTopic } = await import('./realtimePolicy.ts');
+    assert.ok(isPublicPaymentKind('ticket'));
+    assert.ok(isPublicPaymentKind('ai_tokens'));
+    assert.equal(isPublicPaymentKind('deposit'), false);
+    assert.equal(isPublicPaymentKind('subscription'), false);
+    assert.equal(isPublicPaymentKind('../x'), false);
+    assert.equal(paymentTopic('ticket', 'o1'), 'payment:ticket:o1');
+  });
+
+  it('décode l’enveloppe émise par le déclencheur PostgreSQL', () => {
+    const raw = JSON.stringify({
+      o: 'db',
+      topics: ['payment:ticket:o1', 'staff:payments', 'event:e1', 'tenant:t1'],
+      message: { type: 'payment.changed', data: { kind: 'ticket', id: 'o1', status: 'PAID', eventId: 'e1' } },
+    });
+    const envelope = decodeEnvelope(raw);
+    assert.equal(envelope?.message.type, 'payment.changed');
+    assert.deepEqual(envelope?.topics.slice(0, 2), ['payment:ticket:o1', 'staff:payments']);
+  });
+});

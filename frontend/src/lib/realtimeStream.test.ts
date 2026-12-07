@@ -4,6 +4,7 @@ import {
   createSseParser,
   isEventChange,
   isNotificationOf,
+  isPaymentChange,
   notificationRef,
   readRealtimeStream,
   reconnectDelayMs,
@@ -93,6 +94,19 @@ function streamResponse(chunks: string[], status = 200): Response {
   });
   return new Response(status === 200 ? body : null, { status });
 }
+
+describe('isPaymentChange', () => {
+  const paid: RealtimeServerMessage = { type: 'payment.changed', data: { kind: 'deposit', id: 'p1', status: 'PAID' } };
+  it('filtre par type de paiement et identifiant', () => {
+    assert.ok(isPaymentChange(paid));
+    assert.ok(isPaymentChange(paid, 'deposit', 'p1'));
+    assert.ok(isPaymentChange(paid, ['deposit', 'commission']));
+    assert.equal(isPaymentChange(paid, 'ticket'), false);
+    assert.equal(isPaymentChange(paid, 'deposit', 'p2'), false);
+    assert.equal(isPaymentChange(paid, 'deposit', null), false);
+    assert.equal(isPaymentChange({ type: 'event.changed', data: {} }), false);
+  });
+});
 
 describe('readRealtimeStream / runRealtimeLoop', () => {
   it('envoie les en-têtes et lit le flux', async () => {

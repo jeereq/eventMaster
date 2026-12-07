@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isEventChange, isPaymentChange } from '@/lib/realtimeStream';
 import { formatFc } from '@/config/landingPricing';
 import { cn } from '@/lib/cn';
 import {
@@ -205,6 +207,16 @@ export default function OrgTicketingView({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Temps réel : un billet payé, un paiement refusé ou une arrivée validée à l'accueil
+  // met à jour la billetterie sans recharger.
+  useRealtimeRefresh(
+    (message) =>
+      isPaymentChange(message, 'ticket')
+      || (Boolean(eventId) && isEventChange(message, eventId, ['tickets', 'protocol'])),
+    () => loadData(true),
+    { eventId: eventId || null, debounceMs: 1_000 },
+  );
 
   // Check-in direct d'un invité au guichet
   const handleCheckInGuest = async (targetEventId: string, guestId: string) => {
