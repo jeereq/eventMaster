@@ -6,7 +6,7 @@ import {
   upgradeHintForQuota,
   upgradeSentence,
   type PlanUpgradeSuggestion,
-} from '@/lib/planUpgrade';
+} from './planUpgrade.ts';
 
 /** Limite « illimitée » côté API (9999+). */
 export function isUnlimitedQuota(limit: number | null | undefined): boolean {
