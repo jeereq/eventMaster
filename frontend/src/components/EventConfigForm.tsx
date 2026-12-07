@@ -112,6 +112,9 @@ import {
   resolveDonationsAccess,
   DEFAULT_DONATIONS_ACCESS,
   type EventDonationsConfig,
+  DONATION_LABEL_MAX_LENGTH,
+  DONATION_LABEL_SUGGESTIONS,
+  donationWording,
 } from '@/lib/donationsAccess';
 import LandingInvitationPreview from '@/components/landing/LandingInvitationPreview';
 import { templateContentToLandingPreview } from '@/lib/landingTemplateAdapter';
@@ -609,6 +612,8 @@ export default function EventConfigForm({
   const [donationTargetFc, setDonationTargetFc] = useState('');
   const [donationMinAmountFc, setDonationMinAmountFc] = useState('1000');
   const [donationCause, setDonationCause] = useState('');
+  /** Nom choisi à la place de « Don » (ex. « Cadeau des mariés »), vide = « Don ». */
+  const [donationLabel, setDonationLabel] = useState('');
   const [donationSuggestedFc, setDonationSuggestedFc] = useState('2500, 5000, 10000, 25000, 50000');
   const [donationMinAmountUsd, setDonationMinAmountUsd] = useState('1');
   const [donationSuggestedUsd, setDonationSuggestedUsd] = useState('5, 10, 20, 50, 100');
@@ -700,6 +705,7 @@ export default function EventConfigForm({
       setDonationTargetFc('');
       setDonationMinAmountFc('1000');
       setDonationCause('');
+      setDonationLabel('');
       setDonationSuggestedFc('2500, 5000, 10000, 25000, 50000');
       setDonationMinAmountUsd('1');
       setDonationSuggestedUsd('5, 10, 20, 50, 100');
@@ -801,6 +807,7 @@ export default function EventConfigForm({
     setDonationTargetFc(priceInputFromFc(dConfig?.targetAmountFc, loadedCurrency, loadedRate));
     setDonationMinAmountFc(dConfig?.minAmountFc ? String(dConfig.minAmountFc) : '1000');
     setDonationCause(dConfig?.cause || '');
+    setDonationLabel(dConfig?.label || '');
     setDonationSuggestedFc(
       dConfig?.suggestedAmountsFc && dConfig.suggestedAmountsFc.length > 0
         ? dConfig.suggestedAmountsFc.join(', ')
@@ -1306,6 +1313,7 @@ export default function EventConfigForm({
             targetAmountFc: priceFcFromInput(donationTargetFc, eventCurrency, currencyRate) || null,
             minAmountFc: donationMinAmountFc ? Math.round(Number(donationMinAmountFc)) : 1000,
             cause: donationCause.trim() || null,
+            label: donationLabel.trim() || null,
             suggestedAmountsFc: donationSuggestedFc
               .split(/[,;\s]+/)
               .map((s) => Math.round(Number(s.trim())))
@@ -1321,6 +1329,7 @@ export default function EventConfigForm({
             targetAmountFc: null,
             minAmountFc: Number(donationMinAmountFc) || 1000,
             cause: donationCause.trim() || null,
+            label: donationLabel.trim() || null,
             suggestedAmountsFc: [],
             donorAttendancePass: true,
           },
@@ -1622,7 +1631,7 @@ export default function EventConfigForm({
   const draftSnapshot = JSON.stringify([
     title, partnerFirst, partnerSecond, description, date, endsAt, location, city, commune, neighborhood,
     eventKind, clientName, estimatedGuests, isPublic, ticketing, ticketPrice, ticketsTotal, photos,
-    roomId, externalVenue, initialVenueSlug, contactName, contactNational, donationsEnabled, donationCause, donationTargetFc,
+    roomId, externalVenue, initialVenueSlug, contactName, contactNational, donationsEnabled, donationCause, donationLabel, donationTargetFc,
     payoutNational, payoutHolderName, notificationSettings,
   ]);
 
@@ -1876,6 +1885,39 @@ export default function EventConfigForm({
 
         {donationsAllowedByAdmin && donationsEnabled && (
           <div className="space-y-3.5 pt-2 border-t border-border">
+            <div className="space-y-1.5">
+              <Input
+                label="Nom affiché aux invités (optionnel)"
+                value={donationLabel}
+                onChange={(e) => setDonationLabel(e.target.value.slice(0, DONATION_LABEL_MAX_LENGTH))}
+                maxLength={DONATION_LABEL_MAX_LENGTH}
+                placeholder="Don"
+                hint={`Remplace le mot « Don » sur l’invitation, la fiche publique et le reçu (${donationLabel.trim().length}/${DONATION_LABEL_MAX_LENGTH}). Laissez vide pour garder « Don ».`}
+              />
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Exemples de noms">
+                {DONATION_LABEL_SUGGESTIONS.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => setDonationLabel(suggestion)}
+                    aria-pressed={donationLabel.trim() === suggestion}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full border text-xs font-medium transition-colors min-h-8',
+                      donationLabel.trim() === suggestion
+                        ? 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                        : 'border-border text-muted hover:text-foreground hover:border-foreground/30',
+                    )}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              {donationLabel.trim() && (
+                <p className="text-xs text-muted">
+                  Vos invités verront le bouton « {donationWording(donationLabel).action} ».
+                </p>
+              )}
+            </div>
             <Input
               label="Cause / Motif de la collecte"
               value={donationCause}

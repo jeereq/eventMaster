@@ -113,7 +113,7 @@ function serializeEvent<T extends {
     placeLabel: formatEventPlace(rest),
     donations: donationsConfig
       ? { ...donationsConfig, allowedByPlatform }
-      : { enabled: false, targetAmountFc: null, minAmountFc: donationsAccess.minAmountFc, cause: null, suggestedAmountsFc: donationsAccess.defaultSuggestedAmountsFc, minAmountUsd: DEFAULT_EVENT_DONATIONS_CONFIG.minAmountUsd, suggestedAmountsUsd: DEFAULT_EVENT_DONATIONS_CONFIG.suggestedAmountsUsd, donorAttendancePass: true, allowedByPlatform },
+      : { enabled: false, targetAmountFc: null, minAmountFc: donationsAccess.minAmountFc, cause: null, label: null, suggestedAmountsFc: donationsAccess.defaultSuggestedAmountsFc, minAmountUsd: DEFAULT_EVENT_DONATIONS_CONFIG.minAmountUsd, suggestedAmountsUsd: DEFAULT_EVENT_DONATIONS_CONFIG.suggestedAmountsUsd, donorAttendancePass: true, allowedByPlatform },
     collectionTerms: extractCollectionTermsAcceptance(event.eventPrep),
     payoutAccount: (() => {
       const account = extractEventPayoutAccount(event.eventPrep);

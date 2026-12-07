@@ -28,6 +28,7 @@ import { PlanViewToggle, type PlanViewMode } from '@/components/PlanViewChrome';
 import PaymentAccountPicker from '@/components/PaymentAccountPicker';
 import PaymentPendingView from '@/components/PaymentPendingView';
 import DonationCurrencyToggle from '@/components/donations/DonationCurrencyToggle';
+import { donationWording } from '@/lib/donationsAccess';
 import {
   fcToUsd,
   formatDonationAmount,
@@ -354,6 +355,8 @@ export default function EventTicketCheckoutForm({
 
   const donationsConfig = event.donations;
   const hasDonations = Boolean(donationsConfig?.enabled);
+  // Nom choisi par l'organisateur (« Cadeau des mariés »…) à la place de « don ».
+  const donationTexts = donationWording(donationsConfig?.label);
   const [checkoutTab, setCheckoutTab] = useState<'ticket' | 'donation'>(
     hasDonations && !event.ticketingEnabled ? 'donation' : 'ticket',
   );
@@ -387,7 +390,7 @@ export default function EventTicketCheckoutForm({
       const minAmount = donationOptions.min;
 
       if (!isAnonymousDonation && !cleanBuyerName) {
-        setError('Veuillez renseigner votre nom pour le reçu de don.');
+        setError(donationTexts.custom ? 'Veuillez renseigner votre nom pour le reçu.' : 'Veuillez renseigner votre nom pour le reçu de don.');
         setBusy(false);
         return;
       }
@@ -397,7 +400,7 @@ export default function EventTicketCheckoutForm({
         return;
       }
       if (!Number.isFinite(parsedAmount) || parsedAmount < minAmount) {
-        setError(`Le montant minimum du don est de ${fmtDonation(minAmount)}.`);
+        setError(`Le montant minimum ${donationTexts.custom ? `(${donationTexts.custom})` : 'du don'} est de ${fmtDonation(minAmount)}.`);
         setBusy(false);
         return;
       }
@@ -425,7 +428,7 @@ export default function EventTicketCheckoutForm({
             orderId: data.orderId,
             slug,
             method: 'card',
-            eventTitle: `Don : ${event.title}`,
+            eventTitle: `${donationTexts.name} : ${event.title}`,
           });
           setPendingOrder({ orderId: data.orderId, method: 'card' });
         }
@@ -440,7 +443,7 @@ export default function EventTicketCheckoutForm({
           orderId: data.orderId,
           slug,
           method,
-          eventTitle: `Don : ${event.title}`,
+          eventTitle: `${donationTexts.name} : ${event.title}`,
         });
         setPendingOrder({ orderId: data.orderId, method });
         return;
@@ -635,7 +638,7 @@ export default function EventTicketCheckoutForm({
             )}
           >
             <Heart className="w-3.5 h-3.5 fill-rose-500/20 text-rose-500" />
-            <span>Faire un don libre</span>
+            <span>{donationTexts.custom || 'Faire un don libre'}</span>
           </button>
         </div>
       )}
@@ -644,7 +647,7 @@ export default function EventTicketCheckoutForm({
       {checkoutTab === 'donation' ? (
         <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
           <Heart className="w-4 h-4 text-rose-500 fill-rose-500/20" />
-          Faire un don solidaire à montant libre
+          {donationTexts.custom ? `${donationTexts.custom} · montant libre` : 'Faire un don solidaire à montant libre'}
         </h2>
       ) : (
         <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
@@ -749,7 +752,7 @@ export default function EventTicketCheckoutForm({
                   </span>
                 ) : (
                   <span className="text-muted text-xs">
-                    {donationsConfig.donorsCount || 0} donateur
+                    {donationsConfig.donorsCount || 0} {donationTexts.custom ? 'contribution' : 'donateur'}
                     {(donationsConfig.donorsCount || 0) > 1 ? 's' : ''}
                   </span>
                 )}
@@ -860,7 +863,7 @@ export default function EventTicketCheckoutForm({
             {/* Saisie montant libre */}
             <div className="space-y-1">
               <Input
-                label={`Montant libre du don en ${donationCurrency === 'USD' ? 'dollars' : 'FC'} (min ${fmtDonation(donationOptions.min)})`}
+                label={`Montant libre ${donationTexts.custom ? '' : 'du don '}en ${donationCurrency === 'USD' ? 'dollars' : 'FC'} (min ${fmtDonation(donationOptions.min)})`}
                 type="text"
                 inputMode={donationCurrency === 'USD' ? 'decimal' : 'numeric'}
                 value={donationAmountInput}
@@ -882,7 +885,7 @@ export default function EventTicketCheckoutForm({
                   className="rounded border-border text-primary focus:ring-primary/30 w-4 h-4"
                 />
                 <span className="font-medium text-foreground">
-                  Faire ce don de manière anonyme (votre nom ne sera pas rendu public)
+                  {donationTexts.custom ? 'Rester anonyme' : 'Faire ce don de manière anonyme'} (votre nom ne sera pas rendu public)
                 </span>
               </label>
 
@@ -917,7 +920,7 @@ export default function EventTicketCheckoutForm({
                 <div>
                   <span className="font-bold block">Pass d’accès invité inclus</span>
                   <span className="text-xs text-muted">
-                    Votre don vous ouvre automatiquement un pass d&apos;accès invité « Donateur » avec badge QR pour entrer à l&apos;événement.
+                    {donationTexts.custom ? `Votre « ${donationTexts.custom} »` : 'Votre don'} vous ouvre automatiquement un pass d&apos;accès invité « Donateur » avec badge QR pour entrer à l&apos;événement.
                   </span>
                 </div>
               </div>
@@ -931,7 +934,7 @@ export default function EventTicketCheckoutForm({
               onOperatorChange={setOperator}
               phone={mmPhone}
               onPhoneChange={setMmPhone}
-              amountHint="Montant du don à débiter"
+              amountHint={donationTexts.custom ? 'Montant à débiter' : 'Montant du don à débiter'}
               fixedCharge={{
                 currency: donationCurrency,
                 amount: effectiveDonationAmount,

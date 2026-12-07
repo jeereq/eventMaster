@@ -104,6 +104,8 @@ export interface EventDonationsConfig {
   targetAmountFc: number | null;
   minAmountFc: number;
   cause: string | null;
+  /** Nom choisi par l'organisateur à la place de « Don » (ex. « Cadeau des mariés »). null = « Don ». */
+  label: string | null;
   suggestedAmountsFc: number[];
   /** Don minimum quand le donateur paie en dollars. */
   minAmountUsd: number;
@@ -117,11 +119,28 @@ export const DEFAULT_EVENT_DONATIONS_CONFIG: EventDonationsConfig = {
   targetAmountFc: null,
   minAmountFc: 1000,
   cause: null,
+  label: null,
   suggestedAmountsFc: [2500, 5000, 10000, 25000, 50000, 100000],
   minAmountUsd: DEFAULT_MIN_DONATION_USD,
   suggestedAmountsUsd: DEFAULT_SUGGESTED_DONATIONS_USD,
   donorAttendancePass: true,
 };
+
+/** Longueur maximale du nom personnalisé des dons (affiché dans les onglets et boutons). */
+export const DONATION_LABEL_MAX_LENGTH = 40;
+
+/** Nom personnalisé des dons : espaces réduits, 40 caractères au plus, vide = null (« Don » par défaut). */
+export function sanitizeDonationLabel(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  return clean.slice(0, DONATION_LABEL_MAX_LENGTH).trim();
+}
+
+/** Nom affiché des dons : celui de l'organisateur, sinon « Don ». */
+export function donationDisplayLabel(config: Pick<EventDonationsConfig, 'label'> | null | undefined): string {
+  return config?.label || 'Don';
+}
 
 export function sanitizeEventDonationsConfig(
   raw: unknown,
@@ -139,6 +158,8 @@ export function sanitizeEventDonationsConfig(
     Number.isFinite(rawMin) && rawMin >= 100 ? Math.max(platformMin, Math.round(rawMin)) : platformMin;
 
   const cause = typeof src.cause === 'string' && src.cause.trim().length > 0 ? src.cause.trim() : null;
+
+  const label = sanitizeDonationLabel(src.label);
 
   const rawSuggested = Array.isArray(src.suggestedAmountsFc) ? src.suggestedAmountsFc : [];
   const validSuggested = [
@@ -162,6 +183,7 @@ export function sanitizeEventDonationsConfig(
     targetAmountFc,
     minAmountFc,
     cause,
+    label,
     suggestedAmountsFc,
     minAmountUsd,
     suggestedAmountsUsd,

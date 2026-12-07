@@ -2,8 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_DONATIONS_ACCESS,
+  DONATION_LABEL_MAX_LENGTH,
+  donationDisplayLabel,
   resolveDonationsAccess,
+  sanitizeDonationLabel,
   sanitizeDonationsAccess,
+  sanitizeEventDonationsConfig,
 } from './donationsAccess.ts';
 
 const ORG_A = 'tenant-prestige';
@@ -61,5 +65,25 @@ describe('donationsAccess policy', () => {
     assert.equal(DEFAULT_DONATIONS_ACCESS.mode, 'all');
     assert.deepEqual(DEFAULT_DONATIONS_ACCESS.tenantIds, []);
     assert.equal(DEFAULT_DONATIONS_ACCESS.minAmountFc, 1000);
+  });
+});
+
+describe('nom personnalisé des dons', () => {
+  it('garde le nom choisi par l’organisateur', () => {
+    const conf = sanitizeEventDonationsConfig({ enabled: true, label: '  Cadeau   des mariés ' }, DEFAULT_DONATIONS_ACCESS);
+    assert.equal(conf.label, 'Cadeau des mariés');
+    assert.equal(donationDisplayLabel(conf), 'Cadeau des mariés');
+  });
+
+  it('revient à « Don » quand le nom est vide ou absent', () => {
+    assert.equal(sanitizeEventDonationsConfig({ enabled: true, label: '   ' }, DEFAULT_DONATIONS_ACCESS).label, null);
+    assert.equal(sanitizeEventDonationsConfig({ enabled: true }, DEFAULT_DONATIONS_ACCESS).label, null);
+    assert.equal(donationDisplayLabel(null), 'Don');
+  });
+
+  it('coupe à 40 caractères et retire les chevrons', () => {
+    assert.equal(sanitizeDonationLabel('<b>Contribution</b>'), 'bContribution/b');
+    assert.equal(sanitizeDonationLabel('x'.repeat(60))?.length, DONATION_LABEL_MAX_LENGTH);
+    assert.equal(sanitizeDonationLabel(42), null);
   });
 });

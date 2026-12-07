@@ -37,6 +37,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { collectInvitationFontFamilies, useInvitationFonts } from '@/lib/headStylesheet';
 import { useDialogFocusTrap } from '@/hooks/useDialogFocusTrap';
 import type { GuestRsvpData } from '@/app/rsvp/guestRsvpTypes';
+import { donationWording } from '@/lib/donationsAccess';
 
 const GuestTablePlanView = dynamic(() => import('@/app/rsvp/GuestTablePlanView'), {
   ssr: false,
@@ -722,11 +723,14 @@ export default function RsvpPage() {
 
     // Portail invité confirmé — layout plateforme (simple / moderne)
     if (submitted && rsvpStatus === 'ACCEPTED') {
+      const donationTexts = donationWording(guest.donations?.label);
       const guestTabs = [
         { id: 'badge', label: 'Mon pass', shortLabel: 'Pass', icon: <QrCode className="w-5 h-5" /> },
         { id: 'table', label: 'Ma table', shortLabel: 'Table', icon: <LayoutGrid className="w-5 h-5" /> },
         { id: 'route', label: 'Lieu', shortLabel: 'Lieu', icon: <Navigation className="w-5 h-5" /> },
-        ...(hasDonations ? [{ id: 'donations', label: 'Faire un don', shortLabel: 'Don', icon: <Heart className="w-5 h-5" /> }] : []),
+        ...(hasDonations
+          ? [{ id: 'donations', label: donationTexts.action, shortLabel: donationTexts.short, icon: <Heart className="w-5 h-5" /> }]
+          : []),
         { id: 'guestbook', label: "Livre d'or", shortLabel: 'Livre', icon: <MessageSquare className="w-5 h-5" /> },
         { id: 'feed', label: 'Actualités', shortLabel: 'Actu', icon: <MessageCircle className="w-5 h-5" /> },
       ];

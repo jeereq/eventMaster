@@ -28,6 +28,7 @@ import { cn } from '@/lib/cn';
 import { eventPublicPriceDisplay } from '@/lib/ticketPricing';
 import { photosFromEvent } from '@/lib/eventConfig';
 import { filmPublicHref } from '@/lib/cinema';
+import { donationWording } from '@/lib/donationsAccess';
 
 function eventDateKey(iso: string) {
   return String(iso || '').slice(0, 10);
@@ -136,10 +137,12 @@ function MarketplaceEventDetailInner({ initial }: { initial: PublicEventCard | n
   };
 
   const hasDonations = Boolean(event?.donations && event.donations.enabled);
+  // Nom choisi par l'organisateur (« Cadeau des mariés »…) à la place de « don ».
+  const donationTexts = donationWording(event?.donations?.label);
   const inquireLabel = (() => {
     if (event?.soldOut) return 'Complet';
-    if (!event?.ticketingEnabled && hasDonations) return 'Faire un don solidaire';
-    if (event?.ticketingEnabled && hasDonations) return 'Billet / Don';
+    if (!event?.ticketingEnabled && hasDonations) return donationTexts.custom || 'Faire un don solidaire';
+    if (event?.ticketingEnabled && hasDonations) return `Billet / ${donationTexts.short}`;
     if (event?.paid) return 'Payer le billet';
     return 'Prendre mon billet';
   })();
@@ -194,7 +197,7 @@ function MarketplaceEventDetailInner({ initial }: { initial: PublicEventCard | n
         priceCaption={
           event && !event.paid
             ? hasDonations
-              ? 'Entrée libre & Dons'
+              ? `Entrée libre & ${donationTexts.custom || 'Dons'}`
               : 'Entrée libre'
             : event?.currency === 'USD' && eventPublicPriceDisplay(event).amountFc != null
               ? formatEventPrice(eventPublicPriceDisplay(event).amountFc, 'USD', event.usdExchangeRateCdf)

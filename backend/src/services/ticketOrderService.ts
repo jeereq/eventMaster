@@ -12,6 +12,7 @@ import { brandedEventDetailsHtml, orgBrandFromTenant, wrapBrandedEmail } from '.
 import { escapeHtml } from '../utils/brandingUtils';
 import { GUEST_COPY } from '../utils/guestMessageCopy';
 import { buildGuestRsvpUrl } from './guestAccessService';
+import { extractEventDonationsConfig } from './donationsAccess';
 
 import {
   splitBuyerName,
@@ -243,17 +244,22 @@ async function fulfillTicketOrderOnce(orderId: string, stripeSession?: {
   const primary = paid?.guests.find((g) => g.email.toLowerCase() === order.buyerEmail.toLowerCase()) || paid?.guests[0];
   const orgBrand = orgBrandFromTenant(event.tenant);
   if (isDonation) {
-    const subject = `Merci pour votre don — ${event.title}`;
-    const text = `Bonjour ${order.buyerName},\n\nNous vous remercions très chaleureusement pour votre don de ${order.amountFc.toLocaleString('fr-FR')} FC en soutien à « ${event.title} ».\n\nOrganisé par ${event.tenant.name}.\n`;
+    // Nom choisi par l'organisateur (ex. « Cadeau des mariés ») à la place de « don ».
+    const customLabel = extractEventDonationsConfig(event.eventPrep)?.label ?? null;
+    const giftWord = customLabel ? `« ${customLabel} »` : 'don';
+    const subject = customLabel
+      ? `Merci pour votre contribution « ${customLabel} » — ${event.title}`
+      : `Merci pour votre don — ${event.title}`;
+    const text = `Bonjour ${order.buyerName},\n\nNous vous remercions très chaleureusement pour votre ${customLabel ? `contribution ${giftWord}` : 'don'} de ${order.amountFc.toLocaleString('fr-FR')} FC en soutien à « ${event.title} ».\n\nOrganisé par ${event.tenant.name}.\n`;
     const rsvpUrl = primary ? buildGuestRsvpUrl(FRONTEND_URL, primary.id) : null;
     const html = wrapBrandedEmail({
       branding: orgBrand.branding,
       orgName: orgBrand.orgName,
-      title: 'Don confirmé avec succès',
+      title: customLabel ? `${customLabel} : contribution confirmée` : 'Don confirmé avec succès',
       eyebrow: event.title,
       innerHtml: `
         <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Bonjour <strong>${escapeHtml(order.buyerName)}</strong>,</p>
-        <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Nous vous remercions très chaleureusement pour votre contribution solidaire de <strong>${order.amountFc.toLocaleString('fr-FR')} FC</strong> en soutien à <strong>${escapeHtml(event.title)}</strong>.</p>
+        <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Nous vous remercions très chaleureusement pour votre ${customLabel ? `contribution ${escapeHtml(giftWord)}` : 'contribution solidaire'} de <strong>${order.amountFc.toLocaleString('fr-FR')} FC</strong> en soutien à <strong>${escapeHtml(event.title)}</strong>.</p>
         ${donationMeta?.donationNote ? `<div style="margin:0 0 16px;padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;color:#475569;font-style:italic;">« ${escapeHtml(String(donationMeta.donationNote))} »</div>` : ''}
         ${rsvpUrl ? `<p style="margin:0 0 16px;font-size:14px;color:#334155;">Un pass d’accès invité vous a été attribué pour l'événement.</p>` : ''}
       `,

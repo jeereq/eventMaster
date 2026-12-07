@@ -28,6 +28,8 @@ export interface EventDonationsConfig {
   targetAmountFc: number | null;
   minAmountFc: number;
   cause: string | null;
+  /** Nom choisi par l'organisateur à la place de « Don » (ex. « Cadeau des mariés »). null = « Don ». */
+  label?: string | null;
   suggestedAmountsFc: number[];
   /** Don minimum en dollars. */
   minAmountUsd?: number;
@@ -48,6 +50,7 @@ export const DEFAULT_EVENT_DONATIONS_CONFIG: EventDonationsConfig = {
   targetAmountFc: null,
   minAmountFc: 1000,
   cause: null,
+  label: null,
   suggestedAmountsFc: [2500, 5000, 10000, 25000, 50000, 100000],
   minAmountUsd: 1,
   suggestedAmountsUsd: [5, 10, 20, 50, 100],
@@ -82,5 +85,42 @@ export function resolveDonationsAccess(
   return {
     allowed: false,
     reason: 'Les donations à montant libre ne sont pas autorisées pour votre organisation. Contactez l’administrateur pour activer cette option.',
+  };
+}
+
+/** Longueur maximale du nom personnalisé des dons (identique au serveur). */
+export const DONATION_LABEL_MAX_LENGTH = 40;
+
+/** Exemples proposés à l'organisateur pour renommer les dons. */
+export const DONATION_LABEL_SUGGESTIONS = ['Cadeau des mariés', 'Contribution', 'Participation', 'Soutien', 'Offrande'];
+
+/**
+ * Textes affichés aux invités pour les dons. Sans nom personnalisé, on garde les textes d'origine
+ * (« Faire un don », « Don »…) ; avec un nom (« Cadeau des mariés »), il remplace « don » partout.
+ */
+export interface DonationWording {
+  /** Nom personnalisé, ou null. */
+  custom: string | null;
+  /** Onglet / bouton principal : « Faire un don » ou « Cadeau des mariés ». */
+  action: string;
+  /** Libellé court (barre d'onglets mobile) : « Don » ou le nom (raccourci si trop long). */
+  short: string;
+  /** Nom seul : « Don » ou « Cadeau des mariés ». */
+  name: string;
+  /** Dans une phrase : « votre don » ou « votre contribution « Cadeau des mariés » ». */
+  yours: string;
+}
+
+export function donationWording(label: string | null | undefined): DonationWording {
+  const custom = typeof label === 'string' && label.trim() ? label.trim() : null;
+  if (!custom) {
+    return { custom: null, action: 'Faire un don', short: 'Don', name: 'Don', yours: 'votre don' };
+  }
+  return {
+    custom,
+    action: custom,
+    short: custom.length > 14 ? `${custom.slice(0, 13).trimEnd()}…` : custom,
+    name: custom,
+    yours: `votre contribution « ${custom} »`,
   };
 }
