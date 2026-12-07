@@ -40,6 +40,11 @@ export interface PlanDefinition {
   maxEvents: number;
   maxGuests: number;
   maxTemplates: number;
+  /**
+   * Modèles d'invitation en brouillon : modifiables mais pas utilisables pour inviter.
+   * Ils ne comptent pas dans maxTemplates (modèles utilisables), seulement ici.
+   */
+  maxTemplateDrafts: number;
   maxRooms: number;
   maxServices: number;
   maxOrgManagers: number;
@@ -144,6 +149,7 @@ function personalPlan(
     audience: 'B2C',
     maxEvents: 2,
     maxTemplates: 9999,
+    maxTemplateDrafts: 10,
     maxRooms: 2,
     maxServices: 0,
     maxOrgManagers: 3,
@@ -173,6 +179,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 1,
       maxGuests: 50,
       maxTemplates: 2,
+      maxTemplateDrafts: 2,
       maxRooms: 1,
       maxServices: 1,
       maxOrgManagers: 1,
@@ -229,6 +236,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 4,
       maxGuests: 84,
       maxTemplates: 5,
+      maxTemplateDrafts: 5,
       maxRooms: 3,
       maxServices: 9999,
       maxOrgManagers: 3,
@@ -253,6 +261,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 6,
       maxGuests: 168,
       maxTemplates: 8,
+      maxTemplateDrafts: 10,
       maxRooms: 5,
       maxServices: 9999,
       maxOrgManagers: 5,
@@ -277,6 +286,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 8,
       maxGuests: 264,
       maxTemplates: 10,
+      maxTemplateDrafts: 10,
       maxRooms: 10,
       maxServices: 9999,
       maxOrgManagers: 10,
@@ -301,6 +311,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 14,
       maxGuests: 800,
       maxTemplates: 16,
+      maxTemplateDrafts: 20,
       maxRooms: 20,
       maxServices: 9999,
       maxOrgManagers: 15,
@@ -325,6 +336,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 15,
       maxGuests: 1140,
       maxTemplates: 18,
+      maxTemplateDrafts: 30,
       maxRooms: 25,
       maxServices: 9999,
       maxOrgManagers: 18,
@@ -349,6 +361,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 25,
       maxGuests: 1680,
       maxTemplates: 30,
+      maxTemplateDrafts: 30,
       maxRooms: 50,
       maxServices: 9999,
       maxOrgManagers: 30,
@@ -373,6 +386,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 40,
       maxGuests: 2280,
       maxTemplates: 9999,
+      maxTemplateDrafts: 9999,
       maxRooms: 9999,
       maxServices: 9999,
       maxOrgManagers: 9999,
@@ -397,6 +411,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 60,
       maxGuests: 3240,
       maxTemplates: 9999,
+      maxTemplateDrafts: 9999,
       maxRooms: 9999,
       maxServices: 9999,
       maxOrgManagers: 9999,
@@ -421,6 +436,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 9999,
       maxGuests: 300,
       maxTemplates: 10,
+      maxTemplateDrafts: 10,
       maxRooms: 1,
       maxServices: 9999,
       maxOrgManagers: 5,
@@ -445,6 +461,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 9999,
       maxGuests: 600,
       maxTemplates: 20,
+      maxTemplateDrafts: 10,
       maxRooms: 3,
       maxServices: 9999,
       maxOrgManagers: 10,
@@ -469,6 +486,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 0,
       maxGuests: 0,
       maxTemplates: 0,
+      maxTemplateDrafts: 0,
       maxRooms: 9999,
       maxServices: 0,
       maxOrgManagers: 3,
@@ -494,6 +512,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 0,
       maxGuests: 0,
       maxTemplates: 0,
+      maxTemplateDrafts: 0,
       maxRooms: 0,
       maxServices: 9999,
       maxOrgManagers: 2,
@@ -519,6 +538,7 @@ export function getDefaultPlans(): PlansConfiguration {
       maxEvents: 0,
       maxGuests: 0,
       maxTemplates: 0,
+      maxTemplateDrafts: 0,
       maxRooms: 9999,
       maxServices: 9999,
       maxOrgManagers: 3,
@@ -552,6 +572,7 @@ export function mergePlan(base: PlanDefinition, override?: Partial<PlanDefinitio
     maxEvents: override.maxEvents ?? base.maxEvents,
     maxGuests: override.maxGuests ?? base.maxGuests,
     maxTemplates: override.maxTemplates ?? base.maxTemplates,
+    maxTemplateDrafts: override.maxTemplateDrafts ?? base.maxTemplateDrafts ?? 0,
     maxRooms: override.maxRooms ?? base.maxRooms,
     maxServices: override.maxServices ?? base.maxServices,
     maxOrgManagers: override.maxOrgManagers ?? base.maxOrgManagers,
@@ -618,6 +639,7 @@ export function applyAccountKindToPlan(
       maxEvents: 0,
       maxGuests: 0,
       maxTemplates: 0,
+      maxTemplateDrafts: 0,
       maxRooms: 0,
       maxServices: 0,
       maxOrgManagers: 0,
@@ -634,6 +656,7 @@ export function applyAccountKindToPlan(
       maxEvents: 0,
       maxGuests: 0,
       maxTemplates: 0,
+      maxTemplateDrafts: 0,
       customRsvpFields: false,
       ...(serviceTrial
         ? { maxRooms: 0, description: 'Essai prestataire : 1 prestation, sans salle ni organisation d’événements.' }

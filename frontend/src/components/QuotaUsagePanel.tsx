@@ -8,7 +8,7 @@ import {
   type QuotaSnapshot,
 } from '@/lib/quotaDisplay';
 
-type QuotaKey = 'events' | 'guests' | 'templates' | 'rooms' | 'services' | 'orgManagers';
+type QuotaKey = 'events' | 'guests' | 'templates' | 'templateDrafts' | 'rooms' | 'services' | 'orgManagers';
 
 function quotaBarClass(pct: number) {
   if (pct >= 90) return 'bg-danger';
@@ -31,6 +31,12 @@ export default function QuotaUsagePanel({ quota, className = '' }: QuotaUsagePan
     { key: 'events', label: 'Événements', used: quota.usage.events, max: quota.limits.maxEvents },
     { key: 'guests', label: 'Invités', used: quota.usage.guests, max: quota.limits.maxGuests },
     { key: 'templates', label: 'Modèles', used: quota.usage.templates, max: quota.limits.maxTemplates },
+    {
+      key: 'templateDrafts',
+      label: 'Brouillons de modèles',
+      used: quota.usage.templateDrafts ?? 0,
+      max: quota.limits.maxTemplateDrafts ?? 0,
+    },
     { key: 'rooms', label: 'Salles', used: quota.usage.rooms ?? 0, max: quota.limits.maxRooms ?? 0 },
     { key: 'services', label: 'Prestations', used: quota.usage.services ?? 0, max: quota.limits.maxServices ?? 0 },
     { key: 'orgManagers', label: 'Managers', used: quota.usage.orgManagers ?? 0, max: quota.limits.maxOrgManagers ?? 0 },

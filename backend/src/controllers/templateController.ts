@@ -1,7 +1,15 @@
 import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
-import { getPlanLimitsForTenant } from '../config/plansConfig';
+import { getPlanLimitsForTenant, getPlansConfiguration } from '../config/plansConfig';
+import {
+  activeQuotaRefusal,
+  draftQuotaRefusal,
+  featureRefusal,
+  hasRoomFor,
+  parseDraftFlag,
+  type TemplatePlanRefusal,
+} from '../services/templateDraftPolicy';
 import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
 import { ensureMandatoryRsvpFieldsOnContent } from '../utils/mandatoryRsvpFields';
 import { applyInvitationIdentityToContent } from '../utils/invitationIdentity';
@@ -88,14 +96,69 @@ function getMockupImportFlags(content: unknown): { importedFromMockup: boolean; 
   };
 }
 
-async function assertTemplateContentForPlan(tenantId: string, content: unknown): Promise<void> {
-  const mockupFlags = getMockupImportFlags(content);
-  if (mockupFlags.importedFromMockup || isCustomTemplateContent(content)) {
-    await assertPlanFeature(tenantId, 'customTemplates');
+/** Forfait, limites et compteurs (utilisables / brouillons) d'une organisation. */
+async function loadTemplatePlanContext(tenantId: string) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { plan: true, accountKind: true, pendingPlan: true },
+  });
+  if (!tenant) return null;
+  const [templates, templateDrafts] = await Promise.all([
+    prisma.template.count({ where: { tenantId, archivedAt: null, isDraft: false } }),
+    prisma.template.count({ where: { tenantId, archivedAt: null, isDraft: true } }),
+  ]);
+  return {
+    planKey: tenant.plan as string,
+    accountKind: tenant.accountKind as string | null,
+    limits: getPlanLimitsForTenant(tenant.plan, tenant.accountKind, tenant.pendingPlan),
+    usage: { templates, templateDrafts },
+    plans: getPlansConfiguration(),
+  };
+}
+
+type TemplatePlanContext = NonNullable<Awaited<ReturnType<typeof loadTemplatePlanContext>>>;
+
+/** Le contenu demande-t-il une option absente du forfait pour être publié ? */
+function templateContentRefusal(
+  ctx: TemplatePlanContext,
+  content: unknown,
+  canSaveAsDraft: boolean,
+): TemplatePlanRefusal | null {
+  const flags = getMockupImportFlags(content);
+  const needs: Array<'customTemplates' | 'mockupOcr'> = [];
+  if (flags.importedFromMockup || isCustomTemplateContent(content)) needs.push('customTemplates');
+  if (flags.importedWithOcr) needs.push('mockupOcr');
+  const missing = needs.find((feature) => !ctx.limits[feature]);
+  if (!missing) return null;
+  return featureRefusal({ ...ctx, feature: missing, canSaveAsDraft });
+}
+
+/**
+ * Contrôles de forfait pour enregistrer un modèle d'organisation :
+ * - brouillon : seule la limite de brouillons s'applique (pas d'option requise) ;
+ * - modèle utilisable : quota de modèles utilisables + options du contenu.
+ * `wasDraft` : état actuel du modèle (undefined pour une création).
+ */
+function templateSaveRefusal(
+  ctx: TemplatePlanContext,
+  opts: { asDraft: boolean; wasDraft?: boolean; content?: unknown; checkContent: boolean },
+): TemplatePlanRefusal | null {
+  const { asDraft, wasDraft } = opts;
+  if (asDraft) {
+    // Rester brouillon ne consomme pas de nouvelle place.
+    if (wasDraft === true) return null;
+    return draftQuotaRefusal(ctx);
   }
-  if (mockupFlags.importedWithOcr) {
-    await assertPlanFeature(tenantId, 'mockupOcr');
+  const publishingDraft = wasDraft === true;
+  if (wasDraft !== false) {
+    const quota = activeQuotaRefusal({ ...ctx, publishingDraft });
+    if (quota) return quota;
   }
+  if (opts.checkContent || publishingDraft) {
+    const canKeepDraft = publishingDraft || hasRoomFor(ctx.usage.templateDrafts, ctx.limits.maxTemplateDrafts);
+    return templateContentRefusal(ctx, opts.content, canKeepDraft);
+  }
+  return null;
 }
 
 // Get all templates (for the tenant, or all templates if Super Admin / Commercial délégué)
@@ -112,7 +175,8 @@ export async function getTemplates(req: AuthenticatedRequest, res: Response) {
       where: isSuperAdmin
         ? {}
         : {
-            OR: [{ tenantId }, { tenantId: null }],
+            // Les brouillons de la bibliothèque EventMaster restent invisibles pour les organisations.
+            OR: [{ tenantId }, { tenantId: null, isDraft: false }],
           },
       include: {
         tenant: {
@@ -135,6 +199,8 @@ export async function getTemplates(req: AuthenticatedRequest, res: Response) {
         canEdit: isSuperAdmin || isOwned,
         canDelete: isSuperAdmin || isOwned,
         canDuplicate: isSuperAdmin || isGlobal || isOwned,
+        /** Utilisable pour une invitation : publié et non archivé. */
+        canUse: !t.isDraft && !t.archivedAt,
       };
     });
 
@@ -152,6 +218,7 @@ export async function createTemplate(req: AuthenticatedRequest, res: Response) {
     const tenantId = req.user?.tenantId;
     
     const { name, content, targetTenantId, showOnLanding, aiTokenCost } = req.body;
+    const asDraft = parseDraftFlag(req.body?.isDraft) === true;
 
     if (!isSuperAdmin && !tenantId) {
       return res.status(403).json({ error: 'Tenant non identifié' });
@@ -170,23 +237,10 @@ export async function createTemplate(req: AuthenticatedRequest, res: Response) {
 
     // Check Plan / Quotas only for non-super-admins
     if (!isSuperAdmin && finalTenantId) {
-      const tenant = await prisma.tenant.findUnique({
-        where: { id: finalTenantId },
-        include: { _count: { select: { templates: { where: { archivedAt: null } } } } },
-      });
-
-      if (tenant) {
-        const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
-        if (tenant._count.templates >= limits.maxTemplates) {
-          return res.status(403).json({
-            error: `Quota de modèles atteint pour le plan ${tenant.plan} (Max ${limits.maxTemplates >= 9999 ? 'illimité' : limits.maxTemplates}). Veuillez passer à un forfait supérieur.`,
-          });
-        }
-        try {
-          await assertTemplateContentForPlan(finalTenantId, content);
-        } catch (err: any) {
-          return res.status(err.statusCode || 403).json({ error: err.message });
-        }
+      const ctx = await loadTemplatePlanContext(finalTenantId);
+      if (ctx) {
+        const refusal = templateSaveRefusal(ctx, { asDraft, content, checkContent: true });
+        if (refusal) return res.status(403).json(refusal);
       }
     }
 
@@ -194,6 +248,7 @@ export async function createTemplate(req: AuthenticatedRequest, res: Response) {
       data: {
         tenantId: finalTenantId,
         name,
+        isDraft: asDraft,
         content: ensureMandatoryRsvpFieldsOnContent(content || {}) as object,
         showOnLanding: isSuperAdmin && !finalTenantId ? Boolean(showOnLanding) : false,
         ...(isSuperAdmin && !finalTenantId
@@ -225,7 +280,7 @@ export async function getTemplateById(req: AuthenticatedRequest, res: Response) 
         ? { id }
         : {
             id,
-            OR: [{ tenantId }, { tenantId: null }],
+            OR: [{ tenantId }, { tenantId: null, isDraft: false }],
           },
     });
 
@@ -244,6 +299,7 @@ export async function getTemplateById(req: AuthenticatedRequest, res: Response) 
       canEdit: isSuperAdmin || isOwned,
       canDelete: isSuperAdmin || isOwned,
       canDuplicate: isSuperAdmin || isGlobal || isOwned,
+      canUse: !template.isDraft && !template.archivedAt,
     });
   } catch (error: any) {
     console.error('Erreur lors de la récupération du template:', error);
@@ -283,15 +339,24 @@ export async function updateTemplate(req: AuthenticatedRequest, res: Response) {
       ? (targetTenantId !== undefined ? targetTenantId : existingTemplate.tenantId)
       : tenantId;
 
-    if (!isSuperAdmin && effectiveTenantId && content !== undefined) {
-      try {
-        await assertTemplateContentForPlan(effectiveTenantId, content);
-      } catch (err: any) {
-        return res.status(err.statusCode || 403).json({ error: err.message });
+    const requestedDraft = parseDraftFlag(req.body?.isDraft);
+    const nextDraft = requestedDraft ?? existingTemplate.isDraft;
+
+    if (!isSuperAdmin && effectiveTenantId) {
+      const ctx = await loadTemplatePlanContext(effectiveTenantId);
+      if (ctx) {
+        const refusal = templateSaveRefusal(ctx, {
+          asDraft: nextDraft,
+          wasDraft: existingTemplate.isDraft,
+          content: content !== undefined ? content : existingTemplate.content,
+          checkContent: content !== undefined,
+        });
+        if (refusal) return res.status(403).json(refusal);
       }
     }
 
     const updateData: Record<string, unknown> = {
+      isDraft: nextDraft,
       name: name !== undefined ? name : existingTemplate.name,
       content: content !== undefined
         ? ensureMandatoryRsvpFieldsOnContent(content)
@@ -334,6 +399,7 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
     const tenantId = req.user?.tenantId;
     const id = req.params.id as string;
     const { name, targetTenantId, title, honorees, date } = req.body ?? {};
+    const asDraft = parseDraftFlag(req.body?.isDraft) === true;
 
     if (!isSuperAdmin && !tenantId) {
       return res.status(403).json({ error: 'Tenant non identifié' });
@@ -349,7 +415,7 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
         ? { id }
         : {
             id,
-            OR: [{ tenantId: null }, { tenantId }],
+            OR: [{ tenantId: null, isDraft: false }, { tenantId }],
           },
     });
 
@@ -374,30 +440,18 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
       });
     }
 
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: finalTenantId },
-      include: { _count: { select: { templates: { where: { archivedAt: null } } } } },
-    });
-
-    if (!tenant) {
+    const ctx = await loadTemplatePlanContext(finalTenantId);
+    if (!ctx) {
       return res.status(404).json({ error: 'Organisation introuvable' });
     }
 
-    const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
-    if (tenant._count.templates >= limits.maxTemplates) {
-      return res.status(403).json({
-        error: `Quota de modèles atteint pour le plan ${tenant.plan} (max ${limits.maxTemplates >= 9999 ? 'illimité' : limits.maxTemplates}). Passez à un forfait supérieur.`,
-      });
-    }
-
     // Duplication depuis la bibliothèque globale : pas de contrôle customTemplates
-    if (!isCatalogSource && !isSuperAdmin && finalTenantId) {
-      try {
-        await assertTemplateContentForPlan(finalTenantId, source.content);
-      } catch (err: any) {
-        return res.status(err.statusCode || 403).json({ error: err.message });
-      }
-    }
+    const refusal = templateSaveRefusal(ctx, {
+      asDraft,
+      content: source.content,
+      checkContent: !isCatalogSource && !isSuperAdmin,
+    });
+    if (refusal) return res.status(403).json(refusal);
 
     const identityTitle = typeof title === 'string' ? title.trim() : '';
     const identityHonorees = typeof honorees === 'string' ? honorees.trim() : '';
@@ -424,15 +478,18 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
       data: {
         tenantId: finalTenantId,
         name: copyName,
+        isDraft: asDraft,
         content: withIdentity as object,
         showOnLanding: false,
       },
     });
 
     return res.status(201).json({
-      message: isCatalogSource
-        ? 'Modèle ajouté à votre organisation.'
-        : 'Modèle dupliqué avec succès.',
+      message: asDraft
+        ? 'Modèle enregistré en brouillon.'
+        : isCatalogSource
+          ? 'Modèle ajouté à votre organisation.'
+          : 'Modèle dupliqué avec succès.',
       template: {
         ...template,
         isGlobal: false,
@@ -440,6 +497,7 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
         canEdit: true,
         canDelete: true,
         canDuplicate: true,
+        canUse: !template.isDraft,
       },
     });
   } catch (error: any) {

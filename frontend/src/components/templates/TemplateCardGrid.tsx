@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Copy, Edit3, Globe, MoreHorizontal, Trash2, Wand2 } from '@/components/icons';
+import { Copy, Edit3, Globe, MoreHorizontal, PenLine, Send, Trash2, Wand2 } from '@/components/icons';
 import OverflowMenu, { type OverflowMenuItem } from '@/components/ui/OverflowMenu';
 import LandingInvitationPreview from '@/components/landing/LandingInvitationPreview';
 import { getTemplateElementSummary, templateContentToLandingPreview } from '@/lib/landingTemplateAdapter';
@@ -27,6 +27,8 @@ export interface TemplateCardItem {
   canEdit?: boolean;
   canDelete?: boolean;
   canDuplicate?: boolean;
+  /** Brouillon : modifiable mais pas utilisable pour une invitation. */
+  isDraft?: boolean;
 }
 
 interface TemplateCardGridProps {
@@ -41,6 +43,8 @@ interface TemplateCardGridProps {
   onToggleLanding?: (id: string, current: boolean) => void;
   onViewDetails?: (t: TemplateCardItem) => void;
   onUseInStudio?: (t: TemplateCardItem) => void;
+  /** Publier un brouillon, ou repasser un modèle utilisable en brouillon. */
+  onToggleDraft?: (t: TemplateCardItem) => void;
   /** Sélection multiple (suppression groupée côté admin). */
   isSelected?: (id: string) => boolean;
   onToggleSelect?: (id: string) => void;
@@ -131,6 +135,7 @@ export default function TemplateCardGrid({
   onToggleLanding,
   onViewDetails,
   onUseInStudio,
+  onToggleDraft,
   isSelected,
   onToggleSelect,
   layout = 'grid',
@@ -199,7 +204,18 @@ export default function TemplateCardGrid({
           </>
         );
 
+        const draftPill = t.isDraft ? (
+          <StatusPill tone="amber" className="shrink-0">Brouillon</StatusPill>
+        ) : null;
+
         const menuItems: OverflowMenuItem[] = [];
+        if (onToggleDraft && editable && (!global || isSuperAdmin)) {
+          menuItems.push(
+            t.isDraft
+              ? { id: 'publish', label: 'Publier', icon: Send, onSelect: () => onToggleDraft(t) }
+              : { id: 'to-draft', label: 'Repasser en brouillon', icon: PenLine, onSelect: () => onToggleDraft(t) },
+          );
+        }
         if (onUseInStudio) {
           menuItems.push({ id: 'studio', label: 'Studio', icon: Wand2, onSelect: () => onUseInStudio(t) });
         }
@@ -273,9 +289,9 @@ export default function TemplateCardGrid({
               layout="list"
               icon={<Globe className="w-4 h-4" />}
               badge={
-                global ? <StatusPill tone="sky">Global</StatusPill> : (
+                draftPill ?? (global ? <StatusPill tone="sky">Global</StatusPill> : (
                   <StatusPill tone="slate">{orgLabel}</StatusPill>
-                )
+                ))
               }
               meta={
                 <span>
@@ -319,7 +335,10 @@ export default function TemplateCardGrid({
             <TemplatePreviewThumb t={t} onViewDetails={onViewDetails} />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3.5">
               <div className="min-w-0">
-                <h3 className="truncate text-base font-semibold tracking-tight text-foreground">{t.name}</h3>
+                <div className="flex min-w-0 items-center gap-2">
+                  <h3 className="truncate text-base font-semibold tracking-tight text-foreground">{t.name}</h3>
+                  {draftPill}
+                </div>
                 <p className="mt-1 truncate text-xs text-muted" title={summary}>
                   {new Date(t.createdAt).toLocaleDateString('fr-FR', { year: 'numeric', month: 'short', day: 'numeric' })}
                   {summary ? ` · ${summary}` : ''}

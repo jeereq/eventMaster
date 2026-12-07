@@ -719,6 +719,9 @@ model Template {
   name          String
   /// Archivé (dépassement de forfait) : conservé en lecture seule, hors quota.
   archivedAt    DateTime?
+  /// Brouillon : modifiable mais inutilisable pour les invitations ; compte dans la limite
+  /// de brouillons du forfait (maxTemplateDrafts), pas dans maxTemplates.
+  isDraft       Boolean      @default(false)
   content       Json
   showOnLanding Boolean      @default(false)
   /** Jetons IA consommés quand ce modèle est utilisé comme base de composition. */
@@ -727,6 +730,8 @@ model Template {
   updatedAt     DateTime     @updatedAt
 
   invitations Invitation[]
+
+  @@index([tenantId, isDraft])
 }
 
 model Invitation {
@@ -1439,6 +1444,8 @@ model SubscriptionPlan {
   maxEvents           Int
   maxGuests           Int
   maxTemplates        Int
+  /** Limite de modèles d'invitation en brouillon ; null = valeur par défaut du code. */
+  maxTemplateDrafts   Int?
   maxRooms            Int
   maxServices         Int      @default(9999)
   maxOrgManagers      Int

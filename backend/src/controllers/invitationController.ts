@@ -88,6 +88,17 @@ export async function getInvitations(req: AuthenticatedRequest, res: Response) {
   }
 }
 
+/** Un brouillon de modèle ne peut pas servir à une invitation tant qu'il n'est pas publié. */
+async function draftTemplateError(templateId: unknown, tenantId: string): Promise<string | null> {
+  if (typeof templateId !== 'string' || !templateId) return null;
+  const template = await prisma.template.findFirst({
+    where: { id: templateId, OR: [{ tenantId }, { tenantId: null }] },
+    select: { isDraft: true, name: true },
+  });
+  if (!template?.isDraft) return null;
+  return `Le modèle « ${template.name} » est encore en brouillon. Publiez-le depuis Modèles d’invitation pour l’utiliser.`;
+}
+
 // Create an invitation
 export async function createInvitation(req: AuthenticatedRequest, res: Response) {
   try {
@@ -116,6 +127,9 @@ export async function createInvitation(req: AuthenticatedRequest, res: Response)
     } else if (!emailBody) {
       return res.status(400).json({ error: 'Le texte e-mail est requis' });
     }
+
+    const draftError = await draftTemplateError(templateId, tenantId);
+    if (draftError) return res.status(409).json({ error: draftError });
 
     const invitation = await prisma.invitation.create({
       data: {
@@ -465,6 +479,11 @@ export async function updateInvitation(req: AuthenticatedRequest, res: Response)
 
     if (!existingInvitation) {
       return res.status(404).json({ error: 'Invitation non trouvée dans cet événement' });
+    }
+
+    if (templateId && templateId !== existingInvitation.templateId) {
+      const draftError = await draftTemplateError(templateId, tenantId);
+      if (draftError) return res.status(409).json({ error: draftError });
     }
 
     const updatedInvitation = await prisma.invitation.update({

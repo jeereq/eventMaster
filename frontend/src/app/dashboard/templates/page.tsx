@@ -68,6 +68,8 @@ import {
  Calendar, MapPin, User, Users, MessageSquare, Layers, Move, Crown, ArrowRight,
  BookOpen, FolderHeart,
  MoreHorizontal,
+ PenLine,
+ Send,
 } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { StudioMobileDock } from '@/components/StudioMobileDock';
@@ -138,9 +140,25 @@ interface TemplateItem {
  canEdit?: boolean;
  canDelete?: boolean;
  canDuplicate?: boolean;
+ /** Brouillon : modifiable, hors quota des modèles utilisables, pas utilisable pour inviter. */
+ isDraft?: boolean;
+ archivedAt?: string | null;
  tenant?: {
  name: string;
  } | null;
+}
+
+/** Refus de forfait renvoyé par l’API (quota, option manquante) avec le forfait conseillé. */
+interface TemplatePlanRefusal {
+ error: string;
+ upgrade?: { planKey: string; planName: string; href: string } | null;
+ canSaveAsDraft?: boolean;
+}
+
+function readPlanRefusal(err: unknown): TemplatePlanRefusal | null {
+ const data = (err as { data?: Record<string, unknown> } | null)?.data;
+ if (!data || data.code !== 'PLAN_UPGRADE_REQUIRED' || typeof data.error !== 'string') return null;
+ return data as unknown as TemplatePlanRefusal;
 }
 
 interface CanvasElement extends TemplateImageEffects, TemplateElementEffects {
@@ -266,7 +284,7 @@ const ELEMENT_TYPE_META: Record<CanvasElement['type'], { label: string; icon: ty
 };
 
 export default function TemplatesPage() {
- const { user, planFeatures, planQuota, tenant, planName } = useAuth();
+ const { user, planFeatures, planQuota, tenant, planName, refreshPlanFeatures } = useAuth();
  /** Nom commercial du forfait (base) ; l'identifiant brut seulement si le nom n'est pas chargé. */
  const planLabel = planName || tenant?.plan || null;
  const { trackJob } = useStudioJobs();
@@ -345,8 +363,16 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  planQuota.usage.templates >= planQuota.limits.maxTemplates,
  );
  const templatesQuotaMsg = templatesAtLimit
- ? `Quota modèles atteint (${planQuota!.usage.templates}/${planQuota!.limits.maxTemplates}). Passez à un forfait supérieur pour enregistrer de nouveaux modèles.`
+ ? `Quota de modèles utilisables atteint (${planQuota!.usage.templates}/${planQuota!.limits.maxTemplates}). Enregistrez en brouillon ou passez à un forfait supérieur.`
  : null;
+ const maxTemplateDrafts = planQuota?.limits.maxTemplateDrafts ?? 0;
+ const usedTemplateDrafts = planQuota?.usage.templateDrafts ?? 0;
+ /** Brouillons possibles pour ce forfait (les admins plateforme n’ont pas de limite). */
+ const draftsEnabled = isPlatformTemplateAdmin || maxTemplateDrafts > 0;
+ const draftsAtLimit =
+ !isPlatformTemplateAdmin && maxTemplateDrafts < 9999 && usedTemplateDrafts >= maxTemplateDrafts;
+ /** Une copie peut encore partir en brouillon quand le quota des modèles utilisables est plein. */
+ const canDuplicateAsDraft = draftsEnabled && !draftsAtLimit;
  const {
  mode: templatesViewMode,
  setViewMode: setTemplatesViewMode,
@@ -370,6 +396,10 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  const [editorOpen, setEditorOpen] = useState(false);
  useHeadStylesheet(INVITATION_GOOGLE_FONTS_HREF, INVITATION_GOOGLE_FONTS_ID, editorOpen);
  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+ /** Le modèle ouvert dans l’éditeur est un brouillon. */
+ const [editingIsDraft, setEditingIsDraft] = useState(false);
+ /** Dernier refus de forfait à l’enregistrement (affiché dans la fenêtre d’abonnement). */
+ const [saveRefusal, setSaveRefusal] = useState<TemplatePlanRefusal | null>(null);
  const [templateName, setTemplateName] = useState('');
  const [invitationHonorees, setInvitationHonorees] = useState('');
  const [invitationDate, setInvitationDate] = useState('');
@@ -723,6 +753,7 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  setSuccess('');
  setStudioOrigin(origin);
  setEditingTemplateId(null);
+ setEditingIsDraft(false);
  setTemplateName('Nouvelle invitation');
  setInvitationHonorees('');
  setInvitationDate('');
@@ -791,6 +822,7 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  setSuccess('');
  setStudioOrigin(origin);
  setEditingTemplateId(t.id);
+ setEditingIsDraft(Boolean(t.isDraft));
  setTemplateName(t.name);
  const identity = identityFromTemplateContent(t.content);
  setInvitationHonorees(identity.honorees || '');
@@ -1239,6 +1271,7 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  setGeneratedByAi(false);
  setColorThemeId('');
  setEditingTemplateId(null);
+ setEditingIsDraft(false);
  if (openEditor) setEditorOpen(true);
  setStudioRail('content');
  setSuccess(
@@ -2997,9 +3030,12 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  floralDensity,
  ]);
 
- const handleSaveTemplate = async () => {
+ const handleSaveTemplate = async (opts: { asDraft?: boolean } = {}) => {
  setError('');
  setSuccess('');
+ setSaveRefusal(null);
+ // Sans précision : un brouillon reste brouillon, un nouveau modèle est publié.
+ const asDraft = opts.asDraft ?? (editingTemplateId ? editingIsDraft : false);
  
  if (!templateName.trim()) {
  setError('Indiquez un nom pour le modèle avant d’enregistrer.');
@@ -3020,10 +3056,16 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  }
  }
 
- // Restrictions et avertissement approprié au moment de l'enregistrement
+ // Restrictions et avertissement approprié au moment de l'enregistrement.
+ // Un brouillon n’exige ni l’option « modèles personnalisés » ni de place dans le quota
+ // des modèles utilisables : seule la limite de brouillons compte.
+ const takesNewDraftSlot = asDraft && !(editingTemplateId && editingIsDraft);
+ const takesNewActiveSlot = !asDraft && (!editingTemplateId || editingIsDraft);
  const isBlockedByPlanOrQuota =
  !isSuperAdmin &&
- (!canUseCustomTemplates || (templatesAtLimit && !editingTemplateId));
+ (asDraft
+ ? !draftsEnabled || (takesNewDraftSlot && draftsAtLimit)
+ : !canUseCustomTemplates || (takesNewActiveSlot && templatesAtLimit));
 
  if (isBlockedByPlanOrQuota) {
  try {
@@ -3053,8 +3095,8 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  } catch {
  /* ignore */
  }
- setSaveUpgradeModalOpen(true);
- return;
+ // Copie locale gardée ; on laisse ensuite l’API répondre : son refus nomme le forfait
+ // qui lève la limite et indique si le brouillon reste possible.
  }
 
  setSaving(true);
@@ -3095,14 +3137,27 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  payload.showOnLanding = showOnLanding;
  payload.aiTokenCost = aiTokenCost;
  }
+ payload.isDraft = asDraft;
 
  if (editingTemplateId) {
  await api.put(`/templates/${editingTemplateId}`, payload);
- setSuccess('Invitation mise à jour.');
+ setSuccess(
+ asDraft
+ ? 'Brouillon enregistré. Publiez-le quand il est prêt pour l’utiliser dans vos invitations.'
+ : editingIsDraft
+ ? 'Modèle publié : il est maintenant utilisable pour vos invitations.'
+ : 'Invitation mise à jour.',
+ );
  } else {
  await api.post('/templates', payload);
- setSuccess('Invitation enregistrée.');
+ setSuccess(
+ asDraft
+ ? 'Brouillon enregistré. Publiez-le quand il est prêt pour l’utiliser dans vos invitations.'
+ : 'Invitation enregistrée.',
+ );
  }
+ setEditingIsDraft(asDraft);
+ void refreshPlanFeatures();
 
  try {
  localStorage.removeItem(draftKey);
@@ -3119,6 +3174,12 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  loadTemplates();
  }
  } catch (err: unknown) {
+ const refusal = readPlanRefusal(err);
+ if (refusal) {
+ setSaveRefusal(refusal);
+ setSaveUpgradeModalOpen(true);
+ return;
+ }
  const message = err instanceof Error ? err.message : 'Erreur lors de la sauvegarde du modèle.';
  setError(message);
  } finally {
@@ -3127,8 +3188,28 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  };
 
  const handleDeleteTemplate = (id: string) => {
- if (!canUseCustomTemplates) return;
+ const target = templates.find((t) => t.id === id);
+ if (!canUseCustomTemplates && !isSuperAdmin && !target?.isDraft) return;
  setDeleteTemplateId(id);
+ };
+
+ /** Publier un brouillon, ou repasser un modèle utilisable en brouillon, depuis la liste. */
+ const handleToggleDraft = async (t: TemplateItem) => {
+ setError('');
+ setSuccess('');
+ try {
+ await api.put(`/templates/${t.id}`, { isDraft: !t.isDraft });
+ setSuccess(
+ t.isDraft
+ ? `« ${t.name} » est publié : il est maintenant utilisable pour vos invitations.`
+ : `« ${t.name} » est repassé en brouillon : il ne compte plus dans vos modèles utilisables.`,
+ );
+ await loadTemplates();
+ void refreshPlanFeatures();
+ } catch (err: unknown) {
+ const refusal = readPlanRefusal(err);
+ setError(refusal?.error || (err instanceof Error ? err.message : 'Action impossible pour le moment.'));
+ }
  };
 
  const confirmDeleteTemplate = async (id: string) => {
@@ -3143,7 +3224,7 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  };
 
  const handleDuplicateTemplate = (t: TemplateItem) => {
- if (templatesAtLimit && !isSuperAdmin) {
+ if (templatesAtLimit && !isSuperAdmin && (!draftsEnabled || draftsAtLimit)) {
  setError(templatesQuotaMsg || 'Quota modèles atteint.');
  return;
  }
@@ -3155,11 +3236,16 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  if (!duplicateTarget) return;
  try {
  setDuplicating(true);
+ // La copie part en brouillon quand le quota des modèles utilisables est plein, ou quand
+ // un modèle personnalisé est copié sans l’option « modèles personnalisés ».
+ const sourceIsOwn = !(duplicateTarget.isGlobal ?? !duplicateTarget.tenantId);
+ const asDraft = !isSuperAdmin && (templatesAtLimit || (sourceIsOwn && !canUseCustomTemplates));
  const response = await api.post(`/templates/${duplicateTarget.id}/duplicate`, {
  name: values.title,
  title: values.title,
  honorees: values.honorees,
  date: values.date,
+ isDraft: asDraft,
  });
  setSuccess(response.message || `Invitation « ${values.title} » ajoutée à votre organisation.`);
  const created = response.template as TemplateItem | undefined;
@@ -3173,9 +3259,10 @@ const ADMIN_TEMPLATES_HREF = '/dashboard?tab=templates';
  }, 'studio');
  }
  } catch (err: any) {
- setError(err.message || 'Erreur lors de la duplication du modèle.');
+ setError(readPlanRefusal(err)?.error || err.message || 'Erreur lors de la duplication du modèle.');
  } finally {
  setDuplicating(false);
+ void refreshPlanFeatures();
  }
  };
 
@@ -3578,7 +3665,7 @@ const studioModelPhotos = useMemo(
  open={exitConfirmOpen}
  onClose={() => setExitConfirmOpen(false)}
  title="Quitter sans enregistrer ?"
- description="Le modèle ne sera pas publié. Un brouillon reste disponible sur cet appareil."
+ description="Le modèle ne sera pas enregistré. Une copie reste disponible sur cet appareil."
  size="sm"
  footer={
  <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end w-full">
@@ -3618,7 +3705,7 @@ const studioModelPhotos = useMemo(
  Enregistrement de modèle d’invitation
  </span>
  <span className="text-xs text-muted block font-normal">
- Brouillon gardé sur cet appareil
+ Copie gardée sur cet appareil
  </span>
  </div>
  </div>
@@ -3630,9 +3717,10 @@ const studioModelPhotos = useMemo(
  Votre modèle « {templateName || 'Nouvelle invitation'} » est prêt !
  </p>
  <p className="text-xs text-muted leading-relaxed">
- {!canUseCustomTemplates
+ {saveRefusal?.error
+ ?? (!canUseCustomTemplates
  ? 'Enregistrement réservé aux forfaits professionnels.'
- : `Limite de ${planQuota ? `${planQuota.limits.maxTemplates} ` : ''}modèle(s) atteinte${planLabel ? ` (${planLabel})` : ''}.`}
+ : `Limite de ${planQuota ? `${planQuota.limits.maxTemplates} ` : ''}modèle(s) atteinte${planLabel ? ` (${planLabel})` : ''}.`)}
  </p>
  </div>
 
@@ -3640,12 +3728,25 @@ const studioModelPhotos = useMemo(
  <button
  type="button"
  onClick={() => {
- window.open('/dashboard/billing', '_blank');
+ window.open(saveRefusal?.upgrade?.href || '/dashboard/billing', '_blank');
  }}
  className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 bg-primary-solid hover:bg-primary-solid-hover text-primary-foreground font-semibold rounded-xl text-xs transition cursor-pointer"
  >
- <span>Voir les formules</span>
+ <span>{saveRefusal?.upgrade ? `Passer au forfait ${saveRefusal.upgrade.planName}` : 'Voir les formules'}</span>
  </button>
+ {saveRefusal?.canSaveAsDraft ? (
+ <button
+ type="button"
+ disabled={saving}
+ onClick={() => {
+ setSaveUpgradeModalOpen(false);
+ void handleSaveTemplate({ asDraft: true });
+ }}
+ className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary font-semibold rounded-xl text-xs transition cursor-pointer disabled:opacity-50"
+ >
+ Enregistrer en brouillon
+ </button>
+ ) : null}
  <div className="flex flex-col sm:flex-row gap-2.5">
  <Link
    href="/dashboard/events"
@@ -3884,15 +3985,29 @@ const studioModelPhotos = useMemo(
        <span className="hidden sm:inline">{showGuestPreview ? 'Revenir à l’édition' : 'Voir comme un invité'}</span>
        <span className="sm:hidden">{showGuestPreview ? 'Éditer' : 'Aperçu'}</span>
      </button>
+     {/* Brouillon : proposé pour un nouveau modèle ou un brouillon en cours (hors quota des modèles utilisables). */}
+     {draftsEnabled && (!editingTemplateId || editingIsDraft) ? (
+       <button
+         type="button"
+         onClick={() => void handleSaveTemplate({ asDraft: true })}
+         disabled={saving}
+         title="Garder ce modèle en brouillon : modifiable, mais pas encore utilisable pour vos invitations."
+         className="inline-flex min-h-11 items-center justify-center gap-2 px-3.5 border border-border text-foreground font-semibold rounded-[var(--radius-button)] text-sm transition hover:border-primary hover:text-primary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+       >
+         <PenLine className="w-4 h-4" />
+         <span className="hidden sm:inline">{editingIsDraft ? 'Enregistrer le brouillon' : 'Brouillon'}</span>
+         <span className="sm:hidden">Brouillon</span>
+       </button>
+     ) : null}
      <button
        type="button"
-       onClick={handleSaveTemplate}
+       onClick={() => void handleSaveTemplate({ asDraft: false })}
        disabled={saving}
        title={rsvpReportingIssues.length > 0 ? rsvpReportingIssues[0] : undefined}
        className="inline-flex min-h-11 items-center justify-center gap-2 px-5 bg-primary-solid hover:bg-primary-solid-hover text-primary-foreground font-semibold rounded-[var(--radius-button)] text-sm transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
      >
-       {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-       {saving ? 'Enregistrement…' : 'Enregistrer'}
+       {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : editingIsDraft ? <Send className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+       {saving ? 'Enregistrement…' : editingIsDraft ? 'Publier' : 'Enregistrer'}
      </button>
    </div>
  </div>
@@ -6816,7 +6931,7 @@ const studioModelPhotos = useMemo(
  onViewDetails={(t) => setPreviewTemplate(t as TemplateItem)}
  onUseInStudio={(t) => void startAiComposeFromModel(t)}
  onDuplicate={
- canDuplicateAny && !templatesAtLimit
+ canDuplicateAny && (!templatesAtLimit || canDuplicateAsDraft)
  ? (t) => handleDuplicateTemplate(t as TemplateItem)
  : undefined
  }
@@ -6840,7 +6955,11 @@ const studioModelPhotos = useMemo(
  className="space-y-4"
  >
  <TemplateCardGrid
- templates={paginatedOwn}
+ templates={
+ isSuperAdmin || canUseCustomTemplates
+ ? paginatedOwn
+ : paginatedOwn.map((t) => (t.isDraft ? t : { ...t, canDelete: false }))
+ }
  isSuperAdmin={isSuperAdmin}
  layout={templatesViewMode}
  columns={templatesColumns}
@@ -6900,11 +7019,12 @@ const studioModelPhotos = useMemo(
  }
  onEdit={(t) => handleEditTemplateClick(t as TemplateItem)}
  onDuplicate={
- (canUseCustomTemplates || isSuperAdmin) && !templatesAtLimit
+ isSuperAdmin || (canUseCustomTemplates && !templatesAtLimit) || canDuplicateAsDraft
  ? (t) => handleDuplicateTemplate(t as TemplateItem)
  : undefined
  }
- onDelete={canUseCustomTemplates ? (id) => handleDeleteTemplate(id) : undefined}
+ onDelete={(id) => handleDeleteTemplate(id)}
+ onToggleDraft={draftsEnabled || isSuperAdmin ? (t) => void handleToggleDraft(t as TemplateItem) : undefined}
  />
  <Pagination
  page={ownTemplatesPage}
@@ -6973,7 +7093,7 @@ const studioModelPhotos = useMemo(
  Enregistrement de modèle d’invitation
  </span>
  <span className="text-xs text-muted block font-normal">
- Brouillon gardé sur cet appareil
+ Copie gardée sur cet appareil
  </span>
  </div>
  </div>
@@ -6985,9 +7105,10 @@ const studioModelPhotos = useMemo(
  Votre modèle « {templateName || 'Nouvelle invitation'} » est prêt !
  </p>
  <p className="text-xs text-muted leading-relaxed">
- {!canUseCustomTemplates
+ {saveRefusal?.error
+ ?? (!canUseCustomTemplates
  ? 'Enregistrement réservé aux forfaits professionnels.'
- : `Limite de ${planQuota ? `${planQuota.limits.maxTemplates} ` : ''}modèle(s) atteinte${planLabel ? ` (${planLabel})` : ''}.`}
+ : `Limite de ${planQuota ? `${planQuota.limits.maxTemplates} ` : ''}modèle(s) atteinte${planLabel ? ` (${planLabel})` : ''}.`)}
  </p>
  </div>
 
@@ -6995,12 +7116,25 @@ const studioModelPhotos = useMemo(
  <button
  type="button"
  onClick={() => {
- window.open('/dashboard/billing', '_blank');
+ window.open(saveRefusal?.upgrade?.href || '/dashboard/billing', '_blank');
  }}
  className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 bg-primary-solid hover:bg-primary-solid-hover text-primary-foreground font-semibold rounded-xl text-xs transition cursor-pointer"
  >
- <span>Voir les formules</span>
+ <span>{saveRefusal?.upgrade ? `Passer au forfait ${saveRefusal.upgrade.planName}` : 'Voir les formules'}</span>
  </button>
+ {saveRefusal?.canSaveAsDraft ? (
+ <button
+ type="button"
+ disabled={saving}
+ onClick={() => {
+ setSaveUpgradeModalOpen(false);
+ void handleSaveTemplate({ asDraft: true });
+ }}
+ className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary font-semibold rounded-xl text-xs transition cursor-pointer disabled:opacity-50"
+ >
+ Enregistrer en brouillon
+ </button>
+ ) : null}
  <div className="flex flex-col sm:flex-row gap-2.5">
  <Link
    href="/dashboard/events"

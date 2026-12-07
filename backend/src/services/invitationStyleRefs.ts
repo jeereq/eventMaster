@@ -20,7 +20,7 @@ export async function loadEventMasterStyleRefUrls(limit = 2): Promise<string[]> 
   }
   try {
     const rows = await prisma.template.findMany({
-      where: { showOnLanding: true, tenantId: null },
+      where: { showOnLanding: true, tenantId: null, isDraft: false },
       orderBy: { updatedAt: 'desc' },
       take: 12,
       select: { content: true },
