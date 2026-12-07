@@ -547,7 +547,7 @@ export default function MarketplaceInquiriesPanel({
       }
       setInquiries((prev) =>
         prev.map((i) =>
-          i.id === item.id ? { ...i, hasBooking: true, status: 'CONTACTED' } : i,
+          i.id === item.id ? { ...i, hasBooking: true, status: 'QUOTED' } : i,
         ),
       );
       if (onChanged) await onChanged();

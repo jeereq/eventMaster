@@ -77,6 +77,7 @@ export default function MarketplaceBookingForm({
   const [internalDate, setInternalDate] = useState('');
   const [internalEndDate, setInternalEndDate] = useState('');
   const [guestCount, setGuestCount] = useState('');
+  const [durationCount, setDurationCount] = useState('');
   const [notes, setNotes] = useState('');
   const [destinationCommune, setDestinationCommune] = useState('');
   const [sending, setSending] = useState(false);
@@ -108,8 +109,12 @@ export default function MarketplaceBookingForm({
     ? previewMarketplaceAmounts(priceFromFc, Math.max(1, rangeKeys.length), priceUnit, {
         commissionRate: site.marketplaceCommissionRate,
         depositRate: depositRate ?? site.marketplaceDepositRate,
-      }, deliveryFee)
+      }, deliveryFee, Number.parseInt(guestCount, 10) || 0, Number.parseInt(durationCount, 10) || 0)
     : null;
+  const perPerson = priceUnit === 'PERSON';
+  const guestsNumber = Number.parseInt(guestCount, 10) || 0;
+  const durationUnit = priceUnit === 'HOUR' ? 'heure' : priceUnit === 'MINUTE' ? 'minute' : null;
+  const durationNumber = Number.parseInt(durationCount, 10) || 0;
   const loggedIn = Boolean(token);
   const bookingsHref = eventId
     ? `/dashboard/bookings?tab=bookings&event=${encodeURIComponent(eventId)}`
@@ -136,6 +141,14 @@ export default function MarketplaceBookingForm({
       setFormError('Choisissez la commune de livraison à Kinshasa.');
       return;
     }
+    if (perPerson && guestsNumber < 1) {
+      setFormError('Ce tarif est par personne : indiquez le nombre d’invités.');
+      return;
+    }
+    if (durationUnit && durationNumber < 1) {
+      setFormError(`Ce tarif est à la ${durationUnit} : indiquez la durée totale.`);
+      return;
+    }
     setSending(true);
     try {
       const data = await api.post('/marketplace/bookings', {
@@ -144,12 +157,17 @@ export default function MarketplaceBookingForm({
         eventDate: selectedDate,
         eventEndDate: selectedEnd && selectedEnd !== selectedDate ? selectedEnd : undefined,
         guestCount: guestCount || undefined,
+        durationCount: durationUnit ? durationNumber : undefined,
         notes: notes || undefined,
         destinationCommune: destinationCommune || undefined,
         eventId: eventId || undefined,
       });
       setSent(data.message || 'Demande de réservation envoyée.');
       setNotes('');
+      setGuestCount('');
+      setDurationCount('');
+      // La période envoyée est maintenant tenue par la demande : on la libère pour éviter un doublon.
+      setRange('', '');
       onSent?.();
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Réservation impossible.');
@@ -194,7 +212,7 @@ export default function MarketplaceBookingForm({
         <div className={cn('space-y-3', !flush && 'border border-border rounded-[var(--radius-card)] p-4 sm:p-5 bg-surface')}>
           <ClientAuthChoice
             nextPath={nextPath}
-            description={`Un compte est requis pour demander une date. L’acompte (${depositPct} %) se verse hors plateforme au professionnel ; EventMaster n’encaisse pas ce paiement.`}
+            description={`Un compte est requis pour demander une date. L’acompte (${depositPct} %) se verse après acceptation : en ligne par Mobile Money si le professionnel l’accepte, sinon directement à lui.`}
           />
         </div>
       </div>
@@ -206,7 +224,7 @@ export default function MarketplaceBookingForm({
       {calendar}
       <div className={cn('space-y-3', !flush && 'border border-border rounded-[var(--radius-card)] p-4 sm:p-5 bg-surface')}>
         <p className="text-xs text-muted leading-relaxed">
-          Un jour libre, puis éventuellement le dernier. Acompte {depositPct} % hors plateforme, après acceptation.
+          Un jour libre, puis éventuellement le dernier. Acompte {depositPct} % après acceptation, en ligne ou directement au professionnel selon ses options.
         </p>
         {formError && !(kinshasaDelivery && !destinationCommune && formError.includes('commune')) ? (
           <Alert variant="error">{formError}</Alert>
@@ -224,12 +242,25 @@ export default function MarketplaceBookingForm({
           <Alert variant="error">Cette période chevauche une date déjà bloquée ou réservée.</Alert>
         )}
         <Input
-          label="Nombre d’invités (estimé)"
+          label={perPerson ? 'Nombre d’invités (requis, tarif par personne)' : 'Nombre d’invités (estimé)'}
           type="number"
           min={1}
+          required={perPerson}
           value={guestCount}
           onChange={(e) => setGuestCount(e.target.value)}
         />
+        {durationUnit ? (
+          <Input
+            label={durationUnit === 'heure' ? 'Durée totale (heures, requis)' : 'Durée totale (minutes, requis)'}
+            type="number"
+            min={1}
+            max={durationUnit === 'heure' ? 744 : 10080}
+            step={1}
+            required
+            value={durationCount}
+            onChange={(e) => setDurationCount(e.target.value)}
+          />
+        ) : null}
         {kinshasaDelivery ? (
           <DeliveryCommuneField
             commune={destinationCommune}
@@ -255,6 +286,20 @@ export default function MarketplaceBookingForm({
             {priceUnit === 'DAY' && rangeKeys.length > 1 ? (
               <p className="text-muted">{formatFc(priceFromFc || 0)} / jour × {rangeKeys.length} jours</p>
             ) : null}
+            {durationUnit ? (
+              <p className="text-muted">
+                {durationNumber > 0
+                  ? `${formatFc(priceFromFc || 0)} / ${durationUnit} × ${durationNumber} ${durationUnit}${durationNumber > 1 ? 's' : ''}`
+                  : `${formatFc(priceFromFc || 0)} / ${durationUnit} : indiquez la durée pour le total.`}
+              </p>
+            ) : null}
+            {perPerson ? (
+              <p className="text-muted">
+                {guestsNumber > 0
+                  ? `${formatFc(priceFromFc || 0)} / personne × ${guestsNumber} invités`
+                  : `${formatFc(priceFromFc || 0)} / personne : indiquez le nombre d’invités pour le total.`}
+              </p>
+            ) : null}
             {kinshasaDelivery && !destinationCommune ? (
               <p className="text-sm text-muted">Le supplément s’affiche après le choix de la commune.</p>
             ) : deliveryFee ? (
@@ -269,7 +314,7 @@ export default function MarketplaceBookingForm({
             ) : null}
             <p>Acompte {depositPct} % à verser au professionnel : <strong>{formatFc(amounts.depositFc)}</strong></p>
             <p className="text-muted inline-flex items-center gap-1">
-              <Lock className="w-3 h-3" /> Pas de paiement carte sur EventMaster.
+              <Lock className="w-3 h-3" /> Rien n’est débité maintenant : l’acompte se règle après acceptation.
             </p>
           </div>
         )}
