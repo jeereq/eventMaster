@@ -14,25 +14,32 @@ import {
   Sparkles,
   LayoutGrid,
   Eye,
-  EyeOff,
   ArrowRight,
-  CheckCircle2,
   Users,
   Building2,
   ScanLine,
   ShieldCheck,
   Pencil,
-  Plus,
   SlidersHorizontal,
   Clock,
+  ChevronLeft,
+  ChevronRight,
+  Ruler,
 } from '@/components/icons';
 import { Button, Modal } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import LandingRoomPlanAiStudio from '@/components/landing/LandingRoomPlanAiStudio';
 import PlanViewModeToggle from '@/components/PlanViewModeToggle';
-import { StudioHowTo } from '@/components/StudioAiTabs';
 import { api } from '@/lib/api';
 import type { ShowcasePlanData } from '@/components/showcase/ShowcasePlanEditorModal';
+import ShowcasePlanPicker from '@/components/showcase/ShowcasePlanPicker';
+import {
+  filterShowcasePlans,
+  showcaseCategoryLabel,
+  showcasePlanFacts,
+  sortShowcasePlans,
+  type CapacityBucket,
+} from '@/lib/showcasePlanCatalog';
 import CrowdSimulationControls from '@/components/room/CrowdSimulationControls';
 import { buildGuestSimulation, type GuestDressCodeSetting, type GuestSimulationSettings } from '@/lib/roomGuestSimulation';
 
@@ -41,10 +48,6 @@ const ShowcasePlanEditorModal = dynamic(
   { ssr: false },
 );
 
-const ShowcasePlanSelectionModal = dynamic(
-  () => import('@/components/showcase/ShowcasePlanSelectionModal'),
-  { ssr: false },
-);
 
 const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview'), {
   loading: () => (
@@ -65,15 +68,6 @@ function hasStoredBlueprint(plan?: ShowcasePlanData | null): boolean {
   return Boolean(plan?.blueprint && typeof plan.blueprint === 'object');
 }
 
-const CATEGORIES = [
-  { id: 'all', label: 'Tous' },
-  { id: 'wedding', label: 'Mariages' },
-  { id: 'banquet', label: 'Banquets' },
-  { id: 'pro', label: 'Entreprise' },
-  { id: 'cocktail', label: 'Cocktails' },
-  { id: 'outdoor', label: 'Plein air' },
-  { id: 'residence', label: 'Résidences' },
-];
 
 function resolvePlanBlueprint(
   plan?: ShowcasePlanData | null,
@@ -98,6 +92,8 @@ export default function Plans3DPage() {
   const [plansLoading, setPlansLoading] = useState(true);
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [query, setQuery] = useState('');
+  const [capacity, setCapacity] = useState<CapacityBucket>('all');
   const [force2d, setForce2d] = useState(true);
   /** « Salle remplie » : le visiteur voit le modèle occupé par des invités simulés (2D et 3D). */
   const [crowd, setCrowd] = useState<GuestSimulationSettings | null>(null);
@@ -109,7 +105,6 @@ export default function Plans3DPage() {
   // États des modales d'administration Super Admin / Commercial
   const [editorModalOpen, setEditorModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<ShowcasePlanData | null>(null);
-  const [selectionModalOpen, setSelectionModalOpen] = useState(false);
 
   const openRoomPlanStudio = () => {
     setStudioOpen(true);
@@ -166,12 +161,54 @@ export default function Plans3DPage() {
     };
   }, []);
 
+  // Modèles visibles : les visiteurs ne voient que les modèles publiés.
+  const visiblePlans = useMemo(
+    () => sortShowcasePlans(showcasePlans.filter((p) => canManageShowcase || p.isPublished !== false)),
+    [showcasePlans, canManageShowcase],
+  );
+
+  const filteredPlans = useMemo(
+    () => filterShowcasePlans(visiblePlans, { query, category: selectedCategory, capacity }),
+    [visiblePlans, query, selectedCategory, capacity],
+  );
+
   // Plan actuellement actif
   const activePlan = useMemo(() => {
-    const found = showcasePlans.find((p) => p.id === selectedPlanId);
+    const found = visiblePlans.find((p) => p.id === selectedPlanId);
     if (found) return found;
-    return showcasePlans[0] ?? null;
-  }, [showcasePlans, selectedPlanId]);
+    return filteredPlans[0] ?? visiblePlans[0] ?? null;
+  }, [visiblePlans, filteredPlans, selectedPlanId]);
+
+  /** Précédent / suivant parcourent les résultats affichés, ou tous les modèles si l'actif en est sorti. */
+  const navPlans = useMemo(
+    () => (activePlan && filteredPlans.some((p) => p.id === activePlan.id) ? filteredPlans : visiblePlans),
+    [activePlan, filteredPlans, visiblePlans],
+  );
+  const activeIndex = activePlan ? navPlans.findIndex((p) => p.id === activePlan.id) : -1;
+  const activeFacts = useMemo(() => (activePlan ? showcasePlanFacts(activePlan) : null), [activePlan]);
+
+  const selectPlan = (plan: ShowcasePlanData) => {
+    setStudioBlueprint(null);
+    if (plan.id) setSelectedPlanId(plan.id);
+    // Sur téléphone, la galerie est sous le plan : on remonte pour voir le modèle chargé.
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      const viewer = document.getElementById('plan-viewer');
+      if (viewer && viewer.getBoundingClientRect().top < 0) {
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        viewer.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
+      }
+    }
+  };
+
+  const stepPlan = (direction: -1 | 1) => {
+    if (navPlans.length === 0) return;
+    const from = activeIndex < 0 ? 0 : activeIndex;
+    const next = navPlans[(from + direction + navPlans.length) % navPlans.length];
+    if (next?.id) {
+      setStudioBlueprint(null);
+      setSelectedPlanId(next.id);
+    }
+  };
 
   const templateBlueprint = useMemo<RoomLayoutBlueprint | null>(() => {
     return resolvePlanBlueprint(activePlan);
@@ -190,16 +227,6 @@ export default function Plans3DPage() {
       },
     };
   }, [baseBlueprint, crowd, dressCode]);
-
-  // Filtrage selon les droits et la catégorie sélectionnée
-  const filteredPlans = useMemo(() => {
-    return showcasePlans.filter((item) => {
-      // Les visiteurs ne voient que les plans publiés
-      if (!canManageShowcase && item.isPublished === false) return false;
-      if (selectedCategory === 'all') return true;
-      return item.category === selectedCategory;
-    });
-  }, [showcasePlans, selectedCategory, canManageShowcase]);
 
   const publishedCount = useMemo(() => {
     return showcasePlans.filter((p) => p.isPublished !== false).length;
@@ -244,24 +271,6 @@ export default function Plans3DPage() {
     setStudioBlueprint(null);
   };
 
-  const handlePlansUpdated = (updatedList: ShowcasePlanData[]) => {
-    setShowcasePlans(updatedList.filter(hasStoredBlueprint));
-  };
-
-  const handleQuickTogglePublish = async (e: React.MouseEvent, plan: ShowcasePlanData) => {
-    e.stopPropagation();
-    if (!plan.id) return;
-    const nextState = plan.isPublished === false;
-    try {
-      await api.put(`/admin/showcase-plans/${plan.id}`, { isPublished: nextState });
-      setShowcasePlans((current) =>
-        current.map((p) => (p.id === plan.id ? { ...p, isPublished: nextState } : p)),
-      );
-    } catch (err) {
-      console.error('[Plans3D] Erreur bascule publication:', err);
-    }
-  };
-
   return (
     <PublicPageShell faqHref="/faq" mobileFooterPad>
       {/* ─── Hero épuré ─── */}
@@ -295,102 +304,21 @@ export default function Plans3DPage() {
       </PublicPageHero>
 
       <div className="page-container py-6 sm:py-10 space-y-12">
-        {/* ─── Barre d'administration Vitrine 2D/3D (Super Admin & Commercial délégué) ─── */}
+        {/* ─── Accès Super Admin / Commercial habilité : la gestion se fait dans le tableau de bord ─── */}
         {canManageShowcase && (
           <aside
-            aria-label="Contrôles administrateur de la vitrine 2D/3D"
-            className="rounded-2xl border border-primary/30 bg-primary/5 dark:bg-primary/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
+            aria-label="Gestion des modèles de salles"
+            className="rounded-2xl border border-primary/30 bg-primary/5 dark:bg-primary/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-primary text-primary-foreground shadow-xs shrink-0">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-primary">
-                    Administration Vitrine 2D / 3D
-                  </span>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-surface border border-border text-foreground">
-                    {isSuperAdmin ? 'Super Admin' : 'Commercial habilité'}
-                  </span>
-                </div>
-                <p className="text-xs text-muted mt-0.5">
-                  {publishedCount} modèle{publishedCount > 1 ? 's' : ''} affiché{publishedCount > 1 ? 's' : ''} aux visiteurs sur {showcasePlans.length} configuré{showcasePlans.length > 1 ? 's' : ''}. Vous pouvez modifier les plans, en ajouter ou réordonner la sélection.
-                </p>
-              </div>
+            <div className="flex items-center gap-3 min-w-0">
+              <ShieldCheck className="w-5 h-5 text-primary shrink-0" aria-hidden />
+              <p className="text-xs sm:text-sm text-foreground">
+                <span className="font-semibold">{publishedCount} modèle{publishedCount > 1 ? 's' : ''} public{publishedCount > 1 ? 's' : ''}</span>
+                <span className="text-muted"> sur {showcasePlans.length}. Les modèles masqués n’apparaissent qu’à vous.</span>
+              </p>
             </div>
-
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setSelectionModalOpen(true)}
-                leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-              >
-                Gérer la sélection
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingPlan(null);
-                  setEditorModalOpen(true);
-                }}
-                leftIcon={<Plus className="w-3.5 h-3.5" />}
-              >
-                Nouveau modèle
-              </Button>
-            </div>
-          </aside>
-        )}
-
-        <section id="plan-viewer" className="space-y-4 scroll-mt-20">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-semibold text-foreground">
-                {studioBlueprint ? 'Plan généré par l’IA' : activePlan?.name ?? 'Modèles 3D'}
-              </h2>
-              {canManageShowcase && activePlan?.isPublished === false && (
-                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-surface-muted text-muted border border-border">
-                  Masqué au public
-                </span>
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-muted leading-relaxed">
-              {studioBlueprint
-                ? 'Le studio IA a posé ce plan. Basculez 2D / 3D, puis ouvrez l’éditeur pour le peaufiner.'
-                : activePlan
-                  ? activePlan.description
-                  : plansLoading
-                    ? 'Chargement des modèles…'
-                    : 'Aucun modèle n’est encore enregistré. Ils s’afficheront ici dès qu’un modèle sera ajouté en base.'}
-            </p>
-            <StudioHowTo
-              steps={[
-                'Choisissez un modèle ci-dessous',
-                'Basculez Plan 2D ou Vue 3D',
-                'Remplissez la salle pour la voir occupée',
-                'Personnalisez dans l’éditeur',
-              ]}
-            />
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <PlanViewModeToggle force2d={force2d} onChange={setForce2d} />
-              <CrowdSimulationControls
-                crowd={crowd}
-                onCrowdChange={(next) => {
-                  setCrowd(next);
-                  // Les invités se voient mieux en 3D : on y bascule à l'activation.
-                  if (next && !crowd) setForce2d(false);
-                }}
-                dressCode={dressCode ?? baseBlueprint?.metadata?.guestDressCode ?? null}
-                onDressCodeChange={setDressCode}
-                seeded={baseBlueprint?.metadata?.guestSimulation}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {canManageShowcase && activePlan && (
+              {activePlan ? (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -400,225 +328,200 @@ export default function Plans3DPage() {
                   }}
                   leftIcon={<Pencil className="w-3.5 h-3.5" />}
                 >
-                  Éditer ce modèle vitrine
+                  Éditer ce modèle
                 </Button>
-              )}
+              ) : null}
+              <Button size="sm" href="/dashboard/admin/modeles-salles" leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}>
+                Gérer les modèles
+              </Button>
+            </div>
+          </aside>
+        )}
+
+        <section
+          id="plan-viewer"
+          className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] items-start scroll-mt-20"
+        >
+          <div className="min-w-0 space-y-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {studioBlueprint ? (
+                  <span className="font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">Studio IA</span>
+                ) : activePlan ? (
+                  <>
+                    <span className="font-semibold px-2 py-0.5 rounded-full bg-surface-muted border border-border text-foreground">
+                      {showcaseCategoryLabel(activePlan.category, true)}
+                    </span>
+                    {activeIndex >= 0 ? (
+                      <span className="text-muted tabular-nums">
+                        Modèle {activeIndex + 1} sur {navPlans.length}
+                      </span>
+                    ) : null}
+                    {canManageShowcase && activePlan.isPublished === false && (
+                      <span className="font-bold px-2 py-0.5 rounded-full bg-surface-muted text-muted border border-border">
+                        Masqué au public
+                      </span>
+                    )}
+                  </>
+                ) : null}
+              </div>
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">
+                {studioBlueprint ? 'Plan généré par l’IA' : activePlan?.name ?? 'Modèles de salles'}
+              </h2>
+              <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-3xl">
+                {studioBlueprint
+                  ? 'Le studio IA a posé ce plan. Basculez 2D / 3D, puis ouvrez l’éditeur pour le peaufiner.'
+                  : activePlan
+                    ? activePlan.description || 'Basculez entre le plan 2D et la vue 3D, puis remplissez la salle pour la voir occupée.'
+                    : plansLoading
+                      ? 'Chargement des modèles…'
+                      : 'Aucun modèle n’est encore enregistré. Ils s’afficheront ici dès qu’un modèle sera ajouté.'}
+              </p>
+              {!studioBlueprint && activeFacts ? (
+                <ul className="flex flex-wrap gap-2 pt-1 text-xs" aria-label="Caractéristiques du modèle">
+                  {activeFacts.seats > 0 ? (
+                    <li className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-semibold text-foreground tabular-nums">
+                      <Users className="w-3.5 h-3.5 text-primary" aria-hidden /> {activeFacts.seats} places
+                    </li>
+                  ) : null}
+                  {activeFacts.tables > 0 ? (
+                    <li className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground tabular-nums">
+                      <LayoutGrid className="w-3.5 h-3.5 text-primary" aria-hidden /> {activeFacts.tables} table{activeFacts.tables > 1 ? 's' : ''}
+                    </li>
+                  ) : null}
+                  {activeFacts.rows > 0 ? (
+                    <li className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground tabular-nums">
+                      <LayoutGrid className="w-3.5 h-3.5 text-primary" aria-hidden /> {activeFacts.rows} rangée{activeFacts.rows > 1 ? 's' : ''}
+                    </li>
+                  ) : null}
+                  {activeFacts.widthM > 0 ? (
+                    <li className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground tabular-nums">
+                      <Ruler className="w-3.5 h-3.5 text-primary" aria-hidden /> {activeFacts.widthM} × {activeFacts.heightM} m · {activeFacts.areaM2} m²
+                    </li>
+                  ) : null}
+                  <li className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground">
+                    <Building2 className="w-3.5 h-3.5 text-primary" aria-hidden /> Salle {activeFacts.shapeLabel.toLowerCase()}
+                  </li>
+                </ul>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <PlanViewModeToggle force2d={force2d} onChange={setForce2d} />
+                <CrowdSimulationControls
+                  crowd={crowd}
+                  onCrowdChange={(next) => {
+                    setCrowd(next);
+                    // Les invités se voient mieux en 3D : on y bascule à l'activation.
+                    if (next && !crowd) setForce2d(false);
+                  }}
+                  dressCode={dressCode ?? baseBlueprint?.metadata?.guestDressCode ?? null}
+                  onDressCodeChange={setDressCode}
+                  seeded={baseBlueprint?.metadata?.guestSimulation}
+                />
+              </div>
               <Button href={editorUrl} size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
                 {protocolLocked ? 'Desk protocole' : 'Personnaliser dans l’éditeur'}
               </Button>
             </div>
-          </div>
 
-          {/* Visualiseur WebGL / 2D interactif */}
-          <div className="rounded-2xl sm:rounded-3xl border border-primary/25 bg-stage overflow-hidden shadow-xl relative">
-            <div className="w-full aspect-[16/10] sm:aspect-[16/9] max-h-[580px] min-h-[340px]">
-              {previewReady && activeBlueprint ? (
-                <RoomLayoutPreview
-                  blueprint={activeBlueprint}
-                  quality="showcase"
-                  guestSimulation={crowd}
-                  force2d={force2d}
-                  onForce2dChange={setForce2d}
-                  showDepthControls={false}
-                  showMeta={false}
-                  allowExpand
-                  expandWhen3d
-                  className="w-full h-full"
-                />
-              ) : (
-                <div
-                  className={cn(
-                    'w-full h-full flex items-center justify-center text-muted text-xs',
-                    (activeBlueprint || plansLoading) && 'animate-pulse motion-reduce:animate-none',
+            {/* Visualiseur WebGL / 2D interactif */}
+            <div className="rounded-2xl sm:rounded-3xl border border-primary/25 bg-stage overflow-hidden shadow-xl relative">
+              <div className="w-full aspect-[16/10] sm:aspect-[16/9] max-h-[580px] min-h-[300px]">
+                {previewReady && activeBlueprint ? (
+                  <RoomLayoutPreview
+                    blueprint={activeBlueprint}
+                    quality="showcase"
+                    guestSimulation={crowd}
+                    force2d={force2d}
+                    onForce2dChange={setForce2d}
+                    showDepthControls={false}
+                    showMeta={false}
+                    allowExpand
+                    expandWhen3d
+                    className="w-full h-full"
+                  />
+                ) : (
+                  <div
+                    className={cn(
+                      'w-full h-full flex items-center justify-center text-muted text-xs',
+                      (activeBlueprint || plansLoading) && 'animate-pulse motion-reduce:animate-none',
+                    )}
+                    role="status"
+                  >
+                    {activeBlueprint
+                      ? 'Chargement du rendu spatial 2D / 3D…'
+                      : plansLoading
+                        ? 'Chargement des modèles…'
+                        : 'Aucun modèle à afficher.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Sous le plan : chiffres et passage au modèle précédent / suivant. */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4 border-t border-stage-foreground/10 text-stage-foreground text-xs">
+                <div className="flex items-center gap-3 min-h-9">
+                  {stats.seats > 0 && (
+                    <span className="flex items-center gap-1 font-semibold tabular-nums">
+                      <Users className="w-3.5 h-3.5 text-festive-on-stage" />
+                      <span>~{stats.seats} convives</span>
+                    </span>
                   )}
-                  role="status"
-                >
-                  {activeBlueprint
-                    ? 'Chargement du rendu spatial 2D / 3D…'
-                    : plansLoading
-                      ? 'Chargement des modèles…'
-                      : 'Aucun modèle à afficher.'}
+                  {crowd ? (
+                    <span className="flex items-center gap-1 font-semibold text-festive-on-stage tabular-nums" aria-live="polite">
+                      {stats.guests} invités simulés{stats.dancers > 0 ? ` · ${stats.dancers} sur la piste` : ''}
+                    </span>
+                  ) : (
+                    <span className="hidden sm:inline text-stage-foreground/80">
+                      {force2d ? 'Plan coté vu du dessus' : 'Glissez pour tourner à 360°'}
+                    </span>
+                  )}
                 </div>
-              )}
-            </div>
-
-            {/* Indicateurs sous le plan : ils ne recouvrent plus les commandes du visualiseur. */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 border-t border-stage-foreground/10 text-stage-foreground text-xs">
-              <div className="flex items-center gap-3">
-                {stats.seats > 0 && (
-                  <span className="flex items-center gap-1 font-semibold tabular-nums">
-                    <Users className="w-3.5 h-3.5 text-festive-on-stage" />
-                    <span>~{stats.seats} convives</span>
-                  </span>
-                )}
-                {stats.tables > 0 && (
-                  <span className="flex items-center gap-1 text-stage-foreground/80 tabular-nums">
-                    <LayoutGrid className="w-3 h-3" />
-                    <span>{stats.tables} tables</span>
-                  </span>
-                )}
-                {crowd ? (
-                  <span className="flex items-center gap-1 font-semibold text-festive-on-stage tabular-nums" aria-live="polite">
-                    {stats.guests} invités simulés{stats.dancers > 0 ? ` · ${stats.dancers} sur la piste` : ''}
-                  </span>
+                {navPlans.length > 1 && !studioBlueprint ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => stepPlan(-1)}
+                      className="min-h-9 px-2.5 rounded-lg inline-flex items-center gap-1 font-semibold hover:bg-stage-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stage-foreground/40"
+                      aria-label="Modèle précédent"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" aria-hidden />
+                      <span className="hidden sm:inline">Précédent</span>
+                    </button>
+                    <span className="tabular-nums text-stage-foreground/80 px-1">
+                      {Math.max(1, activeIndex + 1)} / {navPlans.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => stepPlan(1)}
+                      className="min-h-9 px-2.5 rounded-lg inline-flex items-center gap-1 font-semibold hover:bg-stage-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stage-foreground/40"
+                      aria-label="Modèle suivant"
+                    >
+                      <span className="hidden sm:inline">Suivant</span>
+                      <ChevronRight className="w-3.5 h-3.5" aria-hidden />
+                    </button>
+                  </div>
                 ) : null}
               </div>
-              <p className="text-stage-foreground/80">
-                {force2d ? 'Plan coté vu du dessus' : 'Glissez pour tourner à 360°'}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* ─── Sélecteur de Modèles pré-configurés ─── */}
-        <section className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-semibold text-foreground">
-                Modèles d’agencement
-              </h2>
-              <p className="text-xs sm:text-sm text-muted mt-0.5">
-                Un clic charge le plan dans la vue ci-dessus.
-              </p>
-            </div>
-
-            {/* Filtres par catégorie */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0 [scrollbar-width:none]">
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  aria-pressed={selectedCategory === cat.id}
-                  className={cn(
-                    'px-3 min-h-11 rounded-full text-xs font-semibold transition shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                    selectedCategory === cat.id
-                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                      : 'bg-surface border-border text-muted hover:text-foreground hover:bg-surface-muted',
-                  )}
-                >
-                  {cat.label}
-                </button>
-              ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredPlans.map((item) => {
-              const isSelected = selectedPlanId === item.id;
-              const isPub = item.isPublished !== false;
-
-              return (
-                <div
-                  key={item.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Sélectionner le modèle ${item.name}`}
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setStudioBlueprint(null);
-                    if (item.id) setSelectedPlanId(item.id);
-                    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                    document.getElementById('plan-viewer')?.scrollIntoView({
-                      block: 'start',
-                      behavior: reduceMotion ? 'auto' : 'smooth',
-                    });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setStudioBlueprint(null);
-                      if (item.id) setSelectedPlanId(item.id);
-                      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                      document.getElementById('plan-viewer')?.scrollIntoView({
-                        block: 'start',
-                        behavior: reduceMotion ? 'auto' : 'smooth',
-                      });
-                    }
-                  }}
-                  className={cn(
-                    'group rounded-xl border p-4 flex flex-col justify-between transition-all duration-200 text-left w-full cursor-pointer relative',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                    isSelected
-                      ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md'
-                      : isPub
-                        ? 'border-border/80 bg-surface hover:border-primary/40 hover:shadow-xs'
-                        : 'border-border/60 bg-surface-muted/50 opacity-70 hover:opacity-100',
-                  )}
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-muted px-2 py-0.5 rounded-full bg-surface-muted border border-border">
-                        {item.label || item.name}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {canManageShowcase && (
-                          <button
-                            type="button"
-                            onClick={(e) => handleQuickTogglePublish(e, item)}
-                            className="p-2 min-h-11 min-w-11 rounded-md text-muted hover:text-foreground hover:bg-surface-muted transition flex items-center justify-center cursor-pointer touch-manipulation"
-                            title={isPub ? 'Masquer du public' : 'Publier en vitrine'}
-                            aria-label={isPub ? `Masquer le modèle ${item.name} du public` : `Publier le modèle ${item.name} en vitrine`}
-                          >
-                            {isPub ? <Eye className="w-4 h-4 text-primary" /> : <EyeOff className="w-4 h-4" />}
-                          </button>
-                        )}
-                        {isSelected && (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-primary">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
-                            <span>Actif</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
-                      {item.name}
-                    </h3>
-                    <p className="text-xs text-muted leading-relaxed line-clamp-2">
-                      {item.description}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-muted">
-                      {item.outlineShape === 'circle' ? 'Salle circulaire' : 'Salle rectangulaire'}
-                    </span>
-
-                    <div className="flex items-center gap-2">
-                      {canManageShowcase && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingPlan(item);
-                            setEditorModalOpen(true);
-                          }}
-                          className="px-3 min-h-11 rounded-md bg-surface-muted text-xs font-semibold text-muted hover:text-foreground hover:bg-surface transition inline-flex items-center gap-1.5 border border-border cursor-pointer touch-manipulation"
-                          title="Éditer dans l’éditeur 2D / 3D"
-                          aria-label={`Éditer le modèle vitrine ${item.name}`}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Éditer</span>
-                        </button>
-                      )}
-                      <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" aria-hidden />
-                        <span>Charger</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          {!plansLoading && filteredPlans.length === 0 && (
-            <p className="rounded-2xl border border-dashed border-border bg-surface px-4 py-8 text-center text-sm text-muted">
-              {showcasePlans.length === 0
-                ? 'Aucun modèle enregistré pour le moment.'
-                : 'Aucun modèle dans cette catégorie.'}
-            </p>
-          )}
+          <ShowcasePlanPicker
+            plans={visiblePlans}
+            results={filteredPlans}
+            activeId={studioBlueprint ? undefined : activePlan?.id}
+            onSelect={selectPlan}
+            query={query}
+            onQueryChange={setQuery}
+            category={selectedCategory}
+            onCategoryChange={setSelectedCategory}
+            capacity={capacity}
+            onCapacityChange={setCapacity}
+            loading={plansLoading}
+            showHiddenBadge={canManageShowcase}
+            className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)]"
+          />
         </section>
 
         <Modal
@@ -704,22 +607,6 @@ export default function Plans3DPage() {
         />
       )}
 
-      {selectionModalOpen && (
-        <ShowcasePlanSelectionModal
-          isOpen={selectionModalOpen}
-          plans={showcasePlans}
-          onClose={() => setSelectionModalOpen(false)}
-          onEditPlan={(plan) => {
-            setEditingPlan(plan);
-            setEditorModalOpen(true);
-          }}
-          onCreateNewPlan={() => {
-            setEditingPlan(null);
-            setEditorModalOpen(true);
-          }}
-          onPlansUpdated={handlePlansUpdated}
-        />
-      )}
     </PublicPageShell>
   );
 }

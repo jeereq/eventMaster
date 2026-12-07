@@ -66,6 +66,7 @@ export function useDashboardTitle(): { title: string } {
     }
     if (pathname.startsWith('/dashboard/admin/catalogue')) return 'Catalogue';
     if (pathname.startsWith('/dashboard/admin/market-prices')) return 'Prix du marché';
+    if (pathname.startsWith('/dashboard/admin/modeles-salles')) return 'Modèles de salles';
     if (pathname.startsWith('/dashboard/admin/payments')) return 'Paiements';
     if (pathname.startsWith('/dashboard/admin/donations')) return 'Dons solidaires';
     if (pathname.startsWith('/dashboard/admin/ai-tokens')) return 'Jetons IA';
