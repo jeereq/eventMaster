@@ -1327,7 +1327,14 @@ Merci de confirmer votre présence :
     (async () => {
       try {
         const templatesData = await api.get('/templates');
-        if (!cancelled) setTemplates(Array.isArray(templatesData) ? templatesData : []);
+        // Un brouillon n’est pas utilisable pour une invitation tant qu’il n’est pas publié.
+        if (!cancelled) {
+          setTemplates(
+            Array.isArray(templatesData)
+              ? templatesData.filter((t: { isDraft?: boolean }) => !t.isDraft)
+              : [],
+          );
+        }
       } catch {
         /* ignore */
       }

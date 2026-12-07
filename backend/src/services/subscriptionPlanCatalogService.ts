@@ -47,6 +47,8 @@ export function rowToPlanDefinition(row: SubscriptionPlan): PlanDefinition {
     maxEvents: row.maxEvents,
     maxGuests: row.maxGuests,
     maxTemplates: row.maxTemplates,
+    maxTemplateDrafts:
+      row.maxTemplateDrafts ?? getDefaultPlans()[row.id as PlanTypeKey]?.maxTemplateDrafts ?? 0,
     maxRooms: row.maxRooms,
     maxServices: row.maxServices,
     maxOrgManagers: row.maxOrgManagers,
@@ -78,6 +80,7 @@ export function planDefinitionToDbData(key: PlanTypeKey, def: PlanDefinition) {
     maxEvents: def.maxEvents,
     maxGuests: def.maxGuests,
     maxTemplates: def.maxTemplates,
+    maxTemplateDrafts: def.maxTemplateDrafts,
     maxRooms: def.maxRooms,
     maxServices: def.maxServices,
     maxOrgManagers: def.maxOrgManagers,

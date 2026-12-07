@@ -42,7 +42,7 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
         _count: {
           select: {
             events: true,
-            templates: { where: { archivedAt: null } },
+            templates: { where: { archivedAt: null, isDraft: false } },
           },
         },
       },
@@ -71,6 +71,7 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
         periodEnd: snapshot?.usage.periodEnd ?? null,
         periodLabel: snapshot?.usage.periodLabel ?? null,
         templates: tenant._count.templates,
+        templateDrafts: snapshot?.usage.templateDrafts ?? 0,
         rooms: roomCount,
         services: snapshot?.usage.services ?? 0,
         orgManagers: orgManagerCount + (tenant.managerId ? 1 : 0),
@@ -79,6 +80,7 @@ export async function getBillingStatus(req: AuthenticatedRequest, res: Response)
         maxEvents: currentLimits.maxEvents,
         maxGuests: currentLimits.maxGuests,
         maxTemplates: currentLimits.maxTemplates,
+        maxTemplateDrafts: currentLimits.maxTemplateDrafts,
         maxRooms: currentLimits.maxRooms,
         maxServices: currentLimits.maxServices,
         maxOrgManagers: currentLimits.maxOrgManagers,

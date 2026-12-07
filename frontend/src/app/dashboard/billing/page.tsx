@@ -53,11 +53,20 @@ import {
 interface BillingStatus {
   plan: PlanId;
   billingCycle?: BillingCycle;
-  usage: { events: number; guests: number; templates: number; rooms: number; services: number; orgManagers: number };
+  usage: {
+    events: number;
+    guests: number;
+    templates: number;
+    templateDrafts?: number;
+    rooms: number;
+    services: number;
+    orgManagers: number;
+  };
   limits: {
     maxEvents: number;
     maxGuests: number;
     maxTemplates: number;
+    maxTemplateDrafts?: number;
     maxRooms: number;
     maxServices: number;
     maxOrgManagers: number;

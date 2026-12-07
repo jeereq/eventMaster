@@ -30,6 +30,8 @@ export interface QuotaSnapshot {
     events: number;
     guests: number;
     templates: number;
+    /** Modèles en brouillon (hors quota des modèles utilisables). */
+    templateDrafts?: number;
     rooms?: number;
     services?: number;
     orgManagers?: number;
@@ -38,6 +40,7 @@ export interface QuotaSnapshot {
     maxEvents: number;
     maxGuests: number;
     maxTemplates: number;
+    maxTemplateDrafts?: number;
     maxRooms?: number;
     maxServices?: number;
     maxOrgManagers?: number;

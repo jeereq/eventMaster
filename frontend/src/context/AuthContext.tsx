@@ -111,7 +111,10 @@ export interface PlanQuotaInfo {
   usage: {
     events: number;
     guests: number;
+    /** Modèles utilisables (publiés). */
     templates: number;
+    /** Modèles en brouillon (hors quota des modèles utilisables). */
+    templateDrafts?: number;
     rooms: number;
     services: number;
     orgManagers: number;
@@ -120,6 +123,7 @@ export interface PlanQuotaInfo {
     maxEvents: number;
     maxGuests: number;
     maxTemplates: number;
+    maxTemplateDrafts?: number;
     maxRooms: number;
     maxServices: number;
     maxOrgManagers: number;
@@ -571,6 +575,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             events: data.usage.events ?? 0,
             guests: data.usage.guests ?? 0,
             templates: data.usage.templates ?? 0,
+            templateDrafts: data.usage.templateDrafts ?? 0,
             rooms: data.usage.rooms ?? 0,
             services: data.usage.services ?? 0,
             orgManagers: data.usage.orgManagers ?? 0,
@@ -579,6 +584,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             maxEvents: data.limits.maxEvents ?? 0,
             maxGuests: data.limits.maxGuests ?? 0,
             maxTemplates: data.limits.maxTemplates ?? 0,
+            maxTemplateDrafts: data.limits.maxTemplateDrafts ?? 0,
             maxRooms: data.limits.maxRooms ?? 0,
             maxServices: data.limits.maxServices ?? 0,
             maxOrgManagers: data.limits.maxOrgManagers ?? 0,

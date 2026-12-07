@@ -173,6 +173,7 @@ router.get('/templates', async (_req: Request, res: Response) => {
       where: {
         tenantId: null,
         showOnLanding: true,
+        isDraft: false,
       },
       orderBy: {
         createdAt: 'desc',

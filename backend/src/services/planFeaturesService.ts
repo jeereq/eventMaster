@@ -43,7 +43,10 @@ export interface TenantPlanSnapshot {
     totalEvents?: number;
     guests: number;
     totalGuests?: number;
+    /** Modèles utilisables (publiés). */
     templates: number;
+    /** Modèles en brouillon (hors quota des modèles utilisables). */
+    templateDrafts: number;
     rooms: number;
     services: number;
     orgManagers: number;
@@ -76,7 +79,7 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
       _count: {
         select: {
           events: true,
-          templates: { where: { archivedAt: null } },
+          templates: { where: { archivedAt: null, isDraft: false } },
           rooms: { where: { archivedAt: null } },
           serviceOfferings: { where: { archivedAt: null } },
         },
@@ -88,10 +91,11 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
 
   const features = getPlanLimitsForTenant(tenant.plan, tenant.accountKind, tenant.pendingPlan);
 
-  const [guestUsage, orgManagers, periodEvents] = await Promise.all([
+  const [guestUsage, orgManagers, periodEvents, templateDrafts] = await Promise.all([
     countTenantGuestsForQuota(tenantId),
     countTenantManagers(tenantId),
     countTenantEventsForQuota(tenantId),
+    prisma.template.count({ where: { tenantId, archivedAt: null, isDraft: true } }),
   ]);
 
   return {
@@ -106,6 +110,7 @@ export async function getTenantPlanSnapshot(tenantId: string): Promise<TenantPla
       guests: guestUsage.periodGuests,
       totalGuests: guestUsage.totalHistoricalGuests,
       templates: tenant._count.templates,
+      templateDrafts,
       rooms: tenant._count.rooms,
       services: tenant._count.serviceOfferings,
       orgManagers: orgManagers + (tenant.managerId ? 1 : 0),
@@ -361,6 +366,7 @@ export function formatPlanFeaturesResponse(snapshot: TenantPlanSnapshot) {
       maxEvents: f.maxEvents,
       maxGuests: f.maxGuests,
       maxTemplates: f.maxTemplates,
+      maxTemplateDrafts: f.maxTemplateDrafts,
       maxRooms: f.maxRooms,
       maxServices: f.maxServices,
       maxOrgManagers: f.maxOrgManagers,
@@ -384,6 +390,7 @@ export function formatPlanFeaturesResponse(snapshot: TenantPlanSnapshot) {
       maxEvents: f.maxEvents >= 9999 ? 'Illimité' : String(f.maxEvents),
       maxGuests: f.maxGuests >= 9999 ? 'Illimité' : String(f.maxGuests),
       maxTemplates: f.maxTemplates >= 9999 ? 'Illimité' : String(f.maxTemplates),
+      maxTemplateDrafts: f.maxTemplateDrafts >= 9999 ? 'Illimité' : String(f.maxTemplateDrafts),
       maxRooms: f.maxRooms >= 9999 ? 'Illimité' : String(f.maxRooms),
       maxServices: f.maxServices >= 9999 ? 'Illimité' : String(f.maxServices),
       maxOrgManagers: f.maxOrgManagers >= 9999 ? 'Illimité' : String(f.maxOrgManagers),

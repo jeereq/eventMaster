@@ -56,8 +56,9 @@ export async function getPlanOverage(req: AuthenticatedRequest, res: Response) {
         orderBy: [{ archivedAt: 'asc' }, { createdAt: 'desc' }],
         select: { id: true, title: true, archivedAt: true, createdAt: true, isPublic: true },
       }),
+      // Les brouillons ne comptent pas dans le quota de modèles utilisables.
       prisma.template.findMany({
-        where: { tenantId },
+        where: { tenantId, isDraft: false },
         orderBy: [{ archivedAt: 'asc' }, { createdAt: 'desc' }],
         select: { id: true, name: true, archivedAt: true, createdAt: true },
       }),
@@ -156,7 +157,7 @@ export async function setOverageArchive(req: AuthenticatedRequest, res: Response
       if (!service) return res.status(404).json({ error: 'Prestation introuvable.' });
       await prisma.serviceOffering.update({ where: { id }, data: { archivedAt, ...(archive ? { isPublic: false } : {}) } });
     } else {
-      const template = await prisma.template.findFirst({ where: { id, tenantId }, select: { id: true } });
+      const template = await prisma.template.findFirst({ where: { id, tenantId, isDraft: false }, select: { id: true } });
       if (!template) return res.status(404).json({ error: 'Modèle introuvable.' });
       await prisma.template.update({ where: { id }, data: { archivedAt } });
     }

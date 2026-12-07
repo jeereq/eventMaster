@@ -2888,6 +2888,20 @@ function DashboardPageContent() {
  required
  />
  </div>
+ <div className="space-y-1">
+                                      <label className="text-xs font-bold text-muted " title="Modèles en brouillon : hors quota des modèles utilisables. 9999 = illimité.">Max Brouillons</label>
+ <input
+ type="number"
+ min={0}
+ value={plan.maxTemplateDrafts ?? 0}
+ onChange={(e) => {
+ const updatedPlans = { ...adminSettings.plans };
+ updatedPlans[planKey] = { ...plan, maxTemplateDrafts: parseInt(e.target.value) || 0 };
+ setAdminSettings({ ...adminSettings, plans: updatedPlans });
+ }}
+ className="w-full px-3 py-2 bg-white border border-border rounded-xl text-xs font-bold focus:outline-none focus:border-primary transition"
+ />
+ </div>
  </div>
 
  <div className="grid grid-cols-2 gap-2">

@@ -74,7 +74,9 @@ async function request(path: string, options: FetchOptions = {}) {
         notifyAiTokensInsufficient(err.message);
       }
       // Action bloquée par l'abonnement : le serveur nomme le forfait le moins cher qui la permet.
-      if (response.status === 403 && isPlanUpgradeSuggestion(data.upgrade)) {
+      // Sauf quand l'écran propose déjà une autre issue (ex. garder un modèle en brouillon) :
+      // il affiche alors lui-même le forfait conseillé.
+      if (response.status === 403 && isPlanUpgradeSuggestion(data.upgrade) && data.canSaveAsDraft !== true) {
         notifyPlanUpgradeRequired({ message: err.message, upgrade: data.upgrade });
       }
       throw err;
