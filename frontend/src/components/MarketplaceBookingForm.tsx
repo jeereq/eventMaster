@@ -77,6 +77,7 @@ export default function MarketplaceBookingForm({
   const [internalDate, setInternalDate] = useState('');
   const [internalEndDate, setInternalEndDate] = useState('');
   const [guestCount, setGuestCount] = useState('');
+  const [durationCount, setDurationCount] = useState('');
   const [notes, setNotes] = useState('');
   const [destinationCommune, setDestinationCommune] = useState('');
   const [sending, setSending] = useState(false);
@@ -108,10 +109,12 @@ export default function MarketplaceBookingForm({
     ? previewMarketplaceAmounts(priceFromFc, Math.max(1, rangeKeys.length), priceUnit, {
         commissionRate: site.marketplaceCommissionRate,
         depositRate: depositRate ?? site.marketplaceDepositRate,
-      }, deliveryFee, Number.parseInt(guestCount, 10) || 0)
+      }, deliveryFee, Number.parseInt(guestCount, 10) || 0, Number.parseInt(durationCount, 10) || 0)
     : null;
   const perPerson = priceUnit === 'PERSON';
   const guestsNumber = Number.parseInt(guestCount, 10) || 0;
+  const durationUnit = priceUnit === 'HOUR' ? 'heure' : priceUnit === 'MINUTE' ? 'minute' : null;
+  const durationNumber = Number.parseInt(durationCount, 10) || 0;
   const loggedIn = Boolean(token);
   const bookingsHref = eventId
     ? `/dashboard/bookings?tab=bookings&event=${encodeURIComponent(eventId)}`
@@ -142,6 +145,10 @@ export default function MarketplaceBookingForm({
       setFormError('Ce tarif est par personne : indiquez le nombre d’invités.');
       return;
     }
+    if (durationUnit && durationNumber < 1) {
+      setFormError(`Ce tarif est à la ${durationUnit} : indiquez la durée totale.`);
+      return;
+    }
     setSending(true);
     try {
       const data = await api.post('/marketplace/bookings', {
@@ -150,6 +157,7 @@ export default function MarketplaceBookingForm({
         eventDate: selectedDate,
         eventEndDate: selectedEnd && selectedEnd !== selectedDate ? selectedEnd : undefined,
         guestCount: guestCount || undefined,
+        durationCount: durationUnit ? durationNumber : undefined,
         notes: notes || undefined,
         destinationCommune: destinationCommune || undefined,
         eventId: eventId || undefined,
@@ -157,6 +165,7 @@ export default function MarketplaceBookingForm({
       setSent(data.message || 'Demande de réservation envoyée.');
       setNotes('');
       setGuestCount('');
+      setDurationCount('');
       // La période envoyée est maintenant tenue par la demande : on la libère pour éviter un doublon.
       setRange('', '');
       onSent?.();
@@ -240,6 +249,18 @@ export default function MarketplaceBookingForm({
           value={guestCount}
           onChange={(e) => setGuestCount(e.target.value)}
         />
+        {durationUnit ? (
+          <Input
+            label={durationUnit === 'heure' ? 'Durée totale (heures, requis)' : 'Durée totale (minutes, requis)'}
+            type="number"
+            min={1}
+            max={durationUnit === 'heure' ? 744 : 10080}
+            step={1}
+            required
+            value={durationCount}
+            onChange={(e) => setDurationCount(e.target.value)}
+          />
+        ) : null}
         {kinshasaDelivery ? (
           <DeliveryCommuneField
             commune={destinationCommune}
@@ -264,6 +285,13 @@ export default function MarketplaceBookingForm({
             <p>Montant indicatif : <strong>{formatFc(amounts.amountFc)}</strong></p>
             {priceUnit === 'DAY' && rangeKeys.length > 1 ? (
               <p className="text-muted">{formatFc(priceFromFc || 0)} / jour × {rangeKeys.length} jours</p>
+            ) : null}
+            {durationUnit ? (
+              <p className="text-muted">
+                {durationNumber > 0
+                  ? `${formatFc(priceFromFc || 0)} / ${durationUnit} × ${durationNumber} ${durationUnit}${durationNumber > 1 ? 's' : ''}`
+                  : `${formatFc(priceFromFc || 0)} / ${durationUnit} : indiquez la durée pour le total.`}
+              </p>
             ) : null}
             {perPerson ? (
               <p className="text-muted">

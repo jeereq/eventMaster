@@ -36,6 +36,7 @@ import {
 } from '../utils/marketplaceDates';
 import {
   bookingBaseAmount,
+  durationLabel,
   isPastDateKey,
   preConfirmationCancelError,
 } from '../services/marketplaceRequestPolicy';
@@ -354,7 +355,7 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
       return res.status(401).json({ error: 'Connectez-vous pour réserver.' });
     }
 
-    const { listingSlug, offeringSlug, eventDate, eventEndDate, guestCount, eventId, notes, destinationCommune: rawDestinationCommune } = req.body || {};
+    const { listingSlug, offeringSlug, eventDate, eventEndDate, guestCount, durationCount, eventId, notes, destinationCommune: rawDestinationCommune } = req.body || {};
     const range = parseBookingRange(eventDate, eventEndDate);
     if (!range) {
       return res.status(400).json({ error: 'Indiquez une date, ou une plage de 31 jours maximum.' });
@@ -464,11 +465,19 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
     const parsedGuests = Number.parseInt(String(guestCount || ''), 10);
     const guests = Number.isFinite(parsedGuests) && parsedGuests > 0 ? parsedGuests : null;
     const priceUnit = listing?.priceUnit ?? offering?.priceUnit;
-    const base = bookingBaseAmount({ priceFc: price, priceUnit, dayCount: range.dayCount, guestCount: guests });
+    const duration = Number(durationCount);
+    const base = bookingBaseAmount({
+      priceFc: price,
+      priceUnit,
+      dayCount: range.dayCount,
+      guestCount: guests,
+      durationCount: Number.isFinite(duration) ? duration : null,
+    });
     if ('error' in base) return res.status(400).json({ error: base.error });
+    const durationNote = durationLabel(priceUnit, duration);
 
     const vendorRates = await getVendorBillingRates(vendorTenantId);
-    const rentalBase = priceUnit === 'PERSON'
+    const rentalBase = priceUnit === 'PERSON' || durationNote
       ? computeMarketplaceAmounts(base.amountFc, vendorRates)
       : billedMarketplaceAmount(price, priceUnit, range.dayCount, vendorRates);
     const deliveryFee = offering
@@ -519,7 +528,7 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
         eventEndDate: range.parsedEnd,
         guestCount: guests,
         ...amounts,
-        notes: [destinationCommune ? `Livraison vers ${destinationCommune} (Kinshasa).` : '', notes ? String(notes).trim() : '']
+        notes: [durationNote ? `Durée demandée : ${durationNote}.` : '', destinationCommune ? `Livraison vers ${destinationCommune} (Kinshasa).` : '', notes ? String(notes).trim() : '']
           .filter(Boolean)
           .join('\n')
           .slice(0, 2000) || null,
@@ -539,7 +548,7 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
       : offering?.deliveryMode === 'included' && offering.deliveryPriceFc
         ? ` Livraison incluse (${offering.deliveryPriceFc.toLocaleString('fr-FR')} FC).`
         : '';
-    const vendorMessage = `Demande ${period}. Montant ${amountFormatted}, acompte ${depositFormatted}.${deliveryNote}`;
+    const vendorMessage = `Demande ${period}${durationNote ? ` (${durationNote})` : ''}. Montant ${amountFormatted}, acompte ${depositFormatted}.${deliveryNote}`;
 
     void notifyTenantOperators(vendorTenantId, {
       type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING,

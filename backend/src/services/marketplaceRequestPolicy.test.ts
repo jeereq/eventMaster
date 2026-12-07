@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bookingBaseAmount,
+  durationLabel,
   inquiryLockedByBooking,
   isPastDateKey,
   kinshasaTodayKey,
@@ -53,4 +54,16 @@ test('devis verrouillé tant qu’une réservation active existe', () => {
   assert.equal(inquiryLockedByBooking('CANCELLED'), false);
   assert.equal(inquiryLockedByBooking('REQUESTED'), true);
   assert.equal(inquiryLockedByBooking('CONFIRMED'), true);
+});
+
+test('tarif à l’heure ou à la minute multiplié par la durée', () => {
+  assert.deepEqual(bookingBaseAmount({ priceFc: 50000, priceUnit: 'HOUR', dayCount: 1, guestCount: null, durationCount: 4 }), { amountFc: 200000 });
+  assert.deepEqual(bookingBaseAmount({ priceFc: 1000, priceUnit: 'MINUTE', dayCount: 1, guestCount: null, durationCount: 90 }), { amountFc: 90000 });
+  assert.ok('error' in bookingBaseAmount({ priceFc: 50000, priceUnit: 'HOUR', dayCount: 1, guestCount: null }));
+  assert.ok('error' in bookingBaseAmount({ priceFc: 50000, priceUnit: 'HOUR', dayCount: 1, guestCount: null, durationCount: 0 }));
+  assert.ok('error' in bookingBaseAmount({ priceFc: 50000, priceUnit: 'HOUR', dayCount: 1, guestCount: null, durationCount: 2.5 }));
+  assert.ok('error' in bookingBaseAmount({ priceFc: 1000, priceUnit: 'MINUTE', dayCount: 1, guestCount: null, durationCount: 20000 }));
+  assert.equal(durationLabel('HOUR', 1), '1 heure');
+  assert.equal(durationLabel('MINUTE', 90), '90 minutes');
+  assert.equal(durationLabel('EVENT', 3), null);
 });

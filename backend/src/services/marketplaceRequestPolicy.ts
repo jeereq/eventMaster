@@ -25,16 +25,31 @@ export function parseInquiryDate(raw: unknown): Date | null | 'invalid' {
 }
 
 /**
- * Base facturée avant commission : par jour × jours, par personne × invités, sinon forfait.
- * Renvoie une erreur lisible quand le nombre d’invités manque pour un tarif par personne.
+ * Base facturée avant commission : par jour × jours, par personne × invités,
+ * à l’heure ou à la minute × durée totale, sinon forfait.
+ * Renvoie une erreur lisible quand le nombre d’invités ou la durée manque.
  */
 export function bookingBaseAmount(input: {
   priceFc: number;
   priceUnit: string | null | undefined;
   dayCount: number;
   guestCount: number | null;
+  /** Durée totale demandée (heures ou minutes selon le tarif). */
+  durationCount?: number | null;
 }): { amountFc: number } | { error: string } {
   const days = Math.max(1, input.dayCount);
+  if (input.priceUnit === 'HOUR' || input.priceUnit === 'MINUTE') {
+    const max = input.priceUnit === 'HOUR' ? MAX_BOOKING_HOURS : MAX_BOOKING_MINUTES;
+    const count = input.durationCount ?? 0;
+    if (!Number.isInteger(count) || count < 1 || count > max) {
+      return {
+        error: input.priceUnit === 'HOUR'
+          ? `Ce tarif est à l’heure : indiquez la durée totale (1 à ${max} heures).`
+          : `Ce tarif est à la minute : indiquez la durée totale (1 à ${max} minutes).`,
+      };
+    }
+    return { amountFc: Math.round(input.priceFc * count) };
+  }
   if (input.priceUnit === 'PERSON') {
     if (!input.guestCount || input.guestCount < 1) {
       return { error: 'Ce tarif est par personne : indiquez le nombre d’invités.' };
@@ -43,6 +58,17 @@ export function bookingBaseAmount(input: {
   }
   if (input.priceUnit === 'DAY') return { amountFc: Math.round(input.priceFc * days) };
   return { amountFc: Math.round(input.priceFc) };
+}
+
+/** Plafonds de durée pour un tarif horaire (31 jours) ou à la minute (une semaine). */
+export const MAX_BOOKING_HOURS = 744;
+export const MAX_BOOKING_MINUTES = 10080;
+
+/** Libellé lisible d’une durée, repris dans la note de la réservation. */
+export function durationLabel(priceUnit: string | null | undefined, count: number): string | null {
+  if (priceUnit === 'HOUR') return `${count} heure${count > 1 ? 's' : ''}`;
+  if (priceUnit === 'MINUTE') return `${count} minute${count > 1 ? 's' : ''}`;
+  return null;
 }
 
 export type BookingStatus = 'REQUESTED' | 'ACCEPTED' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED';
