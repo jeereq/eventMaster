@@ -34,6 +34,11 @@ import {
   parseDateKey,
   toDateKey,
 } from '../utils/marketplaceDates';
+import {
+  bookingBaseAmount,
+  isPastDateKey,
+  preConfirmationCancelError,
+} from '../services/marketplaceRequestPolicy';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
@@ -246,6 +251,8 @@ async function isRangeTaken(params: {
   from: string;
   to: string;
   excludeId?: string;
+  /** Statuts qui occupent la date (par défaut : demandes en cours et confirmées). */
+  statuses?: MarketplaceBookingStatus[];
 }) {
   const start = parseDateKey(params.from);
   const end = parseDateKey(params.to);
@@ -254,7 +261,7 @@ async function isRangeTaken(params: {
   const rangeEnd = new Date(`${params.from <= params.to ? params.to : params.from}T23:59:59.999Z`);
   const clash = await prisma.marketplaceBooking.findFirst({
     where: {
-      status: { in: HOLD_STATUSES },
+      status: { in: params.statuses ?? HOLD_STATUSES },
       ...(params.listingId ? { listingId: params.listingId } : {}),
       ...(params.offeringId ? { offeringId: params.offeringId } : {}),
       ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
@@ -302,6 +309,43 @@ function formatRangeLabel(from: string, to: string) {
   return from === to ? from : `du ${from} au ${to}`;
 }
 
+/** Vrai si une autre réservation déjà confirmée occupe une date de cette réservation (salle ou prestation). */
+async function clashesWithConfirmed(booking: {
+  id: string;
+  listingId: string | null;
+  offeringId: string | null;
+  eventDate: Date;
+  eventEndDate: Date | null;
+}) {
+  if (!booking.listingId && !booking.offeringId) return false;
+  const from = toDateKey(booking.eventDate);
+  const to = toDateKey(booking.eventEndDate || booking.eventDate) || from;
+  if (!from || !to) return false;
+  return isRangeTaken({
+    listingId: booking.listingId,
+    offeringId: booking.offeringId,
+    from,
+    to,
+    excludeId: booking.id,
+    statuses: ['CONFIRMED'],
+  });
+}
+
+/**
+ * Une demande dont la réservation a été annulée peut être réservée à nouveau :
+ * l’ancienne réservation (annulée) garde son historique mais libère le lien unique.
+ * Renvoie une erreur si une réservation active existe déjà.
+ */
+async function releaseCancelledInquiryBooking(inquiryId: string): Promise<string | null> {
+  const existing = await prisma.marketplaceBooking.findUnique({ where: { inquiryId }, select: { id: true, status: true } });
+  if (!existing) return null;
+  if (existing.status !== 'CANCELLED') return 'Une réservation existe déjà pour cette demande.';
+  await prisma.marketplaceBooking.updateMany({ where: { id: existing.id, status: 'CANCELLED' }, data: { inquiryId: null } });
+  return null;
+}
+
+const STALE_BOOKING_ERROR = 'La réservation a changé entre-temps. Rechargez la page.';
+
 export async function createBooking(req: AuthenticatedRequest, res: Response) {
   try {
     const tenantId = req.user?.tenantId;
@@ -314,6 +358,9 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
     const range = parseBookingRange(eventDate, eventEndDate);
     if (!range) {
       return res.status(400).json({ error: 'Indiquez une date, ou une plage de 31 jours maximum.' });
+    }
+    if (isPastDateKey(range.from)) {
+      return res.status(400).json({ error: 'Cette date est passée. Choisissez un jour à partir d’aujourd’hui.' });
     }
 
     const listing = listingSlug
@@ -358,6 +405,28 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
       to: range.to,
     });
     if (!isRangeAvailable(blocked, range.from, range.to) || taken) {
+      // Le client a peut-être déjà envoyé cette demande (double clic, onglet resté ouvert).
+      const ownPending = taken
+        ? await prisma.marketplaceBooking.findFirst({
+            where: {
+              organizerTenantId: tenantId,
+              status: { in: HOLD_STATUSES },
+              ...(listing ? { listingId: listing.id } : { offeringId: offering!.id }),
+              eventDate: { lte: new Date(`${range.to}T23:59:59.999Z`) },
+              OR: [
+                { eventEndDate: null, eventDate: { gte: new Date(`${range.from}T00:00:00.000Z`) } },
+                { eventEndDate: { gte: new Date(`${range.from}T00:00:00.000Z`) } },
+              ],
+            },
+            select: { id: true },
+          })
+        : null;
+      if (ownPending) {
+        return res.status(409).json({
+          error: 'Vous avez déjà une demande en cours pour ces dates. Suivez-la dans Devis & réservations.',
+          bookingId: ownPending.id,
+        });
+      }
       return res.status(409).json({ error: 'Une ou plusieurs dates de cette plage ne sont plus disponibles.' });
     }
 
@@ -392,8 +461,16 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
       return res.status(400).json({ error: 'Indiquez la commune de livraison à Kinshasa.' });
     }
 
+    const parsedGuests = Number.parseInt(String(guestCount || ''), 10);
+    const guests = Number.isFinite(parsedGuests) && parsedGuests > 0 ? parsedGuests : null;
+    const priceUnit = listing?.priceUnit ?? offering?.priceUnit;
+    const base = bookingBaseAmount({ priceFc: price, priceUnit, dayCount: range.dayCount, guestCount: guests });
+    if ('error' in base) return res.status(400).json({ error: base.error });
+
     const vendorRates = await getVendorBillingRates(vendorTenantId);
-    const rentalBase = billedMarketplaceAmount(price, listing?.priceUnit ?? offering?.priceUnit, range.dayCount, vendorRates);
+    const rentalBase = priceUnit === 'PERSON'
+      ? computeMarketplaceAmounts(base.amountFc, vendorRates)
+      : billedMarketplaceAmount(price, priceUnit, range.dayCount, vendorRates);
     const deliveryFee = offering
       ? rentalDeliverySurcharge({
           deliveryMode: offering.deliveryMode,
@@ -405,7 +482,6 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
     const amounts = deliveryFee
       ? computeMarketplaceAmounts(rentalBase.amountFc + deliveryFee, vendorRates)
       : rentalBase;
-    const parsedGuests = Number.parseInt(String(guestCount || ''), 10);
 
     const inquiryCandidates = await prisma.marketplaceInquiry.findMany({
       where: {
@@ -441,7 +517,7 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
         eventId: linkedEventId,
         eventDate: range.parsedStart,
         eventEndDate: range.parsedEnd,
-        guestCount: Number.isFinite(parsedGuests) && parsedGuests > 0 ? parsedGuests : null,
+        guestCount: guests,
         ...amounts,
         notes: [destinationCommune ? `Livraison vers ${destinationCommune} (Kinshasa).` : '', notes ? String(notes).trim() : '']
           .filter(Boolean)
@@ -488,7 +564,7 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
 
     return res.status(201).json({
       booking: serializeBooking(booking),
-      message: 'Demande de réservation envoyée. Le professionnel doit l’accepter, puis l’acompte sera marqué hors plateforme.',
+      message: 'Demande de réservation envoyée. Le professionnel doit l’accepter, puis vous versez l’acompte (en ligne ou directement, selon ses options).',
     });
   } catch (error) {
     console.error('createBooking:', error);
@@ -588,14 +664,22 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
     if (action === 'accept') {
       if (!isVendor) return res.status(403).json({ error: 'Seul le professionnel peut accepter.' });
       if (booking.status !== 'REQUESTED') return res.status(400).json({ error: 'Cette demande n’est plus en attente.' });
-      const amountFc = req.body?.amountFc != null ? Number.parseInt(String(req.body.amountFc), 10) : booking.amountFc;
+      const rawAmount = req.body?.amountFc;
+      const amountFc = rawAmount != null && rawAmount !== '' ? Number.parseInt(String(rawAmount), 10) : booking.amountFc;
       if (!Number.isFinite(amountFc) || amountFc < 0) return res.status(400).json({ error: 'Montant invalide.' });
+      if (amountFc === 0 && booking.amountFc > 0) {
+        return res.status(400).json({ error: 'Indiquez le montant à confirmer (0 FC n’est pas accepté).' });
+      }
+      if (await clashesWithConfirmed(booking)) {
+        return res.status(409).json({ error: 'Une autre réservation est déjà confirmée sur ces dates. Refusez cette demande ou proposez une autre date.' });
+      }
       const amounts = computeMarketplaceAmounts(amountFc, await getVendorBillingRates(booking.vendorTenantId));
-      const updated = await prisma.marketplaceBooking.update({
-        where: { id },
+      const accepted = await prisma.marketplaceBooking.updateMany({
+        where: { id, status: 'REQUESTED' },
         data: { status: 'ACCEPTED', ...amounts },
-        include: bookingInclude,
       });
+      if (accepted.count === 0) return res.status(409).json({ error: STALE_BOOKING_ERROR });
+      const updated = await prisma.marketplaceBooking.findUniqueOrThrow({ where: { id }, include: bookingInclude });
       const title = booking.offering?.title || booking.listing?.headline || booking.listing?.room.name || 'Réservation';
       const depositFormatted = `${amounts.depositFc.toLocaleString('fr-FR')} FC`;
       const organizerHref = `${FRONTEND_URL}/dashboard/bookings?tab=bookings&bookingId=${booking.id}`;
@@ -721,10 +805,10 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
     }
 
     if (action === 'decline' || action === 'cancel') {
-      if (booking.status === 'CONFIRMED' || booking.status === 'COMPLETED') {
-        return res.status(400).json({ error: 'Une réservation confirmée ne peut plus être annulée ici.' });
-      }
       if (!isVendor && !isOrganizer) return res.status(403).json({ error: 'Accès refusé.' });
+      const party = isVendor ? 'VENDOR' : 'ORGANIZER';
+      const refusal = preConfirmationCancelError(action, party, booking.status);
+      if (refusal) return res.status(400).json({ error: refusal });
       const paidOnline = await prisma.marketplaceDepositPayment.findFirst({
         where: { bookingId: booking.id, status: 'PAID' },
         select: { id: true },
@@ -735,15 +819,17 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         });
       }
       const declineReason = req.body?.reason ? String(req.body.reason).trim().slice(0, 500) : null;
-      const updated = await prisma.marketplaceBooking.update({
-        where: { id },
+      const cancelled = await prisma.marketplaceBooking.updateMany({
+        where: { id, status: { in: ['REQUESTED', 'ACCEPTED'] } },
         data: {
           status: 'CANCELLED',
+          cancelledBy: party,
           declineReason,
           declinedAt: new Date(),
         },
-        include: bookingInclude,
       });
+      if (cancelled.count === 0) return res.status(409).json({ error: STALE_BOOKING_ERROR });
+      const updated = await prisma.marketplaceBooking.findUniqueOrThrow({ where: { id }, include: bookingInclude });
       const title = booking.offering?.title || booking.listing?.headline || booking.listing?.room.name || 'Réservation';
       const reasonSuffix = declineReason ? ` Motif : ${declineReason}` : '';
       const actionLabel = action === 'decline' ? 'refusée' : 'annulée';
@@ -762,18 +848,26 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         return res.status(400).json({ error: 'Acceptez d’abord la réservation.' });
       }
       if (!isVendor && !isOrganizer) return res.status(403).json({ error: 'Accès refusé.' });
+      if (booking.depositMarkedAt) {
+        return res.status(409).json({
+          error: isVendor
+            ? 'L’acompte est déjà marqué. Confirmez la réservation pour bloquer la date.'
+            : 'L’acompte est déjà signalé. Le professionnel doit maintenant confirmer.',
+        });
+      }
       const depositNote = req.body?.depositNote ? String(req.body.depositNote).trim().slice(0, 300) : null;
       const updatedNotes = depositNote
         ? (booking.notes ? `${booking.notes}\n[Acompte] ${depositNote}` : `[Acompte] ${depositNote}`)
         : booking.notes;
-      const updated = await prisma.marketplaceBooking.update({
-        where: { id },
+      const marked = await prisma.marketplaceBooking.updateMany({
+        where: { id, status: 'ACCEPTED', depositMarkedAt: null },
         data: {
           depositMarkedAt: new Date(),
           notes: updatedNotes,
         },
-        include: bookingInclude,
       });
+      if (marked.count === 0) return res.status(409).json({ error: STALE_BOOKING_ERROR });
+      const updated = await prisma.marketplaceBooking.findUniqueOrThrow({ where: { id }, include: bookingInclude });
 
       const title = booking.offering?.title || booking.listing?.headline || booking.listing?.room.name || 'Réservation';
       const depositFormatted = `${booking.depositFc.toLocaleString('fr-FR')} FC`;
@@ -813,7 +907,12 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         }
       }
 
-      return res.json({ booking: serializeBooking(updated), message: 'Acompte marqué. Confirmez pour bloquer la date.' });
+      return res.json({
+        booking: serializeBooking(updated),
+        message: isVendor
+          ? 'Acompte marqué comme reçu. Confirmez pour bloquer la date.'
+          : 'Versement signalé au professionnel. Il vérifie puis confirme la réservation.',
+      });
     }
 
     if (action === 'confirm') {
@@ -822,6 +921,15 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
       if (!booking.depositMarkedAt) {
         return res.status(400).json({ error: 'Marquez d’abord l’acompte comme reçu.' });
       }
+      if (await clashesWithConfirmed(booking)) {
+        return res.status(409).json({ error: 'Une autre réservation est déjà confirmée sur ces dates. Annulez celle-ci en indiquant le motif au client.' });
+      }
+      // Verrou : un seul « Confirmer » passe, même en cas de double clic ou de deux managers.
+      const locked = await prisma.marketplaceBooking.updateMany({
+        where: { id, status: 'ACCEPTED' },
+        data: { status: 'CONFIRMED' },
+      });
+      if (locked.count === 0) return res.status(409).json({ error: STALE_BOOKING_ERROR });
 
       const dateKeys = eachDateKey(
         toDateKey(booking.eventDate) || '',
@@ -969,10 +1077,13 @@ export async function acceptInquiryQuote(req: AuthenticatedRequest, res: Respons
       return res.status(400).json({ error: 'Vous ne pouvez pas réserver votre propre offre.' });
     }
 
-    const existing = await prisma.marketplaceBooking.findUnique({ where: { inquiryId } });
-    if (existing) return res.status(409).json({ error: 'Une réservation existe déjà pour cette demande.' });
-
     const dateKey = toDateKey(inquiry.eventDate);
+    if (isPastDateKey(dateKey)) {
+      return res.status(400).json({ error: 'La date de cette demande est passée. Écrivez au professionnel pour convenir d’une nouvelle date.' });
+    }
+    const alreadyBooked = await releaseCancelledInquiryBooking(inquiryId);
+    if (alreadyBooked) return res.status(409).json({ error: alreadyBooked });
+
     const blocked = parseBlockedDates(inquiry.listing?.blockedDates ?? inquiry.offering?.blockedDates);
     const vendorDays = await vendorUnavailableDates(vendorTenantId);
     if (
@@ -1070,8 +1181,14 @@ export async function convertInquiryToBooking(req: AuthenticatedRequest, res: Re
       return res.status(400).json({ error: 'La demande n’a pas de date. Demandez-la au client avant de réserver.' });
     }
 
-    const existing = await prisma.marketplaceBooking.findUnique({ where: { inquiryId } });
-    if (existing) return res.status(409).json({ error: 'Une réservation existe déjà pour cette demande.' });
+    if (isPastDateKey(toDateKey(inquiry.eventDate))) {
+      return res.status(400).json({ error: 'La date de cette demande est passée. Convenez d’une nouvelle date avec le client.' });
+    }
+    if (inquiry.status === 'DECLINED') {
+      return res.status(409).json({ error: 'Vous avez décliné cette demande : elle ne peut plus devenir une réservation.' });
+    }
+    const alreadyBooked = await releaseCancelledInquiryBooking(inquiryId);
+    if (alreadyBooked) return res.status(409).json({ error: alreadyBooked });
 
     const customAmount = req.body?.amountFc != null ? Number.parseInt(String(req.body.amountFc), 10) : null;
     const price = (Number.isFinite(customAmount) && (customAmount ?? 0) >= 0)
@@ -1125,9 +1242,10 @@ export async function convertInquiryToBooking(req: AuthenticatedRequest, res: Re
       include: bookingInclude,
     });
 
+    // Le montant retenu devient le devis de référence (au lieu de repasser la demande à « Contacté »).
     await prisma.marketplaceInquiry.update({
       where: { id: inquiry.id },
-      data: { status: 'CONTACTED' },
+      data: { status: 'QUOTED', quotedAmountFc: amounts.amountFc, respondedAt: inquiry.respondedAt ?? new Date() },
     });
 
     const bookingTitle = beverageInquiryTitle(booking)

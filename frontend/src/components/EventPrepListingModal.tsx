@@ -185,7 +185,7 @@ export default function EventPrepListingModal({
     view === 'inquire'
       ? 'Le professionnel reçoit votre message. Aucune réservation n’est créée.'
       : view === 'book'
-        ? 'Demande de date avec acompte hors plateforme. Le professionnel doit encore accepter.'
+        ? 'Demande de date envoyée. Le professionnel doit encore accepter, puis vous versez l’acompte.'
         : listing?.orgName || kindLabel;
 
   const canRetain = Boolean(onRetainVenue || onRetainService);

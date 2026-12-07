@@ -2,7 +2,7 @@ import { getPublicFilm, listPublicFilms } from '../controllers/filmController';
 import { publicResponseCache } from '../middleware/publicResponseCache';
 import { getPublicVenueLayout } from '../controllers/venueLayoutController';
 import { Router, Request, Response } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { prisma } from '../db';
 import { sendRealEmail, sendRealWhatsApp } from '../services/notificationService';
 import { getPlansConfiguration } from '../config/plansConfig';
@@ -87,6 +87,19 @@ import {
 
 const router = Router();
 
+// Demandes de devis : 30 par heure et par compte, contre l’envoi en rafale vers les prestataires.
+const inquiryLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const userId = (req as Request & { user?: { id?: string } }).user?.id;
+    return userId ? `inquiry:${userId}` : ipKeyGenerator(req.ip || '');
+  },
+  message: { error: 'Trop de demandes de devis envoyées. Réessayez dans une heure.' },
+});
+
 /**
  * Les générations IA publiques coûtent des appels LLM et l'identifiant d'appareil est choisi par
  * le client : sans plafond par IP, changer de deviceId donnerait des essais gratuits illimités.
@@ -134,7 +147,7 @@ router.get('/beverage-offers', async (_req: Request, res: Response) => {
   }
 });
 
-router.post('/beverage-offers/:id/inquire', requireAuth, createBeverageInquiry);
+router.post('/beverage-offers/:id/inquire', requireAuth, inquiryLimiter, createBeverageInquiry);
 router.post('/beverage-offers/:id/book', requireAuth, createBeverageBooking);
 
 router.get('/beverage-vendors/:slug', async (req: Request, res: Response) => {
@@ -147,7 +160,7 @@ router.get('/beverage-vendors/:slug', async (req: Request, res: Response) => {
     return res.status(500).json({ error: 'Impossible de charger les marques de ce prestataire.' });
   }
 });
-router.post('/beverage-vendors/:slug/inquire', requireAuth, createVendorBeverageInquiry);
+router.post('/beverage-vendors/:slug/inquire', requireAuth, inquiryLimiter, createVendorBeverageInquiry);
 router.post('/beverage-vendors/:slug/book', requireAuth, createVendorBeverageBooking);
 
 // GET /api/public/plans — cache (hydraté au démarrage, mis à jour à la sauvegarde admin)
@@ -212,10 +225,10 @@ router.get('/venues', listPublicVenues);
 router.get('/venues/:slug', optionalAuth, getPublicVenue);
 router.get('/venues/:slug/feed', getPublicVenueFeed);
 router.get('/venues/:slug/layouts/:layoutId', getPublicVenueLayout);
-router.post('/venues/:slug/inquire', requireAuth, createVenueInquiry);
+router.post('/venues/:slug/inquire', requireAuth, inquiryLimiter, createVenueInquiry);
 router.get('/services', listPublicServices);
 router.get('/services/:slug', optionalAuth, getPublicService);
-router.post('/services/:slug/inquire', requireAuth, createServiceInquiry);
+router.post('/services/:slug/inquire', requireAuth, inquiryLimiter, createServiceInquiry);
 router.get('/vendors/:slug', getPublicVendor);
 router.get('/reviews', listPublicReviews);
 
