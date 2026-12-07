@@ -2,15 +2,23 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarCheck, CheckCircle2, Clock, FileText, Inbox } from '@/components/icons';
+import { CalendarCheck, CheckCircle2, Clock, CreditCard, FileText, Inbox } from '@/components/icons';
 import { api } from '@/lib/api';
+import { Alert, Button } from '@/components/ui';
+import { formatFc } from '@/config/landingPricing';
+import DepositPaymentModal, {
+  useDepositPaymentWatch,
+  type DepositPaymentNotice,
+  type DepositPaymentTarget,
+  type DepositPaymentWatch,
+} from '@/components/marketplace/DepositPaymentModal';
 import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/cn';
 import type { MarketplaceBookingStatus } from '@/lib/marketplace';
 
 type InquiryStatus = 'NEW' | 'CONTACTED';
 
-type ListingRelation = {
+export type ListingRelation = {
   viewerRole: 'vendor' | 'organizer';
   inquiry: {
     id: string;
@@ -24,6 +32,11 @@ type ListingRelation = {
     eventDate: string;
     eventEndDate: string | null;
     depositMarkedAt: string | null;
+    amountFc?: number;
+    depositFc?: number;
+    vendorName?: string | null;
+    onlineDepositAvailable?: boolean;
+    depositPaymentStatus?: string | null;
     createdAt: string;
   } | null;
 };
@@ -39,41 +52,74 @@ export default function ListingRelationStatus({
   kind,
   slug,
   className,
+  listingTitle,
+  onRelation,
 }: {
   kind: 'venue' | 'service';
   slug?: string | null;
   className?: string;
+  /** Titre de la fiche, repris dans la fenêtre de paiement de l'acompte. */
+  listingTitle?: string;
+  /** Prévenu à chaque chargement (ex. savoir si la fiche est la sienne). */
+  onRelation?: (relation: ListingRelation | null) => void;
 }) {
   const { user, tenant } = useAuth();
   const [relation, setRelation] = useState<ListingRelation | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [payTarget, setPayTarget] = useState<DepositPaymentTarget | null>(null);
+  const [payWatch, setPayWatch] = useState<DepositPaymentWatch | null>(null);
+  const [payNotice, setPayNotice] = useState<DepositPaymentNotice | null>(null);
+  useDepositPaymentWatch(payWatch, setPayWatch, setPayNotice, () => setReloadNonce((n) => n + 1));
+  const onRelationRef = React.useRef(onRelation);
+  useEffect(() => {
+    onRelationRef.current = onRelation;
+  });
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       if (!user || !tenant?.id || !slug) {
         setRelation(null);
+        onRelationRef.current?.(null);
         return;
       }
       try {
         const data = await api.get(`/marketplace/listing-relation?kind=${kind}&slug=${encodeURIComponent(slug)}`);
-        if (!cancelled) setRelation(data);
+        if (!cancelled) {
+          setRelation(data);
+          onRelationRef.current?.(data);
+        }
       } catch {
-        if (!cancelled) setRelation(null);
+        if (!cancelled) {
+          setRelation(null);
+          onRelationRef.current?.(null);
+        }
       }
     }
     void load();
     return () => {
       cancelled = true;
     };
-  }, [user, tenant?.id, kind, slug]);
+  }, [user, tenant?.id, kind, slug, reloadNonce]);
 
-  if (!relation || (!relation.inquiry && !relation.booking)) return null;
+  if (!relation || (!relation.inquiry && !relation.booking)) {
+    return payNotice ? <Alert variant={payNotice.tone} className={className}>{payNotice.text}</Alert> : null;
+  }
 
   const asVendor = relation.viewerRole === 'vendor';
   const inquiry = relation.inquiry;
   const booking = relation.booking;
   const inquiryDate = formatShortDate(inquiry?.eventDate || inquiry?.createdAt);
   const bookingDate = formatShortDate(booking?.eventDate);
+  const canPayDeposit = Boolean(
+    !asVendor
+      && booking
+      && booking.status === 'ACCEPTED'
+      && !booking.depositMarkedAt
+      && booking.onlineDepositAvailable
+      && booking.depositPaymentStatus !== 'PAID'
+      && (booking.depositFc ?? 0) > 0,
+  );
 
   const inquiryLabel = !inquiry
     ? null
@@ -126,6 +172,36 @@ export default function ListingRelationStatus({
           }
         />
       </div>
+      {payNotice ? <Alert variant={payNotice.tone}>{payNotice.text}</Alert> : null}
+      {canPayDeposit && booking ? (
+        <Button
+          fullWidth
+          className="min-h-11"
+          loading={Boolean(payWatch)}
+          leftIcon={<CreditCard className="w-4 h-4" />}
+          onClick={() => {
+            setPayNotice(null);
+            setPayTarget({
+              id: booking.id,
+              title: listingTitle || 'cette réservation',
+              vendorName: booking.vendorName,
+              amountFc: booking.amountFc ?? 0,
+              depositFc: booking.depositFc ?? 0,
+            });
+          }}
+        >
+          Payer l’acompte · {formatFc(booking.depositFc ?? 0)}
+        </Button>
+      ) : null}
+      <DepositPaymentModal
+        booking={payTarget}
+        onClose={() => setPayTarget(null)}
+        onStarted={(watch, message) => {
+          setPayTarget(null);
+          setPayNotice({ tone: 'info', text: message });
+          setPayWatch(watch);
+        }}
+      />
       <Link
         href={asVendor ? '/dashboard/marketplace' : '/dashboard/bookings'}
         className="inline-flex min-h-11 items-center text-xs font-semibold text-primary hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-[var(--radius-button)]"

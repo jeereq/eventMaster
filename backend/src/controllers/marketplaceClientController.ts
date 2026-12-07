@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { isOnlineDepositAvailable } from '../services/marketplaceDepositService';
 import { buildGuestRsvpUrl } from '../services/guestAccessService';
 import { parsePhotoUrls, coverFromMedia, priceUnitLabel, serviceCategoryLabel, isServiceRentalCategory } from '../utils/publicVenue';
 import { buildEventPlanProposals } from '../services/eventPlannerService';
@@ -760,7 +761,15 @@ export async function getListingRelation(req: AuthenticatedRequest, res: Respons
           eventDate: true,
           eventEndDate: true,
           depositMarkedAt: true,
+          amountFc: true,
+          depositFc: true,
           createdAt: true,
+          vendorTenant: { select: { name: true, marketplaceOnlineDeposit: true, marketplacePayoutPhone: true } },
+          depositPayments: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { id: true, status: true },
+          },
         },
       }),
     ]);
@@ -784,6 +793,16 @@ export async function getListingRelation(req: AuthenticatedRequest, res: Respons
             eventDate: booking.eventDate,
             eventEndDate: booking.eventEndDate,
             depositMarkedAt: booking.depositMarkedAt,
+            amountFc: booking.amountFc,
+            depositFc: booking.depositFc,
+            vendorName: booking.vendorTenant?.name || null,
+            // Acompte payable en ligne depuis la fiche (même parcours FlexPay que « Devis & réservations »).
+            onlineDepositAvailable: viewerRole === 'organizer' && Boolean(
+              booking.vendorTenant?.marketplaceOnlineDeposit
+                && booking.vendorTenant?.marketplacePayoutPhone
+                && isOnlineDepositAvailable(),
+            ),
+            depositPaymentStatus: booking.depositPayments?.[0]?.status ?? null,
             createdAt: booking.createdAt,
           }
         : null,

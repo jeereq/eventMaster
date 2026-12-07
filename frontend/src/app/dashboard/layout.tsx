@@ -401,7 +401,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  useEffect(() => {
  if (!loading && !token) {
    if (typeof window !== 'undefined') {
-     window.location.assign('/login');
+     // Lien direct vers une fiche Explorer : on y revient après la connexion pour payer, réserver ou demander un devis.
+     const here = `${window.location.pathname}${window.location.search}`;
+     const next = here.startsWith('/dashboard/catalogue') ? `?next=${encodeURIComponent(here)}` : '';
+     window.location.assign(`/login${next}`);
    } else {
      router.push('/login');
    }
