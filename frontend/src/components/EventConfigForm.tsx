@@ -1059,8 +1059,24 @@ export default function EventConfigForm({
     return 'dusk';
   }, [eventProgram.slots]);
 
+  /** Modification sans changer de salle : le plan de l'événement (déjà importé, places assignées) fait foi. */
+  const keepsEventPlan =
+    Boolean(editingId) &&
+    (externalVenue ? null : roomId || null) === (initialEvent?.roomId ?? null) &&
+    (externalVenue?.slug ?? null) === (initialVenueSlug ?? null);
+  const eventPlanTables = useMemo((): Array<Record<string, unknown> & { id: string }> => {
+    const tPlan = initialEvent?.tablePlan as { tables?: unknown } | null | undefined;
+    return Array.isArray(tPlan?.tables)
+      ? (tPlan.tables as Array<Record<string, unknown> & { id: string }>).filter((t) => t && typeof t.id === 'string')
+      : [];
+  }, [initialEvent]);
+
+  /** Les tables proposées viennent du plan de la salle choisie, pas de celui de l'événement. */
+  const usesRoomTables =
+    !keepsEventPlan && Boolean(selectedRoomBlueprint?.furniture?.some((f) => f.kind === 'table'));
+
   const availableTables = useMemo((): TablePlanPreviewTable[] => {
-    if (selectedRoomBlueprint?.furniture) {
+    if (usesRoomTables && selectedRoomBlueprint?.furniture) {
       const tableItems = selectedRoomBlueprint.furniture.filter(
         (f): f is Extract<RoomLayoutBlueprint['furniture'][number], { kind: 'table' }> => f.kind === 'table',
       );
@@ -1095,7 +1111,7 @@ export default function EventConfigForm({
       }
     }
     return [];
-  }, [selectedRoomBlueprint, initialEvent, tableZoneAssignments, pricingZones]);
+  }, [usesRoomTables, selectedRoomBlueprint, initialEvent, tableZoneAssignments, pricingZones]);
 
   const setDatePreset = (preset: 'this_saturday' | 'next_saturday' | 'in_month') => {
     const d = new Date();
@@ -1237,14 +1253,23 @@ export default function EventConfigForm({
     const planToSave = {
       ...existingPlan,
       pricingZones: complete && paid && ticketPricingMode === 'by_zone' ? pricingZones : pricingZonesFromTablePlan(initialEvent?.tablePlan),
-      ...(availableTables.length > 0
+      // Tables de la salle choisie (création ou changement de salle) : le serveur les complète avec le
+      // plan importé. Sinon, les tables de l'événement en entier (sièges assignés, rangées, rotation).
+      ...(usesRoomTables
         ? {
             tables: availableTables.map((t) => ({
               ...t,
               pricingZoneId: tableZoneAssignments[t.id] ?? t.pricingZoneId ?? pricingZones[0]?.id,
             })),
           }
-        : {}),
+        : eventPlanTables.length > 0
+          ? {
+              tables: eventPlanTables.map((t) => ({
+                ...t,
+                pricingZoneId: tableZoneAssignments[t.id] ?? (t.pricingZoneId as string | undefined) ?? pricingZones[0]?.id,
+              })),
+            }
+          : {}),
       neighborSharingPolicy,
     };
 

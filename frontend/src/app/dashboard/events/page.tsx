@@ -1581,17 +1581,34 @@ Merci de confirmer votre présence :
     layout: { id: string; name: string } | null = chosenLayout,
   ): Promise<boolean> => {
     if (!selectedEvent) return false;
+    // Salle d'une autre organisation (reprise depuis le catalogue) : son plan public se recharge par sa fiche.
+    const venuePlan = selectedEvent.roomId ? null : readEventVenuePlan(selectedEvent.eventPrep);
+    if (!selectedEvent.roomId && !venuePlan) {
+      setError('Aucune salle n’est liée à cet événement. Choisissez-en une dans Modifier › Lieu pour importer son plan.');
+      return false;
+    }
     setImportingLayout(true);
     setError('');
     try {
-      const updatedEvent = await api.post(`/events/${selectedEvent.id}/import-room-layout`, {
-        replaceExisting: replaceExisting || preserveAssignments,
-        preserveAssignments,
-        ...(layout ? { layoutId: layout.id } : {}),
-      });
+      const updatedEvent = venuePlan
+        ? await api.post(`/events/${selectedEvent.id}/import-venue-layout`, {
+            slug: venuePlan.slug,
+            layoutId: venuePlan.layoutId,
+            replaceExisting: replaceExisting || preserveAssignments,
+            preserveAssignments,
+          })
+        : await api.post(`/events/${selectedEvent.id}/import-room-layout`, {
+            replaceExisting: replaceExisting || preserveAssignments,
+            preserveAssignments,
+            ...(layout ? { layoutId: layout.id } : {}),
+          });
       setSelectedEvent(updatedEvent);
       setEvents(events.map((e) => (e.id === selectedEvent.id ? updatedEvent : e)));
-      const what = layout ? `Disposition « ${layout.name} » importée` : 'Plan importé depuis la salle';
+      const what = venuePlan
+        ? `Plan de « ${venuePlan.name} » importé`
+        : layout
+          ? `Disposition « ${layout.name} » importée`
+          : 'Plan importé depuis la salle';
       setSuccess(preserveAssignments ? `${what} (places conservées).` : `${what}.`);
       return true;
     } catch (err: any) {
@@ -3375,7 +3392,11 @@ Merci de confirmer votre présence :
                       ?? null
                     }
                     previewLightingPreset={normalizeEventProgram(selectedEvent.eventProgram).slots[0]?.lighting}
-                    canImportRoomLayout={selectedRoomHasLayout || Boolean(selectedEvent.roomId && orgRooms.find((r) => r.id === selectedEvent.roomId)?.layoutBlueprint)}
+                    canImportRoomLayout={
+                      selectedRoomHasLayout
+                      || Boolean(selectedEvent.roomId && orgRooms.find((r) => r.id === selectedEvent.roomId)?.layoutBlueprint)
+                      || Boolean(!selectedEvent.roomId && readEventVenuePlan(selectedEvent.eventPrep)?.blueprint)
+                    }
                     editorLevel={planFeatures?.roomEditorLevel}
                     onImportRoomLayout={handleImportRoomLayout}
                     importingLayout={importingLayout}

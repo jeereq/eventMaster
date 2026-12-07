@@ -15,7 +15,7 @@ import {
 } from '../services/permissionsService';
 import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from '../services/roomLayoutService';
 import { loadEventLayoutBlueprint } from './eventRoomLayoutController';
-import { withLayoutSource } from '../services/eventRoomLayoutChoice';
+import { mergeFormPlanIntoImportedPlan, withLayoutSource } from '../services/eventRoomLayoutChoice';
 import { readEventVenuePlan } from '../services/eventVenuePlan';
 import { linkVenueListingToEvent, syncPrepVenueWithRoom, unlinkExternalVenue } from '../services/eventVenueLink';
 import { withEventRoomBlueprint } from '../services/eventLayoutBlueprint';
@@ -457,10 +457,10 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
       }
     }
     if (req.body.tablePlan && typeof req.body.tablePlan === 'object') {
-      tablePlanData = {
-        ...(tablePlanData || {}),
-        ...(req.body.tablePlan as object),
-      };
+      // Plan importé de la salle : les tables simplifiées du formulaire ne le remplacent pas.
+      tablePlanData = tablePlanData
+        ? mergeFormPlanIntoImportedPlan(tablePlanData, req.body.tablePlan)
+        : { ...(req.body.tablePlan as object) };
     }
     if (req.body.pricingZones !== undefined) {
       tablePlanData = mergePricingZonesIntoTablePlan(
@@ -696,8 +696,21 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
     }
 
     let mergedTablePlan = tablePlan !== undefined ? tablePlan : undefined;
+    // Nouvelle salle choisie dans le formulaire : son plan principal est importé en entier (rangées,
+    // chaises, sièges, décor), et non les seules tables simplifiées envoyées par le formulaire.
+    const roomChanged =
+      roomId !== undefined && (roomId ? String(roomId) : null) !== existingEvent.roomId;
+    if (roomChanged && roomId && tablePlan && typeof tablePlan === 'object') {
+      const chosen = await loadEventLayoutBlueprint(tenantId, String(roomId), 'main');
+      if (chosen) {
+        mergedTablePlan = mergeFormPlanIntoImportedPlan(
+          withLayoutSource(blueprintToTablePlan(chosen.blueprint as any), chosen.source),
+          tablePlan,
+        );
+      }
+    }
     if (req.body.pricingZones !== undefined) {
-      const base = tablePlan !== undefined ? tablePlan : existingEvent.tablePlan;
+      const base = mergedTablePlan !== undefined ? mergedTablePlan : existingEvent.tablePlan;
       mergedTablePlan = mergePricingZonesIntoTablePlan(
         base,
         Array.isArray(req.body.pricingZones) ? req.body.pricingZones : [],
@@ -1014,7 +1027,7 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
       include: { room: { select: { id: true, name: true, roomType: true, layoutBlueprint: true } } },
     });
 
-    return res.json(await withEventRoomBlueprint(updatedEvent));
+    return res.json(serializeEvent(await withEventRoomBlueprint(updatedEvent)));
   } catch (error: any) {
     console.error('Erreur importRoomLayout:', error);
     return res.status(500).json({ error: 'Impossible d\'importer le plan de la salle.' });
