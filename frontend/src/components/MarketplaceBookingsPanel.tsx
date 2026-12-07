@@ -782,6 +782,7 @@ export default function MarketplaceBookingsPanel({
                 <Button
                   size="sm"
                   loading={busy}
+                  disabled={!amountDraft.trim() || !Number.isFinite(Number(amountDraft)) || (Number(amountDraft) <= 0 && item.amountFc > 0)}
                   onClick={() => run(item.id, 'accept', { amountFc: Number(amountDraft) })}
                   leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                 >

@@ -43,6 +43,13 @@ function isInquiryDateBlocked(
   return Boolean(key && effectiveBlockedDates(row).includes(key));
 }
 import { parseListingDetails } from '../utils/listingDetails';
+import { escapeHtml } from '../utils/brandingUtils';
+import {
+  DUPLICATE_INQUIRY_WINDOW_MS,
+  inquiryLockedByBooking,
+  isPastDateKey,
+  parseInquiryDate,
+} from '../services/marketplaceRequestPolicy';
 import { fetchActivityPreview } from './marketplaceFeedController';
 import { Prisma, RoomType, ServiceCategory, MarketplaceBookingStatus, VenuePriceUnit } from '@prisma/client';
 import { parseOfferPromotion, activePromoPrice } from '../services/offerPromotion';
@@ -193,6 +200,36 @@ async function resolveInquiryAccess(opts: {
     || Boolean(email && inquiry.fromEmail.trim().toLowerCase() === email);
   return { inquiry, isVendor, isClient, vendorTenantId };
 }
+
+/** Date d’une demande de devis : absente (null), ou valide et pas encore passée. */
+function readInquiryDate(raw: unknown): { date: Date | null } | { error: string } {
+  const parsed = parseInquiryDate(raw);
+  if (parsed === 'invalid') return { error: 'Date de l’événement illisible. Choisissez-la dans le calendrier.' };
+  if (parsed && isPastDateKey(toDateKey(parsed))) {
+    return { error: 'Cette date est passée. Choisissez un jour à partir d’aujourd’hui.' };
+  }
+  return { date: parsed };
+}
+
+/**
+ * Refuse une seconde demande identique encore ouverte (même expéditeur, même offre, moins de 24 h) :
+ * évite les doublons dus au double clic et oriente vers la conversation existante.
+ */
+async function findOpenDuplicateInquiry(where: { listingId?: string; offeringId?: string }, fromEmail: string) {
+  return prisma.marketplaceInquiry.findFirst({
+    where: {
+      ...where,
+      fromEmail,
+      status: { in: ['NEW', 'CONTACTED'] },
+      closedAt: null,
+      createdAt: { gte: new Date(Date.now() - DUPLICATE_INQUIRY_WINDOW_MS) },
+    },
+    select: { id: true },
+  });
+}
+
+const DUPLICATE_INQUIRY_ERROR =
+  'Vous avez déjà une demande ouverte pour cette offre. Poursuivez la conversation dans Devis & réservations.';
 
 async function resolveInquirer(req: AuthenticatedRequest) {
   if (!req.user?.id) return null;
@@ -639,9 +676,16 @@ export async function createVenueInquiry(req: AuthenticatedRequest, res: Respons
     if (!listing) {
       return res.status(404).json({ error: 'Salle introuvable ou non publiée.' });
     }
+    if (req.user?.tenantId && listing.tenantId === req.user.tenantId) {
+      return res.status(400).json({ error: 'Vous ne pouvez pas demander un devis pour votre propre salle.' });
+    }
 
     const identity = inquiryIdentity(account, { name, phone });
-    const parsedDate = eventDate ? new Date(eventDate) : null;
+    const dateRead = readInquiryDate(eventDate);
+    if ('error' in dateRead) return res.status(400).json({ error: dateRead.error });
+    const parsedDate = dateRead.date;
+    const duplicate = await findOpenDuplicateInquiry({ listingId: listing.id }, identity.fromEmail);
+    if (duplicate) return res.status(409).json({ error: DUPLICATE_INQUIRY_ERROR, inquiryId: duplicate.id });
     if (isInquiryDateBlocked(listing, parsedDate)) {
       return res.status(409).json({ error: VENDOR_UNAVAILABLE_ERROR });
     }
@@ -654,7 +698,7 @@ export async function createVenueInquiry(req: AuthenticatedRequest, res: Respons
         fromName: identity.fromName,
         fromEmail: identity.fromEmail,
         fromPhone: identity.fromPhone,
-        eventDate: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null,
+        eventDate: parsedDate,
         guestCount: Number.isFinite(parsedGuests) && parsedGuests > 0 ? parsedGuests : null,
         message: String(message).trim().slice(0, 4000),
         fromTenantId: req.user?.tenantId || null,
@@ -708,7 +752,7 @@ export async function createVenueInquiry(req: AuthenticatedRequest, res: Respons
         inquiry.fromEmail,
         `Votre demande — ${listing.room.name}`,
         `Nous avons transmis votre demande pour « ${listing.room.name} » à ${listing.tenant.name}. Ils vous recontacteront directement.`,
-        `<p>Nous avons transmis votre demande pour <strong>${listing.room.name}</strong> à ${listing.tenant.name}.</p><p>Ils vous recontacteront directement.</p>`,
+        `<p>Nous avons transmis votre demande pour <strong>${escapeHtml(listing.room.name)}</strong> à ${escapeHtml(listing.tenant.name)}.</p><p>Ils vous recontacteront directement.</p>`,
       );
     }
 
@@ -1212,7 +1256,13 @@ export async function createServiceInquiry(req: AuthenticatedRequest, res: Respo
       include: { tenant: { select: { id: true, name: true, managerId: true, marketplaceUnavailableDates: true } } },
     });
     if (!offering) return res.status(404).json({ error: 'Prestation introuvable ou non publiée.' });
-    if (isInquiryDateBlocked(offering, eventDate ? new Date(eventDate) : null)) {
+    if (req.user?.tenantId && offering.tenantId === req.user.tenantId) {
+      return res.status(400).json({ error: 'Vous ne pouvez pas demander un devis pour votre propre prestation.' });
+    }
+    const dateRead = readInquiryDate(eventDate);
+    if ('error' in dateRead) return res.status(400).json({ error: dateRead.error });
+    const parsedDate = dateRead.date;
+    if (isInquiryDateBlocked(offering, parsedDate)) {
       return res.status(409).json({ error: VENDOR_UNAVAILABLE_ERROR });
     }
 
@@ -1230,7 +1280,8 @@ export async function createServiceInquiry(req: AuthenticatedRequest, res: Respo
     }
 
     const identity = inquiryIdentity(account, { name, phone });
-    const parsedDate = eventDate ? new Date(eventDate) : null;
+    const duplicate = await findOpenDuplicateInquiry({ offeringId: offering.id }, identity.fromEmail);
+    if (duplicate) return res.status(409).json({ error: DUPLICATE_INQUIRY_ERROR, inquiryId: duplicate.id });
     const parsedGuests = Number.parseInt(String(guestCount || ''), 10);
     const linkedEventId = await resolveLinkedEventId(req, eventId);
 
@@ -1240,7 +1291,7 @@ export async function createServiceInquiry(req: AuthenticatedRequest, res: Respo
         fromName: identity.fromName,
         fromEmail: identity.fromEmail,
         fromPhone: identity.fromPhone,
-        eventDate: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null,
+        eventDate: parsedDate,
         guestCount: Number.isFinite(parsedGuests) && parsedGuests > 0 ? parsedGuests : null,
         message: String(message).trim().slice(0, 4000),
         destinationCommune: destinationCommune || null,
@@ -1314,7 +1365,9 @@ export async function createBeverageInquiry(req: AuthenticatedRequest, res: Resp
       return res.status(400).json({ error: 'Vous ne pouvez pas demander un devis sur votre propre tarif.' });
     }
     const identity = inquiryIdentity(account, req.body || {});
-    const parsedDate = req.body?.eventDate ? new Date(String(req.body.eventDate)) : null;
+    const dateRead = readInquiryDate(req.body?.eventDate);
+    if ('error' in dateRead) return res.status(400).json({ error: dateRead.error });
+    const parsedDate = dateRead.date;
     if (isInquiryDateBlocked({ tenant: offer.tenant }, parsedDate)) {
       return res.status(409).json({ error: VENDOR_UNAVAILABLE_ERROR });
     }
@@ -1327,7 +1380,7 @@ export async function createBeverageInquiry(req: AuthenticatedRequest, res: Resp
         fromName: identity.fromName,
         fromEmail: identity.fromEmail,
         fromPhone: identity.fromPhone,
-        eventDate: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null,
+        eventDate: parsedDate,
         message: message.slice(0, 4000),
         fromTenantId: req.user?.tenantId || null,
       },
@@ -1370,8 +1423,9 @@ export async function createVendorBeverageInquiry(req: AuthenticatedRequest, res
       return res.status(400).json({ error: 'Vous ne pouvez pas demander un devis sur vos propres tarifs.' });
     }
     const identity = inquiryIdentity(account, req.body || {});
-    const parsedDate = req.body?.eventDate ? new Date(String(req.body.eventDate)) : null;
-    const eventDate = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null;
+    const dateRead = readInquiryDate(req.body?.eventDate);
+    if ('error' in dateRead) return res.status(400).json({ error: dateRead.error });
+    const eventDate = dateRead.date;
     if (eventDate) {
       const vendorTenant = await prisma.tenant.findUnique({
         where: { id: resolved.profile.tenantId },
@@ -1750,7 +1804,8 @@ export async function listMyInquiries(req: AuthenticatedRequest, res: Response) 
           respondedAt: item.respondedAt ?? null,
           createdAt: item.createdAt,
           event: item.event,
-          hasBooking: Boolean(booking),
+          // Une réservation annulée ne verrouille plus le devis : il peut être réservé de nouveau.
+          hasBooking: inquiryLockedByBooking(booking?.status),
           bookingId: booking?.id || null,
           bookingStatus: booking?.status || null,
           vendorName:
@@ -1819,6 +1874,13 @@ export async function updateInquiryStatus(req: AuthenticatedRequest, res: Respon
       },
     });
     if (!existing) return res.status(404).json({ error: 'Demande introuvable.' });
+
+    const linkedBooking = await prisma.marketplaceBooking.findUnique({ where: { inquiryId: id }, select: { status: true } });
+    if (inquiryLockedByBooking(linkedBooking?.status)) {
+      return res.status(409).json({
+        error: 'Une réservation découle de cette demande : modifiez le montant ou annulez depuis l’onglet Réservations.',
+      });
+    }
 
     const inquiryTitle = beverageInquiryTitle(existing)
       || existing.offering?.title

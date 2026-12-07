@@ -940,10 +940,22 @@ export function previewMarketplaceAmounts(
   priceUnit?: string | null,
   rates?: { commissionRate?: number; depositRate?: number },
   extraFc = 0,
+  /** Nombre d’invités : multiplie un tarif « par personne » (comme le serveur). */
+  guestCount = 0,
+  /** Durée totale (heures ou minutes) : multiplie un tarif à l’heure ou à la minute. */
+  durationCount = 0,
 ) {
   const days = Math.max(1, dayCount);
   const extra = Math.max(0, Math.round(extraFc));
-  const amount = Math.max(0, Math.round(priceUnit === 'DAY' ? amountFc * days : amountFc) + extra);
+  const guests = Math.max(0, Math.floor(guestCount || 0));
+  const base = priceUnit === 'DAY'
+    ? amountFc * days
+    : priceUnit === 'PERSON'
+      ? amountFc * Math.max(1, guests)
+      : priceUnit === 'HOUR' || priceUnit === 'MINUTE'
+        ? amountFc * Math.max(1, Math.floor(durationCount || 0))
+        : amountFc;
+  const amount = Math.max(0, Math.round(base) + extra);
   const depositRate = rates?.depositRate ?? MARKETPLACE_DEPOSIT_RATE;
   const commissionRate = rates?.commissionRate ?? MARKETPLACE_COMMISSION_RATE;
   return {
