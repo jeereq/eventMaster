@@ -23,6 +23,7 @@ import {
   defaultRoomOutline,
 } from '@/lib/roomLayoutUtils';
 import { api } from '@/lib/api';
+import { SHOWCASE_CATEGORIES } from '@/lib/showcasePlanCatalog';
 
 function getFallbackBlueprint(): RoomLayoutBlueprint {
   return applyRoomTemplate('banquet-classic') || generateRoomBlueprint('BANQUET');
@@ -52,15 +53,8 @@ export interface ShowcasePlanData {
   order?: number;
 }
 
-const CATEGORY_OPTIONS = [
-  { id: 'wedding', label: 'Mariages & Fêtes' },
-  { id: 'banquet', label: 'Banquets & Réceptions' },
-  { id: 'pro', label: 'Conférences & Entreprise' },
-  { id: 'cocktail', label: 'Cocktails & Debout' },
-  { id: 'outdoor', label: 'Plein air & Jardins' },
-  { id: 'residence', label: 'Résidences & Appartements' },
-  { id: 'other', label: 'Autre agencement' },
-];
+/** Mêmes catégories que la vitrine et le tableau de bord. */
+const CATEGORY_OPTIONS = SHOWCASE_CATEGORIES.map((c) => ({ id: c.id, label: c.long }));
 
 const OUTLINE_SHAPES: { id: RoomOutlineShape; label: string }[] = [
   { id: 'rectangle', label: 'Rectangulaire' },

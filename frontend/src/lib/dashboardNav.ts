@@ -241,7 +241,7 @@ export function buildDashboardNav(opts: DashboardNavInput): NavSection[] {
    ]),
    navSection('Contenu & vitrine', [
     { name: 'Modèles invitation', href: '/dashboard?tab=templates', tab: 'templates', tourId: 'nav-templates', icon: 'FileText' as const },
-    { name: 'Plans 2D / 3D vitrine', href: '/plans-3d', tourId: 'nav-showcase-plans', icon: 'LayoutGrid' as const, description: 'Gestion et édition des plans 2D/3D affichés en vitrine' },
+    { name: 'Modèles de salles', href: '/dashboard/admin/modeles-salles', tourId: 'nav-showcase-plans', icon: 'LayoutGrid' as const, description: 'Créer, modifier et ordonner les modèles 2D / 3D de la vitrine' },
     { name: 'Messages automatiques', href: '/dashboard?tab=message-templates', tab: 'message-templates', tourId: 'nav-message-templates', icon: 'MessageSquare' as const },
     { name: 'Catalogue', href: '/dashboard/admin/catalogue', tourId: 'nav-catalog-admin', icon: 'Store' as const },
     { name: 'Prix du marché', href: '/dashboard/admin/market-prices', tourId: 'nav-market-prices', icon: 'BarChart3' as const, description: 'Prix hors marketplace utilisés par le simulateur de budget' },
@@ -305,8 +305,8 @@ export function buildDashboardNav(opts: DashboardNavInput): NavSection[] {
   }
   if (commercialPermissions?.canManageShowcasePlans) {
    delegatedItems.push({
-    name: 'Plans 2D / 3D vitrine',
-    href: '/plans-3d',
+    name: 'Modèles de salles',
+    href: '/dashboard/admin/modeles-salles',
     tourId: 'nav-showcase-plans',
     icon: 'LayoutGrid' as const,
     description: 'Gestion, édition et sélection des plans 2D/3D vitrine',

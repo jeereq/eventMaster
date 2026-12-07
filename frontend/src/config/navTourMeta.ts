@@ -175,6 +175,12 @@ export const NAV_TOUR_META: Record<string, NavTourMeta> = {
       'Historique des actions Super Admin et Commercial plateforme : impersonation, changements de forfait, suppressions.',
     route: '/dashboard/audit',
   },
+  'nav-showcase-plans': {
+    title: 'Modèles de salles',
+    description:
+      'Les modèles 2D / 3D proposés sur la page Modèles : créer, éditer le plan, dupliquer, publier ou masquer, et choisir leur ordre.',
+    route: '/dashboard/admin/modeles-salles',
+  },
   'nav-market-prices': {
     title: 'Prix du marché',
     description:
