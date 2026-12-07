@@ -3830,7 +3830,11 @@ const studioModelPhotos = useMemo(
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-4 h-4 text-primary shrink-0" aria-hidden />
               <span className="leading-tight text-muted">
-                Enregistrement : forfait supérieur requis.
+                {draftsEnabled && !draftsAtLimit
+                  ? !canUseCustomTemplates
+                    ? 'Publication : forfait supérieur requis. Vous pouvez garder ce modèle en brouillon.'
+                    : 'Modèles utilisables au complet : enregistrez en brouillon ou changez de forfait.'
+                  : 'Enregistrement : forfait supérieur requis.'}
               </span>
             </div>
             <button
