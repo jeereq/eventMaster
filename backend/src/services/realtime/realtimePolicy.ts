@@ -34,6 +34,23 @@ export const REALTIME_TOPIC_PREFIX = {
 export const userTopic = (userId: string) => `${REALTIME_TOPIC_PREFIX.user}${userId}`;
 export const tenantTopic = (tenantId: string) => `${REALTIME_TOPIC_PREFIX.tenant}${tenantId}`;
 export const eventTopic = (eventId: string) => `${REALTIME_TOPIC_PREFIX.event}${eventId}`;
+/** Paiements suivis en temps réel (signal émis par la base à chaque changement de statut). */
+export const REALTIME_PAYMENT_KINDS = ['ticket', 'subscription', 'ai_tokens', 'deposit', 'commission', 'sms'] as const;
+export type RealtimePaymentKind = (typeof REALTIME_PAYMENT_KINDS)[number];
+/**
+ * Paiements qu'on peut suivre sans session : billets et dons (acheteur anonyme), jetons IA achetés
+ * depuis le simulateur public. Leur vérification est déjà publique avec le même identifiant.
+ */
+export const PUBLIC_PAYMENT_KINDS: readonly RealtimePaymentKind[] = ['ticket', 'ai_tokens'];
+
+export function isPublicPaymentKind(value: unknown): value is RealtimePaymentKind {
+  return typeof value === 'string' && (PUBLIC_PAYMENT_KINDS as readonly string[]).includes(value);
+}
+
+export const paymentTopic = (kind: RealtimePaymentKind, id: string) => `payment:${kind}:${id}`;
+/** Tous les paiements, pour le suivi de l'équipe plateforme (super-admin). */
+export const STAFF_PAYMENTS_TOPIC = 'staff:payments';
+
 /** Fil d'un événement, ouvert aussi aux invités munis de leur lien. */
 export const feedTopic = (eventId: string) => `${REALTIME_TOPIC_PREFIX.feed}${eventId}`;
 

@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { CreditCard } from '@/components/icons';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isPaymentChange } from '@/lib/realtimeStream';
 import { Alert, Button, Input, Modal } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { segmentedItem, SEGMENTED_TRACK } from '@/components/ui/segmented';
@@ -71,42 +73,64 @@ export default function SmsCreditsPanel() {
     void load();
   }, [load]);
 
+  /** Vérification immédiate, appelée quand le serveur signale un changement de ce paiement. */
+  const checkNowRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     if (!watchId) return;
     let stopped = false;
+    let running = false;
     let attempts = 0;
+    let timer: number | undefined;
     const tick = async () => {
-      if (stopped) return;
+      if (stopped || running) return;
+      running = true;
       attempts += 1;
       try {
         const data = await api.get(`/billing/sms-credits/orders/${watchId}`);
         if (data.status === 'PAID') {
+          stopped = true;
           setNotice({ tone: 'success', text: `${nf(data.order?.smsCount ?? 0)} SMS ajoutés à votre solde. Merci !` });
           setWatchId(null);
           await loadRef.current();
           return;
         }
         if (data.status === 'FAILED') {
+          stopped = true;
           setNotice({ tone: 'error', text: 'Le paiement a échoué ou a été refusé. Vous pouvez réessayer.' });
           setWatchId(null);
           return;
         }
       } catch {
         /* nouvel essai */
+      } finally {
+        running = false;
       }
+      if (stopped) return;
       if (attempts >= 40) {
         setNotice({ tone: 'info', text: 'Paiement toujours en attente. Les SMS seront ajoutés dès que l’opérateur le confirme.' });
         setWatchId(null);
         return;
       }
-      window.setTimeout(tick, 4000);
+      timer = window.setTimeout(tick, 4000);
     };
-    const first = window.setTimeout(tick, 3000);
+    timer = window.setTimeout(tick, 3000);
+    checkNowRef.current = () => {
+      if (stopped || running) return;
+      window.clearTimeout(timer);
+      void tick();
+    };
     return () => {
       stopped = true;
-      window.clearTimeout(first);
+      window.clearTimeout(timer);
+      checkNowRef.current = () => undefined;
     };
   }, [watchId]);
+  // Temps réel : confirmation ou refus de l'opérateur, vérifiés aussitôt.
+  useRealtimeRefresh(
+    (message) => isPaymentChange(message, 'sms', watchId),
+    () => checkNowRef.current(),
+    { enabled: Boolean(watchId), debounceMs: 200 },
+  );
 
   if (!summary) return null;
 

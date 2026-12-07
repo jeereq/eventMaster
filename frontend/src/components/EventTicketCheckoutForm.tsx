@@ -690,6 +690,7 @@ export default function EventTicketCheckoutForm({
         </div>
       ) : pendingOrder ? (
         <PaymentPendingView
+          realtimePayment={{ kind: 'ticket', id: pendingOrder.orderId }}
           method={pendingOrder.method}
           title="Paiement en cours"
           description={

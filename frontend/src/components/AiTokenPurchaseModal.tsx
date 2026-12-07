@@ -26,6 +26,7 @@ import {
   syncDeviceAiTokensWithBackend,
 } from '@/lib/aiTokens';
 import { api } from '@/lib/api';
+import { usePaymentStream } from '@/hooks/usePaymentStream';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import PaymentAccountPicker from '@/components/PaymentAccountPicker';
 import type { FlexPayMobileOperatorId } from '@/lib/flexPayOperators';
@@ -155,6 +156,11 @@ export default function AiTokenPurchaseModal({
     },
     [handleSuccess, checkoutTokens],
   );
+
+  // Temps réel : dès que l'opérateur confirme ou refuse, on vérifie sans attendre le prochain relevé.
+  usePaymentStream('ai_tokens', activeOrderId, () => {
+    if (activeOrderId) void checkPaymentStatus(activeOrderId);
+  }, { enabled: step === 'waiting_mobile' });
 
   const checkPaymentStatusRef = useRef(checkPaymentStatus);
   checkPaymentStatusRef.current = checkPaymentStatus;

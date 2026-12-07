@@ -6,6 +6,8 @@ import { Alert, Button, ConfirmDialog } from '@/components/ui';
 import { FLEXPAY_MOBILE_OPERATORS_LABEL } from '@/lib/flexPayOperators';
 import { CANCEL_PAYMENT_CONFIRM, CLOSE_PAYMENT_CONFIRM } from '@/lib/pendingTicketPayment';
 import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { usePaymentStream, type PublicPaymentKind } from '@/hooks/usePaymentStream';
+import { isPaymentChange } from '@/lib/realtimeStream';
 
 export type PaymentPendingStatus = 'pending' | 'paid' | 'failed' | 'error';
 
@@ -29,6 +31,11 @@ type PaymentPendingViewProps = {
   /** Confirmer avant de quitter pendant un paiement en cours. */
   confirmLeave?: boolean;
   confirmLeaveMessage?: string;
+  /**
+   * Paiement suivi en direct : dès que l'opérateur confirme ou refuse, la vérification part
+   * aussitôt au lieu d'attendre le prochain relevé (acheteurs connectés ou non).
+   */
+  realtimePayment?: { kind: PublicPaymentKind; id: string } | null;
   /** Lien ou action retour */
   backHref?: string;
   backLabel?: string;
@@ -61,6 +68,7 @@ export default function PaymentPendingView({
   backLabel = 'Retour',
   onBack,
   className = '',
+  realtimePayment = null,
 }: PaymentPendingViewProps) {
   const [status, setStatus] = useState<PaymentPendingStatus>('pending');
   const [message, setMessage] = useState('');
@@ -93,11 +101,19 @@ export default function PaymentPendingView({
 
   // Temps réel (tableau de bord) : dès qu'une notification arrive (paiement reçu, forfait activé,
   // acompte réglé…), on vérifie tout de suite au lieu d'attendre le prochain relevé.
+  const awaitingResult = status === 'pending' || status === 'error';
   useRealtimeRefresh(
-    (message) => message.type === 'notification.created' || message.type === 'event.changed',
+    (message) =>
+      message.type === 'notification.created'
+      || message.type === 'event.changed'
+      || isPaymentChange(message),
     () => runCheck(true),
-    { debounceMs: 300, enabled: status === 'pending' || status === 'error' },
+    { debounceMs: 300, enabled: awaitingResult },
   );
+  // Flux propre au paiement : fonctionne aussi hors du tableau de bord (acheteur sans compte).
+  usePaymentStream(realtimePayment?.kind ?? 'ticket', realtimePayment?.id, () => {
+    void runCheck(true);
+  }, { enabled: awaitingResult && Boolean(realtimePayment) });
 
   useEffect(() => {
     let cancelled = false;

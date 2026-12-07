@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useRealtimeRefresh } from '@/context/RealtimeContext';
-import { isNotificationOf } from '@/lib/realtimeStream';
+import { isNotificationOf, isPaymentChange } from '@/lib/realtimeStream';
 import { PLATFORM_NOTIFICATION_TYPE } from '@/config/platformNotifications';
 import { useAuth } from '@/context/AuthContext';
 import { Alert, Button, EmptyState, Card, UnderlineTabs, type UnderlineTab } from '@/components/ui';
@@ -159,7 +159,10 @@ export default function MarketplaceRequestsHub({ section }: { section: Marketpla
   // Temps réel : nouvelle demande, devis chiffré ou accepté, réservation confirmée ou annulée…
   // chaque changement notifié à l'autre partie met la liste à jour sans recharger la page.
   useRealtimeRefresh(
-    (message) => isNotificationOf(message, MARKETPLACE_REALTIME_TYPES),
+    (message) =>
+      isNotificationOf(message, MARKETPLACE_REALTIME_TYPES)
+      // Acompte ou commission payés / refusés : statut de paiement des réservations.
+      || isPaymentChange(message, ['deposit', 'commission']),
     () => load({ silent: true }),
     { enabled: Boolean(tenant?.id) },
   );

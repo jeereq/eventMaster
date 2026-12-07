@@ -5,6 +5,8 @@ import { ChannelText } from '@/components/ChannelText';
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { useRealtimeRefresh } from '@/context/RealtimeContext';
+import { isPaymentChange } from '@/lib/realtimeStream';
 import { useAuth } from '@/context/AuthContext';
 import { Check, ShieldCheck, ArrowRight, ChevronDown, FileText } from '@/components/icons';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -292,6 +294,13 @@ function BillingPageInner() {
   useEffect(() => {
     loadBillingStatus();
   }, []);
+
+  // Temps réel : forfait payé ou refusé, crédits SMS ou jetons IA réglés → statut et factures à jour.
+  useRealtimeRefresh(
+    (message) => isPaymentChange(message, ['subscription', 'sms', 'ai_tokens']),
+    () => loadBillingStatus(),
+    { debounceMs: 1_000 },
+  );
 
   useEffect(() => {
     const flexpay = searchParams.get('flexpay');
