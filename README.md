@@ -32,7 +32,7 @@ Le tableau de bord ouvre une seule connexion **Server-Sent Events** (`GET /api/r
 - **Demandes de devis et réservations** : réponse, devis chiffré ou accepté, réservation confirmée ou annulée (via la notification envoyée à l’autre partie) ; la conversation d’une demande s’actualise seule.
 - **Accueil jour J** : arrivées validées sur un autre téléphone, billets vendus, invités ajoutés, avec la pastille « En direct ».
 - **Invités, tâches, fil d’actualité** de l’événement ouvert ; fil et livre d’or du portail invité (`GET /api/realtime/events/:id/feed`, mêmes droits que la lecture du fil).
-- **Paiement en attente** : vérification immédiate dès qu’une notification arrive.
+- **Paiements** : un déclencheur PostgreSQL signale chaque changement de statut (billets et dons, forfaits, jetons IA, acomptes, commissions, crédits SMS), quel que soit le chemin (callback FlexPay, webhook Stripe, vérification, tâche de fond). L’écran « paiement en cours » se met à jour aussitôt, y compris pour un acheteur sans compte (`GET /api/realtime/payments/:kind/:id`, billets et jetons IA) ; billetterie, réservations, facturation et suivi admin des paiements suivent.
 
 Les instances de l’API se relaient les messages par PostgreSQL `LISTEN/NOTIFY` : aucune infrastructure en plus. Si la connexion tombe, les écrans reprennent leur rafraîchissement périodique et relisent tout à la reconnexion.
 
