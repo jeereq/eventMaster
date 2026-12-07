@@ -92,8 +92,42 @@ test('questions courantes → bon guide', () => {
     ['ajouter un lit', 'home-bed'],
     ['exporter une image', 'export-png'],
     ['pivoter un élément', 'rotate'],
+    // Tournures relevées en vérifiant l'assistant (le mot « table » ou « mur » ne doit plus l'emporter).
+    ['tourner une table', 'rotate'],
+    ['aligner les tables', 'align'],
+    ['espacer les tables', 'align'],
+    ['bloquer une table', 'lock'],
+    ['compter les chaises', 'bom'],
+    ['numéroter les tables', 'table-name'],
+    ['déplacer une table', 'move-drag'],
+    ['défaire ma dernière action', 'undo'],
+    ['sauvegarder', 'save'],
+    ['mettre une scène', 'stage'],
+    ['ajouter un écran', 'led-wall'],
+    ['ajouter un mur', 'partition'],
+    ['importer un plan', 'floor-photo'],
+    ['exporter en pdf', 'export-png'],
+    ['partager le plan', 'export-png'],
+    ['se promener dans la salle', 'walkthrough'],
+    ['dézoomer', 'orbit'],
+    ['lumière tamisée', 'light-preset'],
+    ['comment ça marche ?', 'tour'],
   ];
   for (const [q, id] of cases) assert.equal(guideFor(q), id, q);
+});
+
+test('une liste d’éléments précis n’ouvre pas la liste des actions', () => {
+  for (const q of ['liste des invités', 'ouvrir le menu des tables', 'ajouter une description', 'résumé de la soirée']) {
+    assert.ok(!isOverviewQuestion(q), q);
+  }
+  for (const q of ['aide-moi', 'la liste', 'montre-moi la liste complète des actions', 'que sais-tu faire ?']) assert.ok(isOverviewQuestion(q), q);
+});
+
+test('les demandes sans ambiguïté lancent le guide sans demander', () => {
+  for (const q of ['annuler', 'sauvegarder', 'tourner une table', 'aligner les tables', 'passer en 3D', 'déplacer une table']) {
+    const a = answerEditorGuide(q);
+    assert.ok(a.kind === 'match' && a.confident, q);
+  }
 });
 
 test('une demande nette lance le guide directement', () => {

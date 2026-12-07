@@ -12272,7 +12272,8 @@ export default function RoomLayoutEditor({
               <div className="hidden lg:block space-y-2">
                 {templatesOpen ? templateBar : null}
                 {toolbar}
-                {quickCreatePanel}
+                {/* Plein écran : le catalogue (bars, lustres…) défile au lieu d'écraser le plan et les réglages. */}
+                {quickCreatePanel ? <div className="max-h-[38dvh] overflow-y-auto overscroll-contain rounded-[var(--radius-card)]">{quickCreatePanel}</div> : null}
               </div>
             </div>
             <div className="flex flex-col md:flex-row flex-1 min-h-0 gap-2 sm:gap-3 p-2 sm:p-3 overflow-hidden">
