@@ -1,4 +1,12 @@
 import type { PlanCapabilities, PlanQuotaInfo, OrgAccess } from '@/context/AuthContext';
+import {
+  upgradeCtaHref,
+  upgradeHintForEditorLevel,
+  upgradeHintForFeature,
+  upgradeHintForQuota,
+  upgradeSentence,
+  type PlanUpgradeSuggestion,
+} from '@/lib/planUpgrade';
 
 /** Limite « illimitée » côté API (9999+). */
 export function isUnlimitedQuota(limit: number | null | undefined): boolean {
@@ -54,11 +62,14 @@ export function getQuotaLockMessage(
     },
   } as const;
   const row = map[kind];
+  const hint = upgradeHintForQuota(kind);
   if (!isUnlimitedQuota(row.limit) && (row.limit as number) <= 0) {
-    return `${row.label.charAt(0).toUpperCase()}${row.label.slice(1)} non inclus dans votre forfait. Choisissez une offre supérieure pour les débloquer.`;
+    const base = `${row.label.charAt(0).toUpperCase()}${row.label.slice(1)} non inclus dans votre forfait.`;
+    return hint ? `${base} ${upgradeSentence(hint)}` : `${base} Choisissez une offre supérieure pour les débloquer.`;
   }
   if (!isAtQuota(row.usage, row.limit)) return null;
-  return `Vous avez atteint votre quota de ${row.label} (${row.usage}/${row.limit}). Passez au forfait supérieur pour en ajouter davantage.`;
+  const base = `Vous avez atteint votre quota de ${row.label} (${row.usage}/${row.limit}).`;
+  return hint ? `${base} ${upgradeSentence(hint)}` : `${base} Passez au forfait supérieur pour en ajouter davantage.`;
 }
 
 export function getFeatureLockMessage(
@@ -66,18 +77,20 @@ export function getFeatureLockMessage(
   planName?: string | null,
 ): string {
   const labels: Partial<Record<keyof PlanCapabilities, string>> = {
-    protocolQr: 'Le module de protocole QR pour l’accueil jour J nécessite un forfait supérieur',
-    seatNotifications: 'Les notifications automatisées de placement (PDF / GPS) sont disponibles avec un forfait supérieur',
-    customTemplates: 'L’éditeur et l’enregistrement de modèles d’invitation personnalisés nécessitent un forfait supérieur',
-    customRsvpFields: 'Les champs de réponse à l’invitation sur-mesure nécessitent un forfait supérieur',
-    mockupOcr: 'L’import de maquette avec reconnaissance intelligente (OCR) est réservé aux forfaits supérieurs',
-    roomThemesFixtures: 'Les thèmes avancés et décors 2D de salle nécessitent un forfait supérieur',
-    guestAvatars: 'Les invités simulés (avatars dans la salle) sont inclus à partir du forfait Business',
-    guestPhotoAvatars: 'Les avatars d’invités avec la photo de la personne sont inclus à partir du forfait Premium (et dans les forfaits Particulier et Salle)',
-    adminReports: 'Les analyses et rapports détaillés sont réservés aux forfaits supérieurs',
+    protocolQr: 'Le module de protocole QR pour l’accueil jour J n’est pas inclus dans votre forfait',
+    seatNotifications: 'Les notifications automatisées de placement (PDF / GPS) ne sont pas incluses dans votre forfait',
+    customTemplates: 'L’éditeur et l’enregistrement de modèles d’invitation personnalisés ne sont pas inclus dans votre forfait',
+    customRsvpFields: 'Les champs de réponse à l’invitation sur mesure ne sont pas inclus dans votre forfait',
+    mockupOcr: 'L’import de maquette avec reconnaissance intelligente (OCR) n’est pas inclus dans votre forfait',
+    roomThemesFixtures: 'Les thèmes avancés et décors 2D de salle ne sont pas inclus dans votre forfait',
+    guestAvatars: 'Les invités simulés (avatars dans la salle) ne sont pas inclus dans votre forfait',
+    guestPhotoAvatars: 'Les avatars d’invités avec la photo de la personne ne sont pas inclus dans votre forfait',
+    adminReports: 'Les analyses et rapports détaillés ne sont pas inclus dans votre forfait',
   };
-  const base = labels[feature] || 'Cette fonctionnalité avancée nécessite un forfait supérieur';
-  return planName ? `${base} (formule actuelle : ${planName}).` : `${base}.`;
+  const base = labels[feature] || 'Cette fonctionnalité n’est pas incluse dans votre forfait';
+  const withPlan = planName ? `${base} (formule actuelle : ${planName}).` : `${base}.`;
+  const hint = upgradeHintForFeature(String(feature));
+  return hint ? `${withPlan} ${upgradeSentence(hint)}` : withPlan;
 }
 
 export type QuotaKind = 'events' | 'guests' | 'templates' | 'rooms' | 'services' | 'orgManagers';
@@ -173,8 +186,19 @@ export const FEATURE_GUIDES: Partial<Record<keyof PlanCapabilities, PlanLimitGui
   },
 };
 
-export function getQuotaGuide(kind: QuotaKind): PlanLimitGuide {
-  return QUOTA_GUIDES[kind];
+/** Guide enrichi du forfait conseillé : la ligne « comment » le nomme et le lien y mène. */
+function withUpgrade(guide: PlanLimitGuide, hint: PlanUpgradeSuggestion | null): PlanLimitGuide & { upgrade: PlanUpgradeSuggestion | null } {
+  if (!hint) return { ...guide, upgrade: null };
+  return { ...guide, how: `${upgradeSentence(hint)} ${guide.how}`, href: upgradeCtaHref(hint), upgrade: hint };
+}
+
+export function getQuotaGuide(kind: QuotaKind) {
+  return withUpgrade(QUOTA_GUIDES[kind], upgradeHintForQuota(kind));
+}
+
+export function getFeatureGuide(feature: keyof PlanCapabilities) {
+  const guide = FEATURE_GUIDES[feature];
+  return guide ? withUpgrade(guide, upgradeHintForFeature(String(feature))) : null;
 }
 
 export function getQuotaActionMessage(
@@ -184,6 +208,11 @@ export function getQuotaActionMessage(
 ): string {
   const lock = getQuotaLockMessage(kind, planQuota);
   const guide = QUOTA_GUIDES[kind];
+  const hint = upgradeHintForQuota(kind);
+  if (lock && hint) {
+    // Le message nomme déjà le forfait conseillé ; on garde l'alternative (libérer une place).
+    return `${lock}${planName ? ` Offre actuelle : ${planName}.` : ''}`;
+  }
   if (lock) {
     return `${lock} ${guide.how}${planName ? ` Offre actuelle : ${planName}.` : ''}`;
   }
@@ -247,6 +276,11 @@ export function canSellOnMarketplace(opts: {
 
 export function getRoomTypeLockMessage(roomType: string, planName?: string | null): string {
   const level = ROOM_TYPE_MIN_LEVEL[roomType] || 'standard';
+  const hint = upgradeHintForEditorLevel(level);
+  if (hint) {
+    const base = `Le type « ${roomType} » n’est pas inclus dans votre forfait`;
+    return `${planName ? `${base} (actuel : ${planName}).` : `${base}.`} ${upgradeSentence(hint)}`;
+  }
   const needed = ROOM_LEVEL_HINT[level];
   const base = `Le type « ${roomType} » nécessite le forfait ${needed} ou supérieur`;
   return planName ? `${base} (actuel : ${planName}).` : `${base}.`;

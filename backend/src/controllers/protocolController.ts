@@ -45,7 +45,7 @@ async function ensureProtocolPlan(tenantId: string) {
 
 function handlePlanError(res: Response, error: unknown) {
   if (error instanceof PlanFeatureError) {
-    return res.status(403).json({ error: error.message });
+    return res.status(403).json(error.toResponseBody());
   }
   return null;
 }

@@ -3,6 +3,7 @@ import { prisma } from '../db';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { resolveOrgAccess } from '../services/permissionsService';
 import { CINEMA_PLAN_REQUIRED_ERROR, planAllowsCinema, tenantCanPublishEvents } from '../config/plansConfig';
+import { planUpgradeErrorBody, suggestPlanUpgrade } from '../services/planUpgradeAdvisor';
 import { blueprintToTablePlan } from '../services/roomLayoutService';
 import { isOnlinePaymentsEnabled } from '../services/platformSettingsService';
 import { buildCollectionTermsAcceptance } from '../services/collectionTerms';
@@ -620,12 +621,28 @@ export async function createFilmSessions(req: AuthenticatedRequest, res: Respons
     if (!film) return res.status(404).json({ error: 'Film introuvable.' });
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
-    const tenant = await prisma.tenant.findUnique({ where: { id: ctx.tenantId }, select: { plan: true, pendingPlan: true } });
-    if (!tenant || !tenantCanPublishEvents(tenant.plan, tenant.pendingPlan)) {
-      return res.status(403).json({ error: 'Votre forfait ne permet pas de vendre des billets en ligne.' });
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: ctx.tenantId },
+      select: { plan: true, pendingPlan: true, accountKind: true },
+    });
+    if (!tenant) return res.status(404).json({ error: 'Organisation introuvable.' });
+    if (!tenantCanPublishEvents(tenant.plan, tenant.pendingPlan)) {
+      return res
+        .status(403)
+        .json(
+          planUpgradeErrorBody(
+            'Votre forfait ne permet pas de vendre des billets en ligne.',
+            suggestPlanUpgrade(tenant, { kind: 'cinema' }),
+          ),
+        );
     }
     if (!planAllowsCinema(tenant.plan)) {
-      return res.status(403).json({ error: CINEMA_PLAN_REQUIRED_ERROR, code: 'CINEMA_PLAN_REQUIRED' });
+      // Le message nomme déjà les forfaits Cinéma et leurs prix : on joint seulement le lien.
+      return res.status(403).json({
+        error: CINEMA_PLAN_REQUIRED_ERROR,
+        code: 'CINEMA_PLAN_REQUIRED',
+        upgrade: suggestPlanUpgrade(tenant, { kind: 'cinema' }),
+      });
     }
 
     const room = await prisma.organizationRoom.findFirst({

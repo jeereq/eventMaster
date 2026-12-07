@@ -3,6 +3,8 @@ import { prisma } from '../db';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { resolveOrgAccess } from '../services/permissionsService';
 import { getSmsCreditSummary, startSmsCreditPurchase, verifySmsCreditOrder } from '../services/smsCreditService';
+import { suggestUpgradeForTenant } from '../services/planFeaturesService';
+import { planUpgradeErrorBody } from '../services/planUpgradeAdvisor';
 
 async function resolveBillingContext(req: AuthenticatedRequest, res: Response) {
   const tenantId = req.user?.tenantId;
@@ -44,7 +46,15 @@ export async function checkoutSmsCredits(req: AuthenticatedRequest, res: Respons
       paymentMethod: req.body?.paymentMethod,
       phone: req.body?.phone,
     });
-    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    if (!result.ok) {
+      if (result.status === 403 && String(ctx.plan || 'FREE').toUpperCase() === 'FREE') {
+        // Essai gratuit : nommer le forfait payant le moins cher qui ouvre les SMS.
+        return res
+          .status(403)
+          .json(planUpgradeErrorBody(result.error, await suggestUpgradeForTenant(ctx.tenantId, { kind: 'paidPlan' })));
+      }
+      return res.status(result.status).json({ error: result.error });
+    }
     return res.status(201).json(result);
   } catch (error) {
     console.error('checkoutSmsCredits:', error);

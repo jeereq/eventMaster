@@ -3,6 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import { assertPlanFeature, PlanFeatureError } from '../services/planFeaturesService';
+import { planUpgradeErrorBody, suggestPlanUpgrade } from '../services/planUpgradeAdvisor';
 import { ensureMandatoryRsvpFieldsOnContent } from '../utils/mandatoryRsvpFields';
 import { applyInvitationIdentityToContent } from '../utils/invitationIdentity';
 import { composeInvitationTemplateAi } from '../services/invitationTemplateAiService';
@@ -178,14 +179,17 @@ export async function createTemplate(req: AuthenticatedRequest, res: Response) {
       if (tenant) {
         const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
         if (tenant._count.templates >= limits.maxTemplates) {
-          return res.status(403).json({
-            error: `Quota de modèles atteint pour le plan ${tenant.plan} (Max ${limits.maxTemplates >= 9999 ? 'illimité' : limits.maxTemplates}). Veuillez passer à un forfait supérieur.`,
-          });
+          return res.status(403).json(
+            planUpgradeErrorBody(
+              `Quota de modèles atteint pour votre forfait ${limits.name} (max ${limits.maxTemplates >= 9999 ? 'illimité' : limits.maxTemplates}).`,
+              suggestPlanUpgrade(tenant, { kind: 'quota', quota: 'templates', needed: tenant._count.templates + 1 }),
+            ),
+          );
         }
         try {
           await assertTemplateContentForPlan(finalTenantId, content);
         } catch (err: any) {
-          return res.status(err.statusCode || 403).json({ error: err.message });
+          return res.status(err.statusCode || 403).json(err instanceof PlanFeatureError ? err.toResponseBody() : { error: err.message });
         }
       }
     }
@@ -287,7 +291,7 @@ export async function updateTemplate(req: AuthenticatedRequest, res: Response) {
       try {
         await assertTemplateContentForPlan(effectiveTenantId, content);
       } catch (err: any) {
-        return res.status(err.statusCode || 403).json({ error: err.message });
+        return res.status(err.statusCode || 403).json(err instanceof PlanFeatureError ? err.toResponseBody() : { error: err.message });
       }
     }
 
@@ -385,9 +389,12 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
 
     const limits = getPlanLimitsForTenant(tenant.plan, tenant.accountKind);
     if (tenant._count.templates >= limits.maxTemplates) {
-      return res.status(403).json({
-        error: `Quota de modèles atteint pour le plan ${tenant.plan} (max ${limits.maxTemplates >= 9999 ? 'illimité' : limits.maxTemplates}). Passez à un forfait supérieur.`,
-      });
+      return res.status(403).json(
+        planUpgradeErrorBody(
+          `Quota de modèles atteint pour votre forfait ${limits.name} (max ${limits.maxTemplates >= 9999 ? 'illimité' : limits.maxTemplates}).`,
+          suggestPlanUpgrade(tenant, { kind: 'quota', quota: 'templates', needed: tenant._count.templates + 1 }),
+        ),
+      );
     }
 
     // Duplication depuis la bibliothèque globale : pas de contrôle customTemplates
@@ -395,7 +402,7 @@ export async function duplicateTemplate(req: AuthenticatedRequest, res: Response
       try {
         await assertTemplateContentForPlan(finalTenantId, source.content);
       } catch (err: any) {
-        return res.status(err.statusCode || 403).json({ error: err.message });
+        return res.status(err.statusCode || 403).json(err instanceof PlanFeatureError ? err.toResponseBody() : { error: err.message });
       }
     }
 
@@ -649,7 +656,7 @@ export async function composeTemplateWithAi(req: AuthenticatedRequest, res: Resp
     return res.json(await runCompose());
   } catch (error: unknown) {
     if (error instanceof PlanFeatureError) {
-      return res.status(error.statusCode).json({ error: error.message });
+      return res.status(error.statusCode).json(error.toResponseBody());
     }
     const err = error as { status?: number; message?: string };
     if (err?.status) {

@@ -152,7 +152,7 @@ export async function createTeamMember(req: AuthenticatedRequest, res: Response)
         await assertOrgManagerQuota(tenantId, true);
       } catch (err) {
         if (err instanceof PlanFeatureError) {
-          return res.status(403).json({ error: err.message });
+          return res.status(403).json(err.toResponseBody());
         }
         throw err;
       }
@@ -339,7 +339,7 @@ export async function updateTeamMember(req: AuthenticatedRequest, res: Response)
         await assertOrgManagerQuota(tenantId, true);
       } catch (err) {
         if (err instanceof PlanFeatureError) {
-          return res.status(403).json({ error: err.message });
+          return res.status(403).json(err.toResponseBody());
         }
         throw err;
       }
