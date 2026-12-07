@@ -8,6 +8,7 @@ import {
   updateEvent,
   deleteEvent,
   importRoomLayout,
+  importVenueListingLayout,
   listEventTicketOrders,
   getOrgTicketingSummary,
   listOrgTicketOrders,
@@ -60,6 +61,7 @@ router.get('/ticketing/orders', listOrgTicketOrders);
 router.get('/:id', getEventById);
 router.put('/:id', updateEvent);
 router.post('/:id/import-room-layout', importRoomLayout);
+router.post('/:id/import-venue-layout', importVenueListingLayout);
 router.delete('/:id', deleteEvent);
 router.get('/:eventId/ticket-orders', listEventTicketOrders);
 router.get('/:eventId/commission-rates', getEventCommissionRates);

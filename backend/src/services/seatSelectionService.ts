@@ -1,5 +1,5 @@
 import { prisma } from '../db';
-import { resolveEventRoomBlueprint } from './eventLayoutBlueprint';
+import { resolveEventPlanBlueprint } from './eventLayoutBlueprint';
 import { toPrismaJson } from '../utils/prismaJson';
 import {
   buildSeatInventoryItems,
@@ -44,12 +44,11 @@ export async function listSeatInventory(eventId: string): Promise<{
       ticketPriceFc: true,
       roomId: true,
       room: { select: { layoutBlueprint: true, roomType: true } },
+      eventPrep: true,
     },
   });
   const plan = event?.tablePlan as Record<string, unknown> | null;
-  const roomLayoutBlueprint = event?.room
-    ? await resolveEventRoomBlueprint(event.roomId, event.tablePlan, event.room.layoutBlueprint)
-    : null;
+  const roomLayoutBlueprint = event ? await resolveEventPlanBlueprint(event) : null;
   const tables = planTables(plan);
   const holds = await prisma.seatHold.findMany({
     where: { eventId, expiresAt: { gt: new Date() } },
@@ -78,7 +77,7 @@ export async function listSeatInventory(eventId: string): Promise<{
     depthAmount: typeof plan?.depthAmount === 'number' ? plan.depthAmount : 0,
     pricingZones: Array.isArray(plan?.pricingZones) ? (plan?.pricingZones as unknown[]) : [],
     roomLayoutBlueprint: roomLayoutBlueprint ?? null,
-    roomType: event?.room?.roomType ?? null,
+    roomType: event?.room?.roomType ?? (typeof (roomLayoutBlueprint as { roomType?: unknown } | null)?.roomType === 'string' ? String((roomLayoutBlueprint as { roomType: string }).roomType) : null),
   };
 }
 

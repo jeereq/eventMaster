@@ -64,6 +64,9 @@ export default function EventPrepListingModal({
   onRetainService,
   onRemove,
   onPipelineChange,
+  onUseVenuePlan,
+  venuePlanSlug,
+  usingVenuePlan = false,
 }: {
   target: EventPrepPreviewTarget | null;
   selected: boolean;
@@ -78,6 +81,11 @@ export default function EventPrepListingModal({
   onRetainService?: (service: PublicService) => void;
   onRemove?: () => void;
   onPipelineChange?: () => void;
+  /** Reprendre le plan de la salle dans l’événement (salle retenue ou simple simulation). */
+  onUseVenuePlan?: (venue: PublicVenue, layoutId: string) => void | Promise<void>;
+  /** Fiche dont le plan est déjà celui de l’événement. */
+  venuePlanSlug?: string | null;
+  usingVenuePlan?: boolean;
 }) {
   const [view, setView] = useState<EventPrepListingView>('details');
   const [loading, setLoading] = useState(false);
@@ -87,6 +95,7 @@ export default function EventPrepListingModal({
   const [photoIndex, setPhotoIndex] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [showFullDetails, setShowFullDetails] = useState(false);
+  const [planLayoutId, setPlanLayoutId] = useState('main');
 
   useEffect(() => {
     if (!target) {
@@ -104,6 +113,7 @@ export default function EventPrepListingModal({
     setView(initialView);
     setPhotoIndex(0);
     setShowFullDetails(false);
+    setPlanLayoutId('main');
     (async () => {
       try {
         if (target.kind === 'venue') {
@@ -383,6 +393,48 @@ export default function EventPrepListingModal({
             <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-line break-words max-w-prose">
               {listing.description}
             </p>
+          ) : null}
+
+          {venue && venue.layoutPreview && onUseVenuePlan ? (
+            <div className="rounded-[var(--radius-card)] border border-border bg-surface-muted/40 p-3 space-y-2">
+              <p className="text-sm font-semibold text-foreground">Plan de la salle pour votre événement</p>
+              <p className="text-xs text-muted leading-relaxed">
+                {venuePlanSlug === venue.slug
+                  ? 'Ce plan est déjà celui de votre événement (plan de table, aperçu 3D des invités).'
+                  : 'Simulez votre placement dans cette salle : son plan devient celui de l’événement. Aucune réservation n’est créée et les places déjà attribuées sont conservées.'}
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                {(venue.layouts?.length ?? 0) > 1 ? (
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
+                    Disposition
+                    <select
+                      value={planLayoutId}
+                      onChange={(e) => setPlanLayoutId(e.target.value)}
+                      className="min-h-11 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-sm text-foreground"
+                    >
+                      {venue.layouts!.map((layout) => (
+                        <option key={layout.id} value={layout.id}>
+                          {layout.name}{layout.capacityMax ? ` · ${layout.capacityMax} places` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11 sm:self-end"
+                  onClick={() => void onUseVenuePlan(venue, planLayoutId)}
+                  disabled={usingVenuePlan}
+                >
+                  {usingVenuePlan
+                    ? 'Import du plan…'
+                    : venuePlanSlug === venue.slug
+                      ? 'Réimporter ce plan'
+                      : 'Utiliser ce plan'}
+                </Button>
+              </div>
+            </div>
           ) : null}
 
           {/* Fiche complète directement dans la modale */}

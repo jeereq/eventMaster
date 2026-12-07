@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Eye,
   KeyRound,
+  LayoutGrid,
   Loader2,
   MoreHorizontal,
   Plus,
@@ -57,6 +58,7 @@ import {
   eventPrepVendorKey,
   groupEventPrepBasketByVendor,
   parseEventPrep,
+  readEventVenuePlan,
   splitEventPrepVendors,
   withEventPrepBasket,
   type EventPrep,
@@ -551,7 +553,7 @@ export default function EventPrepPanel({
   eventCommune?: string | null;
   eventNeighborhood?: string | null;
   estimatedGuests?: number | null;
-  onSaved: (event: { eventPrep?: unknown; roomId?: string | null; location?: string }) => void;
+  onSaved: (event: { eventPrep?: unknown; roomId?: string | null; location?: string; tablePlan?: unknown; room?: { id: string; name: string; layoutBlueprint?: unknown } | null }) => void;
 }) {
   const [prep, setPrep] = useState<EventPrep>(() => parseEventPrep(value));
   const [saving, setSaving] = useState(false);
@@ -567,6 +569,10 @@ export default function EventPrepPanel({
   const [savedPacks, setSavedPacks] = useState<SavedEventPack[]>([]);
   const [inquiries, setInquiries] = useState<MarketplaceInquiryItem[]>([]);
   const [bookings, setBookings] = useState<MarketplaceBookingItem[]>([]);
+  const [usingPlanSlug, setUsingPlanSlug] = useState<string | null>(null);
+  const [planNotice, setPlanNotice] = useState('');
+  /** Salle du catalogue dont le plan est celui de l’événement. */
+  const venuePlan = readEventVenuePlan(value);
   const persistSeq = useRef(0);
   const notesTimer = useRef<number | null>(null);
   const dateKey = eventDateKey(eventDate);
@@ -636,7 +642,7 @@ export default function EventPrepPanel({
   }, [eventId, searchParams]);
 
   const persist = useCallback(
-    async (next: EventPrep, extra?: { roomId?: string | null; location?: string }) => {
+    async (next: EventPrep, extra?: { roomId?: string | null; venueSlug?: string | null; location?: string }): Promise<boolean> => {
       if (notesTimer.current) {
         window.clearTimeout(notesTimer.current);
         notesTimer.current = null;
@@ -650,12 +656,18 @@ export default function EventPrepPanel({
           eventPrep: next,
           ...extra,
         });
-        if (seq !== persistSeq.current) return;
+        if (seq !== persistSeq.current) return false;
         onSaved(updated);
+        // La salle de l’événement a changé : le serveur a aligné la salle des préparatifs.
+        if (extra && ('roomId' in extra || 'venueSlug' in extra)) {
+          setPrep(parseEventPrep((updated as { eventPrep?: unknown }).eventPrep));
+        }
+        return true;
       } catch (err: unknown) {
-        if (seq !== persistSeq.current) return;
+        if (seq !== persistSeq.current) return false;
         const message = err instanceof Error ? err.message : 'Impossible d’enregistrer la préparation.';
         setError(message);
+        return false;
       } finally {
         if (seq === persistSeq.current) setSaving(false);
       }
@@ -700,9 +712,12 @@ export default function EventPrepPanel({
     setSearch(null);
   };
 
+  /** Retenir une salle en fait la salle de l’événement (même si elle appartient à une autre organisation). */
   const retainVenue = (venue: PublicVenue) => {
-    saveSelection({ ...selection, venue: venueFromPublic(venue) });
     closeAfterChoice();
+    // Affichage immédiat ; le serveur confirme la salle et reprend son plan.
+    setPrep(withEventPrepBasket(prep, 'final', { ...selection, venue: venueFromPublic(venue) }));
+    void importVenuePlan(venue.slug);
   };
 
   const retainService = (service: PublicService) => {
@@ -712,8 +727,40 @@ export default function EventPrepPanel({
     closeAfterChoice();
   };
 
+  /** Reprend le plan de la salle (même d’une autre organisation) dans l’événement, sans réserver. */
+  const importVenuePlan = async (slug: string, layoutId = 'main') => {
+    setUsingPlanSlug(slug);
+    setError('');
+    setPlanNotice('');
+    try {
+      const updated: unknown = await api.post(`/events/${eventId}/import-venue-layout`, {
+        slug,
+        layoutId,
+        replaceExisting: true,
+        preserveAssignments: true,
+      });
+      onSaved(updated as Parameters<typeof onSaved>[0]);
+      setPrep(parseEventPrep((updated as { eventPrep?: unknown }).eventPrep));
+      const hasPlan = Boolean(
+        (updated as { roomId?: string | null }).roomId
+        || readEventVenuePlan((updated as { eventPrep?: unknown }).eventPrep)?.blueprint,
+      );
+      setPlanNotice(
+        hasPlan
+          ? 'C’est maintenant la salle de l’événement : son plan est dans l’onglet Plan de table (places déjà attribuées conservées). Aucune réservation n’est créée.'
+          : 'C’est maintenant la salle de l’événement. Elle ne publie pas encore de plan. Aucune réservation n’est créée.',
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Impossible de reprendre le plan de cette salle.');
+      setPrep(parseEventPrep(value));
+    } finally {
+      setUsingPlanSlug(null);
+    }
+  };
+
   const removeItem = (kind: 'venue' | 'service', slug: string) => {
-    if (kind === 'venue') saveSelection({ ...selection, venue: null });
+    // Retirer la salle des préparatifs retire aussi la salle de l’événement.
+    if (kind === 'venue') void persist(withEventPrepBasket(prep, 'final', { ...selection, venue: null }), { roomId: null, venueSlug: null });
     else saveSelection({ ...selection, vendors: selection.vendors.filter((item) => item.slug !== slug) });
     if (preview?.slug === slug) setPreview(null);
   };
@@ -781,7 +828,7 @@ export default function EventPrepPanel({
   const takeProposed = (item: PrepItem) => {
     if (!proposal) return;
     if (item.kind === 'venue') {
-      saveSelection({ ...selection, venue: proposal.venue });
+      if (proposal.venue) void importVenuePlan(proposal.venue.slug);
       return;
     }
     const vendor = proposal.vendors.find((v) => v.slug === item.slug);
@@ -791,10 +838,12 @@ export default function EventPrepPanel({
   const takeAllProposed = () => {
     if (!proposal) return;
     const own = new Set(selection.vendors.map((v) => v.slug));
-    saveSelection({
+    const venueSlug = proposal.venue && proposal.venue.slug !== selection.venue?.slug ? proposal.venue.slug : null;
+    void persist(withEventPrepBasket(prep, 'final', {
       ...selection,
-      venue: proposal.venue ?? selection.venue,
       vendors: [...selection.vendors, ...proposal.vendors.filter((v) => !own.has(v.slug))],
+    })).then((ok) => {
+      if (ok && venueSlug) void importVenuePlan(venueSlug);
     });
     setProposal(null);
   };
@@ -853,6 +902,9 @@ export default function EventPrepPanel({
         </div>
       </div>
 
+      {planNotice && !error ? (
+        <p role="status" className="text-sm text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-2xl px-4 py-3">{planNotice}</p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-2xl px-4 py-3">{error}</p>
       ) : null}
@@ -902,6 +954,24 @@ export default function EventPrepPanel({
                   </button>
                 </div>
 
+                {need.id === 'venue' && !selection.venue && currentRoomId ? (
+                  <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
+                    <p className="min-w-0 text-sm">
+                      <span className="font-semibold text-foreground">
+                        {orgRooms.find((room) => room.id === currentRoomId)?.name || 'Salle de l’organisation'}
+                      </span>
+                      <span className="block text-xs text-muted">Salle de l’événement · votre organisation</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void persist(prep, { roomId: null })}
+                      className={PILL_BUTTON}
+                    >
+                      Retirer
+                    </button>
+                  </div>
+                ) : null}
+
                 {need.items.length > 0 ? (
                   <ul className="mt-3 divide-y divide-border border-t border-border">
                     {need.items.map((item) => {
@@ -909,6 +979,11 @@ export default function EventPrepPanel({
                       const group = vendorGroups.find((entry) => entry.key === eventPrepVendorKey(item));
                       return (
                         <PrepItemRow key={item.slug} item={item} icon={<NeedIcon className="w-4 h-4" />} onOpen={() => openPreview(item)}>
+                          {item.kind === 'venue' && usingPlanSlug === item.slug ? (
+                            <StatusPill tone="sky">Import du plan…</StatusPill>
+                          ) : item.kind === 'venue' && venuePlan?.slug === item.slug ? (
+                            <StatusPill tone="emerald">Plan utilisé</StatusPill>
+                          ) : null}
                           {pipeline.stage !== 'none' ? (
                             <>
                               <StatusPill tone={pipeline.tone}>{pipeline.label}</StatusPill>
@@ -926,6 +1001,14 @@ export default function EventPrepPanel({
                             trigger={<MoreHorizontal className="w-5 h-5" aria-hidden />}
                             items={[
                               { id: 'details', label: 'Voir la fiche', icon: Eye, onSelect: () => openPreview(item) },
+                              ...(item.kind === 'venue'
+                                ? [{
+                                    id: 'plan',
+                                    label: venuePlan?.slug === item.slug ? 'Réimporter son plan' : 'Utiliser son plan',
+                                    icon: LayoutGrid,
+                                    onSelect: () => void importVenuePlan(item.slug),
+                                  }]
+                                : []),
                               ...(prepListingCanBook(item.price, pipeline)
                                 ? [{ id: 'book', label: 'Réserver', icon: CalendarCheck, onSelect: () => openPreview(item, 'book') }]
                                 : []),
@@ -958,7 +1041,7 @@ export default function EventPrepPanel({
                   <div className="mt-4 space-y-4 border-t border-border pt-4">
                     {need.id === 'venue' && orgRooms.length > 0 ? (
                       <label className="flex flex-col gap-2 rounded-2xl bg-surface-muted/50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                        <span className="text-sm font-semibold">Salle de l’organisation (plan 2D)</span>
+                        <span className="text-sm font-semibold">Ou une salle de votre organisation</span>
                         <select
                           value={currentRoomId || ''}
                           onChange={(e) => {
@@ -1123,6 +1206,9 @@ export default function EventPrepPanel({
           if (preview) removeItem(preview.kind, preview.slug);
         }}
         onPipelineChange={() => void reloadPipeline()}
+        onUseVenuePlan={(venue, layoutId) => importVenuePlan(venue.slug, layoutId)}
+        venuePlanSlug={venuePlan?.slug ?? null}
+        usingVenuePlan={Boolean(preview && usingPlanSlug === preview.slug)}
       />
       <EventPrepVendorSheet
         group={vendorSheet}

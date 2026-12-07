@@ -143,7 +143,7 @@ export function maskPayoutPhone(phone: string): string {
 }
 
 /** Clés de `eventPrep` gérées uniquement par le serveur (jamais écrasées par le formulaire). */
-export const SERVER_OWNED_EVENT_PREP_KEYS = ['payout', 'payoutAccount', 'cancellation'] as const;
+export const SERVER_OWNED_EVENT_PREP_KEYS = ['payout', 'payoutAccount', 'cancellation', 'venuePlan'] as const;
 
 /** Remet les clés serveur de l'ancien `eventPrep` dans le nouveau (le client ne peut pas les modifier). */
 export function preserveServerOwnedEventPrep(

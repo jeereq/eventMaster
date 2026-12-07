@@ -1,5 +1,6 @@
 import { prisma } from '../db';
 import { MAIN_LAYOUT_ID } from './venueLayoutInput';
+import { eventPlanFallbackBlueprint } from './eventVenuePlan';
 
 /** Disposition de la salle dont le plan de l'événement a été importé (`null` = la principale). */
 export function eventLayoutSourceId(tablePlan: unknown): string | null {
@@ -34,4 +35,18 @@ export async function withEventRoomBlueprint<
   const blueprint = await resolveEventRoomBlueprint(event.roomId, event.tablePlan, event.room.layoutBlueprint);
   if (blueprint === event.room.layoutBlueprint) return event;
   return { ...event, room: { ...event.room, layoutBlueprint: blueprint } };
+}
+
+/**
+ * Plan de référence d'un événement, y compris quand il n'a pas de salle de l'organisation
+ * mais a repris le plan d'une salle publique (préparatifs, simulation).
+ */
+export async function resolveEventPlanBlueprint(event: {
+  roomId?: string | null;
+  tablePlan?: unknown;
+  room?: { layoutBlueprint?: unknown } | null;
+  eventPrep?: unknown;
+}): Promise<unknown> {
+  if (event.room) return resolveEventRoomBlueprint(event.roomId, event.tablePlan, event.room.layoutBlueprint);
+  return eventPlanFallbackBlueprint(event);
 }

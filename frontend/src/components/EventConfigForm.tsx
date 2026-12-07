@@ -43,6 +43,8 @@ import {
   Music, Tent, Theater, Clapperboard,
 } from '@/components/icons';
 import { api } from '@/lib/api';
+import ExternalVenuePicker, { type ExternalVenueChoice } from '@/components/ExternalVenuePicker';
+import { readEventVenuePlan } from '@/lib/eventPrep';
 import { Button, ConfirmDialog, Input, Modal, PhoneInput, parseStoredPhone } from '@/components/ui';
 import { SEGMENTED_TRACK, segmentedItem } from '@/components/ui/segmented';
 import MarketplaceMediaField from '@/components/MarketplaceMediaField';
@@ -252,6 +254,9 @@ function KindBanner({
     </div>
   );
 }
+
+/** Valeur du sélecteur quand la salle vient du catalogue (aucune salle de l’organisation ni « autre adresse »). */
+const EXTERNAL_VENUE_VALUE = '__catalogue__';
 
 /** « Salle de réception démo » s’affiche « Voir la salle de réception » : un clic ouvre sa vue 3D. */
 function roomChoiceLabel(name: string) {
@@ -552,6 +557,9 @@ export default function EventConfigForm({
   );
   const [photos, setPhotos] = useState<string[]>([]);
   const [roomId, setRoomId] = useState('');
+  /** Salle du catalogue (autre organisation possible) choisie à la place d’une salle de l’organisation. */
+  const [externalVenue, setExternalVenue] = useState<ExternalVenueChoice | null>(null);
+  const [initialVenueSlug, setInitialVenueSlug] = useState<string | null>(null);
   /** Disposition de la salle à importer dans le plan du nouvel événement (la principale par défaut). */
   const [roomLayoutId, setRoomLayoutId] = useState('main');
   const [roomLayoutBlueprint, setRoomLayoutBlueprint] = useState<{ id: string; blueprint: RoomLayoutBlueprint } | null>(null);
@@ -677,6 +685,8 @@ export default function EventConfigForm({
       setEventProgram(createEmptyProgram());
       setPhotos([]);
       setRoomId('');
+      setExternalVenue(null);
+      setInitialVenueSlug(null);
       setFormTemplateId('');
       setOpenTablePlanAfterSave(false);
       setGuestGuidelines(guidelinesFromEvent(null));
@@ -764,6 +774,15 @@ export default function EventConfigForm({
     setEventProgram(normalizeEventProgram((initialEvent as { eventProgram?: unknown }).eventProgram));
     setPhotos(photosFromEvent(initialEvent.photos));
     setRoomId(initialEvent.roomId || initialEvent.room?.id || '');
+    {
+      const venuePlan = initialEvent.roomId ? null : readEventVenuePlan((initialEvent as { eventPrep?: unknown }).eventPrep);
+      setInitialVenueSlug(venuePlan?.slug ?? null);
+      setExternalVenue(
+        venuePlan
+          ? { slug: venuePlan.slug, name: venuePlan.name, orgName: venuePlan.orgName, address: null, city: null, capacity: null, coverUrl: null }
+          : null,
+      );
+    }
     setOpenTablePlanAfterSave(false);
     setGuestGuidelines(guidelinesFromEvent(initialEvent.guestGuidelines));
     setContactName(initialEvent.dayOfContactName || '');
@@ -959,7 +978,18 @@ export default function EventConfigForm({
     }
   };
 
+  const applyExternalVenue = (venue: ExternalVenueChoice | null) => {
+    setExternalVenue(venue);
+    if (!venue) return;
+    setRoomId('');
+    setRoomLayoutId('main');
+    setRoomLayoutBlueprint(null);
+    const parts = [venue.name, venue.address || venue.city].filter(Boolean);
+    if (parts.length > 0) setLocation(parts.join(' — '));
+  };
+
   const applyRoom = (nextRoomId: string) => {
+    setExternalVenue(null);
     setRoomId(nextRoomId);
     if (nextRoomId !== roomId) {
       setRoomLayoutId('main');
@@ -1222,7 +1252,9 @@ export default function EventConfigForm({
       reminderFrequency,
       latitude: latitude ? parseFloat(latitude) : null,
       longitude: longitude ? parseFloat(longitude) : null,
-      roomId: roomId || null,
+      roomId: externalVenue ? null : roomId || null,
+      // Salle d’une autre organisation : liée en copie côté serveur ; `null` la retire.
+      venueSlug: externalVenue ? externalVenue.slug : initialVenueSlug ? null : undefined,
       isPublic: publicEvent,
       ticketingEnabled: paid,
       ticketPriceFc: complete
@@ -1252,8 +1284,8 @@ export default function EventConfigForm({
       guestGuidelines,
       formTemplateId,
       openTablePlanAfterSave,
-      importRoomLayout: Boolean(roomId) && !editingId,
-      roomLayoutId: roomId && !editingId ? chosenLayoutOption?.id ?? null : null,
+      importRoomLayout: Boolean(roomId) && !externalVenue && !editingId,
+      roomLayoutId: roomId && !externalVenue && !editingId ? chosenLayoutOption?.id ?? null : null,
       eventKind: eventKind || null,
       clientName: complete ? clientName.trim() || null : initialEvent?.clientName || null,
       endsAt: complete ? endsAt || null : initialEvent?.endsAt ? toDateTimeLocalValue(initialEvent.endsAt) : null,
@@ -1326,7 +1358,10 @@ export default function EventConfigForm({
     }
 
     // 3. Changement de salle
-    if (initialEvent.roomId && roomId !== initialEvent.roomId) {
+    if (
+      (initialEvent.roomId && (roomId !== initialEvent.roomId || externalVenue))
+      || (initialVenueSlug && externalVenue?.slug !== initialVenueSlug)
+    ) {
       risks.push({
         title: 'Changement de salle de réception',
         risk: 'Changer de salle modifie la disposition 2D/3D et entraîne la désynchronisation ou la perte des places déjà attribuées aux acheteurs.',
@@ -1587,7 +1622,7 @@ export default function EventConfigForm({
   const draftSnapshot = JSON.stringify([
     title, partnerFirst, partnerSecond, description, date, endsAt, location, city, commune, neighborhood,
     eventKind, clientName, estimatedGuests, isPublic, ticketing, ticketPrice, ticketsTotal, photos,
-    roomId, contactName, contactNational, donationsEnabled, donationCause, donationTargetFc,
+    roomId, externalVenue, initialVenueSlug, contactName, contactNational, donationsEnabled, donationCause, donationTargetFc,
     payoutNational, payoutHolderName, notificationSettings,
   ]);
 
@@ -2377,7 +2412,7 @@ export default function EventConfigForm({
                   </span>
                   <RoomPicker
                     rooms={rooms}
-                    value={roomId}
+                    value={externalVenue ? EXTERNAL_VENUE_VALUE : roomId}
                     loading={loadingRooms}
                     onChange={(id) => {
                       applyRoom(id);
@@ -2406,6 +2441,9 @@ export default function EventConfigForm({
                       </p>
                     </div>
                   ) : null}
+                  <div className="pt-2">
+                    <ExternalVenuePicker value={externalVenue} onChange={applyExternalVenue} />
+                  </div>
                   {rooms.length === 0 && !loadingRooms ? (
                     <p className="text-xs text-muted">
                       Créez des salles dans{' '}

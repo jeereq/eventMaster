@@ -15,6 +15,8 @@ import {
 import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from '../services/roomLayoutService';
 import { loadEventLayoutBlueprint } from './eventRoomLayoutController';
 import { withLayoutSource } from '../services/eventRoomLayoutChoice';
+import { readEventVenuePlan } from '../services/eventVenuePlan';
+import { linkVenueListingToEvent, syncPrepVenueWithRoom, unlinkExternalVenue } from '../services/eventVenueLink';
 import { withEventRoomBlueprint } from '../services/eventLayoutBlueprint';
 import { mergePricingZonesIntoTablePlan } from '../services/ticketPricingService';
 import { isOnlinePaymentsEnabled, getDonationsAccess, loadPlatformSettings } from '../services/platformSettingsService';
@@ -423,6 +425,11 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
     }
 
     if (roomId) {
+      // Seules les salles de l'organisation se lient par `roomId` (une salle externe passe par `venueSlug`).
+      const ownRoom = await prisma.organizationRoom.findFirst({ where: { id: String(roomId), tenantId }, select: { id: true } });
+      if (!ownRoom) {
+        return res.status(400).json({ error: 'Salle introuvable dans votre organisation.', field: 'roomId' });
+      }
       const archivedRoom = await prisma.organizationRoom.findFirst({
         where: { id: String(roomId), tenantId, archivedAt: { not: null } },
         select: { id: true },
@@ -528,6 +535,43 @@ export async function createEvent(req: AuthenticatedRequest, res: Response) {
         _count: { select: { posts: true } },
       },
     });
+
+    // Salle du catalogue (y compris d'une autre organisation) choisie à la création, sinon
+    // la fiche catalogue de la salle de l'organisation : elle devient la salle des préparatifs.
+    const venueSlug = typeof req.body.venueSlug === 'string' ? req.body.venueSlug.trim() : '';
+    const roomOrVenue = venueSlug || roomId;
+    if (roomOrVenue) {
+      if (venueSlug) {
+        await linkVenueListingToEvent({
+          tenantId,
+          eventId: event.id,
+          slug: venueSlug,
+          layoutId: req.body.roomLayoutId,
+          replaceExisting: true,
+          preserveAssignments: true,
+        }).then((linked) => {
+          if (!linked.ok) console.warn('[Event] salle du catalogue non liée à la création:', linked.error);
+        });
+      } else {
+        const prep = await syncPrepVenueWithRoom({
+          tenantId,
+          eventPrep: initialEventPrep,
+          previousRoomId: null,
+          nextRoomId: String(roomId),
+        });
+        if (prep.venue) {
+          await prisma.event.update({ where: { id: event.id }, data: { eventPrep: toPrismaJson(prep) } });
+        }
+      }
+      const linkedEvent = await prisma.event.findUniqueOrThrow({
+        where: { id: event.id },
+        include: {
+          room: { select: { id: true, name: true, roomType: true, layoutBlueprint: true } },
+          _count: { select: { posts: true } },
+        },
+      });
+      return res.status(201).json(serializeEvent(await withEventRoomBlueprint(linkedEvent)));
+    }
 
     return res.status(201).json(serializeEvent(await withEventRoomBlueprint(event)));
   } catch (error: any) {
@@ -713,6 +757,32 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
       };
     }
 
+    // Salle de l'événement : une salle de l'organisation (`roomId`), ou une salle du catalogue d'une autre
+    // organisation (`venueSlug`, gardée en copie). La salle des préparatifs suit dans les deux cas.
+    const nextRoomId: string | null = roomId !== undefined ? (roomId ? String(roomId) : null) : existingEvent.roomId;
+    if (roomId) {
+      const ownRoom = await prisma.organizationRoom.findFirst({ where: { id: String(roomId), tenantId }, select: { id: true } });
+      if (!ownRoom) {
+        return res.status(400).json({ error: 'Salle introuvable dans votre organisation.', field: 'roomId' });
+      }
+    }
+    if (roomId !== undefined && nextRoomId !== existingEvent.roomId) {
+      updatedEventPrep = await syncPrepVenueWithRoom({
+        tenantId,
+        eventPrep: updatedEventPrep,
+        previousRoomId: existingEvent.roomId,
+        nextRoomId,
+      });
+    }
+    const venueSlug = typeof req.body.venueSlug === 'string' ? req.body.venueSlug.trim() : req.body.venueSlug;
+    if (venueSlug === null || venueSlug === '') {
+      updatedEventPrep = unlinkExternalVenue(updatedEventPrep);
+    }
+    const linkVenueSlug =
+      typeof venueSlug === 'string' && venueSlug && readEventVenuePlan(updatedEventPrep)?.slug !== venueSlug
+        ? venueSlug
+        : null;
+
     const updatedEvent = await prisma.event.update({
       where: { id },
       data: {
@@ -724,7 +794,7 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
         latitude: latitude !== undefined ? (latitude !== null ? parseFloat(latitude) : null) : existingEvent.latitude,
         longitude: longitude !== undefined ? (longitude !== null ? parseFloat(longitude) : null) : existingEvent.longitude,
         tablePlan: mergedTablePlan !== undefined ? mergedTablePlan : existingEvent.tablePlan,
-        roomId: roomId !== undefined ? roomId : existingEvent.roomId,
+        roomId: nextRoomId,
         guestGuidelines: guestGuidelines !== undefined ? toPrismaJson(guestGuidelines) : existingEvent.guestGuidelines ?? undefined,
         rsvpForm: rsvpForm !== undefined ? toPrismaJson(rsvpForm) : existingEvent.rsvpForm ?? undefined,
         eventPrep: Object.keys(updatedEventPrep).length > 0 ? toPrismaJson(updatedEventPrep) : (eventPrep !== undefined ? undefined : existingEvent.eventPrep ?? undefined),
@@ -762,8 +832,29 @@ export async function updateEvent(req: AuthenticatedRequest, res: Response) {
       }).catch((err) => console.error('[Event] notification changement numéro reversement:', err));
     }
 
+    let eventForResponse = updatedEvent;
+    if (linkVenueSlug) {
+      const linked = await linkVenueListingToEvent({
+        tenantId,
+        eventId: id,
+        slug: linkVenueSlug,
+        layoutId: req.body.venueLayoutId,
+        replaceExisting: true,
+        preserveAssignments: true,
+      });
+      if (!linked.ok) {
+        return res.status(linked.status).json({ error: linked.error, field: 'venueSlug' });
+      }
+      eventForResponse = await prisma.event.findUniqueOrThrow({
+        where: { id },
+        include: {
+          room: { select: { id: true, name: true, roomType: true, layoutBlueprint: true } },
+          _count: { select: { posts: true } },
+        },
+      });
+    }
+
     let assignmentNotifications = null;
-    const eventForResponse = updatedEvent;
     if (mergedTablePlan !== undefined) {
       const pendingGuestIds = findAssignmentChanges(existingEvent.tablePlan, mergedTablePlan);
       if (pendingGuestIds.length > 0) {
@@ -921,6 +1012,44 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
   } catch (error: any) {
     console.error('Erreur importRoomLayout:', error);
     return res.status(500).json({ error: 'Impossible d\'importer le plan de la salle.' });
+  }
+}
+
+/**
+ * Reprend le plan d'une salle du catalogue dans l'événement : salle retenue dans les préparatifs
+ * ou simplement prévisualisée (simulation), y compris quand elle appartient à une autre organisation.
+ * Une salle d'une autre organisation n'est jamais liée par `roomId` : on garde une copie de son plan public.
+ */
+export async function importVenueListingLayout(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const userId = req.user?.id;
+    const id = req.params.id as string;
+    if (!tenantId || !userId) {
+      return res.status(403).json({ error: 'Tenant non identifié' });
+    }
+    if (!(await canManageEvent(userId, tenantId, id))) {
+      return res.status(403).json({ error: 'Vous n\'avez pas la permission de modifier cet événement.' });
+    }
+    const result = await linkVenueListingToEvent({
+      tenantId,
+      eventId: id,
+      slug: typeof req.body?.slug === 'string' ? req.body.slug : '',
+      layoutId: req.body?.layoutId,
+      replaceExisting: req.body?.replaceExisting === true,
+      preserveAssignments: req.body?.preserveAssignments === true,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error, ...(result.hasExistingPlan ? { hasExistingPlan: true } : {}) });
+    }
+    const updatedEvent = await prisma.event.findUniqueOrThrow({
+      where: { id },
+      include: { room: { select: { id: true, name: true, roomType: true, layoutBlueprint: true } } },
+    });
+    return res.json(serializeEvent(await withEventRoomBlueprint(updatedEvent)));
+  } catch (error) {
+    console.error('Erreur importVenueListingLayout:', error);
+    return res.status(500).json({ error: 'Impossible de reprendre le plan de cette salle.' });
   }
 }
 
