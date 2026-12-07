@@ -1439,6 +1439,8 @@ Merci de confirmer votre présence :
         dayOfContactName: form.dayOfContactName,
         dayOfContactPhone: form.dayOfContactPhone,
         donations: form.donations,
+        // Devise imposée (CDF, USD ou libre) : sans elle, le choix du formulaire n'était jamais enregistré.
+        currency: form.currency,
         acceptCollectionTerms: form.acceptCollectionTerms,
         payoutPhone: form.payoutPhone,
         payoutHolderName: form.payoutHolderName,
