@@ -1,4 +1,5 @@
 import { LANDSCAPE_STYLE_META, isPoolShape, type LandscapeStyle, type PoolShape } from '@/lib/roomOutdoorUtils';
+import { HOME_FURNITURE_META, type HomeFurnitureStyle } from '@/lib/roomHomeFurniture';
 import { api } from '@/lib/api';
 import { isStudioJobAccepted, type StudioJobAccepted } from '@/lib/studioJobs';
 import { applyServerAllowance, getOrCreateDeviceId, AI_ROOM_PLAN_TOKEN_COST, type AiAllowance } from '@/lib/aiTokens';
@@ -148,6 +149,7 @@ export type RoomPlanVisionItemKind =
   | 'washBasin'
   | 'condimentStation'
   | 'loungeSofa'
+  | 'coffeeTable'
   | 'car'
   | 'parasol'
   | 'landscape';
@@ -183,6 +185,11 @@ export interface RoomPlanVisionItem {
   /** Rangée de gradin : 0 au pied de la scène, +1 par marche. */
   tier?: number;
   anchor?: 'box' | 'center';
+  /** Certitude de l’IA sur la catégorie (0 → 1) ; sous 0,6 l’objet est marqué « ? ». */
+  certainty?: number;
+  /** Autre catégorie plausible quand l’IA hésite. */
+  alternativeKind?: RoomPlanVisionItemKind;
+  doubt?: string;
 }
 
 export interface RoomPlanVisionOpening {
@@ -464,6 +471,9 @@ const VISION_KIND_ALIASES: Record<string, RoomPlanVisionItemKind> = {
   canape: 'loungeSofa',
   canapé: 'loungeSofa',
   loungesofa: 'loungeSofa',
+  coffeetable: 'coffeeTable',
+  tablebasse: 'coffeeTable',
+  lowtable: 'coffeeTable',
 
   // Bars & comptoirs
   bar: 'bar',
@@ -1500,6 +1510,11 @@ export function previewRoomPlanDraft(
   return applyRoomPlanVisionDraft(seed, draft, roomEditorCapabilities('complete'), options);
 }
 
+/** L’IA n’est pas sûre de la catégorie de cet objet. */
+export function isDoubtfulVisionItem(item: Pick<RoomPlanVisionItem, 'certainty'>): boolean {
+  return item.certainty != null && item.certainty < 0.6;
+}
+
 export function applyRoomPlanVisionDraft(
   current: RoomLayoutBlueprint,
   draft: RoomPlanVisionDraft,
@@ -1537,13 +1552,20 @@ export function applyRoomPlanVisionDraft(
 
   for (const rawItem of scaledDraft.items) {
     const kind = resolveImportedKind(rawItem);
-    const item = kind === rawItem.kind ? rawItem : { ...rawItem, kind };
+    const resolved = kind === rawItem.kind ? rawItem : { ...rawItem, kind };
+    // Catégorie douteuse : le « ? » dans le nom invite à vérifier l’objet sur le plan.
+    const item = isDoubtfulVisionItem(resolved) && resolved.label && !resolved.label.endsWith('?')
+      ? { ...resolved, label: `${resolved.label} ?` }
+      : resolved;
     if (isTentStructureItem(item, kind)) {
       tentSeen = true;
       continue;
     }
-    if (FIXTURE_KINDS.has(kind as RoomLayoutBlueprint['fixtures'][number]['kind'])) {
-      const fixtureKind = kind as RoomLayoutBlueprint['fixtures'][number]['kind'];
+    if (kind === 'coffeeTable' || FIXTURE_KINDS.has(kind as RoomLayoutBlueprint['fixtures'][number]['kind'])) {
+      // Table basse de salon : meuble « maison », sans chaises autour.
+      const fixtureKind = kind === 'coffeeTable'
+        ? 'homeFurniture'
+        : kind as RoomLayoutBlueprint['fixtures'][number]['kind'];
       const isArchitectural =
         fixtureKind === 'door' ||
         fixtureKind === 'entrance' ||
@@ -1582,6 +1604,11 @@ export function applyRoomPlanVisionDraft(
         const meta = LANDSCAPE_STYLE_META[style];
         created = { ...created, landscapeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
         if (style === 'pool') created = { ...created, poolShape: inferPoolShape(item) };
+      }
+      if (kind === 'coffeeTable') {
+        const style: HomeFurnitureStyle = item.shape === 'round' || item.shape === 'oval' ? 'coffeeTable' : 'coffeeTableSquare';
+        const meta = HOME_FURNITURE_META[style];
+        created = { ...created, homeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
       }
       const box = orientImportedBox(kind, itemFootprint(item, { w: created.w, h: created.h }), item.rotation, canvas, roomCenter);
       const rot = (fixtureKind === 'door' || fixtureKind === 'entrance')

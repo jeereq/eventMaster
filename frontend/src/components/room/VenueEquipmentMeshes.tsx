@@ -49,7 +49,14 @@ export function venueEquipmentHeight(kind: VenueEquipmentKind): number {
   }
 }
 
-type Props = { w: number; d: number; color?: string; selected?: boolean };
+type Props = {
+  w: number;
+  d: number;
+  color?: string;
+  selected?: boolean;
+  /** Matière du piètement quand l’élément en a plusieurs (canapé : socle bois au lieu des pieds laiton). */
+  material?: string;
+};
 
 const SEL = '#c7d2fe';
 const STEEL = '#c9ccd1';
@@ -493,7 +500,7 @@ function WashBasin({ w, d, selected }: Props) {
 
 // ───────────────────────── salon & abords ─────────────────────────
 
-function LoungeSofa({ w, d, color, selected }: Props) {
+function LoungeSofa({ w, d, color, selected, material }: Props) {
   const fabric = tint(color ?? '#475569', selected);
   const arm = Math.min(0.2, w * 0.1);
   const seats = Math.max(1, Math.min(4, Math.round((w - arm * 2) / 0.62)));
@@ -501,13 +508,21 @@ function LoungeSofa({ w, d, color, selected }: Props) {
   const depth = Math.min(d, 0.95);
   return (
     <group>
-      {/* pieds laiton */}
-      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
-        <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.08), 0.06, sz * (depth / 2 - 0.08)]}>
-          <cylinderGeometry args={[0.018, 0.012, 0.12, 8]} />
-          <SurfaceMat color="#b08d57" finish="brass" />
+      {material === 'wood' ? (
+        /* socle bois plein (banquette de lounge) */
+        <mesh position={[0, 0.07, 0]} castShadow receiveShadow>
+          <boxGeometry args={[w, 0.14, depth]} />
+          <SurfaceMat color={tint('#a8794c', selected)} finish="wood" />
         </mesh>
-      )))}
+      ) : (
+        /* pieds laiton */
+        ([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+          <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.08), 0.06, sz * (depth / 2 - 0.08)]}>
+            <cylinderGeometry args={[0.018, 0.012, 0.12, 8]} />
+            <SurfaceMat color="#b08d57" finish="brass" />
+          </mesh>
+        )))
+      )}
       <RoundedBox args={[w, 0.22, depth]} radius={0.05} smoothness={3} position={[0, 0.23, 0]} castShadow receiveShadow>
         <SurfaceMat color={fabric} finish="velvet" />
       </RoundedBox>

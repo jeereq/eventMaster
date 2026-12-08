@@ -3300,7 +3300,7 @@ function FixtureMesh({
       ) : kind === 'homeFurniture' ? (
         <HomeFurnitureMesh style={homeStyle ?? 'bed'} w={w} d={d} color={color} selected={selected} metalFinish={homeMetalFinish} />
       ) : isVenueEquipmentKind(kind) ? (
-        <VenueEquipmentMesh kind={kind} w={w} d={d} color={color} selected={selected} />
+        <VenueEquipmentMesh kind={kind} w={w} d={d} color={color} selected={selected} material={material} />
       ) : kind === 'instrument' ? (
         <ConcertInstrumentMesh style={instrumentStyle ?? 'piano'} w={w} d={d} selected={selected} finish={instrumentFinish} />
       ) : kind === 'bar' ? (

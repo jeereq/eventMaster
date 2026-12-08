@@ -6,7 +6,10 @@
 
 import {
   averageOpaqueColor,
+  cutoutWithPrior,
+  ellipsePrior,
   keepMainSubject,
+  polygonMask,
   opaqueBounds,
   opaqueRatio,
   removeBackground,
@@ -14,7 +17,7 @@ import {
   type CustomElementDefinition,
   type CustomElementMode,
   type RgbaImage,
-} from '@/lib/roomCustomElements';
+} from './roomCustomElements.ts';
 
 export type RoomPlanCustomObjectShape = 'cutout' | 'panel' | 'box' | 'cylinder';
 
@@ -32,6 +35,8 @@ export interface RoomPlanVisionCustomObject {
   heightM: number;
   elevationM?: number;
   shape: RoomPlanCustomObjectShape;
+  /** Silhouette tracée par l’IA dans l’image (0 → 1), pour détourer les objets fins. */
+  outline?: Array<[number, number]>;
 }
 
 const MAX_SIDE = 768;
@@ -76,6 +81,42 @@ export function paddedPixelBox(
   };
 }
 
+/** Silhouette de l’IA (fractions de l’image) ramenée en pixels du recadrage. */
+export function outlineToCropPoints(
+  outline: Array<[number, number]>,
+  crop: { x: number; y: number },
+  imageWidth: number,
+  imageHeight: number,
+  scale: number,
+): Array<[number, number]> {
+  return outline.map(([x, y]) => [(x * imageWidth - crop.x) * scale, (y * imageHeight - crop.y) * scale]);
+}
+
+/** Part de son cadre qu’occupe une silhouette (1 = rectangle plein, ~0,3 = objet fin). */
+export function outlineFillRatio(points: Array<[number, number]>): number {
+  if (points.length < 3) return 1;
+  let area = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % points.length];
+    area += x0 * y1 - x1 * y0;
+  }
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const boxArea = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  return boxArea > 0 ? Math.min(1, Math.abs(area) / 2 / boxArea) : 1;
+}
+
+/**
+ * Une silhouette de l’IA sert à détourer une découpe, ou un « cylindre » qui est en fait
+ * un objet fin (narguilé, lampe) : un vrai fût remplit presque tout son cadre.
+ */
+export function shouldCutWithOutline(obj: Pick<RoomPlanVisionCustomObject, 'shape' | 'outline'>): boolean {
+  if (!obj.outline || obj.outline.length < 3) return false;
+  if (obj.shape === 'cutout') return true;
+  return obj.shape === 'cylinder' && outlineFillRatio(obj.outline) < 0.65;
+}
+
 function canvasToFile(canvas: HTMLCanvasElement, name: string, type: 'image/png' | 'image/jpeg'): Promise<File> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -87,6 +128,37 @@ function canvasToFile(canvas: HTMLCanvasElement, name: string, type: 'image/png'
       resolve(new File([blob], `${name.slice(0, 40) || 'objet'}.${ext}`, { type }));
     }, type, 0.9);
   });
+}
+
+/**
+ * Détoure l’objet dans son recadrage (modifie la transparence de `img`).
+ * 1. Silhouette tracée par l’IA, affinée au pixel près par les couleurs de l’objet et du fond.
+ * 2. Sinon, retrait du fond uni (photo propre).
+ * 3. Sinon, même affinage en partant d’une ellipse au centre du cadre.
+ * Sur un narguilé filmé de nuit, l’ancien détourage par couleur n’en gardait que 3 %.
+ */
+export function detourVideoObject(
+  img: RgbaImage,
+  outlinePoints?: Array<[number, number]>,
+): { ok: boolean; method?: 'outline' | 'background' | 'ellipse' } {
+  const original = new Uint8ClampedArray(img.data);
+  const restore = () => img.data.set(original);
+  if (outlinePoints && outlinePoints.length >= 3) {
+    cutoutWithPrior(img, polygonMask(img.width, img.height, outlinePoints), 0.08);
+    if (opaqueRatio(img) > 0.02) return { ok: true, method: 'outline' };
+    restore();
+  }
+  removeBackground(img, 30);
+  keepMainSubject(img);
+  let ratio = opaqueRatio(img);
+  // Rien retiré (fond trop chargé) ou presque tout retiré (objet de la couleur du fond).
+  if (ratio >= 0.12 && ratio <= 0.97) return { ok: true, method: 'background' };
+  restore();
+  cutoutWithPrior(img, ellipsePrior(img.width, img.height), 0.12);
+  ratio = opaqueRatio(img);
+  if (ratio >= 0.12 && ratio <= 0.9) return { ok: true, method: 'ellipse' };
+  restore();
+  return { ok: false };
 }
 
 /**
@@ -112,18 +184,17 @@ export async function buildCustomElementFromVideoObject(
   let outline: number[] | undefined;
   let edgeColor: string | undefined;
 
-  if (mode === 'cutout') {
+  const wantsCut = mode === 'cutout' || shouldCutWithOutline(obj);
+  if (wantsCut) {
     const raw = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const work = new ImageData(new Uint8ClampedArray(raw.data), raw.width, raw.height);
-    const rgba: RgbaImage = { width: work.width, height: work.height, data: work.data };
-    removeBackground(rgba, 30);
-    keepMainSubject(rgba);
-    const ratio = opaqueRatio(rgba);
-    const bounds = opaqueBounds(rgba);
-    // Rien retiré (fond trop chargé) ou presque tout retiré (objet de la couleur du fond).
-    if (!bounds || ratio < 0.12 || ratio > 0.97) {
-      mode = 'box';
-    } else {
+    const rgba: RgbaImage = { width: raw.width, height: raw.height, data: new Uint8ClampedArray(raw.data) };
+    const points = obj.outline && obj.outline.length >= 3
+      ? outlineToCropPoints(obj.outline, crop, img.naturalWidth, img.naturalHeight, k)
+      : undefined;
+    const result = detourVideoObject(rgba, points);
+    const bounds = result.ok ? opaqueBounds(rgba) : null;
+    if (bounds) {
+      const work = new ImageData(new Uint8ClampedArray(rgba.data), rgba.width, rgba.height);
       const cut = document.createElement('canvas');
       cut.width = bounds.w;
       cut.height = bounds.h;
@@ -135,6 +206,10 @@ export async function buildCustomElementFromVideoObject(
       outline = traceOutline(croppedImg) ?? undefined;
       edgeColor = averageOpaqueColor(croppedImg);
       out = cut;
+      mode = 'cutout';
+    } else if (mode === 'cutout') {
+      // Détourage impossible : un bloc couvert de l’image vaut mieux qu’une forme fausse.
+      mode = 'box';
     }
   }
 

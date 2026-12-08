@@ -21,6 +21,7 @@ export type HomeFurnitureStyle =
   | 'towelRail'
   | 'armchair'
   | 'coffeeTable'
+  | 'coffeeTableSquare'
   | 'nightstand'
   | 'desk'
   | 'rug';
@@ -59,6 +60,7 @@ export const HOME_FURNITURE_META: Record<HomeFurnitureStyle, HomeFurnitureMeta> 
   tvUnit: { label: 'Mur TV', hint: 'Meuble bas bois et écran plat mural.', group: 'living', widthM: 2.6, depthM: 0.45, heightM: 1.6, color: '#c9a273' },
   armchair: { label: 'Fauteuil', hint: 'Fauteuil enveloppant en bouclette.', group: 'living', widthM: 0.85, depthM: 0.85, heightM: 0.8, color: '#e8dcc6' },
   coffeeTable: { label: 'Table basse', hint: 'Table basse ronde en bois.', group: 'living', widthM: 1, depthM: 1, heightM: 0.4, color: '#c9a273' },
+  coffeeTableSquare: { label: 'Table basse carrée', hint: 'Table basse de lounge : cadre bois et plateau sombre encastré.', group: 'living', widthM: 1, depthM: 1, heightM: 0.45, color: '#b07a48' },
   rug: { label: 'Tapis', hint: 'Grand tapis tissé sous le salon.', group: 'living', widthM: 2.8, depthM: 2, heightM: 0.02, color: '#e9e0cf' },
   kitchenIsland: { label: 'Îlot de cuisine', hint: 'Îlot plan de travail pierre avec tabourets.', group: 'kitchen', widthM: 2.4, depthM: 1, heightM: 0.92, color: '#d8b98c' },
   kitchenRun: { label: 'Cuisine linéaire', hint: 'Meubles bas et hauts, évier, plaque et four.', group: 'kitchen', widthM: 3.6, depthM: 0.65, heightM: 2.2, color: '#d8b98c' },
@@ -73,7 +75,7 @@ export const HOME_FURNITURE_META: Record<HomeFurnitureStyle, HomeFurnitureMeta> 
 
 export const HOME_FURNITURE_ORDER: HomeFurnitureStyle[] = [
   'bed', 'nightstand', 'wardrobe', 'desk',
-  'tvUnit', 'armchair', 'coffeeTable', 'rug',
+  'tvUnit', 'armchair', 'coffeeTable', 'coffeeTableSquare', 'rug',
   'kitchenIsland', 'kitchenRun',
   'bathtub', 'bathtubBuiltIn', 'clawfootTub', 'vanity', 'toilet', 'shower', 'towelRail',
 ];

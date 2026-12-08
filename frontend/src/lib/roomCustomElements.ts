@@ -391,3 +391,136 @@ export function opaqueRatio(img: RgbaImage, alphaThreshold = 40): number {
   for (let i = 3; i < data.length; i += 4) if (data[i] > alphaThreshold) visible += 1;
   return data.length ? visible / (data.length / 4) : 0;
 }
+
+// ───────── Détourage guidé par une forme (silhouette de l’IA) ─────────
+
+const MASK_BINS = 16;
+const maskBinOf = (d: Uint8ClampedArray, i: number) => ((d[i] >> 4) * MASK_BINS + (d[i + 1] >> 4)) * MASK_BINS + (d[i + 2] >> 4);
+function smoothMaskHist(h: Float32Array): Float32Array {
+  // flou séparable 1-2-1 sur les 3 axes de couleur
+  let src = h;
+  for (const stride of [1, MASK_BINS, MASK_BINS * MASK_BINS]) {
+    const out = new Float32Array(h.length);
+    for (let i = 0; i < h.length; i++) {
+      const c = Math.floor(i / stride) % MASK_BINS;
+      out[i] = 2 * src[i] + (c > 0 ? src[i - stride] : 0) + (c < MASK_BINS - 1 ? src[i + stride] : 0);
+    }
+    src = out;
+  }
+  return src;
+}
+/** Moyenne glissante (rayon r) d’un champ, en deux passes. */
+export function boxMean(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
+  for (let y = 0; y < h; y++) { let acc = 0; const row = y * w;
+    for (let x = -r; x < w; x++) { if (x + r < w) acc += src[row + x + r]; if (x - r - 1 >= 0) acc -= src[row + x - r - 1];
+      if (x >= 0) tmp[row + x] = acc / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1); } }
+  for (let x = 0; x < w; x++) { let acc = 0;
+    for (let y = -r; y < h; y++) { if (y + r < h) acc += tmp[(y + r) * w + x]; if (y - r - 1 >= 0) acc -= tmp[(y - r - 1) * w + x];
+      if (y >= 0) out[y * w + x] = acc / (Math.min(h - 1, y + r) - Math.max(0, y - r) + 1); } }
+  return out;
+}
+export function polygonMask(w: number, h: number, pts: Array<[number, number]>): Uint8Array {
+  const m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const yc = y + 0.5; const xs: number[] = [];
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > yc) !== (yj > yc)) xs.push(xi + ((yc - yi) * (xj - xi)) / (yj - yi));
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x <= Math.min(w - 1, Math.floor(xs[k + 1] - 0.5)); x++) m[y * w + x] = 1;
+    }
+  }
+  return m;
+}
+/**
+ * Affine un masque approximatif (silhouette de l’IA, ou ellipse) au pixel près :
+ * sûr = loin du bord du masque ; la bande autour du bord est tranchée par les couleurs
+ * de l’objet et du fond apprises dans l’image même.
+ */
+export function refineMask(img: RgbaImage, prior: Uint8Array, band: number): Uint8Array {
+  const { width: w, height: h, data } = img; const n = w * h;
+  const pf0 = new Float32Array(n); for (let p = 0; p < n; p++) pf0[p] = prior[p];
+  const cover = boxMean(pf0, w, h, band);
+  // sûr objet : tout le voisinage est dans le masque ; sûr fond : rien du voisinage
+  const sureF = new Uint8Array(n), sureB = new Uint8Array(n);
+  for (let p = 0; p < n; p++) { if (cover[p] > 0.97) sureF[p] = 1; else if (cover[p] < 0.03) sureB[p] = 1; }
+  let mask = prior.slice();
+  const gray = new Float32Array(n);
+  for (let p = 0; p < n; p++) gray[p] = (0.299 * data[p * 4] + 0.587 * data[p * 4 + 1] + 0.114 * data[p * 4 + 2]) / 255;
+  for (let iter = 0; iter < 3; iter++) {
+    const hf = new Float32Array(MASK_BINS ** 3), hb = new Float32Array(MASK_BINS ** 3); let nf = 0, nb = 0;
+    for (let p = 0; p < n; p++) { const b = maskBinOf(data, p * 4);
+      if (sureF[p] || (iter > 0 && mask[p] && !sureB[p])) { hf[b]++; nf++; } else if (sureB[p] || (iter > 0 && !mask[p])) { hb[b]++; nb++; } }
+    const sf = smoothMaskHist(hf), sb = smoothMaskHist(hb);
+    const prob = new Float32Array(n);
+    for (let p = 0; p < n; p++) {
+      const b = maskBinOf(data, p * 4);
+      const lf = (sf[b] + 0.5) / (nf + 1), lb = (sb[b] + 0.5) / (nb + 1);
+      // a priori : la silhouette de l’IA, adoucie (0,5 sur son bord)
+      const prior01 = 0.15 + 0.7 * cover[p];
+      prob[p] = (lf * prior01) / (lf * prior01 + lb * (1 - prior01));
+    }
+    const smooth = guidedFilter(gray, prob, w, h, Math.max(2, Math.round(band / 2)), 0.004);
+    const next = new Uint8Array(n);
+    for (let p = 0; p < n; p++) next[p] = sureF[p] ? 1 : sureB[p] ? 0 : smooth[p] > 0.5 ? 1 : 0;
+    mask = next;
+  }
+  return mask;
+}
+
+/** Filtre guidé (He et al.) : lisse « p » en suivant les contours de l’image « I ». */
+export function guidedFilter(I: Float32Array, p: Float32Array, w: number, h: number, r: number, eps: number): Float32Array {
+  const n = w * h;
+  const Ip = new Float32Array(n), II = new Float32Array(n);
+  for (let i = 0; i < n; i++) { Ip[i] = I[i] * p[i]; II[i] = I[i] * I[i]; }
+  const mI = boxMean(I, w, h, r), mp = boxMean(p, w, h, r), mIp = boxMean(Ip, w, h, r), mII = boxMean(II, w, h, r);
+  const a = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = mII[i] - mI[i] * mI[i]; a[i] = (mIp[i] - mI[i] * mp[i]) / (v + eps); b[i] = mp[i] - a[i] * mI[i]; }
+  const ma = boxMean(a, w, h, r), mb = boxMean(b, w, h, r);
+  const q = new Float32Array(n);
+  for (let i = 0; i < n; i++) q[i] = ma[i] * I[i] + mb[i];
+  return q;
+}
+
+/**
+ * Détoure l’objet à partir d’une forme approximative (silhouette tracée par l’IA, ou ellipse
+ * au centre du cadre) : bords affinés par les couleurs, adoucis en suivant les contours de
+ * l’image, puis seule la forme principale est gardée. Modifie `img` et le renvoie.
+ */
+export function cutoutWithPrior(img: RgbaImage, prior: Uint8Array, bandRatio = 0.08): RgbaImage {
+  const { width: w, height: h, data } = img;
+  const n = w * h;
+  const band = Math.max(3, Math.round(Math.min(w, h) * bandRatio));
+  const mask = refineMask(img, prior, band);
+  const gray = new Float32Array(n);
+  const m = new Float32Array(n);
+  for (let p = 0; p < n; p += 1) {
+    gray[p] = (0.299 * data[p * 4] + 0.587 * data[p * 4 + 1] + 0.114 * data[p * 4 + 2]) / 255;
+    m[p] = mask[p];
+  }
+  // Bord doux (anti-crénelage) qui colle aux contours réels.
+  const soft = guidedFilter(gray, m, w, h, 2, 0.002);
+  for (let p = 0; p < n; p += 1) {
+    const a = Math.max(0, Math.min(1, (soft[p] - 0.25) / 0.5));
+    data[p * 4 + 3] = Math.round(data[p * 4 + 3] * a);
+  }
+  return keepMainSubject(img);
+}
+
+/** Ellipse inscrite au centre du cadre : forme de départ quand l’IA n’a pas tracé de silhouette. */
+export function ellipsePrior(w: number, h: number, inset = 0.08): Uint8Array {
+  const m = new Uint8Array(w * h);
+  const rx = (w * (1 - inset * 2)) / 2;
+  const ry = (h * (1 - inset * 2)) / 2;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const dx = (x + 0.5 - w / 2) / rx;
+      const dy = (y + 0.5 - h / 2) / ry;
+      if (dx * dx + dy * dy <= 1) m[y * w + x] = 1;
+    }
+  }
+  return m;
+}

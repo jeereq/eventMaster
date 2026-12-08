@@ -1474,5 +1474,8 @@ function HomeFurniturePlanGlyph({ style }: { style: HomeFurnitureStyle }) {
   if (style === 'coffeeTable') {
     return <span className="absolute inset-[22%] rounded-full bg-[#b98d5c]/40" />;
   }
+  if (style === 'coffeeTableSquare') {
+    return <span className="absolute inset-[12%] rounded-[2px] bg-[#2c3a47]/80" />;
+  }
   return null;
 }
