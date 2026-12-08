@@ -648,11 +648,12 @@ describe('fauteuils du coin salon', () => {
     const items = [seat(33, 58, 24, 9, 'Canapé'), seat(35, 20, 9, 9), seat(46, 20, 9, 9), lowTable];
     const lounge = arrangeVideoLounge(items, canvas);
     assert.equal(lounge.items.filter((i) => i.kind === 'loungeSofa').length, 3);
-    // Fauteuils à 45 cm du bord haut de la table, toujours côte à côte.
+    // Fauteuils à 45 cm du bord haut de la table, collés l’un à l’autre (ils étaient à 20 cm).
     assert.equal(lounge.items[1].y + lounge.items[1].h!, 35.5);
     assert.equal(lounge.items[2].y + lounge.items[2].h!, 35.5);
-    assert.equal(lounge.items[1].x, 35);
-    assert.equal(lounge.items[2].x, 46);
+    assert.equal(lounge.items[1].x, 36);
+    assert.equal(lounge.items[1].x + lounge.items[1].w!, lounge.items[2].x);
+    assert.equal(lounge.joined, 2);
     // Au-dessus de la table : face vers le bas (0°) ; le canapé en dessous regarde vers le haut (180°).
     assert.equal(lounge.items[1].rotation ?? 0, 0);
     assert.equal(lounge.items[0].rotation, 180);
@@ -664,5 +665,36 @@ describe('fauteuils du coin salon', () => {
     const out = arrangeVideoLounge([seat(15, 36, 9, 22), lowTable], canvas);
     assert.equal(out.items[0].rotation, 90);
     assert.equal(out.items[0].x + out.items[0].w!, 30.5);
+  });
+});
+
+describe('fauteuils attachés', () => {
+  const canvas = { widthM: 10, heightM: 10 };
+  const seat = (x: number, y: number, w: number, h: number, rotation?: number): RoomPlanVisionItem => ({ kind: 'loungeSofa', x, y, w, h, anchor: 'box', ...(rotation != null ? { rotation } : {}) });
+
+  it('colle et aligne deux fauteuils voisins mal posés, avec la même orientation', () => {
+    // Comme sur la capture : décalés en hauteur, 40 cm entre eux, tournés différemment.
+    const out = arrangeVideoLounge([seat(30, 20, 9, 9, 0), seat(43, 23, 9, 9, 270)], canvas);
+    const [a, b] = out.items;
+    assert.equal(out.joined, 2);
+    assert.equal(a.x + a.w!, b.x);
+    assert.equal(a.y, b.y);
+    assert.equal(a.rotation, b.rotation);
+  });
+
+  it('déplace la rangée entière vers la table et la tourne vers elle', () => {
+    const table: RoomPlanVisionItem = { kind: 'coffeeTable', x: 30, y: 50, w: 20, h: 9, anchor: 'box' };
+    // Le 2e fauteuil dépasse la table à droite : la rangée, elle, est bien au-dessus.
+    const out = arrangeVideoLounge([seat(36, 20, 9, 9, 90), seat(47, 21, 9, 9, 270), table], canvas);
+    const [a, b] = out.items;
+    assert.equal(a.y + a.h!, 45.5);
+    assert.equal(b.y + b.h!, 45.5);
+    assert.equal(a.rotation, 0);
+    assert.equal(b.rotation, 0);
+  });
+
+  it('ne colle pas deux fauteuils éloignés', () => {
+    const out = arrangeVideoLounge([seat(10, 20, 9, 9), seat(60, 20, 9, 9)], canvas);
+    assert.equal(out.joined, 0);
   });
 });

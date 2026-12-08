@@ -1836,6 +1836,8 @@ FIDELITY FIRST — in video mode these rules override the photo rules above:
   · TV or projection screen → "screen" (a mirror, window or glass railing is NOT a screen); structural post → "column"; low divider wall or screen panel → "partition".
   · rug or floor covering → "carpet"; a painted or named area of the floor → "zone".
   When a look-alike is possible, keep the most likely kind and fill certainty / alternativeKind / doubt.
+- Furniture people sit on is STILL furniture: a sofa or armchair partly hidden by seated people must be listed (estimate its full length from what shows between and behind them: back, arms, base, cushions). Never drop the sofa the filming group sits on.
+- Armchairs or sofa modules that touch each other (no gap between them) are drawn touching, aligned on the same line, with the same rotation.
 - Ignore: people, faces, hands, legs; everything standing ON a table (bottles, glasses, cups, plates, phones, ashtrays, menus, table numbers); cushions and throws (they belong to the sofa); bags and coats; what is seen through windows or past a railing (other buildings, the city, the sky).
 
 Reading the frames:
@@ -1860,6 +1862,8 @@ For each draft item (ids "i0", "i1"…):
 Then list in "missing" the venue objects clearly visible in the frames that the draft forgot (same fields as the draft items), never people, never things standing on a table.
 For each custom object (ids "c0"…): "remove" when it is not really there, is a person, is smaller than 0.4 m, or a catalog kind covers it. Otherwise "keep", with the frame where it is the sharpest and fully in view, a TIGHT "box" around that object only (0-1 fractions, top-left origin, in the frame's own orientation), its "outline" (8 to 24 points along its silhouette in the same frame coordinates) when its shape is irregular or thin (hookah, statue, plant, lamp → shape "cutout"), and corrected sizes in meters when the draft is off.
 A low table between sofas must be "coffeeTable", never "table" (a "table" gets dining chairs).
+Check that the sofa or banquette people are sitting on is in the draft: people hide it, but it is still there; add it in "missing" if absent.
+Armchairs that touch in the video must touch on the plan: same line, no gap, same rotation.
 Check every seat: armchairs placed side by side are separate items (one back and one seat each), never merged into one sofa; a one-person lounge armchair is "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil". Split a draft sofa into armchairs with "fix" (narrower w) + "missing" (the other armchair) when the frames show separate backs.
 Check every CATEGORY with the look-alike guide (sofa / banquette "row" / lounge armchair / dining chair "chair", coffeeTable / table, bar / buffet / podium, screen vs mirror or window, column / partition). In "fix", give "kind" when the category is wrong, and "certainty" (0-1), "alternativeKind" and "doubt" (short French) when you are still unsure after looking.
 Names: "label" is the short common French name, 1 to 3 words, no color or material ("Canapé 3 places", "Table basse", "Narguilé"): fix labels that are long, descriptive or wrong. Sofas are usually 0.3–0.6 m from the low table they surround: fix any sofa drawn further away than in the video.
@@ -2260,6 +2264,8 @@ function meterOverlap(a: MeterBox, b: MeterBox): boolean {
 const LOW_TABLE_LABEL = /basse|coffee|low|salon|lounge/i;
 /** Au-dessous de cette largeur, un siège de salon est un fauteuil (une place), pas un canapé. */
 const LOUNGE_ARMCHAIR_MAX_M = 1.2;
+/** Deux sièges de salon à moins de cet écart, côte à côte, forment une même rangée (fauteuils attachés). */
+const LOUNGE_SEAT_JOIN_M = 0.8;
 /** Distance entre un canapé et la table basse qu’il entoure, dans un salon réel. */
 const LOUNGE_SOFA_GAP_M = 0.45;
 
@@ -2270,7 +2276,7 @@ const LOUNGE_SOFA_GAP_M = 0.45;
 export function arrangeVideoLounge(
   items: RoomPlanVisionItem[],
   canvas: { widthM: number; heightM: number },
-): { items: RoomPlanVisionItem[]; converted: number; moved: number; turned: number } {
+): { items: RoomPlanVisionItem[]; converted: number; moved: number; turned: number; joined: number } {
   const next = items.map((item) => ({ ...item }));
   const boxes = next.map((item) => itemMeterBox(item, canvas));
   let converted = 0;
@@ -2292,70 +2298,122 @@ export function arrangeVideoLounge(
     }
   }
 
-  const tables = next.map((item, i) => (item.kind === 'coffeeTable' && boxes[i] ? i : -1)).filter((i) => i >= 0);
-  if (tables.length === 0) return { items: next, converted, moved, turned: 0 };
-  for (const [index, item] of next.entries()) {
-    if (item.kind !== 'loungeSofa') continue;
-    const box = boxes[index];
-    if (!box) continue;
-    let best = -1;
-    let bestGap = Infinity;
-    for (const t of tables) {
-      const gap = meterGap(box, boxes[t]!);
-      if (gap < bestGap) { best = t; bestGap = gap; }
-    }
-    if (best < 0 || bestGap <= 0.7 || bestGap > 4) continue;
-    const table = boxes[best]!;
-    const overlapX = box.x0 < table.x1 && table.x0 < box.x1;
-    const overlapY = box.y0 < table.y1 && table.y0 < box.y1;
-    let dx = 0;
-    let dy = 0;
-    if (overlapX && !overlapY) {
-      dy = box.y0 >= table.y1 ? table.y1 + LOUNGE_SOFA_GAP_M - box.y0 : table.y0 - LOUNGE_SOFA_GAP_M - box.y1;
-    } else if (overlapY && !overlapX) {
-      dx = box.x0 >= table.x1 ? table.x1 + LOUNGE_SOFA_GAP_M - box.x0 : table.x0 - LOUNGE_SOFA_GAP_M - box.x1;
-    } else {
-      continue; // en diagonale : on ne devine pas de quel côté il va
-    }
-    const moved1: MeterBox = { x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy };
-    const collides = boxes.some((other, j) => j !== index && other && meterOverlap(moved1, other));
-    if (collides) continue;
-    boxes[index] = moved1;
+  const writeBox = (index: number, box: MeterBox, extra: Partial<RoomPlanVisionItem> = {}) => {
+    boxes[index] = box;
     next[index] = {
-      ...item,
-      x: Math.round((moved1.x0 / canvas.widthM) * 1000) / 10,
-      y: Math.round((moved1.y0 / canvas.heightM) * 1000) / 10,
-      w: Math.round(((moved1.x1 - moved1.x0) / canvas.widthM) * 1000) / 10,
-      h: Math.round(((moved1.y1 - moved1.y0) / canvas.heightM) * 1000) / 10,
+      ...next[index],
+      ...extra,
+      x: Math.round((box.x0 / canvas.widthM) * 1000) / 10,
+      y: Math.round((box.y0 / canvas.heightM) * 1000) / 10,
+      w: Math.round(((box.x1 - box.x0) / canvas.widthM) * 1000) / 10,
+      h: Math.round(((box.y1 - box.y0) / canvas.heightM) * 1000) / 10,
       anchor: 'box',
     };
-    moved += 1;
+  };
+  const shift = (box: MeterBox, dx: number, dy: number): MeterBox => ({ x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy });
+  const unionBox = (members: number[]): MeterBox => members.reduce<MeterBox>((acc, i) => ({
+    x0: Math.min(acc.x0, boxes[i]!.x0), y0: Math.min(acc.y0, boxes[i]!.y0),
+    x1: Math.max(acc.x1, boxes[i]!.x1), y1: Math.max(acc.y1, boxes[i]!.y1),
+  }), { ...boxes[members[0]]! });
+  const collidesOutside = (members: number[], candidate: MeterBox[]) => candidate.some((box) => boxes.some((other, j) => (
+    other && !members.includes(j) && meterOverlap(box, other)
+  )));
+
+  // 1) Sièges posés côte à côte (fauteuils d’une même rangée) : un seul groupe, collés et alignés.
+  const seats = next.map((item, i) => (item.kind === 'loungeSofa' && boxes[i] ? i : -1)).filter((i) => i >= 0);
+  const parent = new Map<number, number>(seats.map((i) => [i, i]));
+  const root = (i: number): number => (parent.get(i) === i ? i : root(parent.get(i)!));
+  const axisOf = new Map<number, 'x' | 'y'>();
+  const overlapShare = (a0: number, a1: number, b0: number, b1: number) => (
+    Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)) / Math.max(0.01, Math.min(a1 - a0, b1 - b0))
+  );
+  for (const a of seats) {
+    for (const b of seats) {
+      if (b <= a) continue;
+      const A = boxes[a]!;
+      const B = boxes[b]!;
+      if (meterGap(A, B) > LOUNGE_SEAT_JOIN_M) continue;
+      // Côte à côte le long de x (mêmes y) ou le long de y (mêmes x).
+      const axis = overlapShare(A.y0, A.y1, B.y0, B.y1) >= 0.5 ? 'x' : overlapShare(A.x0, A.x1, B.x0, B.x1) >= 0.5 ? 'y' : null;
+      if (!axis) continue;
+      const ra = root(a);
+      const rb = root(b);
+      const known = axisOf.get(ra) ?? axisOf.get(rb);
+      if (known && known !== axis) continue;
+      parent.set(rb, ra);
+      axisOf.set(ra, axis);
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (const i of seats) groups.set(root(i), [...(groups.get(root(i)) ?? []), i]);
+  let joined = 0;
+  for (const [key, members] of groups) {
+    const axis = axisOf.get(key);
+    if (members.length < 2 || !axis) continue;
+    const before = unionBox(members);
+    const sorted = [...members].sort((a, b) => (axis === 'x' ? boxes[a]!.x0 - boxes[b]!.x0 : boxes[a]!.y0 - boxes[b]!.y0));
+    const along = (i: number) => (axis === 'x' ? boxes[i]!.x1 - boxes[i]!.x0 : boxes[i]!.y1 - boxes[i]!.y0);
+    const across = (i: number) => (axis === 'x' ? boxes[i]!.y1 - boxes[i]!.y0 : boxes[i]!.x1 - boxes[i]!.x0);
+    const total = sorted.reduce((sum, i) => sum + along(i), 0);
+    const mid = axis === 'x' ? (before.x0 + before.x1) / 2 : (before.y0 + before.y1) / 2;
+    const line = sorted.reduce((sum, i) => sum + (axis === 'x' ? (boxes[i]!.y0 + boxes[i]!.y1) / 2 : (boxes[i]!.x0 + boxes[i]!.x1) / 2), 0) / sorted.length;
+    let cursor = mid - total / 2;
+    const packed = sorted.map((i) => {
+      const a0 = cursor;
+      cursor += along(i);
+      const c0 = line - across(i) / 2;
+      return axis === 'x'
+        ? { x0: a0, x1: a0 + along(i), y0: c0, y1: c0 + across(i) }
+        : { y0: a0, y1: a0 + along(i), x0: c0, x1: c0 + across(i) };
+    });
+    if (collidesOutside(members, packed)) continue;
+    // Même orientation pour toute la rangée (celle du premier siège orienté, sinon aucune).
+    const rotation = sorted.map((i) => next[i].rotation).find((r) => r != null);
+    sorted.forEach((i, k) => writeBox(i, packed[k], rotation != null ? { rotation } : {}));
+    joined += members.length;
   }
 
-  // Chaque canapé ou fauteuil regarde la table basse qu’il borde (face avant = +y local).
+  const tables = next.map((item, i) => (item.kind === 'coffeeTable' && boxes[i] ? i : -1)).filter((i) => i >= 0);
+  if (tables.length === 0) return { items: next, converted, moved, turned: 0, joined };
+
+  // 2) Chaque groupe (ou siège seul) se rapproche de sa table basse et la regarde.
   let turned = 0;
-  for (const [index, item] of next.entries()) {
-    if (item.kind !== 'loungeSofa') continue;
-    const box = boxes[index];
-    if (!box) continue;
+  for (const members of groups.values()) {
+    let box = unionBox(members);
     let best = -1;
     let bestGap = Infinity;
     for (const t of tables) {
       const gap = meterGap(box, boxes[t]!);
       if (gap < bestGap) { best = t; bestGap = gap; }
     }
-    if (best < 0 || bestGap > 1.5) continue;
+    if (best < 0 || bestGap > 4) continue;
     const table = boxes[best]!;
     const overlapX = box.x0 < table.x1 && table.x0 < box.x1;
     const overlapY = box.y0 < table.y1 && table.y0 < box.y1;
-    let rotation: number | undefined;
-    if (overlapX && !overlapY) rotation = box.y1 <= table.y0 + 0.01 ? 0 : 180;
-    else if (overlapY && !overlapX) rotation = box.x1 <= table.x0 + 0.01 ? 90 : 270;
-    if (rotation == null || item.rotation === rotation) continue;
-    next[index] = { ...next[index], rotation };
-    turned += 1;
+    let side: 'above' | 'below' | 'left' | 'right' | null = null;
+    if (overlapX && !overlapY) side = box.y1 <= table.y0 + 0.01 ? 'above' : 'below';
+    else if (overlapY && !overlapX) side = box.x1 <= table.x0 + 0.01 ? 'left' : 'right';
+    if (!side) continue; // en diagonale : on ne devine pas de quel côté il va
+    if (bestGap > 0.7) {
+      const dx = side === 'left' ? table.x0 - LOUNGE_SOFA_GAP_M - box.x1 : side === 'right' ? table.x1 + LOUNGE_SOFA_GAP_M - box.x0 : 0;
+      const dy = side === 'above' ? table.y0 - LOUNGE_SOFA_GAP_M - box.y1 : side === 'below' ? table.y1 + LOUNGE_SOFA_GAP_M - box.y0 : 0;
+      const target = members.map((i) => shift(boxes[i]!, dx, dy));
+      if (!collidesOutside(members, target)) {
+        members.forEach((i, k) => writeBox(i, target[k]));
+        box = unionBox(members);
+        moved += members.length;
+      }
+    }
+    if (meterGap(box, table) > 1.5) continue;
+    // Face avant = +y local : au-dessus de la table 0°, en dessous 180°, à gauche 90°, à droite 270°.
+    const rotation = side === 'above' ? 0 : side === 'below' ? 180 : side === 'left' ? 90 : 270;
+    for (const i of members) {
+      if (next[i].rotation === rotation) continue;
+      next[i] = { ...next[i], rotation };
+      turned += 1;
+    }
   }
-  return { items: next, converted, moved, turned };
+  return { items: next, converted, moved, turned, joined };
 }
 
 /** Nom français par défaut de chaque catégorie, quand l’IA n’en donne pas. */
@@ -2674,12 +2732,13 @@ export async function analyzeRoomPlanVideo(input: {
 
   // 3) Coin salon : table basse sans chaises, canapés à leur vraie distance de la table.
   const lounge = arrangeVideoLounge(draft.items, draft.canvas);
-  if (lounge.converted || lounge.moved) {
-    const notes: string[] = [];
-    if (lounge.converted) notes.push(`${lounge.converted} table${lounge.converted > 1 ? 's' : ''} entre les canapés importée${lounge.converted > 1 ? 's' : ''} en table basse, sans chaises`);
-    if (lounge.moved) notes.push(`${lounge.moved} canapé${lounge.moved > 1 ? 's' : ''} rapproché${lounge.moved > 1 ? 's' : ''} de la table`);
-    draft = { ...draft, items: lounge.items, warnings: [...draft.warnings, `Coin salon : ${notes.join(', ')}.`] };
-  }
+  // Les sièges simplement tournés vers la table comptent aussi : le plan prend toujours ce résultat.
+  draft = { ...draft, items: lounge.items };
+  const notes: string[] = [];
+  if (lounge.converted) notes.push(`${lounge.converted} table${lounge.converted > 1 ? 's' : ''} entre les canapés importée${lounge.converted > 1 ? 's' : ''} en table basse, sans chaises`);
+  if (lounge.joined) notes.push(`${lounge.joined} sièges côte à côte collés en rangée`);
+  if (lounge.moved) notes.push(`${lounge.moved} siège${lounge.moved > 1 ? 's' : ''} rapproché${lounge.moved > 1 ? 's' : ''} de la table`);
+  if (notes.length) draft = { ...draft, warnings: [...draft.warnings, `Coin salon : ${notes.join(', ')}.`] };
 
   // 4) Noms courts et numérotés ; les catégories douteuses sont signalées.
   const naming = nameVideoObjects(draft.items, customObjects, draft.canvas);
