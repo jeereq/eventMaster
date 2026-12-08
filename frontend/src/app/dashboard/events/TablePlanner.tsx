@@ -209,6 +209,9 @@ export default function TablePlanner({
  }
  return [];
  });
+  // Tables telles qu'enregistrées : l'import depuis la salle repart du plan enregistré sur le serveur,
+  // les changements non enregistrés (places assignées, tables déplacées) seraient perdus sans prévenir.
+  const savedTablesJsonRef = useRef<string>(JSON.stringify(tables));
  useEffect(() => {
    setPricingZones(pricingZonesFromTablePlan(initialTablePlan));
     const p = (initialTablePlan as any)?.neighborSharingPolicy;
@@ -464,6 +467,24 @@ export default function TablePlanner({
     tone: 'default' | 'danger';
     action: () => void;
   } | null>(null);
+  const hasUnsavedTables = () => JSON.stringify(tables) !== savedTablesJsonRef.current;
+  const importFromRoom = (replaceExisting: boolean) => {
+    if (!onImportRoomLayout) return;
+    if (hasUnsavedTables()) {
+      setPendingConfirm({
+        title: 'Modifications non enregistrées',
+        description:
+          'L’import repart du dernier plan enregistré : les places et tables modifiées depuis seront perdues. Annulez puis enregistrez le plan pour les garder.',
+        confirmLabel: 'Importer quand même',
+        tone: 'danger',
+        action: () => {
+          void onImportRoomLayout(replaceExisting);
+        },
+      });
+      return;
+    }
+    void onImportRoomLayout(replaceExisting);
+  };
   // Invités placés visibles en 3D : chacun à sa place, cliquable pour voir la salle avec ses yeux.
   const [show3DGuests, setShow3DGuests] = useState(true);
   const seatOccupants = useMemo(() => {
@@ -862,6 +883,7 @@ export default function TablePlanner({
    neighborSharingPolicy,
    lightingPreset: activeLightingPreset,
  });
+ savedTablesJsonRef.current = JSON.stringify(tables);
  alert('Plan de table sauvegardé avec succès !');
  } catch (err) {
  console.error('Error saving table plan:', err);
@@ -901,7 +923,7 @@ export default function TablePlanner({
           {isExpanded && canImportRoomLayout && onImportRoomLayout ? (
             <button
               type="button"
-              onClick={() => onImportRoomLayout(tables.length > 0)}
+              onClick={() => importFromRoom(tables.length > 0)}
               disabled={importingLayout}
               className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary hover:underline"
             >
@@ -1264,7 +1286,7 @@ export default function TablePlanner({
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => onImportRoomLayout(tables.length > 0)}
+              onClick={() => importFromRoom(tables.length > 0)}
               disabled={importingLayout}
               className="bg-surface font-medium"
               title="Met à jour depuis le plan 3D de la salle (places conservées)"
@@ -1279,7 +1301,7 @@ export default function TablePlanner({
               size="sm"
               variant="ghost"
               onClick={() => {
-                if (tables.length > 0) {
+                if (tables.length > 0 && !hasUnsavedTables()) {
                   setPendingConfirm({
                     title: 'Importer le plan type',
                     description: 'Mettre à jour depuis la salle en conservant les places ?',
@@ -1291,7 +1313,7 @@ export default function TablePlanner({
                   });
                   return;
                 }
-                onImportRoomLayout?.(true);
+                importFromRoom(true);
               }}
               loading={importingLayout}
               disabled={importingLayout}
@@ -2056,7 +2078,7 @@ export default function TablePlanner({
  <button
  type="button"
  disabled={importingLayout}
- onClick={() => onImportRoomLayout(tables.length > 0)}
+ onClick={() => importFromRoom(tables.length > 0)}
      className="inline-flex items-center justify-center gap-2 px-4 py-2 border border-border bg-surface hover:bg-surface-muted disabled:opacity-60 text-foreground text-xs font-semibold rounded-[var(--radius-button)] transition shadow-2xs"
  >
  {importingLayout ? <RefreshCw className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
