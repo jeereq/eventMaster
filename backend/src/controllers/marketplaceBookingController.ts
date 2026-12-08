@@ -9,6 +9,22 @@ import { cancellationTerms, disputeError } from '../services/bookingCancellation
 import { protocolShareError } from '../services/sharedEventProtocolPolicy';
 import { notifyPlatformStaff, notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
+import {
+  CONVERSATION_KIND,
+  bookingChatClosedReason,
+  bookingEventMessage,
+  messagePreview,
+  readMessageBody,
+  resolveAuthorSide,
+} from '../services/marketplaceConversationPolicy';
+import {
+  addBookingEventMessage,
+  bookingConversationSummaries,
+  bookingThreadWhere,
+  conversationMessageSelect,
+  listThreadMessages,
+  markThreadRead,
+} from '../services/marketplaceConversationService';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import { computeMarketplaceAmounts, billedMarketplaceAmount, getMarketplaceBillingRates, getVendorBillingRates } from '../config/marketplaceBilling';
 import { completePastMarketplaceBookings } from '../services/marketplaceBookingCompletion';
@@ -571,6 +587,7 @@ export async function createBooking(req: AuthenticatedRequest, res: Response) {
       whatsapp: `Votre réservation pour « ${title} » (${period}) a bien été transmise au prestataire.\nSuivez l'avancement : ${organizerHref}`,
     });
 
+    await addBookingEventMessage(booking, bookingEventMessage({ type: 'requested', amountFc: booking.amountFc, depositFc: booking.depositFc, period: period }), userId);
     return res.status(201).json({
       booking: serializeBooking(booking),
       message: 'Demande de réservation envoyée. Le professionnel doit l’accepter, puis vous versez l’acompte (en ligne ou directement, selon ses options).',
@@ -619,11 +636,39 @@ export async function listBookings(req: AuthenticatedRequest, res: Response) {
 
     const vendorBlockedDates = role === 'organizer' ? [] : await collectVendorBlockedDates(tenantId);
 
+    const linkedInquiries = await prisma.marketplaceInquiry.findMany({
+      where: { id: { in: rows.map((row) => row.inquiryId).filter((value): value is string => Boolean(value)) } },
+      select: { id: true, clientReadAt: true, vendorReadAt: true },
+    });
+    const inquiryReads = new Map(linkedInquiries.map((row) => [row.id, row]));
+    const conversations = await bookingConversationSummaries(rows.map((row) => {
+      const inquiry = row.inquiryId ? inquiryReads.get(row.inquiryId) : undefined;
+      return {
+        id: row.id,
+        inquiryId: row.inquiryId,
+        viewerSide: row.vendorTenantId === tenantId ? 'VENDOR' as const : 'CLIENT' as const,
+        organizerReadAt: row.organizerReadAt,
+        vendorReadAt: row.vendorReadAt,
+        inquiryClientReadAt: inquiry?.clientReadAt ?? null,
+        inquiryVendorReadAt: inquiry?.vendorReadAt ?? null,
+      };
+    })).catch((error) => {
+      console.error('listBookings/conversations:', error);
+      return new Map();
+    });
+
     return res.json({
-      bookings: rows.map((row) => ({
-        ...serializeBooking(row),
-        viewerRole: row.vendorTenantId === tenantId ? 'vendor' : 'organizer',
-      })),
+      bookings: rows.map((row) => {
+        const conversation = conversations.get(row.id);
+        return {
+          ...serializeBooking(row),
+          viewerRole: row.vendorTenantId === tenantId ? 'vendor' : 'organizer',
+          inquiryId: row.inquiryId,
+          unreadCount: conversation?.unread ?? 0,
+          messageCount: conversation?.messageCount ?? 0,
+          lastMessage: conversation?.lastMessage ?? null,
+        };
+      }),
       blockedDates: vendorBlockedDates,
       /** Commission encore à régler (hors commissions déjà marquées payées). */
       commissionDueFc: dueAgg?._sum.commissionFc ?? 0,
@@ -704,6 +749,7 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
           vendorWhatsApp: `Vous avez accepté la réservation pour « ${title} ». Acompte attendu : ${depositFormatted} : ${vendorHref}`,
         },
       );
+      await addBookingEventMessage(booking, bookingEventMessage({ type: 'accepted', amountFc: amounts.amountFc, depositFc: amounts.depositFc }), userId);
       return res.json({ booking: serializeBooking(updated), message: 'Réservation acceptée. En attente de l’acompte.' });
     }
 
@@ -767,6 +813,11 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
           metadata: { bookingId: booking.id, href: `${FRONTEND_URL}/dashboard/admin/catalogue?tab=disputes` },
         });
       }
+      await addBookingEventMessage(
+        booking,
+        bookingEventMessage({ type: 'cancelled', by: isVendor ? 'VENDOR' : 'CLIENT', reason, refundDueFc: paid ? terms.refundFc : null }),
+        userId,
+      );
       return res.json({ booking: serializeBooking(updated), message: `Réservation annulée.${refundLine}` });
     }
 
@@ -810,6 +861,7 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         message: `Signalé par ${who} : ${reason.slice(0, 200)}`,
         metadata: { bookingId: booking.id, href: `${FRONTEND_URL}/dashboard/admin/catalogue?tab=disputes` },
       });
+      await addBookingEventMessage(booking, bookingEventMessage({ type: 'dispute', by: isVendor ? 'VENDOR' : 'CLIENT' }), userId);
       return res.json({ booking: serializeBooking(updated), message: 'Litige signalé. L’équipe EventMaster revient vers vous.' });
     }
 
@@ -849,6 +901,13 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         organizerMessage: `Votre réservation pour « ${title} » a été ${actionLabel}.${reasonSuffix}`,
         organizerWhatsApp: `Information : votre réservation pour « ${title} » a été ${actionLabel}.${reasonSuffix}`,
       });
+      await addBookingEventMessage(
+        booking,
+        action === 'decline'
+          ? bookingEventMessage({ type: 'declined', reason: declineReason })
+          : bookingEventMessage({ type: 'cancelled', by: isVendor ? 'VENDOR' : 'CLIENT', reason: declineReason }),
+        userId,
+      );
       return res.json({ booking: serializeBooking(updated), message: `Réservation ${action === 'decline' ? 'refusée' : 'annulée'}.` });
     }
 
@@ -916,6 +975,11 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         }
       }
 
+      await addBookingEventMessage(
+        booking,
+        bookingEventMessage({ type: 'deposit-marked', by: isVendor ? 'VENDOR' : 'CLIENT', depositFc: booking.depositFc }),
+        userId,
+      );
       return res.json({
         booking: serializeBooking(updated),
         message: isVendor
@@ -1022,6 +1086,7 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
         vendorWhatsApp: `Réservation confirmée pour « ${confirmTitle} » (${confirmPeriod}). Le calendrier a été mis à jour automatiquement : ${vendorConfirmHref}`,
       });
 
+      await addBookingEventMessage(booking, bookingEventMessage({ type: 'confirmed' }), userId);
       return res.json({
         booking: serializeBooking(updated),
         message: eventId
@@ -1034,6 +1099,136 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
   } catch (error) {
     console.error('updateBooking:', error);
     return res.status(500).json({ error: 'Impossible de mettre à jour la réservation.' });
+  }
+}
+
+/** Réservation accessible pour la discussion : côté professionnel ou côté organisateur. */
+async function resolveBookingConversation(bookingId: string, tenantId: string, userId: string) {
+  const booking = await prisma.marketplaceBooking.findFirst({
+    where: {
+      id: bookingId,
+      OR: [{ vendorTenantId: tenantId }, { organizerTenantId: tenantId }, { organizerUserId: userId }],
+    },
+    select: {
+      id: true,
+      inquiryId: true,
+      status: true,
+      vendorTenantId: true,
+      organizerTenantId: true,
+      organizerUserId: true,
+      beveragePackCount: true,
+      beveragePrice: { select: { unitLabel: true, brand: { select: { name: true } } } },
+      beverageLines: { select: { packCount: true, brandName: true, unitLabel: true } },
+      listing: { select: { headline: true, room: { select: { name: true } } } },
+      offering: { select: { title: true } },
+      vendorTenant: { select: { name: true, vendorProfile: { select: { displayName: true } } } },
+      organizerTenant: { select: { name: true } },
+    },
+  });
+  if (!booking) return null;
+  const isVendor = booking.vendorTenantId === tenantId;
+  const isClient = booking.organizerTenantId === tenantId || booking.organizerUserId === userId;
+  const title = beverageInquiryTitle({
+    beveragePackCount: booking.beveragePackCount,
+    beveragePrice: booking.beveragePrice,
+    beverageLines: booking.beverageLines,
+  }) || booking.offering?.title || booking.listing?.headline || booking.listing?.room?.name || 'Réservation';
+  return { booking, isVendor, isClient, title };
+}
+
+export async function listBookingMessages(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const userId = req.user?.id;
+    if (!tenantId || !userId) return res.status(403).json({ error: 'Organisation non identifiée.' });
+    const access = await resolveBookingConversation(String(req.params.id), tenantId, userId);
+    if (!access) return res.status(404).json({ error: 'Réservation introuvable.' });
+    const viewerRole = resolveAuthorSide({ isClient: access.isClient, isVendor: access.isVendor, requested: req.query.as }) ?? 'CLIENT';
+
+    const messages = await listThreadMessages(bookingThreadWhere(access.booking));
+    if (req.query.markRead !== '0') {
+      await markThreadRead({ side: viewerRole, inquiryId: access.booking.inquiryId, bookingIds: [access.booking.id] });
+    }
+    const closedReason = bookingChatClosedReason(access.booking.status);
+    return res.json({
+      messages,
+      status: access.booking.status,
+      closed: Boolean(closedReason),
+      closedReason,
+      viewerRole,
+    });
+  } catch (error) {
+    console.error('listBookingMessages:', error);
+    return res.status(500).json({ error: 'Impossible de charger la discussion.' });
+  }
+}
+
+export async function postBookingMessage(req: AuthenticatedRequest, res: Response) {
+  try {
+    const tenantId = req.user?.tenantId;
+    const userId = req.user?.id;
+    if (!tenantId || !userId) return res.status(403).json({ error: 'Organisation non identifiée.' });
+    const parsed = readMessageBody(req.body?.body);
+    if ('error' in parsed) return res.status(400).json({ error: parsed.error });
+
+    const access = await resolveBookingConversation(String(req.params.id), tenantId, userId);
+    if (!access) return res.status(404).json({ error: 'Réservation introuvable.' });
+    const authorRole = resolveAuthorSide({ isClient: access.isClient, isVendor: access.isVendor, requested: req.body?.authorRole });
+    if (!authorRole) return res.status(403).json({ error: 'Vous ne pouvez pas écrire dans cette discussion.' });
+    const closedReason = bookingChatClosedReason(access.booking.status);
+    if (closedReason) return res.status(409).json({ error: closedReason });
+
+    const { booking, title } = access;
+    const created = await prisma.marketplaceInquiryMessage.create({
+      data: {
+        bookingId: booking.id,
+        // Réservation issue d'un devis : le message continue la conversation du devis.
+        inquiryId: booking.inquiryId,
+        authorRole,
+        authorUserId: userId,
+        kind: CONVERSATION_KIND.TEXT,
+        body: parsed.body,
+      },
+      select: conversationMessageSelect,
+    });
+    await markThreadRead({ side: authorRole, inquiryId: booking.inquiryId, bookingIds: [booking.id] });
+
+    const preview = messagePreview(parsed.body);
+    if (authorRole === 'CLIENT') {
+      const href = `${FRONTEND_URL}/dashboard/bookings?tab=bookings&role=vendor&bookingId=${booking.id}&chat=1`;
+      const sender = access.booking.organizerTenant?.name || 'Le client';
+      void notifyTenantOperators(
+        booking.vendorTenantId,
+        {
+          type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING,
+          title: `Nouveau message — ${title}`,
+          message: `${sender} vous a écrit à propos de la réservation « ${title} » : ${preview}`,
+          metadata: { bookingId: booking.id, href },
+          whatsapp: `${sender} vous a écrit à propos de « ${title} » : ${preview}\nRépondez dans EventMaster : ${href}`,
+        },
+        { excludeUserIds: [userId] },
+      );
+    } else {
+      const href = `${FRONTEND_URL}/dashboard/bookings?tab=bookings&bookingId=${booking.id}&chat=1`;
+      const sender = access.booking.vendorTenant?.vendorProfile?.displayName || access.booking.vendorTenant?.name || 'Le professionnel';
+      const payload = {
+        type: PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING,
+        title: `Nouveau message — ${title}`,
+        message: `${sender} vous a écrit à propos de la réservation « ${title} » : ${preview}`,
+        metadata: { bookingId: booking.id, href },
+        whatsapp: `${sender} vous a écrit à propos de « ${title} » : ${preview}\nRépondez dans EventMaster : ${href}`,
+      };
+      if (booking.organizerTenantId && booking.organizerTenantId !== booking.vendorTenantId) {
+        void notifyTenantOperators(booking.organizerTenantId, payload, { excludeUserIds: [userId] });
+      } else if (booking.organizerUserId && booking.organizerUserId !== userId) {
+        void notifyUsers([booking.organizerUserId], payload);
+      }
+    }
+
+    return res.status(201).json({ message: created });
+  } catch (error) {
+    console.error('postBookingMessage:', error);
+    return res.status(500).json({ error: 'Impossible d’envoyer le message.' });
   }
 }
 
@@ -1153,6 +1348,7 @@ export async function acceptInquiryQuote(req: AuthenticatedRequest, res: Respons
       whatsapp: `Devis accepté pour « ${bookingTitle} » (${amountFormatted}).\nProchaine étape : confirmation du professionnel, puis acompte ${depositFormatted}.\nSuivi : ${clientHref}`,
     });
 
+    await addBookingEventMessage(booking, bookingEventMessage({ type: 'requested', amountFc: booking.amountFc, depositFc: booking.depositFc, period: null }), userId);
     return res.status(201).json({
       booking: serializeBooking(booking),
       message: 'Devis accepté. Le professionnel doit confirmer la réservation, puis vous versez l’acompte.',
@@ -1279,6 +1475,7 @@ export async function convertInquiryToBooking(req: AuthenticatedRequest, res: Re
       void notifyUsers([organizerUserId], clientPayload);
     }
 
+    await addBookingEventMessage(booking, bookingEventMessage({ type: 'accepted', amountFc: booking.amountFc, depositFc: booking.depositFc }), userId);
     return res.status(201).json({
       booking: serializeBooking(booking),
       message: 'Demande convertie en réservation acceptée. Marquez l’acompte puis confirmez.',

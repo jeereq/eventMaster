@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { requireAuth, requireActiveLicense } from '../middleware/auth';
 import {
   listMyServices,
@@ -15,6 +16,8 @@ import {
   createBooking,
   listBookings,
   updateBooking,
+  listBookingMessages,
+  postBookingMessage,
   convertInquiryToBooking,
   acceptInquiryQuote,
   setBookingEventShare,
@@ -74,6 +77,20 @@ const router = Router();
 router.use(requireAuth);
 router.use(requireActiveLicense);
 
+// Discussion devis / réservations : chaque message notifie l'autre partie (WhatsApp compris).
+// 60 messages par 10 minutes et par compte suffisent à une vraie conversation et bloquent la rafale.
+const conversationLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const userId = (req as Request & { user?: { id?: string } }).user?.id;
+    return userId ? `conversation:${userId}` : ipKeyGenerator(req.ip || '');
+  },
+  message: { error: 'Trop de messages envoyés d’affilée. Patientez quelques minutes.' },
+});
+
 router.get('/beverage-catalog', getMyBeverageCatalog);
 router.put('/beverage-prices', putMyBeveragePrices);
 router.get('/services', listMyServices);
@@ -83,7 +100,7 @@ router.put('/services/:id', upsertService);
 router.delete('/services/:id', deleteService);
 router.get('/inquiries', listMyInquiries);
 router.get('/inquiries/:id/messages', listInquiryMessages);
-router.post('/inquiries/:id/messages', postInquiryMessage);
+router.post('/inquiries/:id/messages', conversationLimiter, postInquiryMessage);
 router.post('/inquiries/:id/close', closeInquiryThread);
 router.patch('/inquiries/:id', updateInquiryStatus);
 router.post('/inquiries/:id/book', convertInquiryToBooking);
@@ -103,6 +120,9 @@ router.get('/reviews/received', listReceivedReviews);
 router.post('/reviews/:id/reply', replyToReview);
 router.post('/bookings', createBooking);
 router.patch('/bookings/:id', updateBooking);
+// Discussion de la réservation (reprend la conversation du devis dont elle découle).
+router.get('/bookings/:id/messages', listBookingMessages);
+router.post('/bookings/:id/messages', conversationLimiter, postBookingMessage);
 // Partage des effectifs et repas d'un événement avec le prestataire (sans noms ni contacts).
 router.patch('/bookings/:id/event-share', setBookingEventShare);
 router.patch('/bookings/:id/protocol-share', setBookingProtocolShare);

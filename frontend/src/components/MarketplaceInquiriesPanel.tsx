@@ -40,6 +40,12 @@ import { eventDashboardHref } from '@/lib/eventRoutes';
 import { formatDayDistance, formatEventDay, formatReceivedAt } from '@/lib/relativeDate';
 import { formatFc } from '@/config/landingPricing';
 import { cn } from '@/lib/cn';
+import {
+  ConversationComposer,
+  ConversationMessageList,
+  UnreadBadge,
+  mergeConversationMessages,
+} from '@/components/marketplace/MarketplaceConversation';
 import { DealDeclineBlock, DealIconLink, DealQuoteBlock, MarketplaceDealCard, type MarketplaceDealFact } from '@/components/MarketplaceDealCard';
 import {
   Building2,
@@ -58,6 +64,14 @@ import {
 } from '@/components/icons';
 
 const THREAD_POLL_MS = 4_000;
+
+/**
+ * Écriture possible dans la conversation : ouverte, ou une réservation active en découle
+ * (la discussion continue alors même si le devis avait été clôturé).
+ */
+function threadWritable(item: Pick<MarketplaceInquiryItem, 'closedAt' | 'status' | 'hasBooking'>): boolean {
+  return !inquiryChatClosed(item) || Boolean(item.hasBooking);
+}
 /** Temps réel actif : simple filet de sécurité. */
 const THREAD_LIVE_POLL_MS = 30_000;
 
@@ -167,7 +181,6 @@ export default function MarketplaceInquiriesPanel({
   const [acceptSubmitting, setAcceptSubmitting] = useState(false);
   const [panelNotice, setPanelNotice] = useState('');
   const [threadClosing, setThreadClosing] = useState(false);
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setInquiries(initialInquiries);
@@ -372,55 +385,46 @@ export default function MarketplaceInquiriesPanel({
     }
   };
 
-  const mergeThreadMessages = (incoming: MarketplaceInquiryThreadMessage[]) => {
-    setThreadMessages((prev) => {
-      if (incoming.length === 0) return prev;
-      const seen = new Set(prev.map((message) => message.id));
-      const extras = incoming.filter((message) => !seen.has(message.id));
-      if (extras.length === 0 && prev.length === incoming.length) return prev;
-      return incoming;
-    });
-  };
-
   const loadThread = async (item: MarketplaceInquiryItem, opts?: { silent?: boolean }) => {
     if (!opts?.silent) setThreadLoading(true);
     try {
-      const data = await api.get(`/marketplace/inquiries/${item.id}/messages`) as {
+      const data = await api.get(
+        `/marketplace/inquiries/${item.id}/messages?as=${organizerView ? 'CLIENT' : 'VENDOR'}`,
+      ) as {
         messages?: MarketplaceInquiryThreadMessage[];
         closedAt?: string | null;
         closedByRole?: string | null;
         status?: MarketplaceInquiryItem['status'];
+        quotedAmountFc?: number | null;
+        responseNotes?: string | null;
+        declineReason?: string | null;
+        hasBooking?: boolean;
+        bookingId?: string | null;
+        bookingStatus?: MarketplaceInquiryItem['bookingStatus'];
       };
-      mergeThreadMessages(Array.isArray(data.messages) ? data.messages : []);
-      const nextCount = Array.isArray(data.messages) ? data.messages.length : undefined;
-      setThreadTarget((current) => {
-        if (!current || current.id !== item.id) return current;
-        const closedAt = data.closedAt ?? current.closedAt;
-        const closedByRole = data.closedByRole ?? current.closedByRole;
-        const status = data.status ?? current.status;
-        if (current.closedAt === closedAt && current.closedByRole === closedByRole && current.status === status) {
-          return current;
-        }
-        return { ...current, closedAt, closedByRole, status };
-      });
-      setInquiries((prev) =>
-        prev.map((row) => {
-          if (row.id !== item.id) return row;
-          const closedAt = data.closedAt ?? row.closedAt;
-          const closedByRole = data.closedByRole ?? row.closedByRole;
-          const status = data.status ?? row.status;
-          const messageCount = nextCount ?? row.messageCount;
-          if (
-            row.closedAt === closedAt
-            && row.closedByRole === closedByRole
-            && row.status === status
-            && row.messageCount === messageCount
-          ) {
-            return row;
-          }
-          return { ...row, closedAt, closedByRole, status, messageCount };
-        }),
-      );
+      const incoming = Array.isArray(data.messages) ? data.messages : [];
+      setThreadMessages((prev) => mergeConversationMessages(prev, incoming));
+      // Devis chiffré, modifié ou accepté pendant que la conversation est ouverte : on suit.
+      const patch = (row: MarketplaceInquiryItem): MarketplaceInquiryItem => {
+        const next: MarketplaceInquiryItem = {
+          ...row,
+          closedAt: data.closedAt !== undefined ? data.closedAt : row.closedAt,
+          closedByRole: data.closedByRole !== undefined ? data.closedByRole : row.closedByRole,
+          status: data.status ?? row.status,
+          quotedAmountFc: data.quotedAmountFc !== undefined ? data.quotedAmountFc : row.quotedAmountFc,
+          responseNotes: data.responseNotes !== undefined ? data.responseNotes : row.responseNotes,
+          declineReason: data.declineReason !== undefined ? data.declineReason : row.declineReason,
+          hasBooking: data.hasBooking ?? row.hasBooking,
+          bookingId: data.bookingId !== undefined ? data.bookingId : row.bookingId,
+          bookingStatus: data.bookingStatus !== undefined ? data.bookingStatus : row.bookingStatus,
+          messageCount: incoming.filter((m) => m.authorRole !== 'SYSTEM').length,
+          unreadCount: 0,
+        };
+        const keys = Object.keys(next) as Array<keyof MarketplaceInquiryItem>;
+        return keys.every((key) => next[key] === row[key]) ? row : next;
+      };
+      setThreadTarget((current) => (current && current.id === item.id ? patch(current) : current));
+      setInquiries((prev) => prev.map((row) => (row.id === item.id ? patch(row) : row)));
     } catch (err: unknown) {
       if (!opts?.silent) {
         setPanelError(err instanceof Error ? err.message : 'Impossible de charger la conversation.');
@@ -442,26 +446,31 @@ export default function MarketplaceInquiriesPanel({
   // Temps réel : la réponse de l'autre partie arrive avec sa notification ; le relevé ne sert plus que de filet.
   const threadPollMs = useFallbackPollInterval(THREAD_LIVE_POLL_MS, THREAD_POLL_MS);
   useEffect(() => {
-    if (!threadTarget || inquiryChatClosed(threadTarget)) return;
+    if (!threadTarget || !threadWritable(threadTarget)) return;
     const interval = window.setInterval(() => {
       void loadThread(threadTarget, { silent: true });
     }, threadPollMs);
     return () => window.clearInterval(interval);
-  }, [threadTarget?.id, threadTarget?.closedAt, threadTarget?.status, threadPollMs]);
+  }, [threadTarget?.id, threadTarget?.closedAt, threadTarget?.status, threadTarget?.hasBooking, threadPollMs]);
   useRealtimeRefresh(
     (message) =>
       Boolean(threadTarget)
-      && isNotificationOf(message, [PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_INQUIRY])
-      && notificationRef(message, 'inquiryId') === threadTarget?.id,
+      && (
+        (isNotificationOf(message, [PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_INQUIRY])
+          && notificationRef(message, 'inquiryId') === threadTarget?.id)
+        // Message ou étape de la réservation issue de ce devis.
+        || (Boolean(threadTarget?.bookingId)
+          && isNotificationOf(message, [
+            PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING,
+            PLATFORM_NOTIFICATION_TYPE.MARKETPLACE_BOOKING_STATUS,
+          ])
+          && notificationRef(message, 'bookingId') === threadTarget?.bookingId)
+      ),
     () => {
       if (threadTarget) return loadThread(threadTarget, { silent: true });
     },
     { debounceMs: 150, enabled: Boolean(threadTarget) },
   );
-
-  useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [threadMessages.length, threadTarget?.id]);
 
   const handleCloseThread = async () => {
     if (!threadTarget || inquiryChatClosed(threadTarget)) return;
@@ -497,10 +506,9 @@ export default function MarketplaceInquiriesPanel({
     openThread(highlighted);
   }, [highlightInquiryId, inquiries]);
 
-  const handleSendReply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendReply = async () => {
     if (!threadTarget) return;
-    if (inquiryChatClosed(threadTarget)) {
+    if (!threadWritable(threadTarget)) {
       setPanelError('Cette conversation est clôturée.');
       return;
     }
@@ -517,7 +525,7 @@ export default function MarketplaceInquiriesPanel({
         authorRole: organizerView ? 'CLIENT' : 'VENDOR',
       }) as { message?: MarketplaceInquiryThreadMessage; status?: MarketplaceInquiryItem['status'] };
       if (data.message) {
-        setThreadMessages((prev) => [...prev, data.message as MarketplaceInquiryThreadMessage]);
+        setThreadMessages((prev) => mergeConversationMessages(prev, [data.message as MarketplaceInquiryThreadMessage]));
       }
       setThreadDraft('');
       const nextStatus = data.status || threadTarget.status;
@@ -531,16 +539,19 @@ export default function MarketplaceInquiriesPanel({
                 ...item,
                 status: nextStatus,
                 messageCount: (item.messageCount || 0) + 1,
+                unreadCount: 0,
                 lastMessage: {
                   body,
                   createdAt: new Date().toISOString(),
                   authorRole: organizerView ? 'CLIENT' : 'VENDOR',
+                  kind: 'TEXT',
                 },
               }
             : item,
         ),
       );
-      if (onChanged) await onChanged();
+      // Rechargement complet seulement si le statut a bougé (« Nouveau » → « Contacté »).
+      if (onChanged && nextStatus !== threadTarget.status) await onChanged();
     } catch (err: unknown) {
       setPanelError(err instanceof Error ? err.message : 'Impossible d’envoyer la réponse.');
     } finally {
@@ -816,15 +827,18 @@ export default function MarketplaceInquiriesPanel({
                 <Button
                   size="sm"
                   variant={
-                    inquiryChatClosed(item) || item.hasBooking || (!organizerView && item.status !== 'QUOTED')
-                      ? 'secondary'
-                      : 'primary'
+                    item.unreadCount
+                      ? 'primary'
+                      : inquiryChatClosed(item) || item.hasBooking || (!organizerView && item.status !== 'QUOTED')
+                        ? 'secondary'
+                        : 'primary'
                   }
                   onClick={() => openThread(item)}
                   leftIcon={<MessageCircle className="w-3.5 h-3.5" />}
                 >
-                  {inquiryChatClosed(item) ? 'Conversation' : 'Discuter'}
-                  {(item.messageCount || 0) > 0 ? ` (${item.messageCount})` : ''}
+                  {threadWritable(item) ? 'Discuter' : 'Conversation'}
+                  {(item.messageCount || 0) > 0 && !item.unreadCount ? ` (${item.messageCount})` : ''}
+                  <UnreadBadge count={item.unreadCount} className="ml-1.5" />
                 </Button>
               );
               const acceptButton = organizerView && !item.hasBooking && item.status === 'QUOTED' ? (
@@ -942,8 +956,14 @@ export default function MarketplaceInquiriesPanel({
                     <p className="text-sm text-muted line-clamp-3 whitespace-pre-line">{item.message}</p>
                   ) : null}
                   {item.lastMessage && item.lastMessage.body.trim() !== (item.message || '').trim() ? (
-                    <p className="text-xs text-muted line-clamp-2">
-                      Dernier message ({item.lastMessage.authorRole === 'CLIENT' ? 'client' : 'pro'}) : {item.lastMessage.body}
+                    <p className={cn('text-xs line-clamp-2', item.unreadCount ? 'font-semibold text-foreground' : 'text-muted')}>
+                      {item.lastMessage.authorRole === 'SYSTEM'
+                        ? 'Étape'
+                        : item.lastMessage.authorRole === (organizerView ? 'CLIENT' : 'VENDOR')
+                          ? 'Vous'
+                          : organizerView ? (item.vendorName || 'Le professionnel') : (item.fromName || 'Le client')}
+                      {' : '}
+                      {item.lastMessage.body}
                     </p>
                   ) : null}
                 </MarketplaceDealCard>
@@ -1253,53 +1273,57 @@ export default function MarketplaceInquiriesPanel({
         title={threadTarget ? `Conversation — ${threadTarget.title}` : 'Conversation'}
         description={
           threadTarget
-            ? inquiryChatClosed(threadTarget)
+            ? !threadWritable(threadTarget)
               ? 'Cette conversation est clôturée. Les messages restent visibles.'
-              : organizerView
-                ? `Discutez date, montant et conditions avec ${threadTarget.vendorName || 'le professionnel'}, puis acceptez le devis pour conclure.`
-                : `Discutez avec ${threadTarget.fromName} pour tomber d’accord, puis chiffrez le devis pour conclure.`
+              : threadTarget.hasBooking
+                ? `La réservation est en cours : continuez d’échanger avec ${organizerView ? (threadTarget.vendorName || 'le professionnel') : threadTarget.fromName} sur les détails pratiques.`
+                : organizerView
+                  ? `Discutez date, montant et conditions avec ${threadTarget.vendorName || 'le professionnel'}, puis acceptez le devis pour conclure.`
+                  : `Discutez avec ${threadTarget.fromName} pour tomber d’accord, puis chiffrez le devis pour conclure.`
             : undefined
         }
         size="lg"
         footer={
-          threadTarget && inquiryChatClosed(threadTarget) ? (
+          threadTarget && !threadWritable(threadTarget) ? (
             <p className="w-full text-xs text-muted">
-              Conversation clôturée
-              {threadTarget.closedByRole
-                ? ` par ${threadTarget.closedByRole === 'CLIENT' ? (threadTarget.fromName || 'le client') : (threadTarget.vendorName || 'le professionnel')}`
-                : ''}
-              {threadTarget.closedAt
-                ? ` · ${new Date(threadTarget.closedAt).toLocaleString('fr-FR')}`
-                : ''}
-              .
+              {threadTarget.status === 'DECLINED' && !threadTarget.closedAt
+                ? 'Demande déclinée : la conversation est fermée.'
+                : (
+                  <>
+                    Conversation clôturée
+                    {threadTarget.closedByRole
+                      ? ` par ${threadTarget.closedByRole === 'CLIENT' ? (threadTarget.fromName || 'le client') : (threadTarget.vendorName || 'le professionnel')}`
+                      : ''}
+                    {threadTarget.closedAt
+                      ? ` · ${new Date(threadTarget.closedAt).toLocaleString('fr-FR')}`
+                      : ''}
+                    .
+                  </>
+                )}
             </p>
           ) : (
             <div className="flex w-full flex-col gap-2">
-              <form onSubmit={handleSendReply} className="flex w-full flex-col sm:flex-row gap-2">
-                <textarea
-                  rows={2}
-                  value={threadDraft}
-                  onChange={(e) => setThreadDraft(e.target.value)}
-                  placeholder={organizerView ? 'Répondre au professionnel…' : 'Répondre au client…'}
-                  className="flex-1 min-h-11 px-3 py-2 rounded-xl border border-border bg-surface text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary resize-none"
-                />
-                <Button type="submit" loading={threadSending} disabled={!threadDraft.trim()}>
-                  Envoyer
-                </Button>
-              </form>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-muted">Les réponses apparaissent ici en direct.</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  loading={threadClosing}
-                  onClick={() => void handleCloseThread()}
-                  leftIcon={<DoorClosed className="w-3.5 h-3.5" />}
-                >
-                  Clôturer
-                </Button>
-              </div>
+              <ConversationComposer
+                value={threadDraft}
+                onChange={setThreadDraft}
+                onSubmit={() => void handleSendReply()}
+                sending={threadSending}
+                placeholder={organizerView ? 'Écrire au professionnel…' : 'Écrire au client…'}
+              />
+              {threadTarget && !inquiryChatClosed(threadTarget) && !threadTarget.hasBooking ? (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    loading={threadClosing}
+                    onClick={() => void handleCloseThread()}
+                    leftIcon={<DoorClosed className="w-3.5 h-3.5" />}
+                  >
+                    Clôturer la conversation
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )
         }
@@ -1323,14 +1347,13 @@ export default function MarketplaceInquiriesPanel({
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                {organizerView && threadTarget.status === 'QUOTED' ? (
+                {organizerView && threadTarget.status === 'QUOTED' && threadTarget.quotedAmountFc != null ? (
                   <Button
                     size="sm"
                     onClick={() => handleConvertBooking(threadTarget)}
                     leftIcon={<CalendarCheck className="w-3.5 h-3.5" />}
                   >
-                    Accepter et demander la réservation
-                    {threadTarget.quotedAmountFc != null ? ` (${formatFc(threadTarget.quotedAmountFc)})` : ''}
+                    Accepter et demander la réservation ({formatFc(threadTarget.quotedAmountFc)})
                   </Button>
                 ) : null}
                 {!organizerView ? (
@@ -1359,46 +1382,33 @@ export default function MarketplaceInquiriesPanel({
           ) : null}
           {threadTarget?.hasBooking ? (
             <Alert variant="success">
-              Un accord a été conclu. Suivez l’acompte et la confirmation dans Réservations.
+              Un accord a été conclu. Suivez l’acompte et la confirmation dans Réservations : la discussion y continue aussi.
             </Alert>
           ) : null}
-          <div className="space-y-2 max-h-[45vh] overflow-y-auto overscroll-contain pr-1">
-            {threadTarget?.message ? (
-              <div className="rounded-2xl border border-border bg-surface-muted/70 px-3 py-2.5 text-sm">
-                <p className="text-xs font-semibold text-muted mb-1">
-                  Demande initiale · {threadTarget.fromName}
-                </p>
-                <p className="whitespace-pre-line text-foreground">{threadTarget.message}</p>
-              </div>
-            ) : null}
-            {threadLoading ? (
-              <p className="text-xs text-muted">Chargement de la conversation…</p>
-            ) : null}
-            {threadMessages.map((message) => {
-              const mine = organizerView
-                ? message.authorRole === 'CLIENT'
-                : message.authorRole === 'VENDOR';
-              return (
-                <div
-                  key={message.id}
-                  className={cn(
-                    'rounded-2xl px-3 py-2.5 text-sm whitespace-pre-line max-w-[92%]',
-                    mine
-                      ? 'ml-auto bg-primary/12 border border-primary/20'
-                      : 'mr-auto bg-surface-muted border border-border',
-                  )}
-                >
+          {threadTarget ? (
+            <ConversationMessageList
+              messages={threadMessages}
+              viewerSide={organizerView ? 'CLIENT' : 'VENDOR'}
+              clientName={threadTarget.fromName || 'Client'}
+              vendorName={threadTarget.vendorName || 'Professionnel'}
+              loading={threadLoading}
+              intro={threadTarget.message ? (
+                <div className="rounded-2xl border border-border bg-surface-muted/70 px-3 py-2.5 text-sm">
                   <p className="text-xs font-semibold text-muted mb-1">
-                    {message.authorRole === 'CLIENT' ? threadTarget?.fromName || 'Client' : threadTarget?.vendorName || 'Professionnel'}
+                    Demande initiale · {organizerView ? 'Vous' : threadTarget.fromName}
                     {' · '}
-                    {new Date(message.createdAt).toLocaleString('fr-FR')}
+                    {new Date(threadTarget.createdAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}
                   </p>
-                  <p>{message.body}</p>
+                  <p className="whitespace-pre-line break-words text-foreground">{threadTarget.message}</p>
                 </div>
-              );
-            })}
-            <div ref={threadEndRef} />
-          </div>
+              ) : null}
+              emptyHint={threadWritable(threadTarget)
+                ? (organizerView
+                  ? 'Pas encore de réponse. Vous serez prévenu dès que le professionnel écrit.'
+                  : 'Pas encore d’échange. Écrivez au client pour préciser la demande.')
+                : undefined}
+            />
+          ) : null}
         </div>
       </Modal>
     </div>

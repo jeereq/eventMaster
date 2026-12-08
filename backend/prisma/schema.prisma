@@ -1042,6 +1042,9 @@ model MarketplaceInquiry {
   beveragePriceId String?
   beveragePrice   VendorBeveragePrice? @relation(fields: [beveragePriceId], references: [id], onDelete: SetNull)
   beveragePackCount Int?
+  /// Dernière lecture de la conversation par le client / le professionnel (messages non lus).
+  clientReadAt DateTime?
+  vendorReadAt DateTime?
   createdAt   DateTime                  @default(now())
   messages    MarketplaceInquiryMessage[]
   beverageLines MarketplaceInquiryBeverageLine[]
@@ -1052,16 +1055,24 @@ model MarketplaceInquiry {
   @@index([fromEmail])
 }
 
+/// Message d'une discussion devis / réservation. Rattaché à la demande de devis, à la réservation,
+/// ou aux deux (réservation issue d'un devis : une seule conversation continue).
 model MarketplaceInquiryMessage {
-  id           String             @id @default(uuid())
-  inquiryId    String
-  inquiry      MarketplaceInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  id           String              @id @default(uuid())
+  inquiryId    String?
+  inquiry      MarketplaceInquiry? @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  bookingId    String?
+  booking      MarketplaceBooking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  /// CLIENT, VENDOR, ou SYSTEM (étape automatique : réservation acceptée, acompte, annulation…).
   authorRole   String
   authorUserId String?
+  /// TEXT (message libre), QUOTE (devis chiffré), DECLINE (demande déclinée), EVENT (étape de réservation).
+  kind         String              @default("TEXT")
   body         String
-  createdAt    DateTime           @default(now())
+  createdAt    DateTime            @default(now())
 
   @@index([inquiryId, createdAt])
+  @@index([bookingId, createdAt])
 }
 
 model MarketplaceBooking {
@@ -1112,8 +1123,12 @@ model MarketplaceBooking {
   disputeOpenedBy    String?
   disputeResolvedAt  DateTime?
   disputeResolution  String?
+  /// Dernière lecture de la discussion par l'organisateur / le professionnel (messages non lus).
+  organizerReadAt    DateTime?
+  vendorReadAt       DateTime?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
+  messages           MarketplaceInquiryMessage[]
   review             MarketplaceReview?
   depositPayments    MarketplaceDepositPayment[]
   beverageLines      MarketplaceBookingBeverageLine[]

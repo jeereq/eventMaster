@@ -63,6 +63,19 @@ import { rentalDeliverySurcharge } from '../services/eventBudgetCost';
 import { PlanFeatureError, assertServiceQuota, assertVenueCatalogPublish } from '../services/planFeaturesService';
 import { listTenantOperatorIds, notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
+import {
+  CONVERSATION_KIND,
+  messagePreview,
+  readMessageBody,
+  resolveAuthorSide,
+} from '../services/marketplaceConversationPolicy';
+import {
+  conversationMessageSelect,
+  inquiryThreadWhere,
+  inquiryUnreadCounts,
+  listThreadMessages,
+  markThreadRead,
+} from '../services/marketplaceConversationService';
 import { listPublicLayouts } from '../services/venueLayoutService';
 import { getPlanLimitsForTenant } from '../config/plansConfig';
 import {
@@ -1708,7 +1721,7 @@ export async function listMyInquiries(req: AuthenticatedRequest, res: Response) 
         ? {
             OR: [
               { fromTenantId: tenantId },
-              ...(senderEmail ? [{ fromEmail: senderEmail }] : []),
+              ...(senderEmail ? [{ fromEmail: { equals: senderEmail, mode: 'insensitive' as const } }] : []),
             ],
           }
         : {
@@ -1757,9 +1770,9 @@ export async function listMyInquiries(req: AuthenticatedRequest, res: Response) 
         messages: {
           orderBy: { createdAt: 'desc' },
           take: 1,
-          select: { body: true, createdAt: true, authorRole: true },
+          select: { body: true, createdAt: true, authorRole: true, kind: true },
         },
-        _count: { select: { messages: true } },
+        _count: { select: { messages: { where: { authorRole: { not: 'SYSTEM' } } } } },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -1767,12 +1780,17 @@ export async function listMyInquiries(req: AuthenticatedRequest, res: Response) 
 
     const linked = await prisma.marketplaceBooking.findMany({
       where: { inquiryId: { in: inquiries.map((item) => item.id) } },
-      select: { inquiryId: true, id: true, status: true },
+      select: { inquiryId: true, id: true, status: true, organizerReadAt: true, vendorReadAt: true },
     });
     const bookingByInquiry = new Map(
       linked
         .filter((row): row is typeof row & { inquiryId: string } => Boolean(row.inquiryId))
         .map((row) => [row.inquiryId, row]),
+    );
+    const unreadByInquiry = await inquiryUnreadCounts(
+      role === 'organizer' ? INQUIRY_AUTHOR_CLIENT : INQUIRY_AUTHOR_VENDOR,
+      inquiries,
+      linked,
     );
 
     return res.json({
@@ -1838,8 +1856,10 @@ export async function listMyInquiries(req: AuthenticatedRequest, res: Response) 
                 body: item.messages[0].body,
                 createdAt: item.messages[0].createdAt,
                 authorRole: item.messages[0].authorRole,
+                kind: item.messages[0].kind,
               }
             : null,
+          unreadCount: unreadByInquiry.get(item.id) ?? 0,
         };
       }),
     });
@@ -1910,6 +1930,7 @@ export async function updateInquiryStatus(req: AuthenticatedRequest, res: Respon
           inquiryId: existing.id,
           authorRole: INQUIRY_AUTHOR_VENDOR,
           authorUserId: userId,
+          kind: CONVERSATION_KIND.QUOTE,
           body: quoteBody.slice(0, INQUIRY_MESSAGE_MAX_CHARS),
         },
       });
@@ -1939,6 +1960,7 @@ export async function updateInquiryStatus(req: AuthenticatedRequest, res: Respon
           inquiryId: existing.id,
           authorRole: INQUIRY_AUTHOR_VENDOR,
           authorUserId: userId,
+          kind: CONVERSATION_KIND.DECLINE,
           body: declineBody.slice(0, INQUIRY_MESSAGE_MAX_CHARS),
         },
       });
@@ -1982,30 +2004,35 @@ export async function listInquiryMessages(req: AuthenticatedRequest, res: Respon
     const access = await resolveInquiryAccess({ inquiryId, userId, tenantId });
     if (!access) return res.status(404).json({ error: 'Demande introuvable.' });
 
-    const messages = await prisma.marketplaceInquiryMessage.findMany({
-      where: { inquiryId },
-      orderBy: { createdAt: 'asc' },
-      select: {
-        id: true,
-        authorRole: true,
-        authorUserId: true,
-        body: true,
-        createdAt: true,
-      },
-    });
+    const viewerRole = resolveAuthorSide({
+      isClient: access.isClient,
+      isVendor: access.isVendor,
+      requested: req.query.as,
+    }) ?? INQUIRY_AUTHOR_CLIENT;
+
+    const [messages, booking] = await Promise.all([
+      listThreadMessages(inquiryThreadWhere(inquiryId)),
+      prisma.marketplaceBooking.findUnique({ where: { inquiryId }, select: { id: true, status: true } }),
+    ]);
+
+    // Ouvrir la conversation la marque comme lue (devis et réservation liée).
+    if (req.query.markRead !== '0') {
+      await markThreadRead({ side: viewerRole, inquiryId, bookingIds: booking ? [booking.id] : [] });
+    }
 
     return res.json({
       messages,
       closedAt: access.inquiry.closedAt,
       closedByRole: access.inquiry.closedByRole,
       status: access.inquiry.status,
-      viewerRole: access.isVendor && !access.isClient
-        ? INQUIRY_AUTHOR_VENDOR
-        : access.isClient && !access.isVendor
-          ? INQUIRY_AUTHOR_CLIENT
-          : access.isVendor
-            ? INQUIRY_AUTHOR_VENDOR
-            : INQUIRY_AUTHOR_CLIENT,
+      // Le devis a pu être chiffré ou modifié pendant que la conversation était ouverte.
+      quotedAmountFc: access.inquiry.quotedAmountFc ?? null,
+      responseNotes: access.inquiry.responseNotes ?? null,
+      declineReason: access.inquiry.declineReason ?? null,
+      hasBooking: inquiryLockedByBooking(booking?.status),
+      bookingId: booking?.id || null,
+      bookingStatus: booking?.status || null,
+      viewerRole,
     });
   } catch (error) {
     console.error('listInquiryMessages:', error);
@@ -2020,80 +2047,81 @@ export async function postInquiryMessage(req: AuthenticatedRequest, res: Respons
     const inquiryId = req.params.id as string;
     if (!tenantId || !userId) return res.status(403).json({ error: 'Organisation non identifiée.' });
 
-    const body = String(req.body?.body || '').trim();
-    if (!body) return res.status(400).json({ error: 'Écrivez un message pour répondre.' });
-    if (body.length > INQUIRY_MESSAGE_MAX_CHARS) {
-      return res.status(400).json({ error: `Le message ne peut pas dépasser ${INQUIRY_MESSAGE_MAX_CHARS} caractères.` });
-    }
+    const parsed = readMessageBody(req.body?.body);
+    if ('error' in parsed) return res.status(400).json({ error: parsed.error });
+    const { body } = parsed;
 
     const access = await resolveInquiryAccess({ inquiryId, userId, tenantId });
     if (!access) return res.status(404).json({ error: 'Demande introuvable.' });
-    if (!access.isClient && !access.isVendor) {
+    const authorRole = resolveAuthorSide({
+      isClient: access.isClient,
+      isVendor: access.isVendor,
+      requested: req.body?.authorRole,
+    });
+    if (!authorRole) {
       return res.status(403).json({ error: 'Vous ne pouvez pas répondre à cette demande.' });
     }
-    if (access.inquiry.closedAt) {
-      return res.status(409).json({ error: 'Cette conversation est clôturée. Vous ne pouvez plus envoyer de message.' });
-    }
-    if (access.inquiry.status === 'DECLINED') {
-      return res.status(409).json({ error: 'Cette demande a été déclinée. La conversation est fermée.' });
-    }
 
-    const requestedRole = String(req.body?.authorRole || '').toUpperCase();
-    let authorRole = access.isVendor && !access.isClient
-      ? INQUIRY_AUTHOR_VENDOR
-      : access.isClient && !access.isVendor
-        ? INQUIRY_AUTHOR_CLIENT
-        : requestedRole === INQUIRY_AUTHOR_CLIENT
-          ? INQUIRY_AUTHOR_CLIENT
-          : INQUIRY_AUTHOR_VENDOR;
+    // Une réservation active découle du devis : la discussion continue tant qu'elle vit,
+    // même si la conversation du devis avait été clôturée.
+    const booking = await prisma.marketplaceBooking.findUnique({
+      where: { inquiryId },
+      select: { id: true, status: true },
+    });
+    const activeBooking = booking && inquiryLockedByBooking(booking.status) ? booking : null;
+    if (!activeBooking) {
+      if (access.inquiry.closedAt) {
+        return res.status(409).json({ error: 'Cette conversation est clôturée. Vous ne pouvez plus envoyer de message.' });
+      }
+      if (access.inquiry.status === 'DECLINED') {
+        return res.status(409).json({ error: 'Cette demande a été déclinée. La conversation est fermée.' });
+      }
+    }
 
     const created = await prisma.marketplaceInquiryMessage.create({
       data: {
         inquiryId,
+        bookingId: activeBooking?.id ?? null,
         authorRole,
         authorUserId: userId,
+        kind: CONVERSATION_KIND.TEXT,
         body,
       },
-      select: {
-        id: true,
-        authorRole: true,
-        authorUserId: true,
-        body: true,
-        createdAt: true,
-      },
+      select: conversationMessageSelect,
     });
 
-    if (authorRole === INQUIRY_AUTHOR_VENDOR && access.inquiry.status === 'NEW') {
-      await prisma.marketplaceInquiry.update({
-        where: { id: inquiryId },
+    const promoteToContacted = authorRole === INQUIRY_AUTHOR_VENDOR && access.inquiry.status === 'NEW';
+    if (promoteToContacted) {
+      await prisma.marketplaceInquiry.updateMany({
+        where: { id: inquiryId, status: 'NEW' },
         data: { status: 'CONTACTED', respondedAt: new Date() },
       });
     }
+    // L'auteur a forcément lu ce qui précède.
+    await markThreadRead({ side: authorRole, inquiryId, bookingIds: activeBooking ? [activeBooking.id] : [] });
 
     const title = inquiryTitleOf(access.inquiry);
-    const preview = body.length > 140 ? `${body.slice(0, 137)}…` : body;
+    const preview = messagePreview(body);
     if (authorRole === INQUIRY_AUTHOR_VENDOR) {
       void notifyInquiryClient({
         inquiry: access.inquiry,
         actorUserId: userId,
-        title: `Réponse devis — ${title}`,
-        message: `Le professionnel a répondu à propos de « ${title} » : ${preview}`,
+        title: `Nouveau message — ${title}`,
+        message: `Le professionnel vous a écrit à propos de « ${title} » : ${preview}`,
       });
     } else if (access.vendorTenantId) {
       void notifyInquiryVendor({
         vendorTenantId: access.vendorTenantId,
         inquiryId,
         actorUserId: userId,
-        title: `Réponse client — ${title}`,
-        message: `${access.inquiry.fromName} a répondu à propos de « ${title} » : ${preview}`,
+        title: `Nouveau message — ${title}`,
+        message: `${access.inquiry.fromName} vous a écrit à propos de « ${title} » : ${preview}`,
       });
     }
 
     return res.status(201).json({
       message: created,
-      status: authorRole === INQUIRY_AUTHOR_VENDOR && access.inquiry.status === 'NEW'
-        ? 'CONTACTED'
-        : access.inquiry.status,
+      status: promoteToContacted ? 'CONTACTED' : access.inquiry.status,
     });
   } catch (error) {
     console.error('postInquiryMessage:', error);
