@@ -12,6 +12,7 @@ import {
   MapPin,
   ShieldCheck,
   Tag,
+  CalendarOff,
 } from '@/components/icons';
 import { Alert, Button, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -29,7 +30,7 @@ import {
 } from '@/lib/marketplace';
 import type { ListingDetails } from '@/lib/listingDetails';
 import ListingDetailsFields from '@/components/ListingDetailsFields';
-import BlockedDatesField from '@/components/BlockedDatesField';
+import ListingAvailabilityPanel from '@/components/marketplace/ListingAvailabilityPanel';
 import MarketplaceMediaField from '@/components/MarketplaceMediaField';
 import MarketplaceFormTabs, { listingTabPanelId, type MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
 import LocationPickerMap from '@/components/LocationPickerMap';
@@ -46,7 +47,7 @@ export const OFFERING_CITY_SECTION_ID = 'offering-city';
 const FIELD_CONTROL_CLASS =
   'w-full min-h-11 px-3.5 py-2.5 rounded-[var(--radius-button)] border border-border bg-surface-muted text-base sm:text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:border-primary';
 
-const EDITOR_TABS: MarketplaceFormTab[] = ['details', 'map', 'medias'];
+const EDITOR_TABS: MarketplaceFormTab[] = ['details', 'map', 'availability', 'medias'];
 
 export type ServiceOfferingDraft = {
   title: string;
@@ -301,10 +302,11 @@ export default function ServiceOfferingForm({
   const tabIndex = EDITOR_TABS.indexOf(tab);
   const nextTab = tabIndex >= 0 && tabIndex < EDITOR_TABS.length - 1 ? EDITOR_TABS[tabIndex + 1] : null;
   const prevTab = tabIndex > 0 ? EDITOR_TABS[tabIndex - 1] : null;
-  const tabLabels: Record<'details' | 'map' | 'medias', string> = {
+  const tabLabels: Record<'details' | 'map' | 'medias' | 'availability', string> = {
     details: 'Offre',
     map: 'Lieu',
     medias: 'Photos',
+    availability: 'Disponibilités',
   };
   const unitLabel = PRICE_UNIT_OPTIONS.find((opt) => opt.id === draft.priceUnit)?.label || draft.priceUnit;
   const hasPromo = Boolean(draft.promoPriceFc.trim() || draft.promoLabel.trim() || draft.promoEndsAt);
@@ -375,6 +377,7 @@ export default function ServiceOfferingForm({
         labels={tabLabels}
         badges={{
           medias: draft.photos.length || undefined,
+          availability: draft.blockedDates.length || undefined,
         }}
       />
 
@@ -525,19 +528,6 @@ export default function ServiceOfferingForm({
                 category={draft.category}
                 value={draft.details}
                 onChange={(details) => onChange((current) => ({ ...current, details }))}
-              />
-            </OptionalSection>
-
-            <OptionalSection
-              title="Jours indisponibles"
-              summary={draft.blockedDates.length
-                ? `${draft.blockedDates.length} jour${draft.blockedDates.length > 1 ? 's' : ''} bloqué${draft.blockedDates.length > 1 ? 's' : ''}.`
-                : 'Bloquez les jours déjà pris ailleurs.'}
-            >
-              <BlockedDatesField
-                value={draft.blockedDates}
-                bookedDates={draft.bookedDates}
-                onChange={(blockedDates) => onChange((current) => ({ ...current, blockedDates }))}
               />
             </OptionalSection>
           </div>
@@ -714,6 +704,17 @@ export default function ServiceOfferingForm({
         </div>
       ) : null}
 
+      {tab === 'availability' ? (
+        <div id={listingTabPanelId('availability')} role="tabpanel" aria-labelledby="listing-tab-availability">
+          <ListingAvailabilityPanel
+            value={draft.blockedDates}
+            bookedDates={draft.bookedDates}
+            listingLabel={rental ? 'ce matériel' : 'cette prestation'}
+            onChange={(blockedDates) => onChange((current) => ({ ...current, blockedDates }))}
+          />
+        </div>
+      ) : null}
+
       {/* Toujours monté : les envois de photos continuent même si l’on change d’onglet. */}
       <div
         id={listingTabPanelId('medias')}
@@ -749,7 +750,11 @@ export default function ServiceOfferingForm({
             size="sm"
             onClick={() => onTabChange(nextTab)}
             rightIcon={<ArrowRight className="w-4 h-4" />}
-            leftIcon={nextTab === 'map' ? <MapPin className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
+            leftIcon={nextTab === 'map'
+              ? <MapPin className="w-4 h-4" />
+              : nextTab === 'availability'
+                ? <CalendarOff className="w-4 h-4" />
+                : <Camera className="w-4 h-4" />}
           >
             Suivant : {tabLabels[nextTab as keyof typeof tabLabels]}
           </Button>
