@@ -15,6 +15,9 @@ import {
   adaptRoomPlanVideoWarnings,
   analyzeRoomPlanVideo,
   applyRoomPlanVideoReview,
+  arrangeVideoLounge,
+  normalizeRoomPlanVisionKind,
+  parseCustomObjectOutline,
   parseRoomPlanCustomObjects,
   parseRoomPlanVideoInventory,
   parseRoomPlanVisionDraft,
@@ -456,8 +459,10 @@ describe('fidélité de la lecture vidéo', () => {
       // La scène absente de l’inventaire et le 3e canapé ne sont même pas soumis à la vérification.
       assert.doesNotMatch(String(reviewUser[0].text), /stage/);
       assert.doesNotMatch(String(reviewUser[0].text), /i3 /);
-      // Après vérification : 1 canapé (l’autre était le même vu d’ailleurs) + 1 table.
-      assert.deepEqual(draft.items.map((i) => i.kind), ['loungeSofa', 'table']);
+      // Après vérification : 1 canapé (l’autre était le même vu d’ailleurs) + 1 table,
+      // qui devient une table basse puisqu’elle est entre les canapés, sans chaises.
+      assert.deepEqual(draft.items.map((i) => i.kind), ['loungeSofa', 'coffeeTable']);
+      assert.ok(draft.warnings.some((w) => w.startsWith('Coin salon')));
       assert.ok(draft.warnings.some((w) => w.includes('en double')));
       assert.ok(draft.warnings.some((w) => w.includes('Vérifié image par image : 1 objet retiré')));
     } finally {
@@ -491,5 +496,86 @@ describe('fidélité de la lecture vidéo', () => {
       globalThis.fetch = originalFetch;
       if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved;
     }
+  });
+});
+
+describe('coin salon filmé', () => {
+  const canvas = { widthM: 10, heightM: 10 };
+  // 1 % = 10 cm sur cette toile de 10 × 10 m.
+  const sofa = (x: number, y: number, w = 22, h = 9, label?: string): RoomPlanVisionItem => ({ kind: 'loungeSofa', x, y, w, h, anchor: 'box', ...(label ? { label } : {}) });
+  const table = (extra: Partial<RoomPlanVisionItem> = {}): RoomPlanVisionItem => ({ kind: 'table', x: 40, y: 40, w: 10, h: 10, anchor: 'box', seats: 4, ...extra });
+
+  it('reconnaît la table basse sous ses noms courants', () => {
+    assert.equal(normalizeRoomPlanVisionKind('coffeeTable'), 'coffeeTable');
+    assert.equal(normalizeRoomPlanVisionKind('Table basse'), 'coffeeTable');
+    assert.equal(normalizeRoomPlanVisionKind('coffee table'), 'coffeeTable');
+  });
+
+  it('une table entourée de canapés, sans chaises, devient une table basse', () => {
+    const out = arrangeVideoLounge([sofa(34, 20), table()], canvas);
+    assert.equal(out.converted, 1);
+    assert.equal(out.items[1].kind, 'coffeeTable');
+    assert.equal(out.items[1].seats, undefined);
+  });
+
+  it('garde une vraie table de repas (chaises autour)', () => {
+    const chair: RoomPlanVisionItem = { kind: 'chair', x: 52, y: 42, w: 5, h: 5, anchor: 'box' };
+    const out = arrangeVideoLounge([sofa(34, 20), table(), chair], canvas);
+    assert.equal(out.converted, 0);
+    assert.equal(out.items[1].kind, 'table');
+  });
+
+  it('rapproche les canapés posés loin de la table basse, sans toucher aux autres', () => {
+    // Canapé au-dessus (écart 2,1 m), canapé à droite (écart 2,5 m), canapé en diagonale.
+    const items = [sofa(34, 20), sofa(75, 36, 9, 22), sofa(70, 70), table({ label: 'Table basse' })];
+    const out = arrangeVideoLounge(items, canvas);
+    assert.equal(out.moved, 2);
+    // Au-dessus : le bas du canapé est à 0,45 m du haut de la table (y = 4 m).
+    assert.equal(out.items[0].y + out.items[0].h!, 35.5);
+    assert.equal(out.items[0].x, 34);
+    // À droite : le côté gauche du canapé est à 0,45 m du bord droit de la table (x = 5 m).
+    assert.equal(out.items[1].x, 54.5);
+    assert.deepEqual(out.items[2], items[2]);
+  });
+
+  it('ne rapproche pas un canapé s’il heurterait un autre objet', () => {
+    const blocker: RoomPlanVisionItem = { kind: 'column', x: 40, y: 30, w: 10, h: 5, anchor: 'box' };
+    const out = arrangeVideoLounge([sofa(34, 15), table({ label: 'Table basse' }), blocker], canvas);
+    assert.equal(out.moved, 0);
+  });
+
+  it('table et table basse comptent ensemble dans l’inventaire', () => {
+    const out = reconcileRoomPlanItemsWithInventory(
+      [{ kind: 'coffeeTable', x: 1, y: 1, w: 5, h: 5, anchor: 'box' }],
+      parseRoomPlanVideoInventory([{ name: 'Table', kind: 'table', count: 1 }]),
+    );
+    assert.equal(out.items.length, 1);
+  });
+
+  it('lit la silhouette d’un objet fin, en fractions ou en %', () => {
+    assert.deepEqual(parseCustomObjectOutline([[0.2, 0.1], [0.3, 0.1], [0.32, 0.9], [0.18, 0.9]]), [[0.2, 0.1], [0.3, 0.1], [0.32, 0.9], [0.18, 0.9]]);
+    assert.deepEqual(parseCustomObjectOutline([{ x: 20, y: 10 }, { x: 30, y: 10 }, { x: 25, y: 90 }]), [[0.2, 0.1], [0.3, 0.1], [0.25, 0.9]]);
+    assert.equal(parseCustomObjectOutline([[0.2, 0.1], [0.3, 0.1]]), undefined);
+    assert.equal(parseCustomObjectOutline([[0.2, 0.1], [0.2, 0.5], [0.2, 0.9]]), undefined);
+  });
+
+  it('la vérification garde le contour sur la même image et l’abandonne si l’image change', () => {
+    const frames = ['https://res.cloudinary.com/demo/image/upload/a.jpg', 'https://res.cloudinary.com/demo/image/upload/b.jpg'];
+    const draft = parseRoomPlanVisionDraft({ canvas, items: [] }, canvas);
+    const objects = parseRoomPlanCustomObjects([
+      { name: 'Narguilé', frame: 0, box: { x: 0.2, y: 0.1, w: 0.4, h: 0.8 }, outline: [[0.3, 0.1], [0.5, 0.1], [0.45, 0.9], [0.35, 0.9]], shape: 'cylinder' },
+      { name: 'Lampe', frame: 0, box: { x: 0.6, y: 0.1, w: 0.2, h: 0.8 }, outline: [[0.65, 0.1], [0.75, 0.1], [0.7, 0.9]], shape: 'cutout' },
+    ], ({ frame }) => frames[frame ?? 0]);
+    assert.equal(objects[0].outline?.length, 4);
+    const result = applyRoomPlanVideoReview(draft, objects, {
+      customObjects: [
+        { id: 'c0', verdict: 'keep', shape: 'cutout' },
+        { id: 'c1', verdict: 'keep', frame: 1, box: { x: 0.1, y: 0.1, w: 0.3, h: 0.8 } },
+      ],
+    }, frames);
+    assert.equal(result.customObjects[0].shape, 'cutout');
+    assert.equal(result.customObjects[0].outline?.length, 4);
+    assert.equal(result.customObjects[1].frameUrl, frames[1]);
+    assert.equal(result.customObjects[1].outline, undefined);
   });
 });

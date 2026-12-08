@@ -1,4 +1,5 @@
 import { LANDSCAPE_STYLE_META, isPoolShape, type LandscapeStyle, type PoolShape } from '@/lib/roomOutdoorUtils';
+import { HOME_FURNITURE_META, type HomeFurnitureStyle } from '@/lib/roomHomeFurniture';
 import { api } from '@/lib/api';
 import { isStudioJobAccepted, type StudioJobAccepted } from '@/lib/studioJobs';
 import { applyServerAllowance, getOrCreateDeviceId, AI_ROOM_PLAN_TOKEN_COST, type AiAllowance } from '@/lib/aiTokens';
@@ -148,6 +149,7 @@ export type RoomPlanVisionItemKind =
   | 'washBasin'
   | 'condimentStation'
   | 'loungeSofa'
+  | 'coffeeTable'
   | 'car'
   | 'parasol'
   | 'landscape';
@@ -464,6 +466,9 @@ const VISION_KIND_ALIASES: Record<string, RoomPlanVisionItemKind> = {
   canape: 'loungeSofa',
   canapé: 'loungeSofa',
   loungesofa: 'loungeSofa',
+  coffeetable: 'coffeeTable',
+  tablebasse: 'coffeeTable',
+  lowtable: 'coffeeTable',
 
   // Bars & comptoirs
   bar: 'bar',
@@ -1542,8 +1547,11 @@ export function applyRoomPlanVisionDraft(
       tentSeen = true;
       continue;
     }
-    if (FIXTURE_KINDS.has(kind as RoomLayoutBlueprint['fixtures'][number]['kind'])) {
-      const fixtureKind = kind as RoomLayoutBlueprint['fixtures'][number]['kind'];
+    if (kind === 'coffeeTable' || FIXTURE_KINDS.has(kind as RoomLayoutBlueprint['fixtures'][number]['kind'])) {
+      // Table basse de salon : meuble « maison », sans chaises autour.
+      const fixtureKind = kind === 'coffeeTable'
+        ? 'homeFurniture'
+        : kind as RoomLayoutBlueprint['fixtures'][number]['kind'];
       const isArchitectural =
         fixtureKind === 'door' ||
         fixtureKind === 'entrance' ||
@@ -1582,6 +1590,11 @@ export function applyRoomPlanVisionDraft(
         const meta = LANDSCAPE_STYLE_META[style];
         created = { ...created, landscapeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
         if (style === 'pool') created = { ...created, poolShape: inferPoolShape(item) };
+      }
+      if (kind === 'coffeeTable') {
+        const style: HomeFurnitureStyle = item.shape === 'round' || item.shape === 'oval' ? 'coffeeTable' : 'coffeeTableSquare';
+        const meta = HOME_FURNITURE_META[style];
+        created = { ...created, homeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
       }
       const box = orientImportedBox(kind, itemFootprint(item, { w: created.w, h: created.h }), item.rotation, canvas, roomCenter);
       const rot = (fixtureKind === 'door' || fixtureKind === 'entrance')

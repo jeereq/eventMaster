@@ -14,7 +14,7 @@ import {
   type CustomElementDefinition,
   type CustomElementMode,
   type RgbaImage,
-} from '@/lib/roomCustomElements';
+} from './roomCustomElements.ts';
 
 export type RoomPlanCustomObjectShape = 'cutout' | 'panel' | 'box' | 'cylinder';
 
@@ -32,6 +32,8 @@ export interface RoomPlanVisionCustomObject {
   heightM: number;
   elevationM?: number;
   shape: RoomPlanCustomObjectShape;
+  /** Silhouette tracée par l’IA dans l’image (0 → 1), pour détourer les objets fins. */
+  outline?: Array<[number, number]>;
 }
 
 const MAX_SIDE = 768;
@@ -76,6 +78,42 @@ export function paddedPixelBox(
   };
 }
 
+/** Silhouette de l’IA (fractions de l’image) ramenée en pixels du recadrage. */
+export function outlineToCropPoints(
+  outline: Array<[number, number]>,
+  crop: { x: number; y: number },
+  imageWidth: number,
+  imageHeight: number,
+  scale: number,
+): Array<[number, number]> {
+  return outline.map(([x, y]) => [(x * imageWidth - crop.x) * scale, (y * imageHeight - crop.y) * scale]);
+}
+
+/** Part de son cadre qu’occupe une silhouette (1 = rectangle plein, ~0,3 = objet fin). */
+export function outlineFillRatio(points: Array<[number, number]>): number {
+  if (points.length < 3) return 1;
+  let area = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % points.length];
+    area += x0 * y1 - x1 * y0;
+  }
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const boxArea = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  return boxArea > 0 ? Math.min(1, Math.abs(area) / 2 / boxArea) : 1;
+}
+
+/**
+ * Une silhouette de l’IA sert à détourer une découpe, ou un « cylindre » qui est en fait
+ * un objet fin (narguilé, lampe) : un vrai fût remplit presque tout son cadre.
+ */
+export function shouldCutWithOutline(obj: Pick<RoomPlanVisionCustomObject, 'shape' | 'outline'>): boolean {
+  if (!obj.outline || obj.outline.length < 3) return false;
+  if (obj.shape === 'cutout') return true;
+  return obj.shape === 'cylinder' && outlineFillRatio(obj.outline) < 0.65;
+}
+
 function canvasToFile(canvas: HTMLCanvasElement, name: string, type: 'image/png' | 'image/jpeg'): Promise<File> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -112,7 +150,40 @@ export async function buildCustomElementFromVideoObject(
   let outline: number[] | undefined;
   let edgeColor: string | undefined;
 
-  if (mode === 'cutout') {
+  // Silhouette tracée par l’IA : bien plus sûre que le détourage par couleur sur une image
+  // de nuit, floue, où l’objet a les teintes du sol (testé sur un narguilé : 3 % gardés sinon).
+  if (shouldCutWithOutline(obj)) {
+    const points = outlineToCropPoints(obj.outline!, crop, img.naturalWidth, img.naturalHeight, k);
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    const raw = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const rgba: RgbaImage = { width: raw.width, height: raw.height, data: raw.data };
+    const bounds = opaqueBounds(rgba);
+    if (bounds && opaqueRatio(rgba) > 0.02) {
+      const cut = document.createElement('canvas');
+      cut.width = bounds.w;
+      cut.height = bounds.h;
+      const cctx = cut.getContext('2d', { willReadFrequently: true });
+      if (!cctx) throw new Error('canvas');
+      cctx.putImageData(raw, -bounds.x, -bounds.y);
+      const cropped = cctx.getImageData(0, 0, bounds.w, bounds.h);
+      const croppedImg: RgbaImage = { width: bounds.w, height: bounds.h, data: cropped.data };
+      outline = traceOutline(croppedImg) ?? undefined;
+      edgeColor = averageOpaqueColor(croppedImg);
+      out = cut;
+      mode = 'cutout';
+    } else {
+      // Contour inutilisable : on repart de l’image entière.
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
+      if (mode === 'cutout') mode = 'box';
+    }
+  } else if (mode === 'cutout') {
     const raw = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const work = new ImageData(new Uint8ClampedArray(raw.data), raw.width, raw.height);
     const rgba: RgbaImage = { width: work.width, height: work.height, data: work.data };

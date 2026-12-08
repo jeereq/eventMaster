@@ -300,6 +300,29 @@ function CoffeeTable({ w, d, color, selected }: Props) {
   );
 }
 
+/** Table basse de lounge : caisson bois, plateau sombre encastré dans un cadre. */
+function SquareCoffeeTable({ w, d, color, selected }: Props) {
+  const wood = tint(color ?? '#b07a48', selected);
+  const h = 0.45;
+  const frame = Math.min(0.08, Math.min(w, d) * 0.08);
+  return (
+    <group>
+      <RoundedBox args={[w, h - 0.03, d]} radius={0.015} smoothness={2} position={[0, (h - 0.03) / 2, 0]} castShadow receiveShadow>
+        <Wood color={wood} selected={selected} />
+      </RoundedBox>
+      <mesh position={[0, h - 0.015, 0]} castShadow receiveShadow>
+        <boxGeometry args={[w, 0.03, d]} />
+        <Wood color={wood} selected={selected} />
+      </mesh>
+      {/* plateau encastré (ardoise / cuir sombre) */}
+      <mesh position={[0, h + 0.002, 0]} receiveShadow>
+        <boxGeometry args={[w - frame * 2, 0.01, d - frame * 2]} />
+        <SurfaceMat color={selected ? SEL : '#2c3a47'} finish="leather" />
+      </mesh>
+    </group>
+  );
+}
+
 function Rug({ w, d, color, selected }: Props) {
   return (
     <group>
@@ -473,6 +496,7 @@ export function HomeFurnitureMesh({ style, ...props }: Props & { style: HomeFurn
     case 'tvUnit': return <TvUnit {...props} />;
     case 'armchair': return <Armchair {...props} />;
     case 'coffeeTable': return <CoffeeTable {...props} />;
+    case 'coffeeTableSquare': return <SquareCoffeeTable {...props} />;
     case 'rug': return <Rug {...props} />;
     case 'kitchenIsland': return <KitchenIsland {...props} />;
     case 'kitchenRun': return <KitchenRun {...props} />;
