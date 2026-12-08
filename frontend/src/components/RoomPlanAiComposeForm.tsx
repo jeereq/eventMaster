@@ -22,6 +22,11 @@ export type RoomPlanComposeVideo = {
   durationS: number;
   onPick: (file: File | undefined) => void;
   onRemove: () => void;
+  /** Images que l’IA lira, tirées de la vidéo sur l’appareil. */
+  frames?: Array<{ t: number; dataUrl: string }>;
+  framesState?: 'idle' | 'extracting' | 'ready' | 'unavailable';
+  /** Avancement de la préparation des images (0 à 1). */
+  framesProgress?: number;
 };
 
 /** Conseils de tournage : ce qui aide l’IA à reconstituer la salle. */
@@ -29,8 +34,9 @@ export const ROOM_VIDEO_TIPS = [
   'Partez d’un coin et faites un tour lent de la salle, téléphone à l’horizontale.',
   'Longez les murs et filmez chaque porte, fenêtre, la scène et le bar.',
   'Dites les dimensions à voix haute si vous les connaissez («\u00a025 mètres sur 14\u00a0»).',
-  'Allumez la salle et évitez les mouvements brusques.',
-  '30 à 90 secondes suffisent.',
+  'Filmez la salle, pas les personnes : évitez les visages, les gros plans et la table devant vous.',
+  'Allumez la salle et bougez lentement : une image floue ne sert à rien.',
+  '30 à 90 secondes : une vidéo de 10 secondes ne montre pas toute la salle.',
 ];
 
 function formatSeconds(total: number): string {
@@ -298,6 +304,38 @@ export default function RoomPlanAiComposeForm({
               </button>
             )}
           </div>
+
+          {video.file && video.framesState === 'extracting' ? (
+            <p className="text-xs text-muted" role="status" aria-live="polite">
+              Préparation des images de la salle… {Math.round((video.framesProgress ?? 0) * 100)} %
+            </p>
+          ) : null}
+          {video.file && video.framesState === 'ready' && video.frames?.length ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-foreground">
+                Les {video.frames.length} images que l’IA va lire
+                <span className="font-normal text-muted"> · les plus nettes de la vidéo</span>
+              </p>
+              <ul className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Images tirées de la vidéo">
+                {video.frames.map((frame) => (
+                  <li key={frame.t} className="shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={frame.dataUrl}
+                      alt={`Image à ${frame.t.toFixed(1)} s`}
+                      className="h-16 w-auto max-w-24 object-cover rounded-md border border-border bg-black"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {video.file && video.framesState === 'unavailable' ? (
+            <p className="text-xs text-muted">
+              Cet appareil ne peut pas afficher les images de la vidéo : elle sera envoyée entière et le serveur
+              en tirera les images. Si l’envoi échoue, filmez en MP4.
+            </p>
+          ) : null}
 
           <div className="rounded-[var(--radius-card)] border border-border bg-surface-muted/50 p-3">
             <p className="text-xs font-semibold text-foreground mb-1.5">Pour un bon résultat</p>

@@ -1391,6 +1391,8 @@ export async function composeRoomPlanWithAi(input: {
   imageUrl?: string;
   /** Vidéo déjà importée (Cloudinary) : le serveur la lit à la place d’une photo. */
   videoUrl?: string;
+  /** Images clés tirées de la vidéo dans le navigateur, déjà importées. */
+  videoFrameUrls?: string[];
   videoDurationS?: number;
   roomType: RoomLayoutBlueprint['roomType'];
   widthM: number;
@@ -1400,8 +1402,9 @@ export async function composeRoomPlanWithAi(input: {
   const data = await api.post('/rooms/ai/compose', {
     deviceId,
     brief: input.brief,
-    imageUrl: input.videoUrl ? undefined : input.imageUrl,
+    imageUrl: input.videoUrl || input.videoFrameUrls?.length ? undefined : input.imageUrl,
     videoUrl: input.videoUrl,
+    videoFrameUrls: input.videoFrameUrls,
     videoDurationS: input.videoDurationS,
     roomType: input.roomType,
     widthM: input.widthM,

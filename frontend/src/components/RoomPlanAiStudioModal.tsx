@@ -17,7 +17,6 @@ import {
   ROOM_PLAN_BRIEF_MIN,
   applyRoomPlanVisionDraft,
   composeRoomPlanWithAi,
-  readVideoDurationSeconds,
   roomPlanPhotoError,
   roomPlanVideoError,
   type RoomPlanVisionDraft,
@@ -36,10 +35,14 @@ import RoomPlanAiComposeForm, { ROOM_SCENARIOS, type RoomPlanComposeIntent } fro
 import { StudioAiTabs, type StudioAiTabId } from '@/components/StudioAiTabs';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
 import { Alert, Button, Modal } from '@/components/ui';
-import { uploadImageFile, uploadVideoFile } from '@/lib/cloudinaryUpload';
+import { uploadDataUrlImage, uploadImageFile, uploadVideoFile } from '@/lib/cloudinaryUpload';
+import { extractRoomVideoFrames, mapWithLimit, type RoomVideoFrame } from '@/lib/roomPlanVideoFrames';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
 import { useStudioJobs, useStudioLoaderOverlay } from '@/context/StudioJobsContext';
+
+/** Au-delà, la vidéo n’est pas envoyée quand ses images sont prêtes (seul le son manquerait). */
+const ROOM_VIDEO_NARRATION_MAX_BYTES = 30 * 1024 * 1024;
 
 async function readImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -79,6 +82,11 @@ export default function RoomPlanAiStudioModal({
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
   const [videoDurationS, setVideoDurationS] = useState(0);
+  const [videoFrames, setVideoFrames] = useState<RoomVideoFrame[]>([]);
+  const [framesState, setFramesState] = useState<'idle' | 'extracting' | 'ready' | 'unavailable'>('idle');
+  const [framesProgress, setFramesProgress] = useState(0);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
+  const extractionRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
@@ -141,7 +149,27 @@ export default function RoomPlanAiStudioModal({
     setVideoPreviewUrl(next ? URL.createObjectURL(next) : '');
     setVideoFile(next);
     setVideoDurationS(0);
-    if (next) void readVideoDurationSeconds(next).then(setVideoDurationS);
+    setVideoFrames([]);
+    setFramesProgress(0);
+    const run = extractionRef.current + 1;
+    extractionRef.current = run;
+    if (!next) {
+      setFramesState('idle');
+      return;
+    }
+    // Les images que l’IA lira sont tirées ici, sur l’appareil : l’envoi est léger et
+    // la personne voit tout de suite ce que l’IA va regarder.
+    setFramesState('extracting');
+    void extractRoomVideoFrames(next, {
+      onProgress: (done, total) => {
+        if (extractionRef.current === run) setFramesProgress(done / total);
+      },
+    }).then(({ frames, durationS }) => {
+      if (extractionRef.current !== run) return;
+      setVideoDurationS(durationS);
+      setVideoFrames(frames);
+      setFramesState(frames.length >= 2 ? 'ready' : 'unavailable');
+    });
   };
 
   const pickVideo = (next: File | undefined) => {
@@ -170,6 +198,10 @@ export default function RoomPlanAiStudioModal({
       setError('Ajoutez une vidéo MP4, MOV ou WebM de la salle.');
       return;
     }
+    if (intent === 'video' && framesState === 'extracting') {
+      setError('Les images de la vidéo sont encore en préparation. Patientez quelques secondes.');
+      return;
+    }
     if (!canAffordAiAction(getAiSimulationAllowance(), tokenCost)) {
       setTokenModalOpen(true);
       setError(`Cette création utilise ${tokenCost} jetons.`);
@@ -183,14 +215,40 @@ export default function RoomPlanAiStudioModal({
     try {
       let imageUrl: string | undefined;
       let videoUrl: string | undefined;
+      let videoFrameUrls: string[] = [];
       let durationS = videoDurationS;
       if (intent === 'video' && videoFile) {
-        const uploaded = await uploadVideoFile(videoFile).catch(() => {
-          throw new Error('Impossible d’envoyer la vidéo. Vérifiez votre connexion et réessayez.');
-        });
-        videoUrl = uploaded?.url;
-        if (!videoUrl) throw new Error('Impossible d’envoyer la vidéo. Réessayez.');
-        if (typeof uploaded.duration === 'number' && uploaded.duration > 0) durationS = uploaded.duration;
+        const hasFrames = videoFrames.length >= 2;
+        // Avec les images prêtes, la vidéo ne sert plus qu’au son (dimensions dites à voix
+        // haute) : on l’envoie en même temps, sans bloquer si elle échoue ou si elle est lourde.
+        const sendVideo = !hasFrames || videoFile.size <= ROOM_VIDEO_NARRATION_MAX_BYTES;
+        setUploadStage(hasFrames ? `Envoi de ${videoFrames.length} images de la salle…` : 'Envoi de la vidéo…');
+        const controller = new AbortController();
+        const videoTimer = window.setTimeout(() => controller.abort(), hasFrames ? 90_000 : 300_000);
+        const [framesResult, videoResult] = await Promise.allSettled([
+          hasFrames
+            ? mapWithLimit(videoFrames, 4, (frame) => uploadDataUrlImage(frame.dataUrl).then((r) => r?.url).catch(() => undefined))
+            : Promise.resolve([] as Array<string | undefined>),
+          sendVideo ? uploadVideoFile(videoFile, controller.signal) : Promise.resolve(null),
+        ]).finally(() => window.clearTimeout(videoTimer));
+        if (framesResult.status === 'fulfilled') {
+          videoFrameUrls = framesResult.value.filter((url): url is string => Boolean(url));
+        }
+        if (videoResult.status === 'fulfilled' && videoResult.value?.url) {
+          videoUrl = videoResult.value.url;
+          if (typeof videoResult.value.duration === 'number' && videoResult.value.duration > 0) {
+            durationS = videoResult.value.duration;
+          }
+        }
+        if (!videoUrl && videoFrameUrls.length < 2) {
+          const reason = videoResult.status === 'rejected'
+            ? (videoResult.reason as Error)?.name === 'AbortError'
+              ? 'l’envoi a pris trop de temps'
+              : (videoResult.reason as Error)?.message || 'erreur réseau'
+            : 'le serveur n’a pas renvoyé de lien';
+          throw new Error(`La vidéo n’a pas pu être envoyée (${reason}). Vérifiez votre connexion, ou filmez une vidéo plus courte (30 à 60 s).`);
+        }
+        setUploadStage('Lecture de la salle par l’IA…');
       } else if (file) {
         try {
           const uploaded = await uploadImageFile(file);
@@ -203,13 +261,14 @@ export default function RoomPlanAiStudioModal({
         brief: prompt.trim(),
         imageUrl,
         videoUrl,
-        videoDurationS: videoUrl ? durationS : undefined,
+        videoFrameUrls: videoFrameUrls.length ? videoFrameUrls : undefined,
+        videoDurationS: videoUrl || videoFrameUrls.length ? durationS : undefined,
         roomType: current.roomType,
         widthM: current.canvas.widthM,
         heightM: current.canvas.heightM,
       });
       if (isStudioJobAccepted(result)) {
-        trackJob(result.jobId, 'room', prompt.trim() || (videoUrl ? 'Salle depuis une vidéo' : ''));
+        trackJob(result.jobId, 'room', prompt.trim() || (intent === 'video' ? 'Salle depuis une vidéo' : ''));
         onClose();
         return;
       }
@@ -232,6 +291,7 @@ export default function RoomPlanAiStudioModal({
       setError(e?.message || 'Impossible de composer le plan.');
     } finally {
       setBusy(false);
+      setUploadStage(null);
     }
   };
 
@@ -347,6 +407,9 @@ export default function RoomPlanAiStudioModal({
               durationS: videoDurationS,
               onPick: pickVideo,
               onRemove: () => setVideo(null),
+              frames: videoFrames,
+              framesState,
+              framesProgress,
             }}
             note={`Salle actuelle : ${current.canvas.widthM} × ${current.canvas.heightM} m. Le plan en cours est remplacé ; vous pourrez revenir en arrière avec Annuler (Ctrl+Z).`}
           />
@@ -415,7 +478,7 @@ export default function RoomPlanAiStudioModal({
       <AiRoomPlanFullscreenLoader
         active={!roomLoaderHidden && (busy || Boolean(roomStudioJob))}
         hasPhoto={intent === 'video' ? Boolean(videoFile) : Boolean(file)}
-        stageHint={roomStudioJob ? 'La génération continue même si vous quittez cet écran.' : null}
+        stageHint={uploadStage || (roomStudioJob ? 'La génération continue même si vous quittez cet écran.' : null)}
         onContinueInBackground={hideRoomLoader}
       />
       <AiTokenPurchaseModal open={tokenModalOpen} onClose={() => setTokenModalOpen(false)} />
