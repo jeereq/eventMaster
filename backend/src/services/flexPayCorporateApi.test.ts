@@ -100,3 +100,23 @@ describe('API FlexPay corporate', () => {
     assert.equal(isFlexPayAcceptedCode('1'), false);
   });
 });
+
+it('erreurs d’ouverture de paiement : messages clairs pour le client', async () => {
+  const { flexPayStartErrorMessage, FLEXPAY_UNAVAILABLE_MESSAGE } = await import('./flexPayCorporateApi.ts');
+  // Identifiants refusés : jamais de détail technique côté client.
+  assert.equal(flexPayStartErrorMessage({ httpStatus: 401, flexPayMessage: 'Unauthorized token', method: 'mobile' }), FLEXPAY_UNAVAILABLE_MESSAGE);
+  // FlexPay injoignable ou en panne.
+  assert.match(flexPayStartErrorMessage({ httpStatus: 0, method: 'card' }), /ne répond pas/);
+  assert.match(flexPayStartErrorMessage({ httpStatus: 502, method: 'mobile' }), /ne répond pas/);
+  // Message lisible de FlexPay repris.
+  assert.equal(
+    flexPayStartErrorMessage({ httpStatus: 200, flexPayMessage: 'Le numéro de téléphone est invalide.', method: 'mobile' }),
+    'Paiement refusé par FlexPay : Le numéro de téléphone est invalide.',
+  );
+  // Trace technique remplacée par un message générique.
+  assert.match(
+    flexPayStartErrorMessage({ httpStatus: 400, flexPayMessage: 'NullPointerException at {merchant}', method: 'mobile' }),
+    /Vérifiez le numéro/,
+  );
+  assert.match(flexPayStartErrorMessage({ httpStatus: 400, method: 'card' }), /par carte/);
+});

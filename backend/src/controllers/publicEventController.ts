@@ -587,7 +587,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
       if (!isFlexPayCardConfigured()) {
         await prisma.ticketOrder.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
         return res.status(503).json({
-          error: 'Paiements FlexPay non configurés. Réessayez plus tard ou contactez le support.',
+          error: 'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.',
         });
       }
 
@@ -904,7 +904,7 @@ export async function checkoutPublicEvent(req: AuthenticatedRequest, res: Respon
       if (!isFlexPayCardConfigured()) {
         await cancelTicketOrder(order.id);
         return res.status(503).json({
-          error: 'Paiements FlexPay non configurés. Réessayez plus tard ou contactez le support.',
+          error: 'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.',
         });
       }
 

@@ -499,6 +499,8 @@ model TicketOrder {
   stripePaymentIntentId   String?
   /** orderNumber renvoyé par FlexPay Card. */
   flexPayOrderNumber      String?   @unique
+  /** orderNumbers des tentatives précédentes (relances) : un paiement tardif reste retrouvable. */
+  flexPayPreviousOrderNumbers String[] @default([])
   /** Référence marchand envoyée à FlexPay (= souvent id commande). */
   flexPayReference        String?
   /** Canal FlexPay (mpesa, orange, airtel, afrimoney, mastercard…). */
@@ -821,6 +823,8 @@ model SubscriptionRequest {
   /** manual | flexpay_card | flexpay_mobile */
   paymentProvider        String?
   flexPayOrderNumber     String?                   @unique
+  /** orderNumbers des tentatives précédentes (relances) : un paiement tardif reste retrouvable. */
+  flexPayPreviousOrderNumbers String[]           @default([])
   flexPayReference       String?
   /** Canal FlexPay (mpesa, orange, airtel, afrimoney, mastercard…). */
   flexPayChannel         String?

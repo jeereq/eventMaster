@@ -67,28 +67,33 @@ async function notifyBuyer(params: {
   method: string;
   reason: string | null;
   cancelled: boolean;
+  /** Paiement reçu sans billet émis (événement complet). */
+  unfulfilled?: boolean;
 }) {
   const brand = orgBrandFromTenant(params.event.tenant);
   const how =
     params.method === 'MOBILE_MONEY'
       ? `Le montant de ${formatFc(params.amountFc)} est renvoyé sur votre numéro Mobile Money.`
       : `Le montant de ${formatFc(params.amountFc)} vous sera remboursé par l’équipe EventMaster, qui vous contactera.`;
-  const head = params.cancelled
-    ? `La séance « ${params.event.title} » est annulée.`
-    : `Votre billet pour « ${params.event.title} » est remboursé.`;
+  const head = params.unfulfilled
+    ? `Votre paiement pour « ${params.event.title} » vous est remboursé : aucun billet n’a pu être émis.`
+    : params.cancelled
+      ? `La séance « ${params.event.title} » est annulée.`
+      : `Votre billet pour « ${params.event.title} » est remboursé.`;
   const subject = params.cancelled ? `Séance annulée — ${params.event.title}` : `Remboursement — ${params.event.title}`;
-  const text = `Bonjour ${params.order.buyerName},\n\n${head}${params.reason ? `\nRaison : ${params.reason}` : ''}\n\n${how}\nVotre billet n’est plus valable.\n\n${brand.orgName}`;
+  const validity = params.unfulfilled ? '' : 'Votre billet n’est plus valable.';
+  const text = `Bonjour ${params.order.buyerName},\n\n${head}${params.reason ? `\nRaison : ${params.reason}` : ''}\n\n${how}${validity ? `\n${validity}` : ''}\n\n${brand.orgName}`;
   const html = wrapBrandedEmail({
     branding: brand.branding,
     orgName: brand.orgName,
-    title: params.cancelled ? 'Séance annulée' : 'Billet remboursé',
+    title: params.unfulfilled ? 'Paiement remboursé' : params.cancelled ? 'Séance annulée' : 'Billet remboursé',
     eyebrow: params.event.title,
     innerHtml: `
       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Bonjour <strong>${escapeHtml(params.order.buyerName)}</strong>,</p>
       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(head)}</p>
       ${params.reason ? `<p style="margin:0 0 16px;font-size:14px;color:#475569;">Raison : ${escapeHtml(params.reason)}</p>` : ''}
       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(how)}</p>
-      <p style="margin:0;font-size:14px;color:#475569;">Votre billet n’est plus valable à l’entrée.</p>
+      ${params.unfulfilled ? '' : '<p style="margin:0;font-size:14px;color:#475569;">Votre billet n’est plus valable à l’entrée.</p>'}
     `,
     footerNote: 'Message envoyé par EventMaster pour le compte de l’organisateur.',
   });
@@ -198,6 +203,73 @@ export async function refundTicketOrder(params: {
     cancelled: Boolean(params.cancelled),
   });
   return { ok: true, refund: sent, why };
+}
+
+/**
+ * Rembourse une commande payée qui n'a pas pu être honorée (événement complet au moment de la
+ * confirmation du paiement). Aucun billet n'a été émis : rien à désactiver ni à décompter.
+ * Une seule fois par commande, même si plusieurs confirmations arrivent en même temps.
+ */
+export async function refundUnfulfilledTicketOrder(params: { orderId: string; reason: string }): Promise<TicketRefundRow | null> {
+  const order = await prisma.ticketOrder.findUnique({
+    where: { id: params.orderId },
+    select: {
+      id: true,
+      amountFc: true,
+      buyerName: true,
+      buyerEmail: true,
+      buyerPhone: true,
+      paymentProvider: true,
+      event: { select: { id: true, title: true, tenantId: true, tenant: { select: { name: true, branding: true } } } },
+    },
+  });
+  if (!order || order.amountFc <= 0) return null;
+
+  const phone = normalizeFlexPayPhone(order.buyerPhone || '');
+  // Commande jamais comptée comme payée : sa recette n'a pas pu être reversée à l'organisateur.
+  const { method, why } = chooseRefundMethod({
+    paymentProvider: order.paymentProvider,
+    phone,
+    payoutConfigured: isFlexPayPayoutConfigured(),
+    alreadyPaidOutFc: 0,
+  });
+
+  const refund = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.ticketOrder.updateMany({
+      where: { id: order.id, status: { in: ['PENDING', 'CANCELLED'] } },
+      data: { status: 'REFUNDED' },
+    });
+    if (claimed.count !== 1) return null;
+    return tx.ticketRefund.create({
+      data: {
+        orderId: order.id,
+        eventId: order.event.id,
+        tenantId: order.event.tenantId,
+        amountFc: order.amountFc,
+        method,
+        phone,
+        status: method === 'MANUAL' ? 'MANUAL' : 'PENDING',
+        reason: params.reason.slice(0, 300),
+        lastMessage: why,
+        flexPayReference: buildRefundReference(),
+        initiatedByUserId: 'system',
+      },
+    });
+  });
+  if (!refund) return null;
+
+  await prisma.seatHold.deleteMany({ where: { orderId: order.id } }).catch(() => undefined);
+  const sent = await sendRefund(refund, `Remboursement EventMaster - ${order.event.title}`);
+  void notifyBuyer({
+    order,
+    event: order.event,
+    amountFc: order.amountFc,
+    method,
+    reason: params.reason,
+    cancelled: false,
+    unfulfilled: true,
+  });
+  return sent;
 }
 
 /** Relance un remboursement Mobile Money refusé (nouvelle référence FlexPay). */

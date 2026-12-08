@@ -150,3 +150,38 @@ export function isFlexPayAcceptedCode(code: unknown): boolean {
   const c = String(code ?? '').trim();
   return c === '0' || c === '0.0';
 }
+
+/** Message montré quand les identifiants FlexPay manquent ou sont refusés (le détail va dans les journaux). */
+export const FLEXPAY_UNAVAILABLE_MESSAGE =
+  'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.';
+
+/** Un message FlexPay est-il lisible par un client (et pas une trace technique) ? */
+function isReadableFlexPayMessage(message: string): boolean {
+  const m = message.trim();
+  if (m.length < 6 || m.length > 200) return false;
+  if (/[{}<>]|exception|stack|sql|null|undefined|token|merchant|bearer|unauthori[sz]ed|http\s*\d/i.test(m)) return false;
+  return /\s/.test(m);
+}
+
+/**
+ * Message d'erreur clair pour le client quand FlexPay refuse d'ouvrir un paiement.
+ * `httpStatus` 0 = FlexPay injoignable (réseau, délai dépassé).
+ */
+export function flexPayStartErrorMessage(input: {
+  httpStatus: number;
+  flexPayMessage?: unknown;
+  method: 'mobile' | 'card';
+}): string {
+  const { httpStatus } = input;
+  if (httpStatus === 401 || httpStatus === 403) return FLEXPAY_UNAVAILABLE_MESSAGE;
+  if (httpStatus === 0 || httpStatus >= 500) {
+    return 'FlexPay ne répond pas pour le moment. Réessayez dans quelques minutes.';
+  }
+  const message = String(input.flexPayMessage ?? '').trim();
+  if (message && isReadableFlexPayMessage(message)) {
+    return `Paiement refusé par FlexPay : ${message.replace(/[.\s]+$/, '')}.`;
+  }
+  return input.method === 'mobile'
+    ? 'Le paiement Mobile Money n’a pas pu être lancé. Vérifiez le numéro et le solde, puis réessayez.'
+    : 'Le paiement par carte n’a pas pu être lancé. Réessayez dans quelques minutes.';
+}

@@ -1388,7 +1388,7 @@ export async function submitGuestDonation(req: Request, res: Response) {
 
     if (!isFlexPayCardConfigured()) {
       return res.status(503).json({
-        error: 'Paiements FlexPay non configurés. Réessayez plus tard ou contactez le support.',
+        error: 'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.',
       });
     }
 
