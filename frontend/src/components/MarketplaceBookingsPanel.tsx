@@ -51,7 +51,9 @@ import {
 } from '@/lib/marketplace';
 import { eventDashboardHref } from '@/lib/eventRoutes';
 import AvailabilityCalendar from '@/components/AvailabilityCalendar';
-import { AlertTriangle, QrCode, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
+import BookingConversationModal from '@/components/marketplace/BookingConversationModal';
+import { UnreadBadge } from '@/components/marketplace/MarketplaceConversation';
+import { AlertTriangle, MessageCircle, QrCode, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useAuth } from '@/context/AuthContext';
 import { ReviewStars, ReviewStarsInput } from '@/components/marketplace/ReviewStars';
@@ -226,7 +228,7 @@ function BookingStepper({ item }: { item: MarketplaceBookingItem }) {
 }
 
 export default function MarketplaceBookingsPanel({
-  bookings,
+  bookings: bookingsProp,
   commissionDueFc,
   onlinePaymentAvailable = false,
   onChanged,
@@ -245,6 +247,25 @@ export default function MarketplaceBookingsPanel({
 }) {
   const { site } = usePlatformSite();
   const { access } = useAuth();
+  // Discussion : lecture et envoi mettent à jour la pastille et l'aperçu sans tout recharger.
+  // Les retouches valent pour la liste reçue : un rechargement repart des chiffres du serveur.
+  const [patchState, setPatchState] = useState<{
+    source: MarketplaceBookingItem[];
+    patches: Record<string, Partial<MarketplaceBookingItem>>;
+  }>({ source: bookingsProp, patches: {} });
+  const conversationPatches = patchState.source === bookingsProp ? patchState.patches : null;
+  const patchConversation = (id: string, patch: Partial<MarketplaceBookingItem>) =>
+    setPatchState((prev) => {
+      const base = prev.source === bookingsProp ? prev.patches : {};
+      return { source: bookingsProp, patches: { ...base, [id]: { ...base[id], ...patch } } };
+    });
+  const bookings = useMemo(
+    () => (conversationPatches
+      ? bookingsProp.map((row) => (conversationPatches[row.id] ? { ...row, ...conversationPatches[row.id] } : row))
+      : bookingsProp),
+    [bookingsProp, conversationPatches],
+  );
+  const [chatBookingId, setChatBookingId] = useState<string | null>(null);
   /** Côté prestataire, seuls le propriétaire et les managers traitent les réservations. */
   const canHandleAsVendor = Boolean(access?.canManageRooms);
   const commissionPct = commissionPercent(site);
@@ -314,6 +335,15 @@ export default function MarketplaceBookingsPanel({
 
   // Paiement de l'acompte en ligne (si le prestataire l'a activé)
   const searchParams = useSearchParams();
+  // Lien de notification « Nouveau message » : la discussion s'ouvre directement (une fois).
+  const urlChatId = searchParams.get('chat') === '1' ? searchParams.get('bookingId') : null;
+  const [dismissedUrlChat, setDismissedUrlChat] = useState<string | null>(null);
+  const activeChatId = chatBookingId ?? (urlChatId && dismissedUrlChat !== urlChatId ? urlChatId : null);
+  const chatBooking = activeChatId ? bookings.find((row) => row.id === activeChatId) ?? null : null;
+  const closeChat = () => {
+    setChatBookingId(null);
+    if (urlChatId) setDismissedUrlChat(urlChatId);
+  };
   const [payModal, setPayModal] = useState<MarketplaceBookingItem | null>(null);
   // Retour de la page de paiement par carte : on reprend le suivi du paiement.
   const [payWatch, setPayWatch] = useState<DepositPaymentWatch | null>(() => {
@@ -856,6 +886,16 @@ export default function MarketplaceBookingsPanel({
                   )}
                   secondaryActions={(
                     <>
+                      <Button
+                        size="sm"
+                        variant={item.unreadCount ? 'primary' : 'secondary'}
+                        onClick={() => setChatBookingId(item.id)}
+                        leftIcon={<MessageCircle className="w-3.5 h-3.5" />}
+                      >
+                        Discuter
+                        {(item.messageCount || 0) > 0 && !item.unreadCount ? ` (${item.messageCount})` : ''}
+                        <UnreadBadge count={item.unreadCount} className="ml-1.5" />
+                      </Button>
                       {waUrl && !isVendor ? (
                         <DealIconLink
                           href={waUrl}
@@ -924,6 +964,22 @@ export default function MarketplaceBookingsPanel({
                   )}
                 >
                   <BookingStepper item={item} />
+                  {item.lastMessage && item.lastMessage.authorRole !== 'SYSTEM' ? (
+                    <button
+                      type="button"
+                      onClick={() => setChatBookingId(item.id)}
+                      className={cn(
+                        'block w-full text-left text-xs line-clamp-2 hover:underline',
+                        item.unreadCount ? 'font-semibold text-foreground' : 'text-muted',
+                      )}
+                    >
+                      {item.lastMessage.authorRole === (isVendor ? 'VENDOR' : 'CLIENT')
+                        ? 'Vous'
+                        : isVendor ? (item.organizerName || 'Le client') : item.vendorName}
+                      {' : '}
+                      {item.lastMessage.body}
+                    </button>
+                  ) : null}
                   {!isVendor && item.event?.id && (item.status === 'CONFIRMED' || item.status === 'COMPLETED') ? (
                     <label className="flex items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3 cursor-pointer">
                       <input
@@ -1497,6 +1553,14 @@ export default function MarketplaceBookingsPanel({
           </div>
         ) : null}
       </Modal>
+
+      <BookingConversationModal
+        key={chatBooking?.id ?? 'aucune'}
+        booking={chatBooking}
+        organizerView={chatBooking ? chatBooking.viewerRole !== 'vendor' : organizerView}
+        onClose={closeChat}
+        onActivity={patchConversation}
+      />
     </div>
   );
 }

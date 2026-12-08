@@ -492,19 +492,30 @@ export interface MarketplaceInquiryItem {
   closedAt?: string | null;
   closedByRole?: 'CLIENT' | 'VENDOR' | string | null;
   messageCount?: number;
-  lastMessage?: {
-    body: string;
-    createdAt: string;
-    authorRole: 'CLIENT' | 'VENDOR' | string;
-  } | null;
+  lastMessage?: MarketplaceConversationPreview | null;
+  /** Messages de l'autre partie pas encore lus. */
+  unreadCount?: number;
 }
+
+/** Dernier message d'une discussion (aperçu sur les cartes). */
+export interface MarketplaceConversationPreview {
+  body: string;
+  createdAt: string;
+  authorRole: 'CLIENT' | 'VENDOR' | 'SYSTEM' | string;
+  kind?: MarketplaceConversationKind | string;
+}
+
+/** TEXT : message libre · QUOTE : devis chiffré · DECLINE : demande déclinée · EVENT : étape de réservation. */
+export type MarketplaceConversationKind = 'TEXT' | 'QUOTE' | 'DECLINE' | 'EVENT';
 
 export interface MarketplaceInquiryThreadMessage {
   id: string;
-  authorRole: 'CLIENT' | 'VENDOR' | string;
+  authorRole: 'CLIENT' | 'VENDOR' | 'SYSTEM' | string;
   authorUserId?: string | null;
+  kind?: MarketplaceConversationKind | string;
   body: string;
   createdAt: string;
+  bookingId?: string | null;
 }
 
 export type MarketplaceBookingStatus =
@@ -645,6 +656,12 @@ export interface MarketplaceBookingItem {
   viewerRole?: 'vendor' | 'organizer';
   /** Dates bloquées / confirmées sur la fiche du prestataire. */
   blockedDates?: string[];
+  /** Demande de devis dont découle la réservation (conversation reprise). */
+  inquiryId?: string | null;
+  /** Discussion : messages non lus, nombre de messages, dernier message. */
+  unreadCount?: number;
+  messageCount?: number;
+  lastMessage?: MarketplaceConversationPreview | null;
 }
 
 export function bookingPipelineIndex(item: MarketplaceBookingItem): number {
