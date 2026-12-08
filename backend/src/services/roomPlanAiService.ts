@@ -1828,7 +1828,9 @@ FIDELITY FIRST — in video mode these rules override the photo rules above:
 - Colors and materials: take them from the frames (blue velvet sofa → its blue as "color", light wood → "#c9a273"), never from the venue type. Identical units (the same model of sofa) get the SAME color. A sofa or banquette that sits on a wooden plinth or base instead of legs gets "material": "wood".
 - Low tables between sofas are "coffeeTable" (no chairs), never "table": only a dining table with real chairs around it is a "table", and its "seats" = the chairs you actually see.
 - CATEGORY GUIDE for look-alikes:
-  · sofa with back and arms for 2+ people → "loungeSofa"; continuous bench / booth seat fixed to a wall → "row"; one-person armchair or stool → "chair".
+  · sofa with back and arms for 2+ people → "loungeSofa"; continuous bench / booth seat fixed to a wall → "row".
+  · upholstered ONE-person lounge armchair (fauteuil, often the same model as the sofas) → "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil"; a dining chair or a bar stool → "chair".
+  · COUNT SEAT MODULES: two armchairs placed side by side are TWO items, not one sofa. Look at the backs and the seat cushions: one back + one seat cushion per person with a gap or seam between the backs = separate armchairs; one continuous back over several cushions = one sofa.
   · low table (knee height) between sofas → "coffeeTable"; dining-height table with chairs → "table"; high bar table → "table" shape "highTop".
   · counter where drinks are served → "bar"; food laid out for self-service → "buffet"; reception / cashier desk → "podium".
   · TV or projection screen → "screen" (a mirror, window or glass railing is NOT a screen); structural post → "column"; low divider wall or screen panel → "partition".
@@ -1858,7 +1860,8 @@ For each draft item (ids "i0", "i1"…):
 Then list in "missing" the venue objects clearly visible in the frames that the draft forgot (same fields as the draft items), never people, never things standing on a table.
 For each custom object (ids "c0"…): "remove" when it is not really there, is a person, is smaller than 0.4 m, or a catalog kind covers it. Otherwise "keep", with the frame where it is the sharpest and fully in view, a TIGHT "box" around that object only (0-1 fractions, top-left origin, in the frame's own orientation), its "outline" (8 to 24 points along its silhouette in the same frame coordinates) when its shape is irregular or thin (hookah, statue, plant, lamp → shape "cutout"), and corrected sizes in meters when the draft is off.
 A low table between sofas must be "coffeeTable", never "table" (a "table" gets dining chairs).
-Check every CATEGORY with the look-alike guide (sofa / banquette "row" / armchair "chair", coffeeTable / table, bar / buffet / podium, screen vs mirror or window, column / partition). In "fix", give "kind" when the category is wrong, and "certainty" (0-1), "alternativeKind" and "doubt" (short French) when you are still unsure after looking.
+Check every seat: armchairs placed side by side are separate items (one back and one seat each), never merged into one sofa; a one-person lounge armchair is "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil". Split a draft sofa into armchairs with "fix" (narrower w) + "missing" (the other armchair) when the frames show separate backs.
+Check every CATEGORY with the look-alike guide (sofa / banquette "row" / lounge armchair / dining chair "chair", coffeeTable / table, bar / buffet / podium, screen vs mirror or window, column / partition). In "fix", give "kind" when the category is wrong, and "certainty" (0-1), "alternativeKind" and "doubt" (short French) when you are still unsure after looking.
 Names: "label" is the short common French name, 1 to 3 words, no color or material ("Canapé 3 places", "Table basse", "Narguilé"): fix labels that are long, descriptive or wrong. Sofas are usually 0.3–0.6 m from the low table they surround: fix any sofa drawn further away than in the video.
 
 Check sizes with scale cues: sofa seat ≈ 0.45 m high and 0.8–0.95 m deep, 3-seat sofa ≈ 2.2 m long, coffee table ≈ 0.4–0.5 m high, dining table ≈ 0.75 m high, door ≈ 2.1 m high, floor tile ≈ 0.6 m.
@@ -2255,6 +2258,8 @@ function meterOverlap(a: MeterBox, b: MeterBox): boolean {
 }
 
 const LOW_TABLE_LABEL = /basse|coffee|low|salon|lounge/i;
+/** Au-dessous de cette largeur, un siège de salon est un fauteuil (une place), pas un canapé. */
+const LOUNGE_ARMCHAIR_MAX_M = 1.2;
 /** Distance entre un canapé et la table basse qu’il entoure, dans un salon réel. */
 const LOUNGE_SOFA_GAP_M = 0.45;
 
@@ -2265,7 +2270,7 @@ const LOUNGE_SOFA_GAP_M = 0.45;
 export function arrangeVideoLounge(
   items: RoomPlanVisionItem[],
   canvas: { widthM: number; heightM: number },
-): { items: RoomPlanVisionItem[]; converted: number; moved: number } {
+): { items: RoomPlanVisionItem[]; converted: number; moved: number; turned: number } {
   const next = items.map((item) => ({ ...item }));
   const boxes = next.map((item) => itemMeterBox(item, canvas));
   let converted = 0;
@@ -2288,7 +2293,7 @@ export function arrangeVideoLounge(
   }
 
   const tables = next.map((item, i) => (item.kind === 'coffeeTable' && boxes[i] ? i : -1)).filter((i) => i >= 0);
-  if (tables.length === 0) return { items: next, converted, moved };
+  if (tables.length === 0) return { items: next, converted, moved, turned: 0 };
   for (const [index, item] of next.entries()) {
     if (item.kind !== 'loungeSofa') continue;
     const box = boxes[index];
@@ -2326,7 +2331,31 @@ export function arrangeVideoLounge(
     };
     moved += 1;
   }
-  return { items: next, converted, moved };
+
+  // Chaque canapé ou fauteuil regarde la table basse qu’il borde (face avant = +y local).
+  let turned = 0;
+  for (const [index, item] of next.entries()) {
+    if (item.kind !== 'loungeSofa') continue;
+    const box = boxes[index];
+    if (!box) continue;
+    let best = -1;
+    let bestGap = Infinity;
+    for (const t of tables) {
+      const gap = meterGap(box, boxes[t]!);
+      if (gap < bestGap) { best = t; bestGap = gap; }
+    }
+    if (best < 0 || bestGap > 1.5) continue;
+    const table = boxes[best]!;
+    const overlapX = box.x0 < table.x1 && table.x0 < box.x1;
+    const overlapY = box.y0 < table.y1 && table.y0 < box.y1;
+    let rotation: number | undefined;
+    if (overlapX && !overlapY) rotation = box.y1 <= table.y0 + 0.01 ? 0 : 180;
+    else if (overlapY && !overlapX) rotation = box.x1 <= table.x0 + 0.01 ? 90 : 270;
+    if (rotation == null || item.rotation === rotation) continue;
+    next[index] = { ...next[index], rotation };
+    turned += 1;
+  }
+  return { items: next, converted, moved, turned };
 }
 
 /** Nom français par défaut de chaque catégorie, quand l’IA n’en donne pas. */
@@ -2385,9 +2414,15 @@ export const VIDEO_DOUBT_THRESHOLD = 0.6;
 export function nameVideoObjects(
   items: RoomPlanVisionItem[],
   customObjects: RoomPlanVisionCustomObject[] = [],
+  canvas?: { widthM: number; heightM: number },
 ): { items: RoomPlanVisionItem[]; customObjects: RoomPlanVisionCustomObject[]; doubtful: string[] } {
   const named = items.map((item) => {
-    const label = cleanVideoObjectName(item.label, item.kind);
+    let label = cleanVideoObjectName(item.label, item.kind);
+    // Un « canapé » d’une seule place est un fauteuil.
+    if (item.kind === 'loungeSofa' && canvas && (!label || /^canap[ée]/i.test(label))) {
+      const box = itemMeterBox(item, canvas);
+      if (box && Math.max(box.x1 - box.x0, box.y1 - box.y0) < LOUNGE_ARMCHAIR_MAX_M) label = 'Fauteuil';
+    }
     return label ? { ...item, label } : { ...item };
   });
   const objects = customObjects.map((obj) => ({ ...obj, name: cleanVideoObjectName(obj.name) ?? obj.name }));
@@ -2647,7 +2682,7 @@ export async function analyzeRoomPlanVideo(input: {
   }
 
   // 4) Noms courts et numérotés ; les catégories douteuses sont signalées.
-  const naming = nameVideoObjects(draft.items, customObjects);
+  const naming = nameVideoObjects(draft.items, customObjects, draft.canvas);
   customObjects = naming.customObjects;
   draft = { ...draft, items: naming.items };
   if (naming.doubtful.length) {

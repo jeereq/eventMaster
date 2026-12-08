@@ -978,14 +978,16 @@ export function orientImportedBox(
   }
   const wM = (box.w / 100) * canvas.widthM;
   const hM = (box.h / 100) * canvas.heightM;
+  // Canapé ou fauteuil d’un coin salon : l’orientation donnée (face à la table basse) fait foi.
+  const keepTurn = kind === 'loungeSofa' && turn != null;
   if (hM <= wM * 1.2) {
     // Une rotation 90/270 avec une boîte horizontale = dimensions déjà locales : on respecte l’IA.
     if (turn === 90 || turn === 270) return { x: box.x, y: box.y, w: box.w, h: box.h, rotation: turn };
     // Déjà à plat : face avant vers le centre (un bar en bas de salle regarde vers le haut).
-    const next = box.cy > center.y + 5 ? 180 : 0;
+    const next = keepTurn ? turn : box.cy > center.y + 5 ? 180 : 0;
     return { x: box.x, y: box.y, w: box.w, h: box.h, rotation: next || undefined };
   }
-  const next = box.cx < center.x ? 90 : 270;
+  const next = keepTurn && (turn === 90 || turn === 270) ? turn : box.cx < center.x ? 90 : 270;
   // Largeur locale = étendue verticale du dessin, profondeur locale = étendue horizontale.
   const w = clampPct((hM / canvas.widthM) * 100);
   const h = clampPct((wM / canvas.heightM) * 100);
