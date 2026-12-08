@@ -150,7 +150,7 @@ export default function VenueImmersiveViewer({
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={sizedMediaUrl(posterUrl, POSTER_WIDTH)}
-                alt=""
+                alt={`${title}, vue de la salle`}
                 className="h-full w-full object-cover"
                 loading="eager"
                 decoding="async"
