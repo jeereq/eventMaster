@@ -637,3 +637,32 @@ describe('noms et catégories des objets de la vidéo', () => {
     assert.equal(item.label, 'Table basse');
   });
 });
+
+describe('fauteuils du coin salon', () => {
+  const canvas = { widthM: 10, heightM: 10 };
+  const seat = (x: number, y: number, w: number, h: number, label?: string): RoomPlanVisionItem => ({ kind: 'loungeSofa', x, y, w, h, anchor: 'box', ...(label ? { label } : {}) });
+  const lowTable: RoomPlanVisionItem = { kind: 'coffeeTable', label: 'Table basse', x: 35, y: 40, w: 20, h: 9, anchor: 'box' };
+
+  it('deux fauteuils côte à côte restent deux objets, rapprochés et tournés vers la table', () => {
+    // Canapé 3 places sous la table, deux fauteuils de 0,9 m au-dessus, posés trop loin.
+    const items = [seat(33, 58, 24, 9, 'Canapé'), seat(35, 20, 9, 9), seat(46, 20, 9, 9), lowTable];
+    const lounge = arrangeVideoLounge(items, canvas);
+    assert.equal(lounge.items.filter((i) => i.kind === 'loungeSofa').length, 3);
+    // Fauteuils à 45 cm du bord haut de la table, toujours côte à côte.
+    assert.equal(lounge.items[1].y + lounge.items[1].h!, 35.5);
+    assert.equal(lounge.items[2].y + lounge.items[2].h!, 35.5);
+    assert.equal(lounge.items[1].x, 35);
+    assert.equal(lounge.items[2].x, 46);
+    // Au-dessus de la table : face vers le bas (0°) ; le canapé en dessous regarde vers le haut (180°).
+    assert.equal(lounge.items[1].rotation ?? 0, 0);
+    assert.equal(lounge.items[0].rotation, 180);
+    const named = nameVideoObjects(lounge.items, [], canvas);
+    assert.deepEqual(named.items.map((i) => i.label), ['Canapé', 'Fauteuil 1', 'Fauteuil 2', 'Table basse']);
+  });
+
+  it('un canapé à gauche de la table regarde vers la droite', () => {
+    const out = arrangeVideoLounge([seat(15, 36, 9, 22), lowTable], canvas);
+    assert.equal(out.items[0].rotation, 90);
+    assert.equal(out.items[0].x + out.items[0].w!, 30.5);
+  });
+});
