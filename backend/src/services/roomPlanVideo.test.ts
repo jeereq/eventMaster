@@ -16,6 +16,7 @@ import {
   analyzeRoomPlanVideo,
   applyRoomPlanVideoReview,
   arrangeVideoLounge,
+  arrangeVideoSpacing,
   cleanVideoObjectName,
   nameVideoObjects,
   normalizeRoomPlanVisionKind,
@@ -520,6 +521,18 @@ describe('coin salon filmé', () => {
     assert.equal(out.items[1].seats, undefined);
   });
 
+  it('garde la table d’une banquette de restaurant, même près d’un canapé', () => {
+    const bench: RoomPlanVisionItem = { kind: 'row', x: 30, y: 52, w: 30, h: 6, anchor: 'box' };
+    const out = arrangeVideoLounge([sofa(34, 20), table(), bench], canvas);
+    assert.equal(out.converted, 0);
+    assert.equal(out.items[1].kind, 'table');
+  });
+
+  it('garde une table de repas posée loin des canapés', () => {
+    const out = arrangeVideoLounge([sofa(34, 20), table({ y: 50 })], canvas);
+    assert.equal(out.converted, 0);
+  });
+
   it('garde une vraie table de repas (chaises autour)', () => {
     const chair: RoomPlanVisionItem = { kind: 'chair', x: 52, y: 42, w: 5, h: 5, anchor: 'box' };
     const out = arrangeVideoLounge([sofa(34, 20), table(), chair], canvas);
@@ -696,5 +709,109 @@ describe('fauteuils attachés', () => {
   it('ne colle pas deux fauteuils éloignés', () => {
     const out = arrangeVideoLounge([seat(10, 20, 9, 9), seat(60, 20, 9, 9)], canvas);
     assert.equal(out.joined, 0);
+  });
+});
+
+describe('espacements et emplacements', () => {
+  // Salle de 20 × 10 m sur une toile de 20 × 10 m : 1 % en x = 20 cm, 1 % en y = 10 cm.
+  const room = (items: RoomPlanVisionItem[], extra: Partial<RoomPlanVisionDraft> = {}) => ({
+    canvas: { widthM: 20, heightM: 10 },
+    outline: { shape: 'rectangle', x: 0, y: 0, w: 100, h: 100 },
+    walls: [],
+    items,
+    ...extra,
+  });
+  const box = (kind: RoomPlanVisionItem['kind'], x: number, y: number, w: number, h: number, extra: Partial<RoomPlanVisionItem> = {}): RoomPlanVisionItem => ({ kind, x, y, w, h, anchor: 'box', ...extra });
+
+  it('adosse au mur une banquette posée à 40 cm, avec les tables collées devant elle', () => {
+    // Banquette 4 × 0.6 m à 0.4 m du mur du haut, table 0.8 × 0.8 m à 10 cm devant.
+    const out = arrangeVideoSpacing(room([box('row', 10, 4, 20, 6), box('table', 12, 11, 4, 8, { seats: 2 })]));
+    const [bench, table] = out.items;
+    assert.equal(out.walled, 1);
+    assert.equal(bench.y, 0);
+    assert.equal(table.y, 7);
+  });
+
+  it('ne décolle pas du mur d’en face un ensemble qui le touche déjà', () => {
+    // Salle de 2 m de profondeur : banquette à 20 cm du mur du haut, table, banquette contre le mur du bas.
+    const narrow = {
+      ...room([box('row', 10, 10, 20, 25), box('table', 12, 37.5, 4, 25), box('row', 10, 65, 20, 35)]),
+      canvas: { widthM: 20, heightM: 2 },
+    };
+    const out = arrangeVideoSpacing(narrow);
+    assert.equal(out.walled, 0);
+    assert.equal(out.items[2].y, 65);
+  });
+
+  it('ne colle pas au mur un canapé qui en est vraiment loin', () => {
+    const out = arrangeVideoSpacing(room([box('loungeSofa', 40, 30, 11, 9)]));
+    assert.equal(out.walled, 0);
+    assert.equal(out.items[0].y, 30);
+  });
+
+  it('un canapé seul contre le mur de gauche lui tourne le dos', () => {
+    const out = arrangeVideoSpacing(room([box('loungeSofa', 1.5, 40, 4.5, 20)]));
+    assert.equal(out.items[0].x, 0);
+    assert.equal(out.items[0].rotation, 90);
+  });
+
+  it('se sert des murs dessinés plutôt que de la toile', () => {
+    const walls = [
+      { start: { x: 10, y: 10 }, end: { x: 90, y: 10 }, doors: [], windows: [] },
+      { start: { x: 90, y: 10 }, end: { x: 90, y: 90 }, doors: [], windows: [] },
+      { start: { x: 90, y: 90 }, end: { x: 10, y: 90 }, doors: [], windows: [] },
+      { start: { x: 10, y: 90 }, end: { x: 10, y: 10 }, doors: [], windows: [] },
+    ];
+    const out = arrangeVideoSpacing(room([box('bar', 30, 13, 20, 8)], { walls }));
+    assert.equal(out.items[0].y, 10);
+  });
+
+  it('ramène dans la salle un objet qui dépasse du mur', () => {
+    const out = arrangeVideoSpacing(room([box('table', 97, 50, 5, 8, { seats: 4 })]));
+    assert.equal(out.inside, 1);
+    assert.equal(out.items[0].x + out.items[0].w!, 100);
+  });
+
+  it('aligne une rangée de tables et régularise leurs intervalles', () => {
+    // Centres à 3.0, 5.6, 8.6 et 11 m (pas irrégulier) et lignes décalées de 20-30 cm.
+    const out = arrangeVideoSpacing(room([
+      box('table', 13, 50, 4, 8), box('table', 26, 52, 4, 8), box('table', 41, 47, 4, 8), box('table', 53, 50, 4, 8),
+    ]));
+    assert.equal(out.aligned, 4);
+    const xs = out.items.map((item) => item.x);
+    const ys = out.items.map((item) => item.y);
+    assert.deepEqual(new Set(ys).size, 1);
+    const steps = xs.slice(1).map((x, k) => Math.round((x - xs[k]) * 10) / 10);
+    assert.ok(Math.max(...steps) - Math.min(...steps) <= 0.1, `pas réguliers : ${steps}`);
+    assert.equal(xs[0], 13);
+    assert.equal(xs[3], 53);
+  });
+
+  it('ne régularise pas une table isolée bien plus loin que les autres', () => {
+    const out = arrangeVideoSpacing(room([
+      box('table', 10, 50, 4, 8), box('table', 20, 50, 4, 8), box('table', 30, 50, 4, 8), box('table', 55, 50, 4, 8),
+    ]));
+    assert.equal(out.items[3].x, 55);
+  });
+
+  it('sépare deux meubles qui se chevauchent, mais laisse les chaises sous leur table', () => {
+    const out = arrangeVideoSpacing(room([
+      box('loungeSofa', 30, 30, 11, 9),
+      box('buffet', 38, 32, 10, 8),
+      box('table', 70, 60, 5, 10),
+      box('chair', 72, 62, 2, 4),
+    ]));
+    assert.equal(out.separated, 1);
+    const [sofa, buffet, , chair] = out.items;
+    assert.ok(sofa.x + sofa.w! <= buffet.x || buffet.x + buffet.w! <= sofa.x || sofa.y + sofa.h! <= buffet.y || buffet.y + buffet.h! <= sofa.y);
+    assert.equal(chair.x, 72);
+  });
+
+  it('déplace le meuble plutôt que la colonne', () => {
+    const out = arrangeVideoSpacing(room([box('column', 50, 50, 2, 4), box('table', 49, 51, 5, 8, { seats: 4 })]));
+    const [column, table] = out.items;
+    assert.equal(column.x, 50);
+    assert.equal(column.y, 50);
+    assert.ok(table.y >= column.y + column.h!, `table sous la colonne : ${table.y}`);
   });
 });

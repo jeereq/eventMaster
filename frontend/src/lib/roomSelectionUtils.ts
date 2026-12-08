@@ -296,7 +296,17 @@ function applyClusterAxis(
 }
 
 /** Grille + alignement + dés-empilement et écartements réels du mobilier au sol. */
-export function tidyImportedFloorLayout(blueprint: RoomLayoutBlueprint): RoomLayoutBlueprint {
+export function tidyImportedFloorLayout(
+  blueprint: RoomLayoutBlueprint,
+  options: {
+    /**
+     * Salle réelle relevée (vidéo) : on garde les écarts mesurés. Ni réalignement approximatif,
+     * ni normes de réception (1,4 m entre tables, 0,9 m le long des murs) qui décolleraient
+     * les banquettes du mur et écarteraient les tables de leur banquette.
+     */
+    keepRealSpacing?: boolean;
+  } = {},
+): RoomLayoutBlueprint {
   let next: RoomLayoutBlueprint = {
     ...blueprint,
     furniture: blueprint.furniture.map((item) => snapFloorItemPosition(item)),
@@ -304,6 +314,8 @@ export function tidyImportedFloorLayout(blueprint: RoomLayoutBlueprint): RoomLay
       FLOOR_FIXTURE_KINDS.has(item.kind) ? snapFloorItemPosition(item) : item
     )),
   };
+
+  if (options.keepRealSpacing) return refreshBlueprintMetadata(next);
 
   const tables: LayoutSelectionItem[] = next.furniture
     .filter((item) => item.kind === 'table')
