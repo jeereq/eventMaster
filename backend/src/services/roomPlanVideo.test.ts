@@ -14,9 +14,14 @@ import {
 import {
   adaptRoomPlanVideoWarnings,
   analyzeRoomPlanVideo,
+  applyRoomPlanVideoReview,
   parseRoomPlanCustomObjects,
+  parseRoomPlanVideoInventory,
   parseRoomPlanVisionDraft,
+  reconcileRoomPlanItemsWithInventory,
+  roomPlanVideoReviewText,
   type RoomPlanVisionDraft,
+  type RoomPlanVisionItem,
 } from './roomPlanAiService.ts';
 
 const VIDEO = 'https://res.cloudinary.com/demo/video/upload/v1712345678/eventmaster/venues/salle-abc.mp4';
@@ -139,7 +144,7 @@ describe('analyzeRoomPlanVideo', () => {
       if (href.includes('/audio/transcriptions')) {
         return new Response(JSON.stringify({ text: 'La salle fait 30 mètres sur 18.' }), { status: 200 });
       }
-      chatBody = JSON.parse(String(init?.body));
+      chatBody ??= JSON.parse(String(init?.body));
       return new Response(
         JSON.stringify({ choices: [{ message: { content: JSON.stringify(modelAnswer) } }] }),
         { status: 200 },
@@ -160,6 +165,9 @@ describe('analyzeRoomPlanVideo', () => {
     const user = chatBody!.messages.find((m) => m.role === 'user')!.content as Array<Record<string, unknown>>;
     const text = String(user.find((part) => part.type === 'text')?.text);
     assert.match(text, /30 mètres sur 18/);
+    // Chaque image est précédée de son numéro, pour que l’IA cite la bonne.
+    assert.equal(user[1].text, 'Image 0');
+    assert.equal(user[2].type, 'image_url');
     const images = user.filter((part) => part.type === 'image_url');
     assert.equal(images.length, 8);
     // Les images sont téléchargées par le serveur : OpenAI reçoit des data URLs, pas des liens.
@@ -179,7 +187,7 @@ describe('analyzeRoomPlanVideo', () => {
       if (href.includes('/image/upload/')) {
         return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
       }
-      chatBody = JSON.parse(String(init?.body));
+      chatBody ??= JSON.parse(String(init?.body));
       const answer = {
         ...modelAnswer,
         customObjects: [{ name: 'Billard', frame: 2, box: { x: 0.1, y: 0.4, w: 0.6, h: 0.3 }, x: 40, y: 50, widthM: 2.5, depthM: 1.4, heightM: 0.8, shape: 'box' }],
@@ -262,6 +270,9 @@ describe('analyzeRoomPlanVideo', () => {
     const parts = (geminiBodies[0] as { contents: Array<{ parts: Array<Record<string, unknown>> }> }).contents[0].parts;
     const images = parts.filter((p) => p.inline_data);
     assert.equal(images.length, 6);
+    // Images dans l’ordre chronologique, chacune précédée de son numéro, puis la consigne.
+    assert.equal(parts[0].text, 'Image 0');
+    assert.equal(parts[2].text, 'Image 1');
     assert.match(String(parts[parts.length - 1].text), /6 key frames/);
     assert.ok(draft.items.length >= 2);
   });
@@ -300,5 +311,185 @@ describe('objets hors catalogue', () => {
       items: [{ kind: 'table', x: 10, y: 10, w: 5, h: 5 }, { kind: 'aquarium', x: 50, y: 50 }],
     }, { widthM: 20, heightM: 12 });
     assert.ok(draft.warnings.some((w) => w.includes('aquarium')));
+  });
+});
+
+describe('fidélité de la lecture vidéo', () => {
+  const item = (kind: RoomPlanVisionItem['kind'], extra: Partial<RoomPlanVisionItem> = {}): RoomPlanVisionItem => ({
+    kind, x: 10, y: 10, w: 10, h: 5, anchor: 'box', ...extra,
+  });
+
+  it('lit l’inventaire, y compris les objets hors catalogue', () => {
+    const inventory = parseRoomPlanVideoInventory([
+      { name: 'Canapé bleu', kind: 'loungeSofa', count: 2, frames: [0, 3] },
+      { name: 'Chicha', kind: 'custom', count: 1 },
+      { kind: 'table', count: '1' },
+      'n’importe quoi',
+    ]);
+    assert.equal(inventory.length, 3);
+    assert.deepEqual(inventory[0], { name: 'Canapé bleu', kind: 'loungeSofa', count: 2, frames: [0, 3] });
+    assert.equal(inventory[1].kind, undefined);
+    assert.equal(inventory[2].kind, 'table');
+  });
+
+  it('ne garde pas plus de meubles que l’inventaire, et retire ceux qui n’y sont pas', () => {
+    const inventory = parseRoomPlanVideoInventory([
+      { name: 'Canapé', kind: 'loungeSofa', count: 2 },
+      { name: 'Table basse', kind: 'table', count: 1 },
+    ]);
+    const out = reconcileRoomPlanItemsWithInventory([
+      item('loungeSofa'),
+      item('row', { label: 'Banquette' }),
+      item('loungeSofa'),
+      item('table'),
+      item('table'),
+      item('stage', { label: 'Scène' }),
+      item('zone', { label: 'Lounge' }),
+    ], inventory);
+    // Une banquette « row » compte parmi les canapés ; le 3e siège et la 2e table sont des doublons.
+    assert.deepEqual(out.items.map((i) => i.kind), ['loungeSofa', 'row', 'table', 'zone']);
+    assert.equal(out.duplicates, 2);
+    assert.deepEqual(out.unseen, ['Scène']);
+  });
+
+  it('sans inventaire, ne touche à rien', () => {
+    const items = [item('table'), item('stage')];
+    assert.equal(reconcileRoomPlanItemsWithInventory(items, []).items, items);
+  });
+
+  it('montre le brouillon à vérifier en mètres et avec les numéros d’image', () => {
+    const draft = parseRoomPlanVisionDraft({
+      canvas: { widthM: 10, heightM: 8 },
+      items: [{ kind: 'loungeSofa', label: 'Canapé', x: 10, y: 20, w: 22, h: 11 }],
+    }, { widthM: 10, heightM: 8 });
+    const frames = ['https://res.cloudinary.com/demo/image/upload/a.jpg', 'https://res.cloudinary.com/demo/image/upload/b.jpg'];
+    const text = roomPlanVideoReviewText({
+      draft,
+      customObjects: parseRoomPlanCustomObjects([{ name: 'Chicha', frame: 1, box: { x: 0.1, y: 0.2, w: 0.3, h: 0.6 }, widthM: 0.4, heightM: 0.9, shape: 'cylinder' }], ({ frame }) => frames[frame ?? 0]),
+      frameUrls: frames,
+      inventory: [{ name: 'Canapé', kind: 'loungeSofa', count: 1, frames: [0] }],
+      frames: 2,
+    });
+    assert.match(text, /i0 loungeSofa "Canapé" x=10 y=20 w=22 h=11 \(≈ 2\.2 × 0\.9 m\)/);
+    assert.match(text, /c0 "Chicha" Image 1 box/);
+    assert.match(text, /1 × Canapé \(loungeSofa\) — images 0/);
+  });
+
+  it('applique la vérification : retire, corrige, ajoute et recadre', () => {
+    const frames = ['https://res.cloudinary.com/demo/image/upload/a.jpg', 'https://res.cloudinary.com/demo/image/upload/b.jpg'];
+    const draft = parseRoomPlanVisionDraft({
+      canvas: { widthM: 10, heightM: 8 },
+      items: [
+        { kind: 'loungeSofa', x: 50, y: 50, w: 20, h: 10, anchor: 'center' },
+        { kind: 'chandelier', x: 40, y: 40, w: 5, h: 5 },
+      ],
+    }, { widthM: 10, heightM: 8 });
+    const objects = parseRoomPlanCustomObjects([
+      { name: 'Chicha', frame: 0, box: { x: 0, y: 0, w: 0.8, h: 0.8 }, widthM: 0.4, heightM: 0.9, shape: 'cylinder' },
+      { name: 'Personne', frame: 0, box: { x: 0, y: 0, w: 0.5, h: 0.9 } },
+    ], ({ frame }) => frames[frame ?? 0]);
+
+    const result = applyRoomPlanVideoReview(draft, objects, {
+      checks: [
+        { id: 'i0', verdict: 'fix', fix: { w: 22, rotation: 90, color: '#2b3a55' } },
+        { id: 'i1', verdict: 'remove', reason: 'aucun lustre visible' },
+      ],
+      missing: [{ kind: 'table', x: 45, y: 30, w: 8, h: 8, label: 'Table basse' }],
+      customObjects: [
+        { id: 'c0', verdict: 'keep', frame: 1, box: { x: 0.4, y: 0.3, w: 0.2, h: 0.6 }, heightM: 1.1 },
+        { id: 'c1', verdict: 'remove' },
+      ],
+    }, frames);
+
+    assert.equal(result.removed, 2);
+    assert.equal(result.fixed, 1);
+    assert.equal(result.added, 1);
+    const [sofa, table] = result.draft.items;
+    // Le centre devient un coin haut-gauche, la largeur corrigée est appliquée.
+    assert.deepEqual({ x: sofa.x, y: sofa.y, w: sofa.w, h: sofa.h, anchor: sofa.anchor }, { x: 40, y: 45, w: 22, h: 10, anchor: 'box' });
+    assert.equal(sofa.rotation, 90);
+    assert.equal(sofa.color, '#2b3a55');
+    assert.equal(table.kind, 'table');
+    assert.equal(table.label, 'Table basse');
+    assert.equal(result.customObjects.length, 1);
+    assert.equal(result.customObjects[0].frameUrl, frames[1]);
+    assert.deepEqual(result.customObjects[0].box, { x: 0.4, y: 0.3, w: 0.2, h: 0.6 });
+    assert.equal(result.customObjects[0].heightM, 1.1);
+  });
+
+  it('vérifie le brouillon avec une seconde lecture des mêmes images', async () => {
+    const saved = { openai: process.env.OPENAI_API_KEY, gemini: process.env.GEMINI_API_KEY };
+    const originalFetch = globalThis.fetch;
+    for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_AI_API_KEY', 'NANO_BANANA_API_KEY']) delete process.env[name];
+    process.env.OPENAI_API_KEY = 'sk-test';
+    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      if (String(url).includes('/image/upload/')) {
+        return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      bodies.push(JSON.parse(String(init?.body)));
+      const answer = bodies.length === 1
+        ? {
+          view: 'perspective',
+          canvas: { widthM: 10, heightM: 8 },
+          inventory: [{ name: 'Canapé bleu', kind: 'loungeSofa', count: 2, frames: [0, 1] }, { name: 'Table basse', kind: 'table', count: 1 }],
+          items: [
+            { kind: 'loungeSofa', x: 10, y: 10, w: 22, h: 11 },
+            { kind: 'loungeSofa', x: 10, y: 40, w: 22, h: 11 },
+            { kind: 'loungeSofa', x: 60, y: 40, w: 22, h: 11 },
+            { kind: 'table', x: 12, y: 24, w: 10, h: 10 },
+            { kind: 'stage', x: 40, y: 2, w: 30, h: 15 },
+          ],
+          walls: [],
+        }
+        : { checks: [{ id: 'i1', verdict: 'remove', reason: 'même canapé que i0' }], missing: [] };
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const frames = Array.from({ length: 3 }, (_, i) => `https://res.cloudinary.com/demo/image/upload/v1/frames/f${i}.jpg`);
+      const draft = await analyzeRoomPlanVideo({ frameUrls: frames, durationS: 10, widthM: 10, heightM: 8 });
+      assert.equal(bodies.length, 2);
+      const review = bodies[1];
+      assert.match(String(review.messages[0].content), /strict quality checker/);
+      const reviewUser = review.messages[1].content as Array<Record<string, unknown>>;
+      assert.equal(reviewUser.filter((p) => p.type === 'image_url').length, 3);
+      // La scène absente de l’inventaire et le 3e canapé ne sont même pas soumis à la vérification.
+      assert.doesNotMatch(String(reviewUser[0].text), /stage/);
+      assert.doesNotMatch(String(reviewUser[0].text), /i3 /);
+      // Après vérification : 1 canapé (l’autre était le même vu d’ailleurs) + 1 table.
+      assert.deepEqual(draft.items.map((i) => i.kind), ['loungeSofa', 'table']);
+      assert.ok(draft.warnings.some((w) => w.includes('en double')));
+      assert.ok(draft.warnings.some((w) => w.includes('Vérifié image par image : 1 objet retiré')));
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (saved.openai === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved.openai;
+      if (saved.gemini !== undefined) process.env.GEMINI_API_KEY = saved.gemini;
+    }
+  });
+
+  it('garde le brouillon si la vérification échoue, en le disant', async () => {
+    const saved = process.env.OPENAI_API_KEY;
+    const originalFetch = globalThis.fetch;
+    for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_AI_API_KEY', 'NANO_BANANA_API_KEY']) delete process.env[name];
+    process.env.OPENAI_API_KEY = 'sk-test';
+    let chats = 0;
+    globalThis.fetch = (async (url: string | URL) => {
+      if (String(url).includes('/image/upload/')) {
+        return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      chats += 1;
+      if (chats > 1) return new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 500 });
+      const answer = { view: 'perspective', items: [{ kind: 'table', x: 10, y: 10, w: 10, h: 10 }], walls: [] };
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const frames = Array.from({ length: 2 }, (_, i) => `https://res.cloudinary.com/demo/image/upload/v1/frames/g${i}.jpg`);
+      const draft = await analyzeRoomPlanVideo({ frameUrls: frames, durationS: 10, widthM: 10, heightM: 8 });
+      assert.equal(draft.items.length, 1);
+      assert.ok(draft.warnings.some((w) => w.includes('n’a pas abouti')));
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved;
+    }
   });
 });

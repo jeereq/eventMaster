@@ -120,30 +120,35 @@ export async function requestGeminiJson(input: {
   maxImages?: number;
   /** Parties déjà prêtes (vidéo inline ou fichier Gemini), placées avant le texte. */
   mediaParts?: Array<Record<string, unknown>>;
+  /** Légende placée juste avant chaque image (« Image 0 »…), pour que l’IA puisse les citer sans se tromper. */
+  imageLabels?: string[];
 }): Promise<unknown> {
   const key = requireGeminiApiKey();
   const model = input.model?.trim() || getGeminiTextModel();
   const failMessage = input.failMessage || 'L’IA Gemini n’a pas renvoyé de JSON utilisable.';
   const parts: Array<Record<string, unknown>> = [{ text: input.userText }];
-  const validImages: Array<{ inline_data: { mime_type: string; data: string } }> = [];
+  const imageParts: Array<Record<string, unknown>> = [];
   const imageUrls = (input.imageUrls || []).slice(0, Math.max(1, input.maxImages ?? 4));
+  let validImages = 0;
 
-  for (const url of imageUrls) {
+  for (const [index, url] of imageUrls.entries()) {
     try {
       const img = await loadGeminiInlineImage(url);
-      validImages.push(img);
+      const label = input.imageLabels?.[index];
+      if (label) imageParts.push({ text: label });
+      imageParts.push(img);
+      validImages += 1;
     } catch (error) {
       console.warn('[geminiJson] skip image:', (error as Error)?.message);
     }
   }
 
-  if (imageUrls.length > 0 && validImages.length === 0) {
+  if (imageUrls.length > 0 && validImages === 0) {
     fail(400, 'Impossible de charger l’image pour l’analyse IA. Vérifiez que le format est valide (JPEG, PNG, WebP) et réessayez.');
   }
 
-  for (const img of validImages) {
-    parts.unshift(img);
-  }
+  // Images dans l’ordre reçu (chronologique pour une vidéo), puis la consigne.
+  parts.unshift(...imageParts);
   if (input.mediaParts?.length) {
     parts.unshift(...input.mediaParts);
   }

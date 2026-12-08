@@ -25,10 +25,10 @@ export type RoomVideoFrame = {
   sharpness: number;
 };
 
-/** Instants des images clés : une toutes les ~3 s, 8 à 12 images, sur les 90 premières secondes. */
+/** Instants des images clés : une toutes les ~2 s (vidéos courtes et bougées), 8 à 12 images, sur les 90 premières secondes. */
 export function roomVideoFrameTimes(durationS: number): number[] {
   const duration = Math.min(MAX_SECONDS, Math.max(1, Number.isFinite(durationS) && durationS > 0 ? durationS : 1));
-  const count = Math.min(ROOM_VIDEO_FRAMES_MAX, Math.max(ROOM_VIDEO_FRAMES_MIN, Math.round(duration / 3)));
+  const count = Math.min(ROOM_VIDEO_FRAMES_MAX, Math.max(ROOM_VIDEO_FRAMES_MIN, Math.round(duration / 2)));
   const start = Math.min(0.5, duration / 4);
   const end = Math.max(start, duration - 0.5);
   const step = (end - start) / (count - 1);

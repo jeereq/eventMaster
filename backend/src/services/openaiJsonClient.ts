@@ -101,6 +101,8 @@ export async function requestOpenAiJson(input: {
   model?: string;
   /** Nombre d’images envoyées au maximum (4 par défaut). */
   maxImages?: number;
+  /** Légende placée juste avant chaque image (« Image 0 »…), pour que l’IA puisse les citer sans se tromper. */
+  imageLabels?: string[];
 }): Promise<unknown> {
   const key = getOpenAiApiKey();
   if (!key) {
@@ -112,10 +114,14 @@ export async function requestOpenAiJson(input: {
   const temperature = input.temperature ?? 0.3;
   const userContent: Array<Record<string, unknown>> = [
     { type: 'text', text: input.userText },
-    ...(input.imageUrls || []).slice(0, Math.max(1, input.maxImages ?? 4)).map((url) => ({
-      type: 'image_url',
-      image_url: { url: optimizeCloudinaryUrl(url), detail: 'high' as const },
-    })),
+    ...(input.imageUrls || []).slice(0, Math.max(1, input.maxImages ?? 4)).flatMap((url, index) => {
+      const image = {
+        type: 'image_url',
+        image_url: { url: optimizeCloudinaryUrl(url), detail: 'high' as const },
+      };
+      const label = input.imageLabels?.[index];
+      return label ? [{ type: 'text', text: label }, image] : [image];
+    }),
   ];
 
   const controller = new AbortController();
