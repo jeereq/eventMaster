@@ -13,7 +13,7 @@ import {
   resolveOrgAccess,
   assertCanViewBilling,
 } from '../services/permissionsService';
-import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from '../services/roomLayoutService';
+import { blueprintToTablePlan, mergeBlueprintIntoTablePlan, replaceTablePlanFromBlueprint } from '../services/roomLayoutService';
 import { loadEventLayoutBlueprint } from './eventRoomLayoutController';
 import { mergeFormPlanIntoImportedPlan, withLayoutSource } from '../services/eventRoomLayoutChoice';
 import { readEventVenuePlan } from '../services/eventVenuePlan';
@@ -1017,7 +1017,7 @@ export async function importRoomLayout(req: AuthenticatedRequest, res: Response)
     const tablePlan = withLayoutSource(
       keepSeats && hasTables
         ? mergeBlueprintIntoTablePlan(existingPlan as any, blueprint)
-        : blueprintToTablePlan(blueprint),
+        : replaceTablePlanFromBlueprint(existingPlan as any, blueprint),
       chosen.source,
     );
 

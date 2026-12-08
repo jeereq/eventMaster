@@ -512,40 +512,79 @@ function generateTentBlueprint(params: LayoutParams, chairType: ChairType): Room
 }
 
 export function blueprintToTablePlan(blueprint: RoomLayoutBlueprint | null | undefined) {
-  if (!blueprint?.furniture?.length) {
-    return {
-      tables: [],
-      fixtures: blueprint?.fixtures ?? [],
-      roomOutline: blueprint?.roomOutline,
-      sourceRoomType: blueprint?.roomType ?? null,
-    };
-  }
+  // Un plan enregistré peut ne pas avoir de métadonnées ni de décor (le contrôle à l'enregistrement les
+  // laisse facultatifs) : sans ces gardes, l'import échouait pour ces salles.
+  const metadata = (blueprint?.metadata && typeof blueprint.metadata === 'object' ? blueprint.metadata : {}) as Partial<
+    RoomLayoutBlueprint['metadata']
+  > & { floorColor?: string; depthAmount?: number; depthView?: boolean };
+  const furniture = Array.isArray(blueprint?.furniture) ? blueprint!.furniture : [];
 
-  const tables = blueprint.furniture
+  const tables = furniture
     .filter((item): item is Extract<typeof item, { kind: 'table' | 'row' | 'chair' }> =>
-      item.kind === 'table' || item.kind === 'row' || item.kind === 'chair',
+      Boolean(item) && (item.kind === 'table' || item.kind === 'row' || item.kind === 'chair'),
     )
     .map((item) => furnitureToPlanTable(item));
 
   return {
     tables,
-    fixtures: blueprint.fixtures,
-    defaultTableColor: blueprint.metadata.defaultTableColor,
-    roomThemeId: blueprint.metadata.roomThemeId,
-    floorType: blueprint.metadata.floorType,
-    floorImageUrl: blueprint.metadata.floorImageUrl,
-    floorColor: (blueprint.metadata as { floorColor?: string }).floorColor,
-    depthAmount:
-      (blueprint.metadata as { depthAmount?: number }).depthAmount ??
-      ((blueprint.metadata as { depthView?: boolean }).depthView ? 55 : 0),
-    depthView: Boolean(
-      (blueprint.metadata as { depthView?: boolean }).depthView ||
-        ((blueprint.metadata as { depthAmount?: number }).depthAmount ?? 0) > 0,
-    ),
-    roomOutline: blueprint.roomOutline,
-    sourceRoomType: blueprint.roomType,
+    fixtures: Array.isArray(blueprint?.fixtures) ? blueprint!.fixtures : [],
+    defaultTableColor: metadata.defaultTableColor,
+    roomThemeId: metadata.roomThemeId,
+    floorType: metadata.floorType,
+    floorImageUrl: metadata.floorImageUrl,
+    floorColor: metadata.floorColor,
+    depthAmount: metadata.depthAmount ?? (metadata.depthView ? 55 : 0),
+    depthView: Boolean(metadata.depthView || (metadata.depthAmount ?? 0) > 0),
+    roomOutline: blueprint?.roomOutline,
+    sourceRoomType: blueprint?.roomType ?? null,
     sourceRoomBlueprintVersion: 1,
+    // Toujours daté : le plan de table de l'événement se recharge sur ce repère après un import,
+    // y compris pour une salle sans mobilier (scène, murs, décor seuls).
     importedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Réglages propres à l'événement rangés dans son plan de table : un ré-import du plan de la salle
+ * ne doit pas les effacer (zones tarifaires et leurs prix, partage des voisins, éclairage…).
+ */
+const EVENT_PLAN_SETTING_KEYS = [
+  'pricingZones',
+  'neighborSharingPolicy',
+  'lightingPreset',
+  'renderQuality',
+  'placementNotifiedAt',
+] as const;
+
+function eventPlanSettings(existing: TablePlanLike | null | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!existing || typeof existing !== 'object') return out;
+  for (const key of EVENT_PLAN_SETTING_KEYS) {
+    if (existing[key] !== undefined) out[key] = existing[key];
+  }
+  return out;
+}
+
+/**
+ * Plan de la salle repris tel quel (« repartir d'un plan vide ») : les places assignées sont retirées,
+ * mais les réglages de l'événement et la zone tarifaire de chaque table restent.
+ */
+export function replaceTablePlanFromBlueprint(
+  existing: TablePlanLike | null | undefined,
+  blueprint: RoomLayoutBlueprint | null | undefined,
+) {
+  const fresh = blueprintToTablePlan(blueprint);
+  const zoneBySource = new Map<string, unknown>();
+  for (const t of Array.isArray(existing?.tables) ? existing!.tables! : []) {
+    if (t && t.pricingZoneId) zoneBySource.set(String(t.sourceFurnitureId || t.id), t.pricingZoneId);
+  }
+  return {
+    ...eventPlanSettings(existing),
+    ...fresh,
+    tables: fresh.tables.map((t) => {
+      const zone = zoneBySource.get(String(t.sourceFurnitureId || t.id));
+      return zone ? { ...t, pricingZoneId: zone } : t;
+    }),
   };
 }
 
@@ -560,7 +599,7 @@ type TablePlanLike = {
   [key: string]: unknown;
 };
 
-/** Conserve les sièges assignés et les tables manuelles lors d’un ré-import. */
+/** Conserve les sièges assignés, la zone tarifaire des tables, les tables manuelles et les réglages de l'événement lors d'un ré-import. */
 export function mergeBlueprintIntoTablePlan(
   existing: TablePlanLike | null | undefined,
   blueprint: RoomLayoutBlueprint | null | undefined,
@@ -568,7 +607,9 @@ export function mergeBlueprintIntoTablePlan(
   const fresh = blueprintToTablePlan(blueprint) as ReturnType<typeof blueprintToTablePlan> & {
     tables: NonNullable<TablePlanLike['tables']>;
   };
-  const oldTables = Array.isArray(existing?.tables) ? existing!.tables! : [];
+  const oldTables = (Array.isArray(existing?.tables) ? existing!.tables! : []).filter(
+    (t): t is NonNullable<TablePlanLike['tables']>[number] => Boolean(t && typeof t === 'object'),
+  );
   const bySource = new Map<string, (typeof oldTables)[number]>();
   for (const t of oldTables) {
     bySource.set(String(t.sourceFurnitureId || t.id), t);
@@ -576,7 +617,9 @@ export function mergeBlueprintIntoTablePlan(
 
   const mergedTables = (fresh.tables || []).map((t) => {
     const prev = bySource.get(String(t.sourceFurnitureId || t.id));
-    if (!prev?.seats) return t;
+    if (!prev) return t;
+    const kept = prev.pricingZoneId ? { pricingZoneId: prev.pricingZoneId } : {};
+    if (!prev.seats || typeof prev.seats !== 'object') return { ...t, ...kept, id: prev.id };
     const seats: Record<number, string | null> = {};
     for (let i = 0; i < t.capacity; i++) seats[i] = null;
     for (const [k, v] of Object.entries(prev.seats)) {
@@ -584,16 +627,18 @@ export function mergeBlueprintIntoTablePlan(
       if (!Number.isFinite(idx) || idx < 0 || idx >= t.capacity) continue;
       if (v) seats[idx] = v;
     }
-    return { ...t, id: prev.id, seats };
+    return { ...t, ...kept, id: prev.id, seats };
   });
 
   const freshKeys = new Set(mergedTables.map((t) => String(t.sourceFurnitureId || t.id)));
+  const mergedIds = new Set(mergedTables.map((t) => String(t.id)));
   const manualExtras = oldTables.filter((t) => {
     if (t.sourceFurnitureId) return false;
-    return !freshKeys.has(String(t.id));
+    return !freshKeys.has(String(t.id)) && !mergedIds.has(String(t.id));
   });
 
   return {
+    ...eventPlanSettings(existing),
     ...fresh,
     tables: [...mergedTables, ...manualExtras],
     mergeMode: 'preserve-seats' as const,
