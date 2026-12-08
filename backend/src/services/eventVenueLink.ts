@@ -3,7 +3,7 @@ import { toPrismaJson } from '../utils/prismaJson';
 import { coverFromMedia, parsePhotoUrls } from '../utils/publicVenue';
 import { loadEventLayoutBlueprint } from '../controllers/eventRoomLayoutController';
 import { parseEventLayoutChoice, withLayoutSource } from './eventRoomLayoutChoice';
-import { blueprintToTablePlan, mergeBlueprintIntoTablePlan } from './roomLayoutService';
+import { mergeBlueprintIntoTablePlan, replaceTablePlanFromBlueprint } from './roomLayoutService';
 import { findPublicLayoutBlueprint, mainLayoutName } from './venueLayoutService';
 import { MAIN_LAYOUT_ID } from './venueLayoutInput';
 import {
@@ -141,7 +141,7 @@ export async function linkVenueListingToEvent(params: {
     tablePlan = withLayoutSource(
       keepSeats && hasTables
         ? mergeBlueprintIntoTablePlan(existingPlan as any, blueprint as any)
-        : blueprintToTablePlan(blueprint as any),
+        : replaceTablePlanFromBlueprint(existingPlan as any, blueprint as any),
       source,
     );
   }
