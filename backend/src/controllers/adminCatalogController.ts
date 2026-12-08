@@ -4,6 +4,8 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
 import { auditReq } from '../services/adminAuditService';
 import { parseServiceCategory, parsePriceUnit, priceUnitLabel, serviceCategoryLabel, parsePhotoUrls, coverFromMedia, parseServiceGroup, serviceGroupPrismaFilter, isServiceRentalCategory, parseDeliveryMode } from '../utils/publicVenue';
+import { isPlatformStaff } from '../middleware/platformAccess';
+import { PLATFORM_STAFF_ONLY_ERROR } from '../services/commercialScopePolicy';
 
 function pager(req: AuthenticatedRequest) {
   const page = Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1);
@@ -109,8 +111,8 @@ function parseBookingStatus(value: unknown): MarketplaceBookingStatus | undefine
 
 export async function getCatalogOverview(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const billableWhere = { status: { in: BILLABLE_BOOKING_STATUSES } };
@@ -214,8 +216,8 @@ export async function getCatalogOverview(req: AuthenticatedRequest, res: Respons
 
 export async function listAdminVenues(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { page, pageSize, skip } = pager(req);
@@ -317,8 +319,8 @@ export async function listAdminVenues(req: AuthenticatedRequest, res: Response) 
 
 export async function listAdminOfferings(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { page, pageSize, skip } = pager(req);
@@ -425,8 +427,8 @@ export async function listAdminOfferings(req: AuthenticatedRequest, res: Respons
 
 export async function listAdminInquiries(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { page, pageSize, skip } = pager(req);
@@ -515,8 +517,8 @@ export async function listAdminInquiries(req: AuthenticatedRequest, res: Respons
 
 export async function listAdminBookings(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { page, pageSize, skip } = pager(req);
@@ -635,8 +637,8 @@ function mapCommissionRow(row: {
 
 export async function listAdminCommissions(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const q = searchQ(req);
@@ -806,8 +808,8 @@ function parseIsPublicFlag(req: AuthenticatedRequest): boolean | undefined {
 }
 
 async function setVenueListingPublic(req: AuthenticatedRequest, res: Response, isPublic: boolean) {
-  if (req.user?.role !== 'SUPER_ADMIN') {
-    return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+  if (!isPlatformStaff(req.user?.role)) {
+    return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
   }
 
   const reason = parseVisibilityReason(req);
@@ -852,8 +854,8 @@ async function setVenueListingPublic(req: AuthenticatedRequest, res: Response, i
 }
 
 async function setServiceOfferingPublic(req: AuthenticatedRequest, res: Response, isPublic: boolean) {
-  if (req.user?.role !== 'SUPER_ADMIN') {
-    return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+  if (!isPlatformStaff(req.user?.role)) {
+    return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
   }
 
   const reason = parseVisibilityReason(req);

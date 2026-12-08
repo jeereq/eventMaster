@@ -224,7 +224,8 @@ router.get('/audit-logs', requireRole(['SUPER_ADMIN']), getAuditLogs);
 router.get('/tenants/:id/ops', requireRole(['SUPER_ADMIN']), getTenantOps);
 router.post('/tenants/:id/impersonate', requireRole(['SUPER_ADMIN']), impersonateTenant);
 
-// Catalogue : Super Admin ou Commercial avec droit 'canManageCatalog'
+// Catalogue : Super Admin ou Commercial avec droit 'canManageCatalog'.
+// Les gestes d'argent (commission réglée, versement relancé, litige tranché, remboursement) restent Super Admin.
 router.get('/catalog/overview', requireAdminOrCommercialPerm('canManageCatalog'), getCatalogOverview);
 router.get('/catalog/venues', requireAdminOrCommercialPerm('canManageCatalog'), listAdminVenues);
 router.get('/catalog/offerings', requireAdminOrCommercialPerm('canManageCatalog'), listAdminOfferings);
@@ -234,14 +235,14 @@ router.patch('/catalog/offerings/:id/block', requireAdminOrCommercialPerm('canMa
 router.get('/catalog/inquiries', requireAdminOrCommercialPerm('canManageCatalog'), listAdminInquiries);
 router.get('/catalog/bookings', requireAdminOrCommercialPerm('canManageCatalog'), listAdminBookings);
 router.get('/catalog/commissions', requireAdminOrCommercialPerm('canManageCatalog'), listAdminCommissions);
-router.patch('/catalog/bookings/:id/commission', requireAdminOrCommercialPerm('canManageCatalog'), settleMarketplaceCommission);
+router.patch('/catalog/bookings/:id/commission', requireRole(['SUPER_ADMIN']), settleMarketplaceCommission);
 router.get('/catalog/reviews', requireAdminOrCommercialPerm('canManageCatalog'), listAdminReviews);
 router.patch('/catalog/reviews/:id/visibility', requireAdminOrCommercialPerm('canManageCatalog'), setAdminReviewVisibility);
 router.get('/catalog/deposits', requireAdminOrCommercialPerm('canManageCatalog'), listAdminDeposits);
-router.post('/catalog/deposits/:id/retry', requireAdminOrCommercialPerm('canManageCatalog'), retryAdminDeposit);
+router.post('/catalog/deposits/:id/retry', requireRole(['SUPER_ADMIN']), retryAdminDeposit);
 router.get('/catalog/disputes', requireAdminOrCommercialPerm('canManageCatalog'), listAdminDisputes);
-router.post('/catalog/disputes/:id/resolve', requireAdminOrCommercialPerm('canManageCatalog'), resolveAdminDispute);
-router.post('/catalog/disputes/:id/refunded', requireAdminOrCommercialPerm('canManageCatalog'), markAdminRefunded);
+router.post('/catalog/disputes/:id/resolve', requireRole(['SUPER_ADMIN']), resolveAdminDispute);
+router.post('/catalog/disputes/:id/refunded', requireRole(['SUPER_ADMIN']), markAdminRefunded);
 router.patch('/catalog/venues/:id/visibility', requireAdminOrCommercialPerm('canManageCatalog'), setVenueListingVisibility);
 router.patch('/catalog/offerings/:id/visibility', requireAdminOrCommercialPerm('canManageCatalog'), setServiceOfferingVisibility);
 router.patch('/catalog/venues/:id/unpublish', requireAdminOrCommercialPerm('canManageCatalog'), unpublishVenueListing);

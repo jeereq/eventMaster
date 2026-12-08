@@ -6,13 +6,15 @@ import {
   type GuestMessageTemplateType,
 } from '../config/defaultGuestMessageTemplates';
 import { ensureDefaultGuestMessageTemplates } from '../services/messageTemplateService';
+import { isPlatformStaff } from '../middleware/platformAccess';
+import { PLATFORM_STAFF_ONLY_ERROR } from '../services/commercialScopePolicy';
 
 const VALID_TYPES = DEFAULT_GUEST_MESSAGE_TEMPLATES.map((t) => t.type);
 
 export async function getGuestMessageTemplates(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     await ensureDefaultGuestMessageTemplates();
@@ -30,8 +32,8 @@ export async function getGuestMessageTemplates(req: AuthenticatedRequest, res: R
 
 export async function getGuestMessageTemplateById(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const id = req.params.id as string;
@@ -50,8 +52,8 @@ export async function getGuestMessageTemplateById(req: AuthenticatedRequest, res
 
 export async function createGuestMessageTemplate(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { type, name, description, channel, subject, body, isActive } = req.body;
@@ -92,8 +94,8 @@ export async function createGuestMessageTemplate(req: AuthenticatedRequest, res:
 
 export async function updateGuestMessageTemplate(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const id = req.params.id as string;
@@ -125,8 +127,8 @@ export async function updateGuestMessageTemplate(req: AuthenticatedRequest, res:
 
 export async function resetGuestMessageTemplate(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const id = req.params.id as string;

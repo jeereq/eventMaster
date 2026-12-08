@@ -1483,7 +1483,8 @@ function DashboardPageContent() {
           phoneCountryCode: modalUserPhoneCountryCode || undefined,
           verificationMethod: modalUserVerificationMethod,
           sendNotification: modalSendNotification,
-          subscription: subscriptionPayload,
+          // Le personnel plateforme n'a pas d'abonnement : l'envoyer lui créait un « espace ».
+          subscription: modalRole === 'USER' ? subscriptionPayload : undefined,
  ...(modalRole === 'COMMERCIAL' ? {
  commissionRate: parseFloat(modalCommissionRate) / 100,
  renewalCommissionRate: parseFloat(modalRenewalCommissionRate) / 100,
@@ -1501,7 +1502,8 @@ function DashboardPageContent() {
  role: modalRole,
  isEmailVerified: modalIsEmailVerified,
  tenantId: modalUserTenantId || null,
-          subscription: subscriptionPayload,
+          // Le personnel plateforme n'a pas d'abonnement : l'envoyer lui créait un « espace ».
+          subscription: modalRole === 'USER' ? subscriptionPayload : undefined,
  ...(modalRole === 'COMMERCIAL' ? {
  commissionRate: parseFloat(modalCommissionRate) / 100,
  renewalCommissionRate: parseFloat(modalRenewalCommissionRate) / 100,
