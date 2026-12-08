@@ -59,6 +59,8 @@ import {
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
+const VENDOR_DAY_OFF_ERROR = 'Le professionnel n’est pas disponible à cette date. Choisissez un autre jour.';
+
 const HOLD_STATUSES: MarketplaceBookingStatus[] = ['REQUESTED', 'ACCEPTED', 'CONFIRMED'];
 
 const bookingInclude = {
@@ -723,6 +725,13 @@ export async function updateBooking(req: AuthenticatedRequest, res: Response) {
       if (!Number.isFinite(amountFc) || amountFc < 0) return res.status(400).json({ error: 'Montant invalide.' });
       if (amountFc === 0 && booking.amountFc > 0) {
         return res.status(400).json({ error: 'Indiquez le montant à confirmer (0 FC n’est pas accepté).' });
+      }
+      const acceptFrom = toDateKey(booking.eventDate);
+      const acceptTo = toDateKey(booking.eventEndDate || booking.eventDate) || acceptFrom;
+      if (acceptFrom && acceptTo && !isRangeAvailable(await vendorUnavailableDates(booking.vendorTenantId), acceptFrom, acceptTo)) {
+        return res.status(409).json({
+          error: 'Vous avez marqué un jour de cette demande comme indisponible. Retirez-le de vos indisponibilités ou proposez une autre date.',
+        });
       }
       if (await clashesWithConfirmed(booking)) {
         return res.status(409).json({ error: 'Une autre réservation est déjà confirmée sur ces dates. Refusez cette demande ou proposez une autre date.' });
@@ -1506,6 +1515,9 @@ export async function createBeverageBooking(req: AuthenticatedRequest, res: Resp
     if (offer.tenantId === tenantId) {
       return res.status(400).json({ error: 'Vous ne pouvez pas réserver votre propre tarif.' });
     }
+    if ((await vendorUnavailableDates(offer.tenantId)).includes(range.from)) {
+      return res.status(409).json({ error: VENDOR_DAY_OFF_ERROR });
+    }
     const unit = activePromoPrice({
       priceFc: offer.priceFc,
       promoPriceFc: offer.promoPriceFc,
@@ -1558,6 +1570,9 @@ export async function createVendorBeverageBooking(req: AuthenticatedRequest, res
     if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error });
     if (resolved.profile.tenantId === tenantId) {
       return res.status(400).json({ error: 'Vous ne pouvez pas réserver vos propres tarifs.' });
+    }
+    if ((await vendorUnavailableDates(resolved.profile.tenantId)).includes(range.from)) {
+      return res.status(409).json({ error: VENDOR_DAY_OFF_ERROR });
     }
     const total = resolved.lines.reduce((sum, line) => sum + line.payableFc * line.packCount, 0);
     const amounts = computeMarketplaceAmounts(total, await getVendorBillingRates(resolved.profile.tenantId));
