@@ -49,6 +49,31 @@ export function normalizeRoomPlanVideoUrl(raw: unknown, cloudName = process.env.
   return parsed.toString();
 }
 
+/**
+ * Images clés extraites dans le navigateur puis importées : seulement des images
+ * du Cloudinary de la plateforme, 12 au plus. Les autres entrées sont ignorées.
+ */
+export function normalizeRoomPlanFrameUrls(raw: unknown, cloudName = process.env.CLOUDINARY_CLOUD_NAME || ''): string[] {
+  if (!Array.isArray(raw)) return [];
+  const cloud = cloudName.trim();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string' || out.length >= ROOM_PLAN_VIDEO_FRAMES_MAX) continue;
+    try {
+      const url = new URL(entry.trim());
+      if (url.protocol !== 'https:' || url.hostname !== 'res.cloudinary.com') continue;
+      if (!url.pathname.includes('/image/upload/')) continue;
+      if (cloud && !url.pathname.startsWith(`/${cloud}/`)) continue;
+      url.search = '';
+      url.hash = '';
+      out.push(url.toString());
+    } catch {
+      /* entrée ignorée */
+    }
+  }
+  return out;
+}
+
 /** Durée utile en secondes : celle déclarée par l’upload, bornée à 90 s. */
 export function clampRoomPlanVideoSeconds(raw: unknown): number {
   const value = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : ROOM_PLAN_VIDEO_DEFAULT_SECONDS;

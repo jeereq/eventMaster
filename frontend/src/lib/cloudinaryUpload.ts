@@ -15,10 +15,10 @@ export async function uploadImageFile(file: File): Promise<UploadedImage> {
   return api.post('/uploads/image', formData);
 }
 
-export async function uploadVideoFile(file: File): Promise<UploadedImage> {
+export async function uploadVideoFile(file: File, signal?: AbortSignal): Promise<UploadedImage> {
   const formData = new FormData();
   formData.append('file', file);
-  return api.post('/uploads/video', formData);
+  return api.post('/uploads/video', formData, signal ? { signal } : undefined);
 }
 
 export async function uploadMarketplaceMedia(file: File, signal?: AbortSignal): Promise<UploadedImage> {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import {
   ROOM_PLAN_VIDEO_FRAMES_MAX,
+  normalizeRoomPlanFrameUrls,
   ROOM_PLAN_VIDEO_FRAMES_MIN,
   clampRoomPlanVideoSeconds,
   normalizeRoomPlanVideoUrl,
@@ -25,6 +26,19 @@ describe('normalizeRoomPlanVideoUrl', () => {
     assert.throws(() => normalizeRoomPlanVideoUrl(VIDEO.replace('https:', 'http:'), 'demo'), /Studio IA/);
     assert.throws(() => normalizeRoomPlanVideoUrl('https://evil.test/video/upload/a.mp4', ''), /Studio IA/);
     assert.throws(() => normalizeRoomPlanVideoUrl('', 'demo'), /Ajoutez une vidéo/);
+  });
+});
+
+describe('normalizeRoomPlanFrameUrls', () => {
+  it('garde seulement les images du Cloudinary de la plateforme, 12 au plus', () => {
+    const ok = 'https://res.cloudinary.com/demo/image/upload/v1/f.jpg';
+    const out = normalizeRoomPlanFrameUrls(
+      [ok, 'https://res.cloudinary.com/other/image/upload/f.jpg', 'https://evil.test/a.jpg', 'data:image/png;base64,AA', 42, ...Array(20).fill(ok)],
+      'demo',
+    );
+    assert.equal(out.length, 12);
+    assert.ok(out.every((u) => u === ok));
+    assert.deepEqual(normalizeRoomPlanFrameUrls('nope', 'demo'), []);
   });
 });
 
@@ -113,6 +127,9 @@ describe('analyzeRoomPlanVideo', () => {
       const href = String(url);
       urls.push(href);
       if (href.endsWith('.mp3')) return new Response(new Uint8Array(4096), { status: 200 });
+      if (href.endsWith('.jpg')) {
+        return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
       if (href.includes('/audio/transcriptions')) {
         return new Response(JSON.stringify({ text: 'La salle fait 30 mètres sur 18.' }), { status: 200 });
       }
@@ -137,8 +154,49 @@ describe('analyzeRoomPlanVideo', () => {
     const user = chatBody!.messages.find((m) => m.role === 'user')!.content as Array<Record<string, unknown>>;
     const text = String(user.find((part) => part.type === 'text')?.text);
     assert.match(text, /30 mètres sur 18/);
-    assert.equal(user.filter((part) => part.type === 'image_url').length, 8);
+    const images = user.filter((part) => part.type === 'image_url');
+    assert.equal(images.length, 8);
+    // Les images sont téléchargées par le serveur : OpenAI reçoit des data URLs, pas des liens.
+    assert.ok(images.every((part) => String((part.image_url as { url: string }).url).startsWith('data:image/jpeg;base64,')));
     assert.ok(draft.items.some((item) => item.kind === 'stage'));
+  });
+
+  it('utilise les images extraites dans le navigateur, sans vidéo', async () => {
+    for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_AI_API_KEY', 'NANO_BANANA_API_KEY']) delete process.env[name];
+    process.env.OPENAI_API_KEY = 'sk-test';
+    const urls: string[] = [];
+    let chatBody: { messages: Array<{ role: string; content: unknown }> } | undefined;
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      urls.push(href);
+      if (href.includes('/image/upload/')) {
+        return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      chatBody = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify(modelAnswer) } }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const frames = Array.from({ length: 5 }, (_, i) => `https://res.cloudinary.com/demo/image/upload/v1/frames/f${i}.jpg`);
+    await analyzeRoomPlanVideo({ frameUrls: frames, durationS: 14, widthM: 20, heightM: 12 });
+
+    assert.ok(!urls.some((u) => u.includes('/video/upload/')), 'aucune transformation vidéo Cloudinary');
+    assert.ok(!urls.some((u) => u.includes('/audio/transcriptions')), 'pas de transcription sans vidéo');
+    const user = chatBody!.messages.find((m) => m.role === 'user')!.content as Array<Record<string, unknown>>;
+    assert.equal(user.filter((part) => part.type === 'image_url').length, 5);
+    assert.match(String(user.find((part) => part.type === 'text')?.text), /No usable audio narration/);
+  });
+
+  it('dit clairement quand les images de la vidéo sont illisibles', async () => {
+    for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_AI_API_KEY', 'NANO_BANANA_API_KEY']) delete process.env[name];
+    process.env.OPENAI_API_KEY = 'sk-test';
+    globalThis.fetch = (async () => new Response('', { status: 404 })) as typeof fetch;
+    await assert.rejects(
+      analyzeRoomPlanVideo({ frameUrls: ['https://res.cloudinary.com/demo/image/upload/a.jpg'], widthM: 20, heightM: 12 }),
+      /Impossible de lire les images de la vidéo/,
+    );
   });
 
   it('envoie la vidéo allégée à Gemini en ligne et renvoie un brouillon de plan', async () => {

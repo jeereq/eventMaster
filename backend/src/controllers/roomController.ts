@@ -36,6 +36,7 @@ import {
 } from '../services/roomPlanAiService';
 import {
   clampRoomPlanVideoSeconds,
+  normalizeRoomPlanFrameUrls,
   normalizeRoomPlanVideoUrl,
   roomPlanVideoPosterUrl,
 } from '../services/roomPlanVideo';
@@ -527,7 +528,9 @@ function readRoomPlanComposeBody(body: Record<string, unknown>) {
   const videoUrl = typeof body.videoUrl === 'string' && body.videoUrl.trim()
     ? normalizeRoomPlanVideoUrl(body.videoUrl)
     : undefined;
-  const videoDurationS = videoUrl ? clampRoomPlanVideoSeconds(body.videoDurationS) : undefined;
+  const videoFrameUrls = normalizeRoomPlanFrameUrls(body.videoFrameUrls);
+  const isVideo = Boolean(videoUrl) || videoFrameUrls.length > 0;
+  const videoDurationS = isVideo ? clampRoomPlanVideoSeconds(body.videoDurationS) : undefined;
   const brief = typeof body.brief === 'string'
     ? body.brief
     : typeof body.prompt === 'string'
@@ -537,6 +540,8 @@ function readRoomPlanComposeBody(body: Record<string, unknown>) {
     brief,
     imageUrl,
     videoUrl,
+    videoFrameUrls,
+    isVideo,
     videoDurationS,
     widthM: typeof body.widthM === 'number' && Number.isFinite(body.widthM) ? body.widthM : 20,
     heightM: typeof body.heightM === 'number' && Number.isFinite(body.heightM) ? body.heightM : 16,
@@ -571,14 +576,16 @@ export async function composeRoomPlan(req: AuthenticatedRequest, res: Response) 
     }
 
     const input = readRoomPlanComposeBody(body);
-    if (!input.videoUrl && !input.imageUrl && input.brief.trim().length < 8) {
+    if (!input.isVideo && !input.imageUrl && input.brief.trim().length < 8) {
       return res.status(400).json({ error: 'Décrivez la salle, ou ajoutez une photo ou une vidéo.' });
     }
-    const tokenCost = input.videoUrl ? AI_ROOM_PLAN_VIDEO_TOKEN_COST : AI_ROOM_PLAN_TOKEN_COST;
+    const tokenCost = input.isVideo ? AI_ROOM_PLAN_VIDEO_TOKEN_COST : AI_ROOM_PLAN_TOKEN_COST;
     // La vignette de l’historique d’une vidéo est une image tirée de la vidéo.
-    const historyImageUrl = input.videoUrl
-      ? roomPlanVideoPosterUrl(input.videoUrl, input.videoDurationS ?? 0)
-      : input.imageUrl;
+    const historyImageUrl = input.videoFrameUrls.length > 0
+      ? input.videoFrameUrls[0]
+      : input.videoUrl
+        ? roomPlanVideoPosterUrl(input.videoUrl, input.videoDurationS ?? 0)
+        : input.imageUrl;
 
     rateLimitRoomPlanAi(userId);
     const unlimited = isUnlimitedAiTokenUser(req.user);
@@ -612,7 +619,7 @@ export async function composeRoomPlan(req: AuthenticatedRequest, res: Response) 
     };
 
     if (body.background === true) {
-      const job = createStudioJob({ kind: 'room', userId, deviceId, prompt: input.brief || (input.videoUrl ? 'Salle depuis une vidéo' : '') });
+      const job = createStudioJob({ kind: 'room', userId, deviceId, prompt: input.brief || (input.isVideo ? 'Salle depuis une vidéo' : '') });
       runStudioJob(job.id, async () => {
         try {
           const payload = await runCompose();
@@ -657,7 +664,12 @@ export async function publicComposeRoomPlan(req: AuthenticatedRequest, res: Resp
     }
 
     // La lecture vidéo est réservée au tableau de bord (upload authentifié, coût plus élevé).
-    const input = { ...readRoomPlanComposeBody({ ...body, videoUrl: undefined }), videoUrl: undefined };
+    const input = {
+      ...readRoomPlanComposeBody({ ...body, videoUrl: undefined, videoFrameUrls: undefined }),
+      videoUrl: undefined,
+      videoFrameUrls: undefined,
+      isVideo: false,
+    };
     if (!input.imageUrl && input.brief.trim().length < 8) {
       return res.status(400).json({ error: 'Décrivez la salle, ou ajoutez une photo.' });
     }
