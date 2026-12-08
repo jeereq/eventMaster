@@ -454,7 +454,7 @@ export default function AdminGuestsPage() {
         type="guest"
         data={details}
         onClose={() => setDetails(null)}
-        onOpenWorkspace={details?.tenantId ? () => openWorkspace(details.tenantId as string) : undefined}
+        onOpenWorkspace={canBulkDelete && details?.tenantId ? () => openWorkspace(details.tenantId as string) : undefined}
         openingWorkspace={openingId === details?.tenantId}
         planBadgeClass={planBadgeClass}
       />

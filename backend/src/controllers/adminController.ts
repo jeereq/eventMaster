@@ -38,7 +38,7 @@ import {
   removeCommercialPermissions,
 } from '../services/platformSettingsService';
 import { auditReq } from '../services/adminAuditService';
-import { canActOnTenant, commercialTenantScope, OUT_OF_SCOPE_ERROR } from '../services/commercialScopePolicy';
+import { canActOnTenant, commercialTenantScope, OUT_OF_SCOPE_ERROR, PLATFORM_STAFF_ONLY_ERROR } from '../services/commercialScopePolicy';
 import { deleteAdminRecord, deleteAdminRecords } from '../services/adminDeleteService';
 import { parseBulkDeleteRequest } from '../services/adminBulkDeletePolicy';
 import { adminPager, adminQueryString, adminSearch, listPayload, prismaAnd } from '../utils/adminPager';
@@ -1133,8 +1133,10 @@ export async function updateUserRoleOrStatus(req: AuthenticatedRequest, res: Res
       }
     }
 
-    // Gestion directe de l'abonnement utilisateur (Particulier ou Organisation)
-    if (subscription && typeof subscription === 'object') {
+    // Gestion directe de l'abonnement utilisateur (Particulier ou Organisation).
+    // Jamais pour le personnel plateforme : un commercial ou un Super Admin rattaché à un
+    // « espace » perdrait son tableau de parrainage (qui exige un compte sans organisation).
+    if (subscription && typeof subscription === 'object' && updatedUser.role === 'USER') {
       const planKey = (subscription.plan as PlanType) || 'PERSONAL_50';
       const licenseActive = subscription.licenseActive !== undefined ? Boolean(subscription.licenseActive) : true;
       let licenseExpiresAt: Date | null | undefined = undefined;
@@ -1226,8 +1228,8 @@ export async function deleteUser(req: AuthenticatedRequest, res: Response) {
 // Get all templates across the platform
 export async function getAllTemplates(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { page, pageSize, skip } = adminPager(req);
@@ -1297,8 +1299,8 @@ export async function getAllTemplates(req: AuthenticatedRequest, res: Response) 
 // Create a global template
 export async function createGlobalTemplate(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const { name, content, showOnLanding } = req.body;
@@ -1336,8 +1338,8 @@ export async function createGlobalTemplate(req: AuthenticatedRequest, res: Respo
 // Toggle showOnLanding flag for a template
 export async function toggleTemplateLanding(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
 
     const id = req.params.id as string;

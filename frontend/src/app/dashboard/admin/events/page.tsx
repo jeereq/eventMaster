@@ -452,7 +452,7 @@ export default function AdminEventsPage() {
         type="event"
         data={details}
         onClose={() => setDetails(null)}
-        onOpenWorkspace={details?.tenantId ? () => openWorkspace(details.tenantId) : undefined}
+        onOpenWorkspace={canBulkDelete && details?.tenantId ? () => openWorkspace(details.tenantId) : undefined}
         openingWorkspace={openingId === details?.tenantId}
         planBadgeClass={planBadgeClass}
         footer={

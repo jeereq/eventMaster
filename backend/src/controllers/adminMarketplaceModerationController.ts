@@ -7,6 +7,8 @@ import { isFlexPayPayoutConfigured } from '../services/flexPayPayoutClient';
 import { sendDepositPayout, verifyDepositPayment, verifyDepositPayout } from '../services/marketplaceDepositService';
 import { notifyTenantOperators, notifyUsers } from '../services/platformNotificationService';
 import { PLATFORM_NOTIFICATION_TYPE } from '../config/platformNotificationTypes';
+import { isPlatformStaff } from '../middleware/platformAccess';
+import { PLATFORM_STAFF_ONLY_ERROR } from '../services/commercialScopePolicy';
 
 function pager(req: AuthenticatedRequest) {
   const page = Math.max(parseInt(String(req.query.page || '1'), 10) || 1, 1);
@@ -112,8 +114,8 @@ export async function setAdminReviewVisibility(req: AuthenticatedRequest, res: R
 /** Acomptes payés en ligne et état de leur reversement. */
 export async function listAdminDeposits(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
     const { page, pageSize, skip } = pager(req);
     const q = searchQ(req);
@@ -284,8 +286,8 @@ const disputeBookingSelect = {
 /** Litiges ouverts et remboursements d'acompte à faire (annulations, litiges tranchés). */
 export async function listAdminDisputes(req: AuthenticatedRequest, res: Response) {
   try {
-    if (req.user?.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Accès refusé. Privilèges Super Admin requis.' });
+    if (!isPlatformStaff(req.user?.role)) {
+      return res.status(403).json({ error: PLATFORM_STAFF_ONLY_ERROR });
     }
     const { page, pageSize, skip } = pager(req);
     const filter = String(req.query.filter || 'todo');

@@ -340,6 +340,8 @@ export default function AdminCataloguePage() {
   const [ficheLoading, setFicheLoading] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
+  /** Fiche organisation et gestes d'argent : Super Admin uniquement (le commercial délégué modère). */
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const canAccess = Boolean(
     user?.role === 'SUPER_ADMIN' ||
     (user?.role === 'COMMERCIAL' && user?.commercialPermissions?.canManageCatalog)
@@ -583,7 +585,7 @@ export default function AdminCataloguePage() {
     return (
       <>
         {item.tenantId ? (
-          <Button type="button" size="sm" variant="secondary" onClick={() => void openFiche(item.tenantId!)}>
+          <Button type="button" size="sm" variant="secondary" disabled={!isSuperAdmin} onClick={() => void openFiche(item.tenantId!)}>
             {item.orgName}
           </Button>
         ) : null}
@@ -930,7 +932,7 @@ export default function AdminCataloguePage() {
                 <p className="text-sm text-muted leading-relaxed">{row.message}</p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   {row.vendorTenantId && (
-                    <Button type="button" size="sm" variant="secondary" onClick={() => void openFiche(row.vendorTenantId!)}>
+                    <Button type="button" size="sm" variant="secondary" disabled={!isSuperAdmin} onClick={() => void openFiche(row.vendorTenantId!)}>
                       {row.vendorName || 'Organisation'}
                     </Button>
                   )}
@@ -960,7 +962,7 @@ export default function AdminCataloguePage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button type="button" size="sm" variant="secondary" onClick={() => void openFiche(row.vendorTenantId)}>
+                  <Button type="button" size="sm" variant="secondary" disabled={!isSuperAdmin} onClick={() => void openFiche(row.vendorTenantId)}>
                     {row.vendorName}
                   </Button>
                   {row.href && (
@@ -990,17 +992,19 @@ export default function AdminCataloguePage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button type="button" size="sm" variant="secondary" onClick={() => void openFiche(row.vendorTenantId)}>
+                  <Button type="button" size="sm" variant="secondary" disabled={!isSuperAdmin} onClick={() => void openFiche(row.vendorTenantId)}>
                     {row.vendorName}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    loading={busyId === row.id}
-                    onClick={() => void settleCommission(row.id, !row.commissionSettledAt, row.vendorName)}
-                  >
-                    {row.commissionSettledAt ? 'Remettre due' : 'Marquer payée'}
-                  </Button>
+                  {isSuperAdmin && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={busyId === row.id}
+                      onClick={() => void settleCommission(row.id, !row.commissionSettledAt, row.vendorName)}
+                    >
+                      {row.commissionSettledAt ? 'Remettre due' : 'Marquer payée'}
+                    </Button>
+                  )}
                 </div>
               </li>
             ))}

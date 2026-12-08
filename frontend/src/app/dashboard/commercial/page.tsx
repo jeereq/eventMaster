@@ -84,13 +84,27 @@ export default function CommercialDashboardPage() {
    setVerificationMethod(defaultAuthOtpMethod(authChannels));
  }, [authChannels]);
 
- useEffect(() => {
- if (user?.role !== 'COMMERCIAL') return;
+ const [loadError, setLoadError] = useState('');
+
+ const fetchDashboard = React.useCallback(() => {
  api.get('/commercial/dashboard')
  .then(setData)
- .catch(console.error)
+ .catch((err: unknown) => {
+ setLoadError(err instanceof Error && err.message ? err.message : 'Impossible de charger votre tableau de parrainage.');
+ })
  .finally(() => setLoading(false));
- }, [user]);
+ }, []);
+
+ useEffect(() => {
+ if (user?.role !== 'COMMERCIAL') return;
+ fetchDashboard();
+ }, [user?.id, user?.role, fetchDashboard]);
+
+ const retryDashboard = () => {
+ setLoading(true);
+ setLoadError('');
+ fetchDashboard();
+ };
 
  const handleCreateOrg = async (e: React.FormEvent) => {
  e.preventDefault();
@@ -147,6 +161,17 @@ export default function CommercialDashboardPage() {
  return (
  <div className="text-center py-20 text-muted">
  Accès réservé aux commerciaux.
+ </div>
+ );
+ }
+
+ if (!loading && !data) {
+ // Sans ce cas, une erreur du serveur laissait les squelettes de chargement affichés indéfiniment.
+ return (
+ <div className="mx-auto max-w-lg py-16 text-center space-y-4" role="alert">
+ <p className="text-base font-medium text-foreground">Le tableau de parrainage n’a pas pu être chargé.</p>
+ <p className="text-sm text-muted">{loadError || 'Réessayez dans un instant.'}</p>
+ <Button type="button" variant="secondary" onClick={retryDashboard}>Réessayer</Button>
  </div>
  );
  }

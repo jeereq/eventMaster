@@ -23,3 +23,6 @@ export function canActOnTenant(actor: ScopedActor, tenant: { referredByCommercia
 }
 
 export const OUT_OF_SCOPE_ERROR = 'Cette organisation ne fait pas partie de votre portefeuille.';
+
+/** Refus des contrôleurs délégués : le droit précis est vérifié par la route (`requireAdminOrCommercialPerm`). */
+export const PLATFORM_STAFF_ONLY_ERROR = 'Accès refusé. Réservé au personnel plateforme.';
