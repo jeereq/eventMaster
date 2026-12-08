@@ -666,6 +666,12 @@ export interface RoomPlanVisionItem {
   /** Rangée de gradin : 0 = premier rang au niveau de la scène, puis +1 par marche. */
   tier?: number;
   anchor?: 'box' | 'center';
+  /** Certitude de l’IA sur la catégorie (0 → 1). Sous 0,6, l’objet est marqué « à vérifier ». */
+  certainty?: number;
+  /** Autre catégorie plausible quand l’IA hésite. */
+  alternativeKind?: RoomPlanVisionItemKind;
+  /** Raison du doute, en français. */
+  doubt?: string;
 }
 
 /** Porte ou fenêtre avec ses vraies dimensions (mètres), quand elles sont visibles. */
@@ -1365,6 +1371,15 @@ export function parseRoomPlanVisionDraft(
       const tier = Math.round(asNumber(row.tier, 0));
       if (Number.isFinite(tier) && tier >= 0) item.tier = Math.min(30, tier);
     }
+    const certaintyRaw = row.certainty ?? row.categoryConfidence;
+    if (certaintyRaw != null) {
+      const c = asNumber(certaintyRaw, 1);
+      item.certainty = Math.round(clamp(c > 1.5 ? c / 100 : c, 0, 1) * 100) / 100;
+    }
+    const alternative = normalizeRoomPlanVisionKind(row.alternativeKind ?? row.alternative);
+    if (alternative && alternative !== kind) item.alternativeKind = alternative;
+    const doubt = asString(row.doubt, 90);
+    if (doubt) item.doubt = doubt;
     if (geo.anchor === 'center' || geo.anchor === 'box') item.anchor = geo.anchor;
     else if (row.anchor === 'center' || row.anchor === 'box') item.anchor = row.anchor;
     else item.anchor = 'box';
@@ -1489,7 +1504,8 @@ Required JSON fields:
     "barStyle": "cocktail"|"wine"|"champagne"|"beer"|"coffee"|"whiskey"|"island"|"lShaped"|"juice"|"mocktail"|"tapas"|"tea"|"tiki"|"gin"|"dessert"|"iceCream"|"neonClub"|"oyster"|"cart",
     "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern",
     "poolShape": "rectangle"|"rounded"|"oval"|"round"|"kidney"|"lShape"|"freeform",
-    "tier": 0-30
+    "tier": 0-30,
+    "certainty": 0-1, "alternativeKind": "<other plausible kind>", "doubt": "short French reason"
   }],
   "walls": [{
     "start": {"x","y"}, "end": {"x","y"}, "doors": [0-1], "windows": [0-1],
@@ -1513,6 +1529,10 @@ Appearance rules:
 - Walls: return every wall of the room outline when you can see them (a closed perimeter), with doors/windows as 0–1 positions along each segment.
 - Wall openings: also list them in walls[].openings with their real size in meters when you can estimate it (single door ≈ 0.9 × 2.1 m, double door ≈ 1.6 × 2.2 m, window sillM ≈ 0.9 m above the floor). t = centre of the opening along the wall.
 - Wall art: murals, graffiti, posters, framed pictures or logos clearly painted / hung on a wall go in walls[].art (t = centre along the wall, yM = height of its centre, widthM in meters). face = "inside" when it is on the room side, "outside" when it is on the facade / exterior side of the wall. Graffiti: copy the legible text (max 24 characters), pick the closest style and its colors. Never invent art that is not visible.
+
+Names and categories:
+- label = the object's short common French name, 1 to 3 words, capitalized, WITHOUT color, material or position (those go in color / material / surface): "Canapé 3 places", "Table basse", "Fauteuil", "Comptoir bar", "Écran TV", "Narguilé". Never "Canapé gris à base bois".
+- certainty = how sure you are of the CATEGORY (kind), 0 to 1. Below 0.6, also give "alternativeKind" (the other kind it could be) and "doubt" (why, in short French: "dossier bas, peut-être un fauteuil").
 
 Item rules (inference allowed):
 - ZERO OVERLAP / ZERO STACKING: Never place multiple chairs or tables at the same or overlapping coordinates. Each chair must have its own distinct physical floor location. Maintain realistic real-world clearances: minimum 0.7m center-to-center between chairs, minimum 1.4m edge-to-edge between tables for pulled-back chairs, minimum 1.2m along perimeter walls.
@@ -1807,6 +1827,13 @@ FIDELITY FIRST — in video mode these rules override the photo rules above:
 - Arrangement: reproduce how the objects relate — sofas facing each other or in an L around a table, back against the railing or wall, two sofas back to back — and give each sofa the "rotation" that makes it face the way it faces in the video.
 - Colors and materials: take them from the frames (blue velvet sofa → its blue as "color", light wood → "#c9a273"), never from the venue type. Identical units (the same model of sofa) get the SAME color. A sofa or banquette that sits on a wooden plinth or base instead of legs gets "material": "wood".
 - Low tables between sofas are "coffeeTable" (no chairs), never "table": only a dining table with real chairs around it is a "table", and its "seats" = the chairs you actually see.
+- CATEGORY GUIDE for look-alikes:
+  · sofa with back and arms for 2+ people → "loungeSofa"; continuous bench / booth seat fixed to a wall → "row"; one-person armchair or stool → "chair".
+  · low table (knee height) between sofas → "coffeeTable"; dining-height table with chairs → "table"; high bar table → "table" shape "highTop".
+  · counter where drinks are served → "bar"; food laid out for self-service → "buffet"; reception / cashier desk → "podium".
+  · TV or projection screen → "screen" (a mirror, window or glass railing is NOT a screen); structural post → "column"; low divider wall or screen panel → "partition".
+  · rug or floor covering → "carpet"; a painted or named area of the floor → "zone".
+  When a look-alike is possible, keep the most likely kind and fill certainty / alternativeKind / doubt.
 - Ignore: people, faces, hands, legs; everything standing ON a table (bottles, glasses, cups, plates, phones, ashtrays, menus, table numbers); cushions and throws (they belong to the sofa); bags and coats; what is seen through windows or past a railing (other buildings, the city, the sky).
 
 Reading the frames:
@@ -1830,7 +1857,9 @@ For each draft item (ids "i0", "i1"…):
 - "fix" when it exists but its kind, size, seats, rotation or position is wrong: give only the corrected fields.
 Then list in "missing" the venue objects clearly visible in the frames that the draft forgot (same fields as the draft items), never people, never things standing on a table.
 For each custom object (ids "c0"…): "remove" when it is not really there, is a person, is smaller than 0.4 m, or a catalog kind covers it. Otherwise "keep", with the frame where it is the sharpest and fully in view, a TIGHT "box" around that object only (0-1 fractions, top-left origin, in the frame's own orientation), its "outline" (8 to 24 points along its silhouette in the same frame coordinates) when its shape is irregular or thin (hookah, statue, plant, lamp → shape "cutout"), and corrected sizes in meters when the draft is off.
-A low table between sofas must be "coffeeTable", never "table" (a "table" gets dining chairs). Sofas are usually 0.3–0.6 m from the low table they surround: fix any sofa drawn further away than in the video.
+A low table between sofas must be "coffeeTable", never "table" (a "table" gets dining chairs).
+Check every CATEGORY with the look-alike guide (sofa / banquette "row" / armchair "chair", coffeeTable / table, bar / buffet / podium, screen vs mirror or window, column / partition). In "fix", give "kind" when the category is wrong, and "certainty" (0-1), "alternativeKind" and "doubt" (short French) when you are still unsure after looking.
+Names: "label" is the short common French name, 1 to 3 words, no color or material ("Canapé 3 places", "Table basse", "Narguilé"): fix labels that are long, descriptive or wrong. Sofas are usually 0.3–0.6 m from the low table they surround: fix any sofa drawn further away than in the video.
 
 Check sizes with scale cues: sofa seat ≈ 0.45 m high and 0.8–0.95 m deep, 3-seat sofa ≈ 2.2 m long, coffee table ≈ 0.4–0.5 m high, dining table ≈ 0.75 m high, door ≈ 2.1 m high, floor tile ≈ 0.6 m.
 Check positions: which side of the table each sofa is on, what stands against the railing or wall, which way each sofa faces, and that nothing is spread out further apart than in the video.
@@ -1838,7 +1867,7 @@ Be strict: an object you cannot see in any frame must be removed, even if it is 
 
 JSON:
 {
-  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "rotation", "seats", "label", "shape", "color" } }],
+  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "rotation", "seats", "label", "shape", "color", "certainty", "alternativeKind", "doubt" } }],
   "missing": [{ "kind", "x", "y", "w", "h", "rotation", "seats", "label", "color", "frames": [1] }],
   "customObjects": [{ "id": "c0", "verdict": "keep" | "remove", "frame": 3, "box": { "x", "y", "w", "h" }, "outline": [[x, y], …], "shape", "widthM", "depthM", "heightM", "reason": "short French reason" }],
   "warnings": ["short French notes about what could not be checked"]
@@ -2143,6 +2172,15 @@ export function applyRoomPlanVideoReview(
     if (shape) next.shape = shape;
     const color = parseHexColor(fix.color);
     if (color) next.color = color;
+    if (fix.certainty != null) {
+      const c = asNumber(fix.certainty, 1);
+      next.certainty = Math.round(clamp(c > 1.5 ? c / 100 : c, 0, 1) * 100) / 100;
+    }
+    const alternative = normalizeRoomPlanVisionKind(fix.alternativeKind ?? fix.alternative);
+    if (alternative && alternative !== next.kind) next.alternativeKind = alternative;
+    else if (kind && next.alternativeKind === kind) delete next.alternativeKind;
+    const doubt = asString(fix.doubt, 90);
+    if (doubt) next.doubt = doubt;
     items.push(next);
     fixed += 1;
   }
@@ -2289,6 +2327,95 @@ export function arrangeVideoLounge(
     moved += 1;
   }
   return { items: next, converted, moved };
+}
+
+/** Nom français par défaut de chaque catégorie, quand l’IA n’en donne pas. */
+const VIDEO_DEFAULT_NAMES: Partial<Record<RoomPlanVisionItemKind, string>> = {
+  loungeSofa: 'Canapé',
+  coffeeTable: 'Table basse',
+  table: 'Table',
+  chair: 'Fauteuil',
+  row: 'Banquette',
+  bar: 'Bar',
+  buffet: 'Buffet',
+  screen: 'Écran',
+  column: 'Colonne',
+  partition: 'Cloison',
+  carpet: 'Tapis',
+  stage: 'Scène',
+  podium: 'Accueil',
+  djBooth: 'Cabine DJ',
+  chandelier: 'Luminaire',
+  flower: 'Plante',
+  parasol: 'Parasol',
+  door: 'Porte',
+  entrance: 'Entrée',
+  stairs: 'Escalier',
+};
+
+const NAME_NOISE_WORDS = [
+  '(?:gris|grise|grises|bleu|bleue|bleus|bleues|noir|noire|noirs|noires|blanc|blanche|blancs|blanches|rouge|rouges|vert|verte|verts|vertes|jaune|jaunes|beige|beiges|marron|doré|dorée|dorés|dorées|argenté|argentée|rose|roses|violet|violette|orange|crème|clair|claire|foncé|foncée|sombre|marine|turquoise|anthracite)',
+  '(?:à|a|avec)\\s+(?:base|socle|pieds?|plateau|dossier|accoudoirs?)(?:\\s+(?:en\\s+)?\\p{L}+)?',
+  '(?:en|de)\\s+(?:bois|velours|cuir|verre|métal|metal|tissu|marbre|laiton|rotin|acier|plastique)',
+  '(?:de\\s+)?(?:gauche|droite)|du fond|au fond|(?:près de|contre) la rambarde',
+];
+/** Couleurs, matières et positions que l’IA glisse parfois dans un nom (mots entiers, accents compris). */
+const NAME_NOISE = new RegExp(NAME_NOISE_WORDS.map((w) => `(?<!\\p{L})(?:${w})(?!\\p{L})`).join('|'), 'giu');
+
+/** Nom court et propre : sans couleur ni matière, première lettre en capitale. */
+export function cleanVideoObjectName(raw: string | undefined, kind?: RoomPlanVisionItemKind): string | undefined {
+  const cleaned = (raw ?? '')
+    .replace(NAME_NOISE, ' ')
+    .replace(/[«»"()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[\s,;:–-]+$/g, '')
+    .trim();
+  const name = cleaned || (kind ? VIDEO_DEFAULT_NAMES[kind] : undefined);
+  if (!name) return undefined;
+  return (name.charAt(0).toLocaleUpperCase('fr') + name.slice(1)).slice(0, 40);
+}
+
+/** Sous ce seuil, la catégorie choisie par l’IA est à vérifier. */
+export const VIDEO_DOUBT_THRESHOLD = 0.6;
+
+/**
+ * Noms propres et numérotés (« Canapé 1 », « Canapé 2 ») pour les objets lus dans une vidéo,
+ * et liste des objets dont la catégorie est douteuse, pour les signaler à l’utilisateur.
+ */
+export function nameVideoObjects(
+  items: RoomPlanVisionItem[],
+  customObjects: RoomPlanVisionCustomObject[] = [],
+): { items: RoomPlanVisionItem[]; customObjects: RoomPlanVisionCustomObject[]; doubtful: string[] } {
+  const named = items.map((item) => {
+    const label = cleanVideoObjectName(item.label, item.kind);
+    return label ? { ...item, label } : { ...item };
+  });
+  const objects = customObjects.map((obj) => ({ ...obj, name: cleanVideoObjectName(obj.name) ?? obj.name }));
+  // Numérotation de haut en bas puis de gauche à droite, quand un nom se répète.
+  type Member = { name: string; x: number; y: number; order: number; set: (name: string) => void };
+  const groups = new Map<string, Member[]>();
+  let order = 0;
+  const track = (name: string | undefined, x: number, y: number, set: (name: string) => void) => {
+    if (!name) return;
+    const key = name.toLocaleLowerCase('fr');
+    groups.set(key, [...(groups.get(key) ?? []), { name, x, y, order: order++, set }]);
+  };
+  named.forEach((item, index) => track(item.label, item.x, item.y, (name) => { named[index].label = name; }));
+  objects.forEach((obj, index) => track(obj.name, obj.x, obj.y, (name) => { objects[index].name = name; }));
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    members
+      .sort((a, b) => (Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x) || a.order - b.order)
+      .forEach((member, i) => member.set(`${member.name} ${i + 1}`.slice(0, 40)));
+  }
+  const doubtful = named
+    .filter((item) => item.certainty != null && item.certainty < VIDEO_DOUBT_THRESHOLD)
+    .map((item) => {
+      const alt = item.alternativeKind ? (VIDEO_DEFAULT_NAMES[item.alternativeKind] ?? item.alternativeKind) : '';
+      const name = item.label ?? VIDEO_DEFAULT_NAMES[item.kind] ?? item.kind;
+      return alt ? `${name} (ou ${alt.toLocaleLowerCase('fr')} ?)` : name;
+    });
+  return { items: named, customObjects: objects, doubtful };
 }
 
 /** Résumé en français de la vérification, affiché avec les autres avertissements. */
@@ -2517,6 +2644,20 @@ export async function analyzeRoomPlanVideo(input: {
     if (lounge.converted) notes.push(`${lounge.converted} table${lounge.converted > 1 ? 's' : ''} entre les canapés importée${lounge.converted > 1 ? 's' : ''} en table basse, sans chaises`);
     if (lounge.moved) notes.push(`${lounge.moved} canapé${lounge.moved > 1 ? 's' : ''} rapproché${lounge.moved > 1 ? 's' : ''} de la table`);
     draft = { ...draft, items: lounge.items, warnings: [...draft.warnings, `Coin salon : ${notes.join(', ')}.`] };
+  }
+
+  // 4) Noms courts et numérotés ; les catégories douteuses sont signalées.
+  const naming = nameVideoObjects(draft.items, customObjects);
+  customObjects = naming.customObjects;
+  draft = { ...draft, items: naming.items };
+  if (naming.doubtful.length) {
+    draft = {
+      ...draft,
+      warnings: [
+        ...draft.warnings,
+        `Catégorie à vérifier (marquée « ? » sur le plan) : ${naming.doubtful.slice(0, 6).join(', ')}${naming.doubtful.length > 6 ? '…' : ''}.`,
+      ],
+    };
   }
 
   return customObjects.length ? { ...draft, customObjects } : draft;

@@ -6,7 +6,10 @@
 
 import {
   averageOpaqueColor,
+  cutoutWithPrior,
+  ellipsePrior,
   keepMainSubject,
+  polygonMask,
   opaqueBounds,
   opaqueRatio,
   removeBackground,
@@ -128,6 +131,37 @@ function canvasToFile(canvas: HTMLCanvasElement, name: string, type: 'image/png'
 }
 
 /**
+ * Détoure l’objet dans son recadrage (modifie la transparence de `img`).
+ * 1. Silhouette tracée par l’IA, affinée au pixel près par les couleurs de l’objet et du fond.
+ * 2. Sinon, retrait du fond uni (photo propre).
+ * 3. Sinon, même affinage en partant d’une ellipse au centre du cadre.
+ * Sur un narguilé filmé de nuit, l’ancien détourage par couleur n’en gardait que 3 %.
+ */
+export function detourVideoObject(
+  img: RgbaImage,
+  outlinePoints?: Array<[number, number]>,
+): { ok: boolean; method?: 'outline' | 'background' | 'ellipse' } {
+  const original = new Uint8ClampedArray(img.data);
+  const restore = () => img.data.set(original);
+  if (outlinePoints && outlinePoints.length >= 3) {
+    cutoutWithPrior(img, polygonMask(img.width, img.height, outlinePoints), 0.08);
+    if (opaqueRatio(img) > 0.02) return { ok: true, method: 'outline' };
+    restore();
+  }
+  removeBackground(img, 30);
+  keepMainSubject(img);
+  let ratio = opaqueRatio(img);
+  // Rien retiré (fond trop chargé) ou presque tout retiré (objet de la couleur du fond).
+  if (ratio >= 0.12 && ratio <= 0.97) return { ok: true, method: 'background' };
+  restore();
+  cutoutWithPrior(img, ellipsePrior(img.width, img.height), 0.12);
+  ratio = opaqueRatio(img);
+  if (ratio >= 0.12 && ratio <= 0.9) return { ok: true, method: 'ellipse' };
+  restore();
+  return { ok: false };
+}
+
+/**
  * Découpe l’objet dans son image, l’envoie et renvoie l’élément personnalisé prêt à poser.
  * Une découpe dont le détourage échoue (fond chargé) devient un bloc couvert de l’image.
  */
@@ -150,51 +184,17 @@ export async function buildCustomElementFromVideoObject(
   let outline: number[] | undefined;
   let edgeColor: string | undefined;
 
-  // Silhouette tracée par l’IA : bien plus sûre que le détourage par couleur sur une image
-  // de nuit, floue, où l’objet a les teintes du sol (testé sur un narguilé : 3 % gardés sinon).
-  if (shouldCutWithOutline(obj)) {
-    const points = outlineToCropPoints(obj.outline!, crop, img.naturalWidth, img.naturalHeight, k);
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.beginPath();
-    points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+  const wantsCut = mode === 'cutout' || shouldCutWithOutline(obj);
+  if (wantsCut) {
     const raw = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const rgba: RgbaImage = { width: raw.width, height: raw.height, data: raw.data };
-    const bounds = opaqueBounds(rgba);
-    if (bounds && opaqueRatio(rgba) > 0.02) {
-      const cut = document.createElement('canvas');
-      cut.width = bounds.w;
-      cut.height = bounds.h;
-      const cctx = cut.getContext('2d', { willReadFrequently: true });
-      if (!cctx) throw new Error('canvas');
-      cctx.putImageData(raw, -bounds.x, -bounds.y);
-      const cropped = cctx.getImageData(0, 0, bounds.w, bounds.h);
-      const croppedImg: RgbaImage = { width: bounds.w, height: bounds.h, data: cropped.data };
-      outline = traceOutline(croppedImg) ?? undefined;
-      edgeColor = averageOpaqueColor(croppedImg);
-      out = cut;
-      mode = 'cutout';
-    } else {
-      // Contour inutilisable : on repart de l’image entière.
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
-      if (mode === 'cutout') mode = 'box';
-    }
-  } else if (mode === 'cutout') {
-    const raw = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const work = new ImageData(new Uint8ClampedArray(raw.data), raw.width, raw.height);
-    const rgba: RgbaImage = { width: work.width, height: work.height, data: work.data };
-    removeBackground(rgba, 30);
-    keepMainSubject(rgba);
-    const ratio = opaqueRatio(rgba);
-    const bounds = opaqueBounds(rgba);
-    // Rien retiré (fond trop chargé) ou presque tout retiré (objet de la couleur du fond).
-    if (!bounds || ratio < 0.12 || ratio > 0.97) {
-      mode = 'box';
-    } else {
+    const rgba: RgbaImage = { width: raw.width, height: raw.height, data: new Uint8ClampedArray(raw.data) };
+    const points = obj.outline && obj.outline.length >= 3
+      ? outlineToCropPoints(obj.outline, crop, img.naturalWidth, img.naturalHeight, k)
+      : undefined;
+    const result = detourVideoObject(rgba, points);
+    const bounds = result.ok ? opaqueBounds(rgba) : null;
+    if (bounds) {
+      const work = new ImageData(new Uint8ClampedArray(rgba.data), rgba.width, rgba.height);
       const cut = document.createElement('canvas');
       cut.width = bounds.w;
       cut.height = bounds.h;
@@ -206,6 +206,10 @@ export async function buildCustomElementFromVideoObject(
       outline = traceOutline(croppedImg) ?? undefined;
       edgeColor = averageOpaqueColor(croppedImg);
       out = cut;
+      mode = 'cutout';
+    } else if (mode === 'cutout') {
+      // Détourage impossible : un bloc couvert de l’image vaut mieux qu’une forme fausse.
+      mode = 'box';
     }
   }
 

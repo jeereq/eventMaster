@@ -16,6 +16,8 @@ import {
   analyzeRoomPlanVideo,
   applyRoomPlanVideoReview,
   arrangeVideoLounge,
+  cleanVideoObjectName,
+  nameVideoObjects,
   normalizeRoomPlanVisionKind,
   parseCustomObjectOutline,
   parseRoomPlanCustomObjects,
@@ -577,5 +579,61 @@ describe('coin salon filmé', () => {
     assert.equal(result.customObjects[0].outline?.length, 4);
     assert.equal(result.customObjects[1].frameUrl, frames[1]);
     assert.equal(result.customObjects[1].outline, undefined);
+  });
+});
+
+describe('noms et catégories des objets de la vidéo', () => {
+  it('garde un nom court, sans couleur ni matière', () => {
+    assert.equal(cleanVideoObjectName('Canapé gris à base bois', 'loungeSofa'), 'Canapé');
+    assert.equal(cleanVideoObjectName('table basse en bois', 'coffeeTable'), 'Table basse');
+    assert.equal(cleanVideoObjectName('Canapé 3 places bleu'), 'Canapé 3 places');
+    assert.equal(cleanVideoObjectName('Narguilé doré'), 'Narguilé');
+    // « clair » au milieu d’un mot n’est pas une couleur.
+    assert.equal(cleanVideoObjectName('Éclairage'), 'Éclairage');
+    assert.equal(cleanVideoObjectName('Gris', 'loungeSofa'), 'Canapé');
+    assert.equal(cleanVideoObjectName(undefined, 'coffeeTable'), 'Table basse');
+  });
+
+  it('numérote les objets identiques de haut en bas, puis de gauche à droite', () => {
+    const out = nameVideoObjects([
+      { kind: 'loungeSofa', label: 'Canapé gris', x: 60, y: 20, anchor: 'box' },
+      { kind: 'loungeSofa', label: 'Canapé bleu', x: 10, y: 20, anchor: 'box' },
+      { kind: 'loungeSofa', x: 30, y: 60, anchor: 'box' },
+      { kind: 'coffeeTable', label: 'Table basse', x: 30, y: 40, anchor: 'box' },
+    ]);
+    assert.deepEqual(out.items.map((i) => i.label), ['Canapé 2', 'Canapé 1', 'Canapé 3', 'Table basse']);
+  });
+
+  it('liste les objets dont la catégorie est douteuse, avec l’autre possibilité', () => {
+    const draft = parseRoomPlanVisionDraft({
+      canvas: { widthM: 10, heightM: 10 },
+      items: [
+        { kind: 'loungeSofa', label: 'Canapé', x: 10, y: 10, w: 22, h: 9, certainty: 0.4, alternativeKind: 'armchair', doubt: 'une seule place visible' },
+        { kind: 'coffeeTable', label: 'Table basse', x: 40, y: 40, w: 10, h: 10, certainty: 95, alternativeKind: 'coffeeTable' },
+      ],
+    }, { widthM: 10, heightM: 10 });
+    assert.equal(draft.items[0].certainty, 0.4);
+    assert.equal(draft.items[0].alternativeKind, 'chair');
+    assert.equal(draft.items[0].doubt, 'une seule place visible');
+    // 95 → 0,95 ; une « autre catégorie » identique n’est pas gardée.
+    assert.equal(draft.items[1].certainty, 0.95);
+    assert.equal(draft.items[1].alternativeKind, undefined);
+    const out = nameVideoObjects(draft.items);
+    assert.deepEqual(out.doubtful, ['Canapé (ou fauteuil ?)']);
+  });
+
+  it('la vérification peut corriger la catégorie et la certitude', () => {
+    const draft = parseRoomPlanVisionDraft({
+      canvas: { widthM: 10, heightM: 10 },
+      items: [{ kind: 'table', label: 'Table', x: 40, y: 40, w: 10, h: 10, certainty: 0.5, alternativeKind: 'coffeeTable' }],
+    }, { widthM: 10, heightM: 10 });
+    const result = applyRoomPlanVideoReview(draft, [], {
+      checks: [{ id: 'i0', verdict: 'fix', fix: { kind: 'coffeeTable', label: 'Table basse', certainty: 0.9 } }],
+    }, []);
+    const [item] = result.draft.items;
+    assert.equal(item.kind, 'coffeeTable');
+    assert.equal(item.certainty, 0.9);
+    assert.equal(item.alternativeKind, undefined);
+    assert.equal(item.label, 'Table basse');
   });
 });

@@ -26,6 +26,8 @@ import {
   opaqueBounds,
   opaqueRatio,
   removeBackground,
+  cutoutWithPrior,
+  ellipsePrior,
   traceOutline,
   type CustomElementDefinition,
   type CustomElementMode,
@@ -97,10 +99,20 @@ async function processFrame(
   const work = new ImageData(new Uint8ClampedArray(raw.data), raw.width, raw.height);
   const img: RgbaImage = { width: work.width, height: work.height, data: work.data };
   const alreadyCut = hasTransparency(img);
+  const original = new Uint8ClampedArray(img.data);
   if (cutBackground && !alreadyCut) removeBackground(img, tolerance);
   const transparent = alreadyCut || cutBackground;
   // Miettes de décor restées autour de l’objet : on ne garde que la forme principale.
   if (transparent && mainSubjectOnly) keepMainSubject(img);
+  // Fond chargé (photo de salle, image de nuit) : le retrait par couleur garde tout ou presque rien.
+  // On repart alors de l’objet cadré au centre, affiné par ses couleurs et celles du fond.
+  if (cutBackground && !alreadyCut) {
+    const ratio = opaqueRatio(img);
+    if (ratio < 0.08 || ratio > 0.97) {
+      img.data.set(original);
+      cutoutWithPrior(img, ellipsePrior(img.width, img.height), 0.12);
+    }
+  }
   const keptRatio = transparent ? opaqueRatio(img) : 1;
   const bounds = transparent ? opaqueBounds(img) : null;
   const pad = bounds ? Math.round(Math.max(bounds.w, bounds.h) * 0.01) : 0;

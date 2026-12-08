@@ -185,6 +185,11 @@ export interface RoomPlanVisionItem {
   /** Rangée de gradin : 0 au pied de la scène, +1 par marche. */
   tier?: number;
   anchor?: 'box' | 'center';
+  /** Certitude de l’IA sur la catégorie (0 → 1) ; sous 0,6 l’objet est marqué « ? ». */
+  certainty?: number;
+  /** Autre catégorie plausible quand l’IA hésite. */
+  alternativeKind?: RoomPlanVisionItemKind;
+  doubt?: string;
 }
 
 export interface RoomPlanVisionOpening {
@@ -1505,6 +1510,11 @@ export function previewRoomPlanDraft(
   return applyRoomPlanVisionDraft(seed, draft, roomEditorCapabilities('complete'), options);
 }
 
+/** L’IA n’est pas sûre de la catégorie de cet objet. */
+export function isDoubtfulVisionItem(item: Pick<RoomPlanVisionItem, 'certainty'>): boolean {
+  return item.certainty != null && item.certainty < 0.6;
+}
+
 export function applyRoomPlanVisionDraft(
   current: RoomLayoutBlueprint,
   draft: RoomPlanVisionDraft,
@@ -1542,7 +1552,11 @@ export function applyRoomPlanVisionDraft(
 
   for (const rawItem of scaledDraft.items) {
     const kind = resolveImportedKind(rawItem);
-    const item = kind === rawItem.kind ? rawItem : { ...rawItem, kind };
+    const resolved = kind === rawItem.kind ? rawItem : { ...rawItem, kind };
+    // Catégorie douteuse : le « ? » dans le nom invite à vérifier l’objet sur le plan.
+    const item = isDoubtfulVisionItem(resolved) && resolved.label && !resolved.label.endsWith('?')
+      ? { ...resolved, label: `${resolved.label} ?` }
+      : resolved;
     if (isTentStructureItem(item, kind)) {
       tentSeen = true;
       continue;
