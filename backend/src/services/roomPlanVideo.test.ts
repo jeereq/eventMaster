@@ -11,7 +11,13 @@ import {
   roomPlanVideoKeyframeTimes,
   roomPlanVideoPosterUrl,
 } from './roomPlanVideo.ts';
-import { adaptRoomPlanVideoWarnings, analyzeRoomPlanVideo, type RoomPlanVisionDraft } from './roomPlanAiService.ts';
+import {
+  adaptRoomPlanVideoWarnings,
+  analyzeRoomPlanVideo,
+  parseRoomPlanCustomObjects,
+  parseRoomPlanVisionDraft,
+  type RoomPlanVisionDraft,
+} from './roomPlanAiService.ts';
 
 const VIDEO = 'https://res.cloudinary.com/demo/video/upload/v1712345678/eventmaster/venues/salle-abc.mp4';
 
@@ -169,23 +175,31 @@ describe('analyzeRoomPlanVideo', () => {
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
       const href = String(url);
       urls.push(href);
+      if (href.endsWith('/f1.jpg')) return new Response('', { status: 404 });
       if (href.includes('/image/upload/')) {
         return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
       }
       chatBody = JSON.parse(String(init?.body));
+      const answer = {
+        ...modelAnswer,
+        customObjects: [{ name: 'Billard', frame: 2, box: { x: 0.1, y: 0.4, w: 0.6, h: 0.3 }, x: 40, y: 50, widthM: 2.5, depthM: 1.4, heightM: 0.8, shape: 'box' }],
+      };
       return new Response(
-        JSON.stringify({ choices: [{ message: { content: JSON.stringify(modelAnswer) } }] }),
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }),
         { status: 200 },
       );
     }) as typeof fetch;
 
     const frames = Array.from({ length: 5 }, (_, i) => `https://res.cloudinary.com/demo/image/upload/v1/frames/f${i}.jpg`);
-    await analyzeRoomPlanVideo({ frameUrls: frames, durationS: 14, widthM: 20, heightM: 12 });
+    const result = await analyzeRoomPlanVideo({ frameUrls: frames, durationS: 14, widthM: 20, heightM: 12 });
+    // « frame: 2 » désigne la 3e image envoyée ; f1 n’a pas pu être lue, c’est donc f3.
+    assert.equal(result.customObjects?.[0].frameUrl, frames[3]);
+    assert.equal(result.customObjects?.[0].name, 'Billard');
 
     assert.ok(!urls.some((u) => u.includes('/video/upload/')), 'aucune transformation vidéo Cloudinary');
     assert.ok(!urls.some((u) => u.includes('/audio/transcriptions')), 'pas de transcription sans vidéo');
     const user = chatBody!.messages.find((m) => m.role === 'user')!.content as Array<Record<string, unknown>>;
-    assert.equal(user.filter((part) => part.type === 'image_url').length, 5);
+    assert.equal(user.filter((part) => part.type === 'image_url').length, 4);
     assert.match(String(user.find((part) => part.type === 'text')?.text), /No usable audio narration/);
   });
 
@@ -250,5 +264,41 @@ describe('analyzeRoomPlanVideo', () => {
     assert.equal(images.length, 6);
     assert.match(String(parts[parts.length - 1].text), /6 key frames/);
     assert.ok(draft.items.length >= 2);
+  });
+});
+
+describe('objets hors catalogue', () => {
+  const frames = ['https://res.cloudinary.com/demo/image/upload/a.jpg', 'https://res.cloudinary.com/demo/image/upload/b.jpg'];
+  const byFrame = ({ frame }: { frame?: number }) => (frame != null ? frames[frame] : undefined);
+
+  it('lit nom, image, cadre et taille, et borne les valeurs', () => {
+    const out = parseRoomPlanCustomObjects([
+      { name: 'Billard', frame: 1, box: { x: 0.2, y: 0.3, w: 0.5, h: 0.4 }, x: 40, y: 60, w: 12, h: 8, widthM: 2.5, depthM: 1.4, heightM: 0.8, shape: 'box' },
+      { name: 'Statue', frame: 0, box: { x: 10, y: 10, w: 30, h: 80 }, widthM: 99, heightM: 2, shape: 'weird' },
+      { name: 'Hors image', frame: 7, box: { x: 0, y: 0, w: 1, h: 1 } },
+      { name: '', frame: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
+      { name: 'Minuscule', frame: 0, box: { x: 0, y: 0, w: 0.01, h: 0.5 } },
+    ], byFrame);
+    assert.equal(out.length, 2);
+    assert.equal(out[0].frameUrl, frames[1]);
+    assert.deepEqual(out[0].box, { x: 0.2, y: 0.3, w: 0.5, h: 0.4 });
+    assert.equal(out[0].shape, 'box');
+    // Cadre donné en % : ramené en fractions ; forme inconnue → bloc ; largeur bornée.
+    assert.deepEqual(out[1].box, { x: 0.1, y: 0.1, w: 0.3, h: 0.8 });
+    assert.equal(out[1].shape, 'box');
+    assert.equal(out[1].widthM, 20);
+  });
+
+  it('un cylindre a la profondeur de sa largeur', () => {
+    const [obj] = parseRoomPlanCustomObjects([{ name: 'Fût', frame: 0, box: { x: 0, y: 0, w: 0.5, h: 0.5 }, widthM: 0.8, depthM: 3, shape: 'cylinder' }], byFrame);
+    assert.equal(obj.depthM, 0.8);
+  });
+
+  it('signale les objets dont le type est inconnu au lieu de les perdre en silence', () => {
+    const draft = parseRoomPlanVisionDraft({
+      canvas: { widthM: 20, heightM: 12 },
+      items: [{ kind: 'table', x: 10, y: 10, w: 5, h: 5 }, { kind: 'aquarium', x: 50, y: 50 }],
+    }, { widthM: 20, heightM: 12 });
+    assert.ok(draft.warnings.some((w) => w.includes('aquarium')));
   });
 });

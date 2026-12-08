@@ -12,6 +12,7 @@ import {
   clampRoomPlanVideoSeconds,
   fetchRoomPlanCompactVideo,
   roomPlanVideoAudioUrl,
+  roomPlanVideoFrameUrl,
   roomPlanVideoKeyframeUrls,
 } from './roomPlanVideo.ts';
 import { requestOpenAiJson, getOpenAiApiKey, transcribeOpenAiAudio } from './openaiJsonClient.ts';
@@ -704,6 +705,101 @@ export interface RoomPlanVisionAppearance {
   curtainColor?: string;
 }
 
+/**
+ * Objet vu dans la vidéo sans équivalent dans le catalogue (billard, aquarium, statue…).
+ * L’éditeur le recrée en élément personnalisé à partir de l’image où il est le plus net.
+ */
+export type RoomPlanCustomObjectShape = 'cutout' | 'panel' | 'box' | 'cylinder';
+
+export interface RoomPlanVisionCustomObject {
+  name: string;
+  /** Image (https) où l’objet est le plus visible. */
+  frameUrl: string;
+  /** Cadre de l’objet dans cette image (0 → 1, coin haut-gauche). */
+  box: { x: number; y: number; w: number; h: number };
+  /** Emprise au sol sur le plan (0 → 100, coin haut-gauche), comme les autres objets. */
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  rotation?: number;
+  widthM: number;
+  depthM: number;
+  heightM: number;
+  elevationM?: number;
+  shape: RoomPlanCustomObjectShape;
+}
+
+export const ROOM_PLAN_CUSTOM_OBJECTS_MAX = 8;
+const CUSTOM_OBJECT_SHAPES = new Set<RoomPlanCustomObjectShape>(['cutout', 'panel', 'box', 'cylinder']);
+
+/**
+ * Lit les objets hors catalogue renvoyés par l’IA. `frameUrlFor` traduit l’image citée
+ * (numéro d’image clé ou instant de la vidéo) en adresse https ; sans adresse, l’objet est ignoré.
+ */
+export function parseRoomPlanCustomObjects(
+  raw: unknown,
+  frameUrlFor: (ref: { frame?: number; timeS?: number }) => string | undefined,
+): RoomPlanVisionCustomObject[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RoomPlanVisionCustomObject[] = [];
+  for (const entry of raw) {
+    if (out.length >= ROOM_PLAN_CUSTOM_OBJECTS_MAX) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const name = typeof row.name === 'string' ? row.name.trim().slice(0, 60) : '';
+    if (!name) continue;
+    const frame = typeof row.frame === 'number' && Number.isFinite(row.frame) ? Math.round(row.frame) : undefined;
+    const timeS = typeof row.timeS === 'number' && Number.isFinite(row.timeS) ? row.timeS : undefined;
+    const frameUrl = frameUrlFor({ frame, timeS });
+    if (!frameUrl) continue;
+    const boxRaw = row.box && typeof row.box === 'object' ? (row.box as Record<string, unknown>) : {};
+    const unit = (v: unknown, fallback: number) => {
+      const n = asNumber(v, fallback);
+      // Accepte un cadre donné en % (0–100) au lieu de 0–1.
+      return clamp(n > 1.5 ? n / 100 : n, 0, 1);
+    };
+    const bx = unit(boxRaw.x, 0);
+    const by = unit(boxRaw.y, 0);
+    const bw = Math.min(1 - bx, unit(boxRaw.w, 1));
+    const bh = Math.min(1 - by, unit(boxRaw.h, 1));
+    if (bw < 0.03 || bh < 0.03) continue;
+    const shape = CUSTOM_OBJECT_SHAPES.has(row.shape as RoomPlanCustomObjectShape)
+      ? (row.shape as RoomPlanCustomObjectShape)
+      : 'box';
+    const widthM = Math.round(clamp(asNumber(row.widthM, 1), 0.2, 20) * 100) / 100;
+    const heightM = Math.round(clamp(asNumber(row.heightM, 1), 0.1, 10) * 100) / 100;
+    const depthM = shape === 'cylinder'
+      ? widthM
+      : Math.round(clamp(asNumber(row.depthM, shape === 'panel' ? 0.05 : 0.6), 0.01, 20) * 100) / 100;
+    const obj: RoomPlanVisionCustomObject = {
+      name,
+      frameUrl,
+      box: {
+        x: Math.round(bx * 1000) / 1000,
+        y: Math.round(by * 1000) / 1000,
+        w: Math.round(bw * 1000) / 1000,
+        h: Math.round(bh * 1000) / 1000,
+      },
+      x: clampPct(row.x, 50),
+      y: clampPct(row.y, 50),
+      widthM,
+      depthM,
+      heightM,
+      shape,
+    };
+    if (row.w != null) obj.w = clampPct(row.w, 5);
+    if (row.h != null) obj.h = clampPct(row.h, 5);
+    if (row.rotation != null) obj.rotation = Math.round(clamp(asNumber(row.rotation, 0), -180, 180));
+    if (row.elevationM != null) {
+      const elevation = clamp(asNumber(row.elevationM, 0), 0, 10);
+      if (elevation > 0) obj.elevationM = Math.round(elevation * 100) / 100;
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
 export interface RoomPlanVisionDraft {
   view: RoomPlanVisionView;
   canvas: { widthM: number; heightM: number };
@@ -713,6 +809,8 @@ export interface RoomPlanVisionDraft {
   walls: RoomPlanVisionWall[];
   confidence: number;
   warnings: string[];
+  /** Objets hors catalogue à recréer en éléments personnalisés (lecture vidéo). */
+  customObjects?: RoomPlanVisionCustomObject[];
 }
 
 function fail(status: number, message: string): never {
@@ -1132,6 +1230,7 @@ export function parseRoomPlanVisionDraft(
     outlineRaw.h,
   ]));
   const items: RoomPlanVisionItem[] = [];
+  const unknownKinds = new Set<string>();
   for (const [index, entry] of itemsRaw.entries()) {
     if (items.length >= ROOM_PLAN_VISION_ITEM_MAX) {
       warnings.push(`Plus de ${ROOM_PLAN_VISION_ITEM_MAX} objets visibles — le reste a été ignoré.`);
@@ -1140,7 +1239,11 @@ export function parseRoomPlanVisionDraft(
     if (!entry || typeof entry !== 'object') continue;
     const row = entry as Record<string, unknown>;
     const kindRaw = normalizeRoomPlanVisionKind(row.kind ?? row.type ?? row.category ?? row.object);
-    if (!kindRaw) continue;
+    if (!kindRaw) {
+      const label = row.label ?? row.name ?? row.kind ?? row.type;
+      if (typeof label === 'string' && label.trim()) unknownKinds.add(label.trim().slice(0, 40));
+      continue;
+    }
     const geo = geometryByIndex[index] ?? readItemGeometry(row);
     const itemScale: UnitScaleMode = geo.pct ? 'pct' : scaleMode;
     const w = geo.w != null ? clampPctMaybeUnit(geo.w, 10, itemScale) : undefined;
@@ -1258,6 +1361,9 @@ export function parseRoomPlanVisionDraft(
     ? outlineRaw.shape
     : 'rectangle';
 
+  if (unknownKinds.size > 0) {
+    warnings.push(`Sans équivalent dans le catalogue, à placer à la main : ${[...unknownKinds].slice(0, 8).join(', ')}.`);
+  }
   if (items.length === 0) {
     warnings.push('Aucun objet de salle clairement visible. L’image sert de repère — placez le mobilier à la main.');
   }
@@ -1656,6 +1762,8 @@ The input is a phone video (or ordered key frames of one) filmed while walking t
 - Frames can be rotated 90° or upside down (phone turned while filming), dark or blurred: mentally straighten each frame before reading it. Many frames show only the ceiling (lamps, beams, spots): use them for the room's extent and lighting, not as floor objects.
 - Real phone footage is messy: ignore people, faces and selfies, hands, legs, close-ups of a table top, the sky and blurry frames. Use only the frames where the room itself is readable, and never turn a person into furniture.
 - A restaurant, bar, terrace or lounge is a valid venue: map sofas and banquettes to "loungeSofa", low or dining tables to "table", TVs to "screen", the counter to "bar", glass railings or balustrades to walls.
+- OBJECTS WITH NO CATALOG KIND (billiard table, aquarium, arcade machine, statue, piano bar counter shape, large sign, vending machine…): do NOT force them into a kind and do NOT put them in "items". List them in "customObjects" instead (max 8, only objects ≥ 0.4 m that belong to the venue, never people, never anything a catalog kind covers):
+  "customObjects": [{ "name": "Billard" (short French name), "frame": index of the key frame where it is clearest (0 = first image received) — or "timeS": seconds into the video when you watch the video itself, "box": { "x": 0-1, "y": 0-1, "w": 0-1, "h": 0-1 } tight box around the object in that frame (top-left origin, fractions of the frame, in the frame's own orientation), "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100 (floor footprint on the plan, same frame as items), "rotation": deg, "widthM": m, "depthM": m, "heightM": m, "elevationM": m if hung on a wall, "shape": "box" (cuboid furniture) | "cylinder" (round) | "panel" (flat on a wall: sign, painting, neon) | "cutout" (irregular silhouette: statue, sculpture) }]
 - Set view="perspective" and appearance.imageRole="photo". Lower confidence when parts of the room were never filmed, and say which parts in "warnings" (in French).`;
 
 function roomPlanVideoUserText(input: {
@@ -1734,6 +1842,11 @@ async function prepareGeminiVideoPart(videoUrl: string): Promise<{
  * downloading »). On les récupère donc nous-mêmes, avec une nouvelle tentative.
  */
 export async function loadRoomPlanFramesAsDataUrls(urls: string[]): Promise<string[]> {
+  return (await loadRoomPlanFrames(urls)).map((frame) => frame.dataUrl);
+}
+
+/** Comme `loadRoomPlanFramesAsDataUrls`, en gardant l’adresse d’origine de chaque image lue. */
+export async function loadRoomPlanFrames(urls: string[]): Promise<Array<{ url: string; dataUrl: string }>> {
   const loadOne = async (url: string): Promise<string | null> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -1747,8 +1860,8 @@ export async function loadRoomPlanFramesAsDataUrls(urls: string[]): Promise<stri
     }
     return null;
   };
-  const loaded = await Promise.all(urls.map(loadOne));
-  return loaded.filter((value): value is string => Boolean(value));
+  const loaded = await Promise.all(urls.map(async (url) => ({ url, dataUrl: await loadOne(url) })));
+  return loaded.filter((frame): frame is { url: string; dataUrl: string } => Boolean(frame.dataUrl));
 }
 
 export async function analyzeRoomPlanVideo(input: {
@@ -1798,6 +1911,7 @@ export async function analyzeRoomPlanVideo(input: {
   });
 
   let parsed: unknown;
+  let sentFrameUrls = keyframes;
   // OpenAI ne lit pas la vidéo : images clés + transcription de la narration.
   // Il sert aussi quand aucune clé Gemini n’est configurée.
   const preferOpenAi = Boolean(getOpenAiApiKey()) && (isOpenAiStudioModel(input.model) || !getGeminiApiKey());
@@ -1811,15 +1925,17 @@ export async function analyzeRoomPlanVideo(input: {
             prompt: 'Visite d’une salle de réception : dimensions en mètres, scène, portes, tables.',
           })
           : Promise.resolve(''),
-        loadRoomPlanFramesAsDataUrls(keyframes),
+        loadRoomPlanFrames(keyframes),
       ]);
       if (frames.length < 2) {
         fail(502, 'Impossible de lire les images de la vidéo. Réessayez, ou filmez en MP4.');
       }
+      // Les numéros d’image cités par l’IA portent sur les images réellement envoyées.
+      sentFrameUrls = frames.map((frame) => frame.url);
       parsed = await requestOpenAiJson({
         system,
         userText: textFor(frames.length, transcript),
-        imageUrls: frames,
+        imageUrls: frames.map((frame) => frame.dataUrl),
         maxImages: frames.length,
         temperature: 0.2,
         timeoutMs: 150_000,
@@ -1869,9 +1985,18 @@ export async function analyzeRoomPlanVideo(input: {
     }
   }
 
-  return adaptRoomPlanVideoWarnings(
+  const draft = adaptRoomPlanVideoWarnings(
     parseRoomPlanVisionDraft(parsed, { widthM: input.widthM, heightM: input.heightM }),
   );
+  const customObjects = parseRoomPlanCustomObjects(
+    unwrapVisionRoot(parsed).customObjects,
+    ({ frame, timeS }) => {
+      if (frame != null && frame >= 0 && frame < sentFrameUrls.length) return sentFrameUrls[frame];
+      if (timeS != null && input.videoUrl) return roomPlanVideoFrameUrl(input.videoUrl, clamp(timeS, 0, durationS));
+      return undefined;
+    },
+  );
+  return customObjects.length ? { ...draft, customObjects } : draft;
 }
 
 export async function composeRoomPlanFromBrief(input: {
