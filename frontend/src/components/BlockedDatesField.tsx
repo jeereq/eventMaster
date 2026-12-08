@@ -9,15 +9,19 @@ export default function BlockedDatesField({
   value,
   onChange,
   bookedDates = [],
+  inheritedDates = [],
 }: {
   value: string[];
   onChange: (next: string[]) => void;
   bookedDates?: string[];
+  /** Jours déjà bloqués pour toute l’organisation : affichés, non modifiables ici. */
+  inheritedDates?: string[];
 }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const dates = parseBlockedDates(value);
   const booked = parseBlockedDates(bookedDates);
+  const inherited = parseBlockedDates(inheritedDates);
 
   const toggle = (key: string) => {
     onChange(dates.includes(key) ? dates.filter((d) => d !== key) : parseBlockedDates([...dates, key]));
@@ -25,7 +29,7 @@ export default function BlockedDatesField({
 
   const addRange = () => {
     if (!from) return;
-    const keys = eachDateKey(from, to || from).filter((key) => !booked.includes(key));
+    const keys = eachDateKey(from, to || from).filter((key) => !booked.includes(key) && !inherited.includes(key));
     onChange(parseBlockedDates([...dates, ...keys]));
     setFrom('');
     setTo('');
@@ -37,6 +41,7 @@ export default function BlockedDatesField({
         title="Calendrier d’indisponibilité"
         bookedDates={booked}
         blockedDates={dates}
+        inheritedDates={inherited}
         editable
         onToggleBlocked={toggle}
       />
@@ -65,7 +70,8 @@ export default function BlockedDatesField({
         </Button>
       </div>
       <p className="text-xs text-muted leading-relaxed">
-        Rouge : réservations EventMaster. Ambre : jours que vous bloquez vous-même. Cliquez un jour libre pour le
+        Rouge : réservations EventMaster. Ambre : jours que vous bloquez vous-même.
+        {inherited.length ? ' Gris : jours bloqués pour toute l’organisation.' : ''} Cliquez un jour libre pour le
         marquer indisponible.
       </p>
     </div>

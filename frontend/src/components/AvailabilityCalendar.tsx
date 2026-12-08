@@ -25,6 +25,7 @@ export default function AvailabilityCalendar({
   bookedDates = [],
   blockedDates = [],
   pendingDates = [],
+  inheritedDates = [],
   selectedDate,
   selectedEndDate,
   onSelectDate,
@@ -40,12 +41,15 @@ export default function AvailabilityCalendar({
   bookedLabel = 'Réservé',
   pendingLabel = 'En cours',
   blockedLabel = 'Indisponible',
+  inheritedLabel = 'Toute l’organisation',
   className,
 }: {
   bookedDates?: string[];
   blockedDates?: string[];
   /** Demandes ou acomptes en cours (pas encore confirmés). */
   pendingDates?: string[];
+  /** Jours bloqués ailleurs (ex. indisponibilités de l’organisation) : non modifiables ici. */
+  inheritedDates?: string[];
   selectedDate?: string;
   selectedEndDate?: string;
   onSelectDate?: (key: string) => void;
@@ -61,6 +65,7 @@ export default function AvailabilityCalendar({
   bookedLabel?: string;
   pendingLabel?: string;
   blockedLabel?: string;
+  inheritedLabel?: string;
   className?: string;
 }) {
   const now = new Date();
@@ -69,6 +74,7 @@ export default function AvailabilityCalendar({
   const booked = useMemo(() => new Set(parseBlockedDates(bookedDates)), [bookedDates]);
   const blocked = useMemo(() => new Set(parseBlockedDates(blockedDates)), [blockedDates]);
   const pending = useMemo(() => new Set(parseBlockedDates(pendingDates)), [pendingDates]);
+  const inherited = useMemo(() => new Set(parseBlockedDates(inheritedDates)), [inheritedDates]);
   const floor = minDate || todayKey();
   const today = todayKey();
   const rangeMode = Boolean(onSelectRange) && !editable;
@@ -107,7 +113,7 @@ export default function AvailabilityCalendar({
   const goNext = () => setCursor((c) => (c.month === 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: c.month + 1 }));
 
   const rangeBusy = (from: string, to: string) => {
-    return eachDateKey(from, to).some((key) => booked.has(key) || blocked.has(key) || pending.has(key) || key < floor);
+    return eachDateKey(from, to).some((key) => booked.has(key) || blocked.has(key) || pending.has(key) || inherited.has(key) || key < floor);
   };
 
   const clearSelection = () => {
@@ -124,10 +130,14 @@ export default function AvailabilityCalendar({
       return;
     }
     if (editable && onToggleBlocked) {
+      if (inherited.has(key) && !blocked.has(key)) {
+        setHint('Ce jour est bloqué pour toute l’organisation.');
+        return;
+      }
       onToggleBlocked(key);
       return;
     }
-    if (blocked.has(key) && !allowBookedSelection) {
+    if ((blocked.has(key) || inherited.has(key)) && !allowBookedSelection) {
       setHint('Ce jour est indisponible.');
       return;
     }
@@ -173,6 +183,7 @@ export default function AvailabilityCalendar({
     booked.size > 0 ? { dot: bookedDot, label: bookedLabel } : null,
     pending.size > 0 ? { dot: 'bg-amber-500', label: pendingLabel } : null,
     editable || blocked.size > 0 ? { dot: 'bg-festive-accent', label: blockedLabel } : null,
+    inherited.size > 0 ? { dot: 'bg-slate-400', label: inheritedLabel } : null,
   ].filter(Boolean) as Array<{ dot: string; label: string }>;
 
   return (
@@ -218,6 +229,7 @@ export default function AvailabilityCalendar({
           const isPast = cell.key < floor;
           const isBooked = booked.has(cell.key);
           const isBlocked = blocked.has(cell.key);
+          const isInherited = inherited.has(cell.key) && !isBlocked;
           const isPending = pending.has(cell.key) && !isBooked;
           const isToday = cell.key === today;
           const inRange = Boolean(rangeStart && rangeEnd && cell.key >= rangeStart && cell.key <= rangeEnd);
@@ -225,13 +237,13 @@ export default function AvailabilityCalendar({
           const isSelected = !rangeMode && selectedDate === cell.key;
           const picked = isSelected || (rangeMode && isEdge);
           const selectable = Boolean(onSelectRange || onSelectDate);
-          const occupied = isBooked || isBlocked || isPending;
+          const occupied = isBooked || isBlocked || isPending || isInherited;
           const clickable = !isPast && (
             editable
-              ? !isBooked && !isPending
+              ? !isBooked && !isPending && !isInherited
               : selectable && (allowBookedSelection || !occupied)
           );
-          const dot = isBooked ? bookedDot : isPending ? 'bg-amber-500' : isBlocked ? 'bg-festive-accent' : null;
+          const dot = isBooked ? bookedDot : isPending ? 'bg-amber-500' : isBlocked ? 'bg-festive-accent' : isInherited ? 'bg-slate-400' : null;
           return (
             <button
               key={cell.key}

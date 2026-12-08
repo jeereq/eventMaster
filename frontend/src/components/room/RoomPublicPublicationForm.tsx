@@ -4,7 +4,7 @@ import React, { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Globe, GlobeLock, CheckCircle2, AlertCircle, MapPin, Sparkles,
-  Camera, Calendar, Layers, Eye, ExternalLink, ShieldCheck, Tag, Info,
+  Camera, CalendarOff, Layers, Eye, ExternalLink, ShieldCheck, Tag, Info,
 } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { Input, Badge, Button } from '@/components/ui';
@@ -12,7 +12,7 @@ import EmbedCodeCard from '@/components/room/EmbedCodeCard';
 import CityLocationFields from '@/components/CityLocationFields';
 import LocationPickerMap from '@/components/LocationPickerMap';
 import MarketplaceMediaField from '@/components/MarketplaceMediaField';
-import BlockedDatesField from '@/components/BlockedDatesField';
+import ListingAvailabilityPanel from '@/components/marketplace/ListingAvailabilityPanel';
 import ListingDetailsFields from '@/components/ListingDetailsFields';
 import {
   PRICE_UNIT_OPTIONS,
@@ -41,7 +41,7 @@ export interface RoomPublicationDraft {
   details: ListingDetails;
 }
 
-export type PublicationSubTab = 'pricing' | 'location' | 'medias' | 'amenities' | 'preview';
+export type PublicationSubTab = 'pricing' | 'location' | 'medias' | 'amenities' | 'availability' | 'preview';
 
 export interface RoomPublicPublicationFormProps {
   draft: RoomPublicationDraft;
@@ -170,7 +170,8 @@ export default function RoomPublicPublicationForm({
     { id: 'pricing' as const, label: 'Tarifs & Capacité', icon: Tag, completed: hasTitle && hasPrice },
     { id: 'location' as const, label: 'Localisation & GPS', icon: MapPin, completed: hasCityCommuneNeighborhood && hasGps },
     { id: 'medias' as const, label: 'Photos & Médias', icon: Camera, completed: hasPhotos },
-    { id: 'amenities' as const, label: 'Équipements & Dates', icon: Layers, completed: draft.details.amenities.length > 0 },
+    { id: 'amenities' as const, label: 'Équipements', icon: Layers, completed: draft.details.amenities.length > 0 },
+    { id: 'availability' as const, label: 'Disponibilités', icon: CalendarOff, completed: draft.blockedDates.length > 0 },
     { id: 'preview' as const, label: 'Aperçu vitrine', icon: Eye, completed: isReadyToPublish },
   ];
 
@@ -656,10 +657,10 @@ export default function RoomPublicPublicationForm({
         >
           <div className="space-y-1">
             <h4 className="text-sm font-semibold text-foreground">
-              Commodités, Équipements & Dates indisponibles
+              Commodités & Équipements
             </h4>
             <p className="text-xs text-muted">
-              Cochez les équipements inclus et bloquez les dates où la salle n'est pas disponible.
+              Cochez les équipements inclus dans la location de la salle.
             </p>
           </div>
 
@@ -669,18 +670,23 @@ export default function RoomPublicPublicationForm({
             value={draft.details}
             onChange={(details: ListingDetails) => onChange((d) => ({ ...d, details }))}
           />
+        </div>
+      )}
 
-          <div className="pt-3 border-t border-border">
-            <h5 className="text-xs font-bold text-foreground mb-2 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-primary" />
-              Calendrier des disponibilités & Dates bloquées
-            </h5>
-            <BlockedDatesField
-              value={draft.blockedDates}
-              bookedDates={draft.bookedDates}
-              onChange={(blockedDates) => onChange((d) => ({ ...d, blockedDates }))}
-            />
-          </div>
+      {activeTab === 'availability' && (
+        <div
+          role="tabpanel"
+          id="publication-panel-availability"
+          aria-labelledby="publication-subtab-availability"
+          tabIndex={0}
+          className="animate-in fade-in-50 duration-150 focus-visible:outline-none"
+        >
+          <ListingAvailabilityPanel
+            value={draft.blockedDates}
+            bookedDates={draft.bookedDates}
+            listingLabel="cette salle"
+            onChange={(blockedDates) => onChange((d) => ({ ...d, blockedDates }))}
+          />
         </div>
       )}
 
