@@ -262,8 +262,13 @@ export async function serviceMetadata(
     price ? `dès ${price}${service.priceUnitLabel ? ` ${service.priceUnitLabel}` : ''}` : null,
   ]);
 
+  // Intitulé réduit au métier (« Traiteur ») : on ajoute le nom du prestataire, sinon toutes
+  // les fiches d'un même métier auraient le même titre dans Google.
+  const name = service.title.trim();
+  const generic = Boolean(service.categoryLabel && name.toLowerCase() === service.categoryLabel.trim().toLowerCase());
+  const label = generic && service.orgName ? `${name} ${service.orgName.trim()}` : name;
   return buildListingMetadata({
-    title: service.city ? `${service.title} à ${service.city}` : service.title,
+    title: service.city ? `${label} à ${service.city}` : label,
     description: [
       facts,
       service.orgName ? `Par ${service.orgName}` : null,
@@ -420,6 +425,8 @@ export async function filmMetadata(slug: string): Promise<Metadata> {
   if (!film?.title) return notFoundMetadata('Film', path, status);
 
   const city = film.place?.city || null;
+  // Titre saisi en minuscules (« sintel ») : majuscule initiale dans les résultats de recherche.
+  const filmTitle = film.title.trim().charAt(0).toLocaleUpperCase('fr-FR') + film.title.trim().slice(1);
   const sessions = data?.sessions || [];
   const next = sessions.find((s) => s.remaining !== 0) || sessions[0] || null;
   const prices = sessions.map((s) => s.priceFc || 0).filter((n) => n > 0);
@@ -433,7 +440,7 @@ export async function filmMetadata(slug: string): Promise<Metadata> {
   const extras = locationLine([film.genre, film.durationMin ? `${film.durationMin} min` : null]);
 
   return buildListingMetadata({
-    title: city ? `${film.title} au cinéma à ${city}` : `${film.title} au cinéma`,
+    title: city ? `${filmTitle} au cinéma à ${city}` : `${filmTitle} au cinéma`,
     description: [facts, extras, clip(film.synopsis, 90)].filter(Boolean).join('. '),
     path,
     image: shareImageUrl(film.posterUrl, null),

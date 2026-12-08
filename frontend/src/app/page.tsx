@@ -7,10 +7,18 @@ import JsonLd from '@/components/JsonLd';
 import { fetchPublicSiteSnapshot } from '@/lib/publicSiteServer';
 import { organizationLd, websiteLd } from '@/lib/structuredData';
 
-/** Titre et description viennent du layout racine (réglages de marque) ; ici l'adresse canonique. */
-export const metadata: Metadata = {
-  alternates: { canonical: '/' },
-};
+/**
+ * Description et aperçu de partage viennent du layout racine (réglages de marque).
+ * Le titre de l'onglet et des résultats de recherche porte ici les mots que les gens cherchent
+ * (« salle », « prestataire », « Kinshasa ») plutôt que l'accroche de la marque.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await fetchPublicSiteSnapshot();
+  return {
+    title: `${site.platformName} — salles, prestataires et billets à Kinshasa`,
+    alternates: { canonical: '/' },
+  };
+}
 
 export default async function Home() {
   const site = await fetchPublicSiteSnapshot();

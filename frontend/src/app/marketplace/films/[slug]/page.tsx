@@ -6,6 +6,12 @@ import { breadcrumbLd, filmLd } from '@/lib/structuredData';
 import JsonLd from '@/components/JsonLd';
 import FilmDetailClient from './FilmDetailClient';
 
+/** Fiche mise en cache (CDN) et régénérée au plus toutes les 2 min ; générée à la première visite. */
+export const revalidate = 120;
+export function generateStaticParams() {
+  return [];
+}
+
 type Props = { params: Promise<{ slug: string }> };
 
 /** Titre, description et affiche propres au film (et canonical sur sa propre adresse). */

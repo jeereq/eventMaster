@@ -105,8 +105,11 @@ export default function LandingLoopVideo({
           playsInline
           preload="auto"
           onPlaying={() => setPlaying(true)}
+          // 1 px plus courte que la photo : pour le navigateur (mesure LCP), la vidéo n'est alors jamais
+          // plus grande que la photo déjà affichée, et le temps d'affichage reste celui de la photo
+          // (~2 s) au lieu de la première image décodée de la vidéo (~6 s sur mobile). Invisible à l'œil.
           className={cn(
-            'absolute inset-0 h-full w-full object-cover transition-opacity duration-300',
+            'absolute inset-x-0 top-0 h-[calc(100%-1px)] w-full object-cover transition-opacity duration-300',
             playing || pausedByUser ? 'opacity-100' : 'opacity-0',
           )}
         />

@@ -6,6 +6,12 @@ import { breadcrumbLd, eventLd } from '@/lib/structuredData';
 import JsonLd from '@/components/JsonLd';
 import EventDetailClient from './EventDetailClient';
 
+/** Fiche mise en cache (CDN) et régénérée au plus toutes les 2 min ; générée à la première visite. */
+export const revalidate = 120;
+export function generateStaticParams() {
+  return [];
+}
+
 type Props = { params: Promise<{ slug: string }> };
 
 /** Aperçu de partage (WhatsApp, SMS, e-mail) : titre, date, lieu, prix des billets et affiche. */
