@@ -323,3 +323,71 @@ export function outlineArea(flat: number[]): number {
   }
   return a / 2;
 }
+
+/**
+ * Nettoie un détourage : garde la plus grande forme visible (les miettes de décor
+ * restées ailleurs disparaissent) et rebouche les trous intérieurs de cette forme
+ * (reflets ou zones de la couleur du fond au milieu de l’objet). Modifie l’image en place.
+ */
+export function keepMainSubject(img: RgbaImage, alphaThreshold = 40): RgbaImage {
+  const { width: w, height: h, data } = img;
+  const n = w * h;
+  const label = new Int32Array(n).fill(-1);
+  const stack: number[] = [];
+  let best = -1;
+  let bestSize = 0;
+  let current = 0;
+  for (let start = 0; start < n; start += 1) {
+    if (label[start] !== -1 || data[start * 4 + 3] <= alphaThreshold) continue;
+    let size = 0;
+    label[start] = current;
+    stack.push(start);
+    while (stack.length) {
+      const p = stack.pop()!;
+      size += 1;
+      const x = p % w;
+      const neighbours = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w];
+      for (const q of neighbours) {
+        if (q < 0 || q >= n || label[q] !== -1 || data[q * 4 + 3] <= alphaThreshold) continue;
+        label[q] = current;
+        stack.push(q);
+      }
+    }
+    if (size > bestSize) {
+      bestSize = size;
+      best = current;
+    }
+    current += 1;
+  }
+  if (best < 0) return img;
+  // Fond « extérieur » : tout ce qui n’est pas la forme et touche le bord de l’image.
+  const outside = new Uint8Array(n);
+  const pushOut = (p: number) => {
+    if (outside[p] || label[p] === best) return;
+    outside[p] = 1;
+    stack.push(p);
+  };
+  for (let x = 0; x < w; x += 1) { pushOut(x); pushOut((h - 1) * w + x); }
+  for (let y = 0; y < h; y += 1) { pushOut(y * w); pushOut(y * w + w - 1); }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const x = p % w;
+    if (x > 0) pushOut(p - 1);
+    if (x < w - 1) pushOut(p + 1);
+    if (p - w >= 0) pushOut(p - w);
+    if (p + w < n) pushOut(p + w);
+  }
+  for (let p = 0; p < n; p += 1) {
+    if (outside[p]) data[p * 4 + 3] = 0;
+    else if (label[p] !== best) data[p * 4 + 3] = 255; // trou intérieur rebouché
+  }
+  return img;
+}
+
+/** Part des pixels visibles (0 → 1). */
+export function opaqueRatio(img: RgbaImage, alphaThreshold = 40): number {
+  const { data } = img;
+  let visible = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > alphaThreshold) visible += 1;
+  return data.length ? visible / (data.length / 4) : 0;
+}

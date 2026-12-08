@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   customElementFootprintM,
   hasTransparency,
+  keepMainSubject,
+  opaqueRatio,
   opaqueBounds,
   outlineArea,
   removeBackground,
@@ -102,5 +104,25 @@ describe('sanitizeCustomElement', () => {
 
   it('donne une empreinte ronde aux volumes cylindriques', () => {
     assert.deepEqual(customElementFootprintM({ mode: 'cylinder', widthM: 0.8, depthM: 0.2 }), { w: 0.8, d: 0.8 });
+  });
+});
+
+describe('keepMainSubject', () => {
+  it('garde la plus grande forme, retire les miettes et rebouche les trous', () => {
+    // Grand carré (avec un trou au centre de la couleur du fond) + petite tache isolée.
+    const img = makeImage(40, 40, (x, y) => {
+      const inSquare = x >= 8 && x < 30 && y >= 8 && y < 30;
+      const hole = x >= 17 && x < 21 && y >= 17 && y < 21;
+      const speck = x >= 34 && x < 37 && y >= 2 && y < 5;
+      return (inSquare && !hole) || speck;
+    });
+    removeBackground(img, 20);
+    keepMainSubject(img);
+    const alpha = (x: number, y: number) => img.data[(y * 40 + x) * 4 + 3];
+    assert.equal(alpha(35, 3), 0, 'la petite tache isolée est retirée');
+    assert.equal(alpha(19, 19), 255, 'le trou intérieur est rebouché');
+    assert.equal(alpha(10, 10), 255);
+    assert.equal(alpha(2, 2), 0);
+    assert.ok(Math.abs(opaqueRatio(img) - (22 * 22) / (40 * 40)) < 0.01);
   });
 });

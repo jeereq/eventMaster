@@ -218,6 +218,8 @@ export interface RoomPlanVisionAppearance {
 }
 
 export interface RoomPlanVisionDraft {
+  /** Objets vus dans la vidéo sans équivalent au catalogue, recréés en éléments personnalisés. */
+  customObjects?: import('@/lib/roomPlanCustomObjects').RoomPlanVisionCustomObject[];
   view: RoomPlanVisionView;
   canvas: { widthM: number; heightM: number };
   outline: { shape: string; x: number; y: number; w: number; h: number };

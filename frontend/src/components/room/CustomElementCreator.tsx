@@ -3,7 +3,8 @@
 /**
  * Création d’un élément de salle à partir d’une image ou d’une vidéo :
  * 1. source (photo, PNG détouré, ou image extraite d’une vidéo) ;
- * 2. détourage automatique du fond et contour de la silhouette ;
+ * 2. recadrage autour de l’objet (cadre tracé au doigt ou à la souris), détourage automatique
+ *    du fond, nettoyage (seule la forme principale est gardée) et contour de la silhouette ;
  * 3. rendu 3D (découpe, panneau, bloc, volume rond, écran vidéo) et taille réelle ;
  * 4. aperçu 3D à l’échelle d’une personne, puis ajout au plan (et à « Mes éléments »).
  */
@@ -21,7 +22,9 @@ import {
   averageOpaqueColor,
   customElementFootprintM,
   hasTransparency,
+  keepMainSubject,
   opaqueBounds,
+  opaqueRatio,
   removeBackground,
   traceOutline,
   type CustomElementDefinition,
@@ -35,7 +38,12 @@ type Source =
   | { kind: 'image'; file: File; url: string }
   | { kind: 'video'; file: File; url: string };
 
+/** Cadre de recadrage, en fractions de l’image (0 → 1). */
+type CropBox = { x: number; y: number; w: number; h: number };
+
 type Processed = {
+  /** Part de l’image gardée après détourage (0 → 1) : proche de 1 = presque rien retiré. */
+  keptRatio: number;
   /** PNG détouré et recadré (aperçu local). */
   previewUrl: string;
   blob: Blob;
@@ -62,7 +70,28 @@ function drawToCanvas(el: HTMLImageElement | HTMLVideoElement): HTMLCanvasElemen
   return canvas;
 }
 
-async function processFrame(frame: HTMLCanvasElement, cutBackground: boolean, tolerance: number): Promise<Processed> {
+/** Copie de la zone recadrée de l’image (ou l’image entière sans cadre). */
+function cropCanvas(frame: HTMLCanvasElement, crop: CropBox | null): HTMLCanvasElement {
+  if (!crop) return frame;
+  const sx = Math.round(crop.x * frame.width);
+  const sy = Math.round(crop.y * frame.height);
+  const sw = Math.max(1, Math.round(crop.w * frame.width));
+  const sh = Math.max(1, Math.round(crop.h * frame.height));
+  const out = document.createElement('canvas');
+  out.width = sw;
+  out.height = sh;
+  out.getContext('2d')!.drawImage(frame, sx, sy, sw, sh, 0, 0, sw, sh);
+  return out;
+}
+
+async function processFrame(
+  source: HTMLCanvasElement,
+  cutBackground: boolean,
+  tolerance: number,
+  cropBox: CropBox | null,
+  mainSubjectOnly: boolean,
+): Promise<Processed> {
+  const frame = cropCanvas(source, cropBox);
   const ctx = frame.getContext('2d', { willReadFrequently: true })!;
   const raw = ctx.getImageData(0, 0, frame.width, frame.height);
   const work = new ImageData(new Uint8ClampedArray(raw.data), raw.width, raw.height);
@@ -70,6 +99,9 @@ async function processFrame(frame: HTMLCanvasElement, cutBackground: boolean, to
   const alreadyCut = hasTransparency(img);
   if (cutBackground && !alreadyCut) removeBackground(img, tolerance);
   const transparent = alreadyCut || cutBackground;
+  // Miettes de décor restées autour de l’objet : on ne garde que la forme principale.
+  if (transparent && mainSubjectOnly) keepMainSubject(img);
+  const keptRatio = transparent ? opaqueRatio(img) : 1;
   const bounds = transparent ? opaqueBounds(img) : null;
   const pad = bounds ? Math.round(Math.max(bounds.w, bounds.h) * 0.01) : 0;
   const crop = bounds
@@ -90,12 +122,94 @@ async function processFrame(frame: HTMLCanvasElement, cutBackground: boolean, to
   const outline = transparent ? traceOutline(croppedImg) : null;
   const blob = await canvasToBlob(out);
   return {
+    keptRatio,
     previewUrl: URL.createObjectURL(blob),
     blob,
     aspect: crop.w / crop.h,
     outline,
     edgeColor: averageOpaqueColor(croppedImg),
   };
+}
+
+/**
+ * Image source avec un cadre à tracer (glisser au doigt ou à la souris) pour isoler l’objet
+ * avant le détourage : indispensable quand l’objet est pris dans une salle chargée.
+ */
+function CropSelector({ src, crop, onChange }: { src: string; crop: CropBox | null; onChange: (crop: CropBox | null) => void }) {
+  const areaRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const [draft, setDraft] = useState<CropBox | null>(null);
+  const shown = draft ?? crop;
+
+  const point = (e: React.PointerEvent) => {
+    const r = areaRef.current!.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+    };
+  };
+  const boxFrom = (a: { x: number; y: number }, b: { x: number; y: number }): CropBox => ({
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.abs(a.x - b.x),
+    h: Math.abs(a.y - b.y),
+  });
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex justify-center rounded-[var(--radius-card)] border border-border bg-black/80 p-1">
+        <div className="relative inline-block overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="Image source à recadrer" className="block max-h-56 max-w-full select-none" draggable={false} />
+          <div
+            ref={areaRef}
+            role="presentation"
+            className="absolute inset-0 cursor-crosshair touch-none"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              startRef.current = point(e);
+              setDraft(null);
+            }}
+            onPointerMove={(e) => {
+              if (startRef.current) setDraft(boxFrom(startRef.current, point(e)));
+            }}
+            onPointerUp={(e) => {
+              const start = startRef.current;
+              startRef.current = null;
+              setDraft(null);
+              if (!start) return;
+              const box = boxFrom(start, point(e));
+              // Simple clic ou cadre minuscule : on garde l’image entière.
+              onChange(box.w < 0.04 || box.h < 0.04 ? null : box);
+            }}
+          >
+            {shown ? (
+              <div
+                className="absolute border-2 border-white rounded-sm pointer-events-none"
+                style={{
+                  left: `${shown.x * 100}%`,
+                  top: `${shown.y * 100}%`,
+                  width: `${shown.w * 100}%`,
+                  height: `${shown.h * 100}%`,
+                  boxShadow: '0 0 0 9999px rgba(0,0,0,0.5)',
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="text-muted">
+          {crop ? 'Seule la zone encadrée est utilisée.' : 'Tracez un cadre autour de l’objet pour l’isoler du décor.'}
+        </span>
+        {crop ? (
+          <button type="button" className="font-semibold text-primary hover:underline shrink-0" onClick={() => onChange(null)}>
+            Image entière
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 type Props = {
@@ -145,6 +259,8 @@ export default function CustomElementCreator({ open, onClose, uploadImage, uploa
   const [videoDuration, setVideoDuration] = useState(0);
   const [cutBackground, setCutBackground] = useState(true);
   const [tolerance, setTolerance] = useState(30);
+  const [crop, setCrop] = useState<CropBox | null>(null);
+  const [mainSubjectOnly, setMainSubjectOnly] = useState(true);
   const [processed, setProcessed] = useState<Processed | null>(null);
   const [processing, setProcessing] = useState(false);
   const [mode, setMode] = useState<CustomElementMode>('cutout');
@@ -175,6 +291,7 @@ export default function CustomElementCreator({ open, onClose, uploadImage, uploa
     setSource(null);
     setProcessed(null);
     setFrameCanvas(null);
+    setCrop(null);
     setError(null);
     setName('');
     setMode('cutout');
@@ -210,6 +327,7 @@ export default function CustomElementCreator({ open, onClose, uploadImage, uploa
   const captureVideoFrame = () => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
+    setCrop(null);
     setFrameCanvas(drawToCanvas(v));
   };
 
@@ -219,7 +337,7 @@ export default function CustomElementCreator({ open, onClose, uploadImage, uploa
     let alive = true;
     const t = setTimeout(() => {
       setProcessing(true);
-      processFrame(frameCanvas, cutBackground, tolerance)
+      processFrame(frameCanvas, cutBackground, tolerance, crop, mainSubjectOnly)
         .then((p) => {
           trackUrl(p.previewUrl);
           if (alive) setProcessed(p);
@@ -231,7 +349,10 @@ export default function CustomElementCreator({ open, onClose, uploadImage, uploa
       alive = false;
       clearTimeout(t);
     };
-  }, [frameCanvas, cutBackground, tolerance]);
+  }, [frameCanvas, cutBackground, tolerance, crop, mainSubjectOnly]);
+
+  /** Image source affichée sous le cadre de recadrage. */
+  const frameSrc = useMemo(() => (frameCanvas ? frameCanvas.toDataURL('image/jpeg', 0.85) : ''), [frameCanvas]);
 
   // Largeur liée à la hauteur par le rapport de l’image, tant qu’on ne la saisit pas à la main.
   const widthM = lockRatio && processed ? Math.round(heightM * processed.aspect * 100) / 100 : manualWidthM;
@@ -410,10 +531,28 @@ export default function CustomElementCreator({ open, onClose, uploadImage, uploa
                   </span>
                 ) : null}
               </div>
+              {frameSrc ? <CropSelector src={frameSrc} crop={crop} onChange={setCrop} /> : null}
               <label className="flex items-center gap-2 text-sm text-foreground">
                 <input type="checkbox" checked={cutBackground} onChange={(e) => setCutBackground(e.target.checked)} />
                 Retirer le fond automatiquement
               </label>
+              {cutBackground ? (
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <input type="checkbox" checked={mainSubjectOnly} onChange={(e) => setMainSubjectOnly(e.target.checked)} />
+                  Garder seulement l’objet principal
+                </label>
+              ) : null}
+              {cutBackground && processed && processed.keptRatio > 0.97 ? (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  Le fond n’a presque pas été retiré : tracez un cadre plus serré autour de l’objet, augmentez la
+                  tolérance, ou choisissez « Bloc » ou « Panneau » pour garder l’image entière.
+                </p>
+              ) : null}
+              {cutBackground && processed && processed.keptRatio < 0.08 ? (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  Presque tout a été retiré : baissez la tolérance ou recadrez sur l’objet.
+                </p>
+              ) : null}
               {cutBackground ? (
                 <label className="block text-xs font-semibold text-foreground">
                   Tolérance du détourage ({tolerance})

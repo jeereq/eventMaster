@@ -315,6 +315,8 @@ import {
 } from '@/lib/roomLayoutClearance';
 import { readImageFile } from '@/lib/imageCropUtils';
 import { uploadImageFile, uploadVideoFile } from '@/lib/cloudinaryUpload';
+import { buildCustomElementFromVideoObject, type RoomPlanVisionCustomObject } from '@/lib/roomPlanCustomObjects';
+import { mapWithLimit } from '@/lib/roomPlanVideoFrames';
 import { RoomEnvironmentPanel } from '@/components/room/RoomEnvironmentPanel';
 import { LEGACY_CORRIDOR_GREY } from '@/lib/roomAisleLayout';
 import { instrumentFinishPresets } from '@/lib/roomInstrumentFinish';
@@ -2579,6 +2581,62 @@ export default function RoomLayoutEditor({
       { message: `${def.name} ajouté`, kind: 'add' },
     );
     setSelection([{ kind: 'fixture', id: fixture.id }]);
+  };
+
+  /**
+   * Objets vus dans la vidéo sans équivalent au catalogue : découpés dans l’image où ils
+   * sont les plus nets, recréés en éléments personnalisés et posés à leur place.
+   */
+  const addVideoCustomObjects = async (objects: RoomPlanVisionCustomObject[]) => {
+    if (!objects.length) return;
+    const names = objects.map((o) => o.name).join(', ');
+    if (!canCustomElements) {
+      setAiPlanWarnings((prev) => [...prev, `Objets à placer à la main (éléments personnalisés absents de votre forfait) : ${names}.`]);
+      return;
+    }
+    log(`Création de ${objects.length} objet${objects.length > 1 ? 's' : ''} vu${objects.length > 1 ? 's' : ''} dans la vidéo : ${names}…`, 'info');
+    const defs = await mapWithLimit(objects, 3, (obj) => buildCustomElementFromVideoObject(obj, uploadElementImage).catch(() => null));
+    const current = latestBlueprintRef.current;
+    const widthM = current.canvas?.widthM ?? 20;
+    const depthM = current.canvas?.heightM ?? 16;
+    const storyId = resolveActiveStoryId(current);
+    const fixtures: RoomLayoutBlueprint['fixtures'] = [];
+    const failed: string[] = [];
+    defs.forEach((def, index) => {
+      const obj = objects[index];
+      if (!def) {
+        failed.push(obj.name);
+        return;
+      }
+      const fp = customElementFootprintM(def);
+      const w = Math.max(0.4, Math.min(95, (fp.w / widthM) * 100));
+      const h = Math.max(0.4, Math.min(95, (fp.d / depthM) * 100));
+      // Centre de l’emprise donnée par l’IA, puis taille réelle de l’élément.
+      const cx = obj.x + (obj.w ?? w) / 2;
+      const cy = obj.y + (obj.h ?? h) / 2;
+      fixtures.push({
+        ...createBlueprintFixture('customElement'),
+        w,
+        h,
+        x: Math.max(0, Math.min(100 - w, cx - w / 2)),
+        y: Math.max(0, Math.min(100 - h, cy - h / 2)),
+        ...(obj.rotation ? { rotation: obj.rotation } : {}),
+        label: def.name,
+        color: def.edgeColor ?? '#6366f1',
+        heightM: def.heightM,
+        customElement: def,
+        storyId,
+      });
+    });
+    if (fixtures.length) {
+      updateBlueprint(
+        { ...current, fixtures: [...current.fixtures, ...fixtures] },
+        { message: `${fixtures.length} objet${fixtures.length > 1 ? 's' : ''} créé${fixtures.length > 1 ? 's' : ''} depuis la vidéo`, kind: 'add' },
+      );
+    }
+    if (failed.length) {
+      setAiPlanWarnings((prev) => [...prev, `Objets non recréés (image illisible), à placer à la main : ${failed.join(', ')}.`]);
+    }
   };
 
   const openElementLibrary = () => {
@@ -12114,7 +12172,7 @@ export default function RoomLayoutEditor({
         onClose={() => setStudioOpen(false)}
         current={blueprint}
         caps={caps}
-        onApplied={({ blueprint: nextRaw, warnings, selection: nextSelection }) => {
+        onApplied={({ blueprint: nextRaw, warnings, selection: nextSelection, draft }) => {
           const next = sanitizeBlueprintLayout(nextRaw);
           updateBlueprint(next, {
             message: `Studio IA (${next.furniture.length + next.fixtures.length} éléments)`,
@@ -12138,6 +12196,7 @@ export default function RoomLayoutEditor({
               : 'Plan composé depuis le studio IA.',
             'info',
           );
+          if (draft.customObjects?.length) void addVideoCustomObjects(draft.customObjects);
         }}
       />
     ) : null}
