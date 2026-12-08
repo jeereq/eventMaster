@@ -1753,18 +1753,52 @@ Analyze the image, infer every visible element, then produce the import JSON.`;
 }
 
 const ROOM_PLAN_VIDEO_SYSTEM_ADDENDUM = `VIDEO WALKTHROUGH MODE
-The input is a phone video (or ordered key frames of one) filmed while walking through ONE venue.
-- Build ONE merged top-view plan of the whole venue from all viewpoints. The same table seen in several frames is ONE item: never duplicate objects across frames.
-- Track the camera path to place walls, doors, windows, stage, bar and furniture relative to each other (left/right turns, distance walked).
-- Use the audio track: when the person says dimensions ("la salle fait 25 mètres sur 14", "la scène fait 6 mètres"), counts or names of areas, treat them as facts that beat visual estimates.
-- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, chair seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
-- Close the outline: every wall seen in the video goes in "walls", with its doors and windows.
-- Frames can be rotated 90° or upside down (phone turned while filming), dark or blurred: mentally straighten each frame before reading it. Many frames show only the ceiling (lamps, beams, spots): use them for the room's extent and lighting, not as floor objects.
-- Real phone footage is messy: ignore people, faces and selfies, hands, legs, close-ups of a table top, the sky and blurry frames. Use only the frames where the room itself is readable, and never turn a person into furniture.
-- A restaurant, bar, terrace or lounge is a valid venue: map sofas and banquettes to "loungeSofa", low or dining tables to "table", TVs to "screen", the counter to "bar", glass railings or balustrades to walls.
-- OBJECTS WITH NO CATALOG KIND (billiard table, aquarium, arcade machine, statue, piano bar counter shape, large sign, vending machine…): do NOT force them into a kind and do NOT put them in "items". List them in "customObjects" instead (max 8, only objects ≥ 0.4 m that belong to the venue, never people, never anything a catalog kind covers):
-  "customObjects": [{ "name": "Billard" (short French name), "frame": index of the key frame where it is clearest (0 = first image received) — or "timeS": seconds into the video when you watch the video itself, "box": { "x": 0-1, "y": 0-1, "w": 0-1, "h": 0-1 } tight box around the object in that frame (top-left origin, fractions of the frame, in the frame's own orientation), "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100 (floor footprint on the plan, same frame as items), "rotation": deg, "widthM": m, "depthM": m, "heightM": m, "elevationM": m if hung on a wall, "shape": "box" (cuboid furniture) | "cylinder" (round) | "panel" (flat on a wall: sign, painting, neon) | "cutout" (irregular silhouette: statue, sculpture) }]
+The input is a phone video (or ordered key frames of one, each preceded by its label "Image 0", "Image 1"…) filmed in ONE venue.
+
+FIDELITY FIRST — in video mode these rules override the photo rules above:
+- Only what you can SEE. Every item must be clearly visible in at least one frame. Never add a stage, dance floor, chandelier, door, bar, buffet, screen or tables because they are "typical" for this kind of venue. "Prefer too many objects" does NOT apply to videos: when unsure, leave the object out and say so in "warnings".
+- Count DISTINCT objects. The camera passes the same sofa or table several times from different angles: follow each object from frame to frame (same color, same neighbours, same place relative to the railing or wall) and count it ONCE.
+- STEP 1 — "inventory", written FIRST in the JSON: one entry per type of object, with the number of distinct units and the frames that show them:
+  "inventory": [{ "name": "Canapé bleu", "kind": "loungeSofa" (a catalog kind, or "custom" for an object with no catalog kind), "count": 2, "frames": [0, 3, 7] }]
+- STEP 2 — "items": exactly the catalog objects of the inventory, as many items of each kind as its count, no more, no less.
+- Real scale, no stretching: keep each object's real size and the real gaps between objects (sofa depth ≈ 0.8–0.95 m, 2-seat ≈ 1.6 m, 3-seat ≈ 2.2 m, armchair ≈ 0.8 m, coffee table ≈ 0.6–1.2 m, floor tiles ≈ 0.6 m are a good ruler). If the video shows only part of the room, draw that part at real scale where it is (for example along the railing) and leave the rest of the plan empty: never spread objects out to fill the canvas.
+- Arrangement: reproduce how the objects relate — sofas facing each other or in an L around a table, back against the railing or wall, two sofas back to back — and give each sofa the "rotation" that makes it face the way it faces in the video.
+- Colors and materials: take them from the frames (blue velvet sofa → color + seatMaterial "velvet", light wood table → surface "wood"), never from the venue type.
+- Ignore: people, faces, hands, legs; everything standing ON a table (bottles, glasses, cups, plates, phones, ashtrays, menus, table numbers); cushions and throws (they belong to the sofa); bags and coats; what is seen through windows or past a railing (other buildings, the city, the sky).
+
+Reading the frames:
+- Build ONE merged top-view plan from all viewpoints. Track the camera path to place walls, railings, doors and furniture relative to each other (left/right turns, distance walked).
+- Frames can be rotated 90° or upside down (phone turned while filming), dark or blurred: mentally straighten each frame before reading it. Frames that show only the ceiling help for the room's extent and lighting, not as floor objects. Skip frames that are too blurred to read.
+- Use the audio track or transcript: dimensions, counts or names of areas said by the person are facts that beat visual estimates.
+- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, chair or sofa seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
+- Walls: every wall, glass railing or balustrade seen in the video goes in "walls", with its doors and windows. Do not invent walls that were never filmed.
+- A restaurant, bar, terrace, rooftop or lounge is a valid venue: sofas and banquettes → "loungeSofa", low or dining tables → "table", TVs → "screen", the counter → "bar".
+- OBJECTS WITH NO CATALOG KIND (billiard table, aquarium, arcade machine, statue, large sign, vending machine…): do NOT force them into a kind and do NOT put them in "items". List them in "customObjects" instead (max 8, only objects ≥ 0.4 m that belong to the venue, never people, never anything a catalog kind covers):
+  "customObjects": [{ "name": "Billard" (short French name), "frame": number of the labelled image where the object is the SHARPEST, fully in view and not hidden by people (0 = "Image 0") — or "timeS": seconds into the video when you watch the video itself, "box": { "x": 0-1, "y": 0-1, "w": 0-1, "h": 0-1 } TIGHT box around that object only, no people and no other furniture in it (top-left origin, fractions of the frame, in the frame's own orientation), "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100 (floor footprint on the plan, same frame as items), "rotation": deg, "widthM": m, "depthM": m, "heightM": m, "elevationM": m if hung on a wall, "shape": "box" (cuboid furniture) | "cylinder" (round) | "panel" (flat on a wall: sign, painting, neon) | "cutout" (irregular silhouette: statue, sculpture, plant) }]
 - Set view="perspective" and appearance.imageRole="photo". Lower confidence when parts of the room were never filmed, and say which parts in "warnings" (in French).`;
+
+/** Seconde lecture : l’IA confronte le brouillon aux images, objet par objet. */
+const ROOM_PLAN_VIDEO_REVIEW_SYSTEM = `You are a strict quality checker for EventMaster venue plans rebuilt from a phone video.
+You receive the key frames of the video (each preceded by its label "Image 0", "Image 1"…) and a DRAFT plan made from them. Check the draft against the frames, object by object, and return ONLY valid JSON.
+
+For each draft item (ids "i0", "i1"…):
+- "keep" when you can point to the frame(s) where it is clearly visible and its kind, size and place are right.
+- "remove" when it is not visible in any frame, is a duplicate of another item (the same object seen from another angle), is a person, or is something standing on a table (bottle, glass, phone, ashtray, menu, table number) or a cushion.
+- "fix" when it exists but its kind, size, seats, rotation or position is wrong: give only the corrected fields.
+Then list in "missing" the venue objects clearly visible in the frames that the draft forgot (same fields as the draft items), never people, never things standing on a table.
+For each custom object (ids "c0"…): "remove" when it is not really there, is a person, is smaller than 0.4 m, or a catalog kind covers it. Otherwise "keep", with the frame where it is the sharpest and fully in view, a TIGHT "box" around that object only (0-1 fractions, top-left origin, in the frame's own orientation), and corrected sizes in meters when the draft is off.
+
+Check sizes with scale cues: sofa seat ≈ 0.45 m high and 0.8–0.95 m deep, 3-seat sofa ≈ 2.2 m long, coffee table ≈ 0.4–0.5 m high, dining table ≈ 0.75 m high, door ≈ 2.1 m high, floor tile ≈ 0.6 m.
+Check positions: which side of the table each sofa is on, what stands against the railing or wall, which way each sofa faces, and that nothing is spread out further apart than in the video.
+Be strict: an object you cannot see in any frame must be removed, even if it is plausible for this kind of venue.
+
+JSON:
+{
+  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "rotation", "seats", "label", "shape", "color" } }],
+  "missing": [{ "kind", "x", "y", "w", "h", "rotation", "seats", "label", "color", "frames": [1] }],
+  "customObjects": [{ "id": "c0", "verdict": "keep" | "remove", "frame": 3, "box": { "x", "y", "w", "h" }, "widthM", "depthM", "heightM", "reason": "short French reason" }],
+  "warnings": ["short French notes about what could not be checked"]
+}`;
 
 function roomPlanVideoUserText(input: {
   roomType: string;
@@ -1778,7 +1812,7 @@ function roomPlanVideoUserText(input: {
   transcript?: string;
 }): string {
   const source = input.frames
-    ? `You receive ${input.frames} key frames in chronological order from a ${Math.round(input.durationS)} s walkthrough video.`
+    ? `You receive ${input.frames} key frames in chronological order from a ${Math.round(input.durationS)} s walkthrough video, each preceded by its label ("Image 0" is the first).`
     : `You receive the walkthrough video itself (${Math.round(input.durationS)} s max, with audio).`;
   const narration = input.frames
     ? input.transcript
@@ -1801,7 +1835,7 @@ ${input.englishNote.slice(0, 1400)}
 """`
     : 'No user note.'
 }
-Watch the whole walkthrough, merge all viewpoints into a single plan, then produce the import JSON.`;
+Watch the whole walkthrough, write the inventory of distinct objects first, then merge all viewpoints into a single plan at real scale and produce the import JSON.`;
 }
 
 /** Les consignes « photo en perspective » ne parlent pas d’une vidéo : on les remplace. */
@@ -1864,6 +1898,265 @@ export async function loadRoomPlanFrames(urls: string[]): Promise<Array<{ url: s
   return loaded.filter((frame): frame is { url: string; dataUrl: string } => Boolean(frame.dataUrl));
 }
 
+/** Une ligne de l’inventaire vidéo : un type d’objet, compté une seule fois même vu sous plusieurs angles. */
+export interface RoomPlanVideoInventoryEntry {
+  name: string;
+  /** Type du catalogue ; absent pour un objet hors catalogue. */
+  kind?: RoomPlanVisionItemKind;
+  count: number;
+  frames: number[];
+}
+
+export function parseRoomPlanVideoInventory(raw: unknown): RoomPlanVideoInventoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RoomPlanVideoInventoryEntry[] = [];
+  for (const entry of raw.slice(0, 40)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const name = asString(row.name, 60) ?? asString(row.label, 60) ?? (typeof row.kind === 'string' ? row.kind : '');
+    const kindRaw = typeof row.kind === 'string' ? row.kind.trim() : '';
+    const kind = kindRaw && kindRaw.toLowerCase() !== 'custom' ? normalizeRoomPlanVisionKind(kindRaw) : undefined;
+    if (!name && !kind) continue;
+    const count = Math.round(clamp(asNumber(row.count ?? row.quantity, 1), 0, 80));
+    const frames = Array.isArray(row.frames)
+      ? row.frames.filter((f): f is number => typeof f === 'number' && Number.isFinite(f)).map((f) => Math.round(f)).slice(0, 12)
+      : [];
+    out.push({ name: name || String(kind), ...(kind ? { kind } : {}), count, frames });
+  }
+  return out;
+}
+
+/** Sièges : la même banquette peut sortir en « row », « chair » ou « loungeSofa » selon sa taille. */
+const VIDEO_SEAT_KINDS = new Set<string>(['row', 'chair', 'loungeSofa']);
+/** Ce qui n’est pas un meuble qu’on compte (zones, passages, ouvertures). */
+const VIDEO_INVENTORY_EXEMPT_KINDS = new Set<string>(['zone', 'aisle', 'corridor', 'perimeter', 'carpet', 'door', 'entrance', 'decal']);
+
+function videoInventoryFamily(kind: string): string {
+  return VIDEO_SEAT_KINDS.has(kind) ? 'seat' : kind;
+}
+
+/**
+ * Garde-fou contre les objets inventés ou comptés deux fois : les meubles du plan ne
+ * dépassent pas les quantités de l’inventaire que l’IA a dressé image par image.
+ * Sans inventaire exploitable, le plan reste tel quel.
+ */
+export function reconcileRoomPlanItemsWithInventory(
+  items: RoomPlanVisionItem[],
+  inventory: RoomPlanVideoInventoryEntry[],
+): { items: RoomPlanVisionItem[]; duplicates: number; unseen: string[] } {
+  const allowed = new Map<string, number>();
+  for (const entry of inventory) {
+    if (!entry.kind) continue;
+    const family = videoInventoryFamily(entry.kind);
+    allowed.set(family, (allowed.get(family) ?? 0) + entry.count);
+  }
+  if (allowed.size === 0) return { items, duplicates: 0, unseen: [] };
+  const used = new Map<string, number>();
+  const kept: RoomPlanVisionItem[] = [];
+  const unseen = new Set<string>();
+  let duplicates = 0;
+  for (const item of items) {
+    if (VIDEO_INVENTORY_EXEMPT_KINDS.has(item.kind)) {
+      kept.push(item);
+      continue;
+    }
+    const family = videoInventoryFamily(item.kind);
+    const max = allowed.get(family);
+    if (max == null) {
+      unseen.add(item.label || item.kind);
+      continue;
+    }
+    const count = used.get(family) ?? 0;
+    if (count >= max) {
+      duplicates += 1;
+      continue;
+    }
+    used.set(family, count + 1);
+    kept.push(item);
+  }
+  return { items: kept, duplicates, unseen: [...unseen] };
+}
+
+/** Emprise (coin haut-gauche, en %) telle qu’elle est montrée à l’IA qui vérifie. */
+function itemTopLeftBox(item: RoomPlanVisionItem): { x: number; y: number; w?: number; h?: number } {
+  if (item.anchor === 'center' && item.w != null && item.h != null) {
+    return { x: item.x - item.w / 2, y: item.y - item.h / 2, w: item.w, h: item.h };
+  }
+  return { x: item.x, y: item.y, w: item.w, h: item.h };
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function roomPlanVideoReviewText(input: {
+  draft: RoomPlanVisionDraft;
+  customObjects: RoomPlanVisionCustomObject[];
+  frameUrls: string[];
+  inventory: RoomPlanVideoInventoryEntry[];
+  frames: number;
+}): string {
+  const { draft } = input;
+  const { widthM, heightM } = draft.canvas;
+  const items = draft.items.map((item, index) => {
+    const box = itemTopLeftBox(item);
+    const size = box.w != null && box.h != null
+      ? ` (≈ ${round1((box.w / 100) * widthM)} × ${round1((box.h / 100) * heightM)} m)`
+      : '';
+    const extras = [
+      item.label ? `"${item.label}"` : '',
+      `x=${round1(box.x)} y=${round1(box.y)}`,
+      box.w != null ? `w=${round1(box.w)}` : '',
+      box.h != null ? `h=${round1(box.h)}${size}` : '',
+      item.rotation ? `rotation=${item.rotation}` : '',
+      item.seats != null ? `seats=${item.seats}` : '',
+      item.shape ? `shape=${item.shape}` : '',
+      item.color ? `color=${item.color}` : '',
+    ].filter(Boolean).join(' ');
+    return `i${index} ${item.kind} ${extras}`;
+  });
+  const objects = input.customObjects.map((obj, index) => {
+    const frame = input.frameUrls.indexOf(obj.frameUrl);
+    const where = frame >= 0
+      ? `Image ${frame} box x=${obj.box.x} y=${obj.box.y} w=${obj.box.w} h=${obj.box.h}`
+      : 'no frame chosen yet';
+    return `c${index} "${obj.name}" ${where}; ${obj.widthM} × ${obj.depthM} m, ${obj.heightM} m high; shape=${obj.shape}; plan x=${round1(obj.x)} y=${round1(obj.y)}`;
+  });
+  const inventory = input.inventory.map((entry) => `${entry.count} × ${entry.name}${entry.kind ? ` (${entry.kind})` : ' (custom)'}${entry.frames.length ? ` — images ${entry.frames.join(', ')}` : ''}`);
+  return `You receive ${input.frames} key frames in chronological order, each preceded by its label ("Image 0" is the first).
+Plan: ${widthM} m wide (x) × ${heightM} m long (y). Items: x,y = top-left corner of the floor footprint in % of the plan, w = % of the width, h = % of the length.
+
+INVENTORY WRITTEN BY THE FIRST PASS:
+${inventory.length ? inventory.join('\n') : '(none)'}
+
+DRAFT ITEMS:
+${items.length ? items.join('\n') : '(none)'}
+
+CUSTOM OBJECTS:
+${objects.length ? objects.join('\n') : '(none)'}
+
+Check every item and custom object against the frames, then return the review JSON.`;
+}
+
+export interface RoomPlanVideoReviewResult {
+  draft: RoomPlanVisionDraft;
+  customObjects: RoomPlanVisionCustomObject[];
+  removed: number;
+  fixed: number;
+  added: number;
+}
+
+/** Applique la seconde lecture : retire ce qui n’est pas visible, corrige, ajoute les oublis. */
+export function applyRoomPlanVideoReview(
+  draft: RoomPlanVisionDraft,
+  customObjects: RoomPlanVisionCustomObject[],
+  rawReview: unknown,
+  frameUrls: string[],
+): RoomPlanVideoReviewResult {
+  const review = unwrapVisionRoot(rawReview);
+  const checks = Array.isArray(review.checks) ? review.checks : [];
+  const verdicts = new Map<number, Record<string, unknown>>();
+  for (const entry of checks) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const match = /^i(\d+)$/.exec(String(row.id ?? '').trim());
+    if (match) verdicts.set(Number(match[1]), row);
+  }
+  let removed = 0;
+  let fixed = 0;
+  const items: RoomPlanVisionItem[] = [];
+  for (const [index, item] of draft.items.entries()) {
+    const check = verdicts.get(index);
+    const verdict = typeof check?.verdict === 'string' ? check.verdict.toLowerCase() : 'keep';
+    if (verdict === 'remove') {
+      removed += 1;
+      continue;
+    }
+    const fix = verdict === 'fix' && check?.fix && typeof check.fix === 'object'
+      ? (check.fix as Record<string, unknown>)
+      : null;
+    if (!fix) {
+      items.push(item);
+      continue;
+    }
+    const next: RoomPlanVisionItem = { ...item };
+    const kind = normalizeRoomPlanVisionKind(fix.kind);
+    if (kind) next.kind = kind;
+    if (['x', 'y', 'w', 'h'].some((key) => fix[key] != null)) {
+      const box = itemTopLeftBox(item);
+      next.x = clampPct(fix.x, box.x);
+      next.y = clampPct(fix.y, box.y);
+      if (fix.w != null || box.w != null) next.w = clampPct(fix.w, box.w ?? 5);
+      if (fix.h != null || box.h != null) next.h = clampPct(fix.h, box.h ?? 5);
+      next.anchor = 'box';
+    }
+    if (fix.rotation != null) next.rotation = Math.round(clamp(asNumber(fix.rotation, 0), -180, 180));
+    if (fix.seats != null) next.seats = Math.round(clamp(asNumber(fix.seats, next.seats ?? 4), 1, 40));
+    const label = asString(fix.label, 40);
+    if (label) next.label = label;
+    const shape = resolveTableShape(fix.shape);
+    if (shape) next.shape = shape;
+    const color = parseHexColor(fix.color);
+    if (color) next.color = color;
+    items.push(next);
+    fixed += 1;
+  }
+
+  const missingRaw = Array.isArray(review.missing) ? review.missing.slice(0, 6) : [];
+  const added = missingRaw.length
+    ? parseRoomPlanVisionDraft({ items: missingRaw, canvas: draft.canvas }, draft.canvas).items
+      .slice(0, Math.max(0, ROOM_PLAN_VISION_ITEM_MAX - items.length))
+    : [];
+  items.push(...added);
+
+  const objectChecks = new Map<number, Record<string, unknown>>();
+  for (const entry of Array.isArray(review.customObjects) ? review.customObjects : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const match = /^c(\d+)$/.exec(String(row.id ?? '').trim());
+    if (match) objectChecks.set(Number(match[1]), row);
+  }
+  const objects: RoomPlanVisionCustomObject[] = [];
+  for (const [index, obj] of customObjects.entries()) {
+    const check = objectChecks.get(index);
+    if (!check) {
+      objects.push(obj);
+      continue;
+    }
+    if (String(check.verdict ?? '').toLowerCase() === 'remove') {
+      removed += 1;
+      continue;
+    }
+    const frame = typeof check.frame === 'number' && Number.isFinite(check.frame) ? Math.round(check.frame) : -1;
+    const frameUrl = frame >= 0 && frame < frameUrls.length ? frameUrls[frame] : obj.frameUrl;
+    // Un nouveau cadre n’a de sens que sur l’image qu’il désigne.
+    const box = check.box && typeof check.box === 'object' && (frame >= 0 || frameUrl === obj.frameUrl)
+      ? check.box
+      : obj.box;
+    const [refined] = parseRoomPlanCustomObjects([{
+      ...obj,
+      box,
+      widthM: check.widthM ?? obj.widthM,
+      depthM: check.depthM ?? obj.depthM,
+      heightM: check.heightM ?? obj.heightM,
+    }], () => frameUrl);
+    objects.push(refined ?? obj);
+  }
+
+  return { draft: { ...draft, items }, customObjects: objects, removed, fixed, added: added.length };
+}
+
+/** Résumé en français de la vérification, affiché avec les autres avertissements. */
+export function roomPlanVideoReviewWarning(result: { removed: number; fixed: number; added: number }): string {
+  const parts: string[] = [];
+  if (result.removed) parts.push(`${result.removed} objet${result.removed > 1 ? 's' : ''} retiré${result.removed > 1 ? 's' : ''} (pas visible${result.removed > 1 ? 's' : ''} ou en double)`);
+  if (result.fixed) parts.push(`${result.fixed} corrigé${result.fixed > 1 ? 's' : ''}`);
+  if (result.added) parts.push(`${result.added} oublié${result.added > 1 ? 's' : ''} ajouté${result.added > 1 ? 's' : ''}`);
+  return parts.length
+    ? `Vérifié image par image : ${parts.join(', ')}.`
+    : 'Vérifié image par image : chaque objet a été retrouvé dans la vidéo.';
+}
+
 export async function analyzeRoomPlanVideo(input: {
   /** Vidéo importée : sert au son (narration) et, pour Gemini, à la lecture complète. */
   videoUrl?: string;
@@ -1912,6 +2205,8 @@ export async function analyzeRoomPlanVideo(input: {
 
   let parsed: unknown;
   let sentFrameUrls = keyframes;
+  /** Images lues par OpenAI (data URLs), réutilisées pour la vérification. */
+  let openAiFrames: string[] | null = null;
   // OpenAI ne lit pas la vidéo : images clés + transcription de la narration.
   // Il sert aussi quand aucune clé Gemini n’est configurée.
   const preferOpenAi = Boolean(getOpenAiApiKey()) && (isOpenAiStudioModel(input.model) || !getGeminiApiKey());
@@ -1932,10 +2227,12 @@ export async function analyzeRoomPlanVideo(input: {
       }
       // Les numéros d’image cités par l’IA portent sur les images réellement envoyées.
       sentFrameUrls = frames.map((frame) => frame.url);
+      openAiFrames = frames.map((frame) => frame.dataUrl);
       parsed = await requestOpenAiJson({
         system,
         userText: textFor(frames.length, transcript),
-        imageUrls: frames.map((frame) => frame.dataUrl),
+        imageUrls: openAiFrames,
+        imageLabels: frameLabels(openAiFrames.length),
         maxImages: frames.length,
         temperature: 0.2,
         timeoutMs: 150_000,
@@ -1974,6 +2271,7 @@ export async function analyzeRoomPlanVideo(input: {
           system,
           userText: textFor(keyframes.length),
           imageUrls: keyframes,
+          imageLabels: frameLabels(keyframes.length),
           maxImages: keyframes.length,
           temperature: 0.2,
           timeoutMs: 150_000,
@@ -1985,18 +2283,93 @@ export async function analyzeRoomPlanVideo(input: {
     }
   }
 
-  const draft = adaptRoomPlanVideoWarnings(
+  let draft = adaptRoomPlanVideoWarnings(
     parseRoomPlanVisionDraft(parsed, { widthM: input.widthM, heightM: input.heightM }),
   );
-  const customObjects = parseRoomPlanCustomObjects(
-    unwrapVisionRoot(parsed).customObjects,
+  const root = unwrapVisionRoot(parsed);
+  let customObjects = parseRoomPlanCustomObjects(
+    root.customObjects,
     ({ frame, timeS }) => {
       if (frame != null && frame >= 0 && frame < sentFrameUrls.length) return sentFrameUrls[frame];
       if (timeS != null && input.videoUrl) return roomPlanVideoFrameUrl(input.videoUrl, clamp(timeS, 0, durationS));
       return undefined;
     },
   );
+
+  // 1) Les quantités suivent l’inventaire dressé image par image (pas de doublons ni d’objets « typiques »).
+  const inventory = parseRoomPlanVideoInventory(root.inventory);
+  const reconciled = reconcileRoomPlanItemsWithInventory(draft.items, inventory);
+  if (reconciled.duplicates || reconciled.unseen.length) {
+    const notes: string[] = [];
+    if (reconciled.duplicates) {
+      notes.push(`${reconciled.duplicates} objet${reconciled.duplicates > 1 ? 's' : ''} en double retiré${reconciled.duplicates > 1 ? 's' : ''} (même objet vu sous plusieurs angles)`);
+    }
+    if (reconciled.unseen.length) {
+      notes.push(`retiré car absent de l’inventaire de la vidéo : ${reconciled.unseen.slice(0, 6).join(', ')}`);
+    }
+    draft = { ...draft, items: reconciled.items, warnings: [...draft.warnings, `${notes.join(' ; ')}.`] };
+  }
+
+  // 2) Seconde lecture : chaque objet est confronté aux images (retirés, corrigés, oubliés).
+  const reviewFrames = openAiFrames ?? sentFrameUrls;
+  if (reviewFrames.length >= 2) {
+    try {
+      const reviewText = roomPlanVideoReviewText({
+        draft,
+        customObjects,
+        frameUrls: sentFrameUrls,
+        inventory,
+        frames: reviewFrames.length,
+      });
+      const review = openAiFrames
+        ? await requestOpenAiJson({
+          system: ROOM_PLAN_VIDEO_REVIEW_SYSTEM,
+          userText: reviewText,
+          imageUrls: openAiFrames,
+          imageLabels: frameLabels(openAiFrames.length),
+          maxImages: openAiFrames.length,
+          temperature: 0.1,
+          timeoutMs: 120_000,
+          failMessage: 'Vérification de la vidéo impossible.',
+          model: isOpenAiStudioModel(input.model) ? input.model : undefined,
+        })
+        : await requestGeminiJson({
+          system: ROOM_PLAN_VIDEO_REVIEW_SYSTEM,
+          userText: reviewText,
+          imageUrls: sentFrameUrls,
+          imageLabels: frameLabels(sentFrameUrls.length),
+          maxImages: sentFrameUrls.length,
+          temperature: 0.1,
+          timeoutMs: 120_000,
+          failMessage: 'Vérification de la vidéo impossible.',
+          model: isOpenAiStudioModel(input.model) ? undefined : input.model,
+        });
+      const result = applyRoomPlanVideoReview(draft, customObjects, review, sentFrameUrls);
+      const reviewNotes = Array.isArray(unwrapVisionRoot(review).warnings)
+        ? (unwrapVisionRoot(review).warnings as unknown[])
+          .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+          .map((w) => w.trim().slice(0, 180))
+          .slice(0, 3)
+        : [];
+      customObjects = result.customObjects;
+      draft = {
+        ...result.draft,
+        warnings: [...result.draft.warnings, roomPlanVideoReviewWarning(result), ...reviewNotes].slice(0, 14),
+      };
+    } catch (error) {
+      console.warn('[roomPlanAi] video review skipped:', (error as Error)?.message);
+      draft = {
+        ...draft,
+        warnings: [...draft.warnings, 'La vérification image par image n’a pas abouti : contrôlez les objets un par un.'],
+      };
+    }
+  }
+
   return customObjects.length ? { ...draft, customObjects } : draft;
+}
+
+function frameLabels(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => `Image ${index}`);
 }
 
 export async function composeRoomPlanFromBrief(input: {
