@@ -5,6 +5,8 @@ import {
 import {
   FLEXPAY_CHECK_URL_BASE,
   FLEXPAY_CORPORATE_PAY_URL,
+  FLEXPAY_UNAVAILABLE_MESSAGE,
+  flexPayStartErrorMessage,
   buildFlexPayCardBody,
   buildFlexPayCheckUrl,
   buildFlexPayMobileBody,
@@ -200,13 +202,42 @@ export function isFlexPayCardMock(): boolean {
 
 export function assertFlexPayConfigured(): void {
   if (!isFlexPayCardConfigured()) {
-    throw new Error('Paiements FlexPay non configurés (token / merchant manquants).');
+    console.error('[FlexPay] Paiement refusé : FLEXPAY_TOKEN / FLEXPAY_MERCHANT manquants ou jeton de test.');
+    throw new Error(FLEXPAY_UNAVAILABLE_MESSAGE);
   }
 }
 
 /** Billets : uniquement FlexPay (plus de Stripe). */
 export function resolveTicketCheckoutProvider(): TicketPaymentProvider {
   return 'flexpay_card';
+}
+
+/** Délai maximal d'une demande d'ouverture de paiement auprès de FlexPay. */
+const FLEXPAY_START_TIMEOUT_MS = 30_000;
+
+/** POST vers FlexPay ; `httpStatus` 0 quand FlexPay est injoignable (réseau, délai dépassé). */
+async function postFlexPayPayment(
+  url: string,
+  token: string,
+  body: unknown,
+): Promise<{ httpStatus: number; raw: Record<string, unknown> }> {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: flexPayAuthHeader(token),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(FLEXPAY_START_TIMEOUT_MS),
+    });
+    const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { httpStatus: res.status, raw };
+  } catch (err) {
+    console.warn('[FlexPay] injoignable:', err instanceof Error ? err.message : err);
+    return { httpStatus: 0, raw: {} };
+  }
 }
 
 /**
@@ -227,25 +258,17 @@ export async function createFlexPayCardCheckout(input: FlexPayPayRequest): Promi
     declineUrl: input.declineUrl,
   });
 
-  const res = await fetch(cfg.payUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: flexPayAuthHeader(cfg.token),
-    },
-    body: JSON.stringify(body),
-  });
-
-  const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok || !isFlexPayAcceptedCode(raw.code)) {
-    throw new Error(String(raw.message || `FlexPay a refusé le paiement (HTTP ${res.status}).`));
+  const { httpStatus, raw } = await postFlexPayPayment(cfg.payUrl, cfg.token, body);
+  if (httpStatus < 200 || httpStatus >= 300 || !isFlexPayAcceptedCode(raw.code)) {
+    console.warn('[FlexPay] carte refusée', { httpStatus, code: raw.code, message: raw.message, reference: input.reference });
+    throw new Error(flexPayStartErrorMessage({ httpStatus, flexPayMessage: raw.message, method: 'card' }));
   }
 
   const orderNumber = String(raw.orderNumber || '');
   const redirectUrl = String(raw.url || '');
   if (!orderNumber || !redirectUrl) {
-    throw new Error('Réponse FlexPay incomplète (orderNumber / url manquants).');
+    console.warn('[FlexPay] réponse carte incomplète', { reference: input.reference, raw });
+    throw new Error('FlexPay n’a pas pu ouvrir la page de paiement. Réessayez dans quelques minutes.');
   }
 
   return { orderNumber, redirectUrl, raw };
@@ -262,7 +285,7 @@ export async function createFlexPayMobileCheckout(
   const cfg = getFlexPayCardConfig();
   const phone = normalizeFlexPayPhone(input.phone);
   if (!phone) {
-    throw new Error('Numéro Mobile Money invalide. Utilisez le format 243XXXXXXXXX.');
+    throw new Error('Numéro Mobile Money invalide. Exemple : 0812345678 ou 243812345678.');
   }
 
   const body = buildFlexPayMobileBody({
@@ -274,26 +297,16 @@ export async function createFlexPayMobileCheckout(
     callbackUrl: input.callbackUrl,
   });
 
-  const res = await fetch(cfg.mobilePayUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: flexPayAuthHeader(cfg.token),
-    },
-    body: JSON.stringify(body),
-  });
-
-  const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok || !isFlexPayAcceptedCode(raw.code)) {
-    throw new Error(
-      String(raw.message || `FlexPay Mobile Money a refusé le paiement (HTTP ${res.status}).`),
-    );
+  const { httpStatus, raw } = await postFlexPayPayment(cfg.mobilePayUrl, cfg.token, body);
+  if (httpStatus < 200 || httpStatus >= 300 || !isFlexPayAcceptedCode(raw.code)) {
+    console.warn('[FlexPay] Mobile Money refusé', { httpStatus, code: raw.code, message: raw.message, reference: input.reference });
+    throw new Error(flexPayStartErrorMessage({ httpStatus, flexPayMessage: raw.message, method: 'mobile' }));
   }
 
   const orderNumber = String(raw.orderNumber || raw.order_number || '');
   if (!orderNumber) {
-    throw new Error('Réponse FlexPay Mobile Money incomplète (orderNumber manquant).');
+    console.warn('[FlexPay] réponse Mobile Money incomplète', { reference: input.reference, raw });
+    throw new Error('FlexPay n’a pas pu envoyer la demande sur votre téléphone. Réessayez dans quelques minutes.');
   }
 
   return { orderNumber, redirectUrl: null, raw };

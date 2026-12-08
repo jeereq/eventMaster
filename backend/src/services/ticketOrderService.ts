@@ -13,6 +13,15 @@ import { escapeHtml } from '../utils/brandingUtils';
 import { GUEST_COPY } from '../utils/guestMessageCopy';
 import { buildGuestRsvpUrl } from './guestAccessService';
 import { extractEventDonationsConfig } from './donationsAccess';
+import { refundUnfulfilledTicketOrder } from './ticketRefundService';
+
+/** Paiement confirmé alors que l'événement est complet : la commande est remboursée. */
+export class TicketSoldOutAfterPaymentError extends Error {
+  constructor() {
+    super('Plus assez de places disponibles : votre paiement vous est remboursé.');
+    this.name = 'TicketSoldOutAfterPaymentError';
+  }
+}
 
 import {
   splitBuyerName,
@@ -72,7 +81,9 @@ async function fulfillTicketOrderOnce(orderId: string, stripeSession?: {
     },
   });
   if (!order) throw new Error('Commande introuvable.');
-  if (order.status === 'PAID' && order.guests.length > 0) {
+  // Déjà payée (ou remboursée) : un callback, un retour navigateur et une vérification de l'app
+  // peuvent arriver en même temps ; seul le premier valide la commande.
+  if (order.status === 'PAID' || order.status === 'REFUNDED') {
     return order;
   }
 
@@ -87,6 +98,14 @@ async function fulfillTicketOrderOnce(orderId: string, stripeSession?: {
   if (!isDonation) {
     const remaining = ticketsRemaining(event);
     if (remaining != null && remaining < order.quantity) {
+      if (order.amountFc > 0 && stripeSession?.payment_intent) {
+        // Payée mais plus de place (blocage expiré pendant le paiement) : on rembourse le client.
+        await refundUnfulfilledTicketOrder({
+          orderId,
+          reason: 'Plus assez de places disponibles au moment de la confirmation de votre paiement.',
+        });
+        throw new TicketSoldOutAfterPaymentError();
+      }
       await prisma.ticketOrder.update({
         where: { id: orderId },
         data: { status: 'CANCELLED' },
@@ -157,18 +176,10 @@ async function fulfillTicketOrderOnce(orderId: string, stripeSession?: {
     }
   }
 
-  await prisma.$transaction(async (tx) => {
-    if (guestPayloads.length > 0) {
-      await tx.guest.createMany({ data: guestPayloads, skipDuplicates: true });
-    }
-    if (!isDonation) {
-      await tx.event.update({
-        where: { id: event.id },
-        data: { ticketsSold: { increment: order.quantity } },
-      });
-    }
-    await tx.ticketOrder.update({
-      where: { id: order.id },
+  const claimed = await prisma.$transaction(async (tx) => {
+    // Une seule validation par commande, même si deux confirmations arrivent en même temps.
+    const claim = await tx.ticketOrder.updateMany({
+      where: { id: order.id, status: { in: ['PENDING', 'CANCELLED'] } },
       data: {
         status: 'PAID',
         paidAt: new Date(),
@@ -178,7 +189,29 @@ async function fulfillTicketOrderOnce(orderId: string, stripeSession?: {
           : order.stripePaymentIntentId,
       },
     });
+    if (claim.count !== 1) return false;
+    if (guestPayloads.length > 0) {
+      await tx.guest.createMany({ data: guestPayloads, skipDuplicates: true });
+    }
+    if (!isDonation) {
+      await tx.event.update({
+        where: { id: event.id },
+        data: { ticketsSold: { increment: order.quantity } },
+      });
+    }
+    return true;
   }, TICKET_TX_OPTIONS);
+
+  if (!claimed) {
+    // Validée entre-temps par une autre confirmation : rien à refaire (ni billets ni e-mails).
+    return prisma.ticketOrder.findUnique({
+      where: { id: order.id },
+      include: {
+        event: { include: { tenant: { select: { id: true, plan: true, accountKind: true, name: true, branding: true } } } },
+        guests: { select: { id: true, email: true, firstName: true, lastName: true } },
+      },
+    });
+  }
 
   const paid = await prisma.ticketOrder.findUnique({
     where: { id: order.id },

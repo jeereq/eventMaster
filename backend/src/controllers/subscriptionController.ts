@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { prisma } from '../db';
+import { settleSubscriptionPayment } from '../services/flexPayPayInSettlementService';
 import { PlanType } from '@prisma/client';
 import { isPlatformStaff } from '../middleware/platformAccess';
 import {
@@ -21,10 +22,7 @@ import {
   isOnlinePaymentsEnabled,
 } from '../services/platformSettingsService';
 import { resolveSubscriptionDiscountAccess } from '../services/subscriptionDiscountAccess';
-import {
-  activateSubscriptionRequest,
-  computeSubscriptionCheckoutAmount,
-} from '../services/subscriptionActivationService';
+import { computeSubscriptionCheckoutAmount } from '../services/subscriptionActivationService';
 import { initiateFlexPaySessionForRequest } from '../services/subscriptionFlexPayCheckoutService';
 import {
   approveDiscountQuote,
@@ -32,11 +30,7 @@ import {
   notifyDiscountRequestSubmitted,
   statusAfterFailedQuotedPayment,
 } from '../services/subscriptionDiscountQuoteService';
-import {
-  checkFlexPayCardOrder,
-  buildFlexPayMetadataUpdate,
-  isFlexPayCardConfigured,
-} from '../services/flexPayCardService';
+import { isFlexPayCardConfigured } from '../services/flexPayCardService';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
@@ -729,7 +723,7 @@ export async function checkoutSubscriptionFlexPay(req: AuthenticatedRequest, res
 
     if (!isFlexPayCardConfigured()) {
       return res.status(503).json({
-        error: 'Paiements FlexPay non configurés. Contactez le support.',
+        error: 'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.',
       });
     }
 
@@ -924,72 +918,54 @@ export async function verifySubscriptionFlexPay(req: AuthenticatedRequest, res: 
       });
     }
 
-    if (!request.flexPayOrderNumber) {
+    if (!request.flexPayOrderNumber && request.flexPayPreviousOrderNumbers.length === 0) {
       return res.json({
         paid: false,
         status: 'pending',
         requestId: request.id,
-        message: 'Aucun paiement FlexPay associé. Relancez une tentative.',
+        message: 'Aucun paiement en cours pour ce forfait. Relancez le paiement.',
         canRetry: true,
       });
     }
 
     if (!isFlexPayCardConfigured()) {
       return res.status(503).json({
-        error: 'Paiements FlexPay non configurés.',
+        error: 'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.',
         canRetry: true,
       });
     }
 
-    const checked = await checkFlexPayCardOrder(request.flexPayOrderNumber);
-    const meta = buildFlexPayMetadataUpdate({
-      channel: checked.channel,
-      amountCustomer: checked.amountCustomer,
-      providerReference: checked.providerReference,
-    });
+    const settled = await settleSubscriptionPayment(request.id);
 
-    if (checked.status === 'failed') {
-      await prisma.subscriptionRequest.update({
-        where: { id: request.id },
-        data: { status: statusAfterFailedQuotedPayment(request.status), ...meta },
+    if (settled.status === 'PAID') {
+      return res.json({
+        paid: true,
+        requestId: request.id,
+        status: 'APPROVED',
+        message: 'Paiement confirmé. Forfait activé.',
+        channel: settled.channel,
       });
+    }
+    if (settled.status === 'FAILED') {
       return res.json({
         paid: false,
         status: 'failed',
         requestId: request.id,
-        message: 'Le paiement a échoué. Vous pouvez relancer une tentative.',
+        message: 'Le paiement a été refusé ou annulé. Vous pouvez relancer une tentative.',
         canRetry: true,
-        channel: checked.channel || request.flexPayChannel,
+        channel: settled.channel,
       });
     }
-    if (checked.status !== 'success') {
-      if (Object.keys(meta).length) {
-        await prisma.subscriptionRequest.update({ where: { id: request.id }, data: meta });
-      }
-      return res.json({
-        paid: false,
-        status: checked.status === 'pending' ? 'pending' : checked.status,
-        requestId: request.id,
-        canRetry: checked.status === 'unknown',
-        channel: checked.channel || request.flexPayChannel,
-      });
-    }
-
-    if (Object.keys(meta).length) {
-      await prisma.subscriptionRequest.update({ where: { id: request.id }, data: meta });
-    }
-
-    const activated = await activateSubscriptionRequest(request.id, {
-      approvedAmount: request.approvedAmount ?? undefined,
-      markPaid: true,
-    });
-
     return res.json({
-      paid: true,
+      paid: false,
+      status: 'pending',
       requestId: request.id,
-      status: 'APPROVED',
-      tenant: activated.alreadyProcessed ? undefined : activated.tenant,
-      channel: checked.channel || request.flexPayChannel,
+      canRetry: settled.flexPayStatus === 'unknown',
+      message:
+        settled.flexPayStatus === 'unknown'
+          ? 'Paiement pas encore visible chez FlexPay. Patientez quelques instants.'
+          : 'En attente de votre confirmation sur le téléphone ou la page de paiement.',
+      channel: settled.channel,
     });
   } catch (error: any) {
     console.error('[Subscription] verify FlexPay', error);

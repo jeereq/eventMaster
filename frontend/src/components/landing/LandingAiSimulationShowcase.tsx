@@ -138,7 +138,7 @@ export default function LandingAiSimulationShowcase() {
   const [allowance, setAllowance] = useState<AiAllowance>(createEmptyAiAllowance);
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
   const [selectedScenarioId, setSelectedScenarioId] = useState('mariage-kin');
-  const [checkoutNotice, setCheckoutNotice] = useState<'success' | 'canceled' | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<'success' | 'canceled' | 'pending' | 'failed' | null>(null);
 
   const visibleScenarios = useMemo(() => {
     const filtered = SCENARIOS.filter((item) => marketplaceCities.includes(item.city as 'Kinshasa' | 'Lubumbashi'));
@@ -224,7 +224,7 @@ export default function LandingAiSimulationShowcase() {
 
   useEffect(() => {
     const claim = claimAiTokenCheckoutReturn();
-    if (claim === 'success' || claim === 'canceled') setCheckoutNotice(claim);
+    if (claim !== 'none') setCheckoutNotice(claim);
     setAllowance(getAiSimulationAllowance());
     void syncDeviceAiTokensWithBackend(api).then((synced) => {
       if (synced) setAllowance(synced);
@@ -287,7 +287,17 @@ export default function LandingAiSimulationShowcase() {
           ) : null}
           {checkoutNotice === 'canceled' ? (
             <div className="text-left">
-              <Alert variant="warning">Paiement annulé — aucun jeton n’a été débité.</Alert>
+              <Alert variant="warning">Paiement annulé : vous n’avez pas été débité.</Alert>
+            </div>
+          ) : null}
+          {checkoutNotice === 'pending' ? (
+            <div className="text-left">
+              <Alert variant="info">Paiement en cours de confirmation. Vos jetons s’ajouteront dès que FlexPay l’aura validé.</Alert>
+            </div>
+          ) : null}
+          {checkoutNotice === 'failed' ? (
+            <div className="text-left">
+              <Alert variant="warning">Paiement refusé : aucun jeton n’a été ajouté. Vous pouvez réessayer.</Alert>
             </div>
           ) : null}
 

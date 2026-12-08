@@ -227,7 +227,7 @@ export default function SimulateurPageClient() {
   const marketplaceCities = enabledMarketplaceCities(site);
 
   const [activeStudio, setActiveStudio] = useState<SimulatorStudioTab>('budget');
-  const [checkoutNotice, setCheckoutNotice] = useState<'success' | 'canceled' | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<'success' | 'canceled' | 'pending' | 'failed' | null>(null);
   const [allowance, setAllowance] = useState<AiAllowance>(createEmptyAiAllowance);
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
@@ -253,7 +253,7 @@ export default function SimulateurPageClient() {
 
   useEffect(() => {
     const claim = claimAiTokenCheckoutReturn();
-    if (claim === 'success' || claim === 'canceled') setCheckoutNotice(claim);
+    if (claim !== 'none') setCheckoutNotice(claim);
 
     setAllowance(getAiSimulationAllowance());
     void syncDeviceAiTokensWithBackend(api).then((synced) => {
@@ -483,7 +483,13 @@ export default function SimulateurPageClient() {
           <Alert variant="success">Jetons IA crédités. Vous pouvez lancer votre simulation.</Alert>
         ) : null}
         {checkoutNotice === 'canceled' ? (
-          <Alert variant="warning">Paiement annulé — aucun jeton n’a été débité.</Alert>
+          <Alert variant="warning">Paiement annulé : vous n’avez pas été débité.</Alert>
+        ) : null}
+        {checkoutNotice === 'pending' ? (
+          <Alert variant="info">Paiement en cours de confirmation. Vos jetons s’ajouteront dès que FlexPay l’aura validé.</Alert>
+        ) : null}
+        {checkoutNotice === 'failed' ? (
+          <Alert variant="warning">Paiement refusé : aucun jeton n’a été ajouté. Vous pouvez réessayer.</Alert>
         ) : null}
 
         {!isCurrentStudioBlocked && activeStudio !== 'budget' && isAiSimulationThresholdReached(allowance) ? (

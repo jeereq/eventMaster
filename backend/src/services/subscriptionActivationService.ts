@@ -108,9 +108,11 @@ export async function activateSubscriptionRequest(
   const periodStart = new Date();
   const periodEnd = expiryDate;
 
-  const [updatedRequest, updatedTenant] = await prisma.$transaction([
-    prisma.subscriptionRequest.update({
-      where: { id: requestId },
+  // Une seule activation par demande, même si le callback FlexPay, le retour navigateur et la
+  // vérification de l'app arrivent en même temps (sinon la licence serait prolongée deux fois).
+  const activated = await prisma.$transaction(async (tx) => {
+    const claim = await tx.subscriptionRequest.updateMany({
+      where: { id: requestId, status: { in: ['PENDING', 'QUOTED'] } },
       data: {
         status: 'APPROVED',
         specialDiscountPercent: pricing.discountPercent > 0 ? pricing.discountPercent : null,
@@ -120,8 +122,10 @@ export async function activateSubscriptionRequest(
           ? { paidAt: new Date(), proofOfPayment: request.proofOfPayment || 'flexpay' }
           : {}),
       },
-    }),
-    prisma.tenant.update({
+    });
+    if (claim.count !== 1) return null;
+    const updatedRequest = await tx.subscriptionRequest.findUniqueOrThrow({ where: { id: requestId } });
+    const updatedTenant = await tx.tenant.update({
       where: { id: request.tenantId },
       data: {
         plan: request.requestedPlan,
@@ -133,8 +137,14 @@ export async function activateSubscriptionRequest(
         pendingPlan: null,
         accountKind: accountKindForPlanAssignment(request.requestedPlan, request.tenant.accountKind),
       },
-    }),
-  ]);
+    });
+    return { updatedRequest, updatedTenant };
+  });
+  if (!activated) {
+    const current = await prisma.subscriptionRequest.findUnique({ where: { id: requestId } });
+    return { alreadyProcessed: true as const, request: current ?? request };
+  }
+  const { updatedRequest, updatedTenant } = activated;
 
   if (opts?.markPaid) {
     void notifySubscriptionPayment({

@@ -9,6 +9,7 @@ import {
 } from './flexPayCardService';
 import { computeSubscriptionCheckoutAmount } from './subscriptionActivationService';
 import { loadPlatformSettings } from './platformSettingsService';
+import { withPreviousFlexPayOrderNumber } from './flexPayPayInPolicy';
 import {
   parseFlexPayChargeCurrency,
   resolveFlexPayCharge,
@@ -71,6 +72,8 @@ export async function initiateFlexPaySessionForRequest(params: {
       approvedAmount: amountFc,
       paymentProvider: method === 'mobile' ? 'flexpay_mobile' : 'flexpay_card',
       flexPayOrderNumber: null,
+      // Une tentative précédente confirmée plus tard reste rattachée à la demande.
+      flexPayPreviousOrderNumbers: withPreviousFlexPayOrderNumber(request.flexPayPreviousOrderNumbers, request.flexPayOrderNumber),
       flexPayReference: reference,
       paidAt: null,
       specialDiscountPercent: preserveQuote ? request.specialDiscountPercent : null,

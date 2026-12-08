@@ -350,7 +350,7 @@ export function addPurchasedAiTokens(amount = AI_TOKEN_PACK_SIZE, orderId?: stri
   return next;
 }
 
-export type AiTokenCheckoutClaim = 'success' | 'canceled' | 'none';
+export type AiTokenCheckoutClaim = 'success' | 'canceled' | 'pending' | 'failed' | 'none';
 
 function stripAiTokenCheckoutParams(): void {
   const url = new URL(window.location.href);
@@ -361,7 +361,7 @@ function stripAiTokenCheckoutParams(): void {
   window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
 }
 
-/** Applique le retour paiement FlexPay (`?ai_tokens_status=success|canceled`) et nettoie l’URL. */
+/** Applique le retour paiement FlexPay (`?ai_tokens_status=success|pending|failed|canceled`) et nettoie l’URL. */
 export function claimAiTokenCheckoutReturn(): AiTokenCheckoutClaim {
   if (typeof window === 'undefined') return 'none';
   try {
@@ -371,6 +371,11 @@ export function claimAiTokenCheckoutReturn(): AiTokenCheckoutClaim {
     if (aiStatus === 'canceled' || aiStatus === 'cancelled' || aiStatus === 'cancel') {
       stripAiTokenCheckoutParams();
       return 'canceled';
+    }
+    if (aiStatus === 'pending' || aiStatus === 'failed') {
+      // Rien à créditer ici : le solde vient du serveur une fois le paiement confirmé.
+      stripAiTokenCheckoutParams();
+      return aiStatus;
     }
     if (aiStatus !== 'success' && aiStatus !== 'paid') return 'none';
     const added = parseInt(params.get('tokens') || String(AI_TOKEN_PACK_SIZE), 10) || AI_TOKEN_PACK_SIZE;

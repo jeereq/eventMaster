@@ -33,6 +33,9 @@ import { startMarketplaceBookingCompletionWorker } from './services/marketplaceB
 import { startMarketplaceDepositWorker } from './services/marketplaceDepositService';
 import { startMarketplaceCommissionWorker } from './services/marketplaceCommissionPaymentService';
 import { startSmsCreditWorker } from './services/smsCreditService';
+import { startFlexPayPayInReconcileWorker } from './services/flexPayPayInSettlementService';
+import { describeFlexPayConfig } from './services/flexPayConfigStatus';
+import { loadPlatformSettings } from './services/platformSettingsService';
 import { startMarketPriceRefreshWorker } from './services/marketPriceResearchService';
 import { loadSubscriptionPlansFromDb, refreshSubscriptionPlansCacheIfStale } from './services/subscriptionPlanCatalogService';
 import { hydratePlatformSettingsFromDb } from './services/platformSettingsService';
@@ -195,6 +198,15 @@ async function bootstrap() {
       logNotificationConfigStatus();
     }
 
+    {
+      // Configuration FlexPay : noms des variables manquantes seulement, jamais de valeur.
+      const flexPay = describeFlexPayConfig(process.env, loadPlatformSettings());
+      for (const issue of flexPay.issues) {
+        (issue.level === 'error' ? console.error : console.warn)(`[EventMaster Server] FlexPay : ${issue.message}`);
+      }
+      if (!flexPay.issues.length) console.log('[EventMaster Server] FlexPay : encaissements et versements configurés.');
+    }
+
     if (!process.env.CLOUDINARY_CLOUD_NAME) {
       console.warn(
         "[EventMaster Server] Cloudinary non configuré — uploads d'images modèles désactivés. CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.",
@@ -209,6 +221,7 @@ async function bootstrap() {
     startMarketplaceDepositWorker();
     startMarketplaceCommissionWorker();
     startSmsCreditWorker();
+    startFlexPayPayInReconcileWorker();
     startMarketPriceRefreshWorker();
   });
 

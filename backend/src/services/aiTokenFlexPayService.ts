@@ -24,6 +24,7 @@ import {
   type FlexPayCheckResult,
   type FlexPayMetadataUpdate,
 } from './flexPayCardService';
+import { FLEXPAY_UNAVAILABLE_MESSAGE } from './flexPayCorporateApi';
 import { parseFlexPayChargeCurrency, resolveFlexPayCharge } from './flexPayChargeCurrency';
 
 export const AI_TOKEN_BASE_COUNT = 6;
@@ -81,6 +82,13 @@ export async function initiateAiTokenPayment(
   const paymentMethod: AiTokenPaymentMethod =
     input.paymentMethod === 'card' ? 'card' : 'mobile';
 
+  // Les numéros de commande simulés ne servent qu'en développement local : en production,
+  // sans FlexPay, on refuse plutôt que d'annoncer une demande envoyée qui n'arrivera jamais.
+  if (!isFlexPayCardConfigured() && process.env.NODE_ENV === 'production') {
+    console.error('[AiTokenPayment] FlexPay non configuré : recharge refusée.');
+    throw new Error(FLEXPAY_UNAVAILABLE_MESSAGE);
+  }
+
   let amountFc: number;
   let tokensCount: number;
 
@@ -107,7 +115,7 @@ export async function initiateAiTokenPayment(
     normalizedPhone = normalizeFlexPayPhone(input.phone || '');
     if (!normalizedPhone) {
       throw new Error(
-        'Numéro Mobile Money invalide. Veuillez saisir un numéro RDC valide (ex: 24389XXXXXXX, 24381XXXXXXX, 24399XXXXXXX).',
+        'Numéro Mobile Money invalide. Exemple : 0812345678 ou 243812345678.',
       );
     }
   }

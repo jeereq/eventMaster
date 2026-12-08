@@ -1,8 +1,5 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
-import { fulfillTicketOrder } from '../services/ticketOrderService';
-import { activateSubscriptionRequest } from '../services/subscriptionActivationService';
-import { statusAfterFailedQuotedPayment } from '../services/subscriptionDiscountQuoteService';
 import {
   buildFlexPayMetadataUpdate,
   buildFlexPayReference,
@@ -20,6 +17,13 @@ import { eventUsdRate, resolveEventChargeCurrency } from '../services/eventCurre
 import { readDonationCurrency } from '../services/donationCurrency';
 import { processFlexPayPayoutNotification } from '../services/flexPayPayoutCallbackService';
 import {
+  findSubscriptionRequestIdForFlexPay,
+  findTicketOrderIdForFlexPay,
+  settleSubscriptionPayment,
+  settleTicketOrderPayment,
+} from '../services/flexPayPayInSettlementService';
+import { withPreviousFlexPayOrderNumber } from '../services/flexPayPayInPolicy';
+import {
   decideFlexPayCallbackOutcome,
   type FlexPayCallbackOutcome,
 } from '../services/flexPayCallbackVerification';
@@ -29,7 +33,7 @@ import {
   findAiTokenOrderForFlexPay,
   verifyAndFinalizeAiTokenOrder,
 } from '../services/aiTokenFlexPayService';
-import { notifyAiTokenPayment, notifyTicketPaymentFailed } from '../services/paymentTraceService';
+import { notifyAiTokenPayment } from '../services/paymentTraceService';
 import { creditPaidAiTokenOrder } from '../services/aiSimulationWalletService';
 import type { AuthenticatedRequest } from '../middleware/auth';
 import { findDepositPaymentForFlexPay, verifyDepositPayment } from '../services/marketplaceDepositService';
@@ -38,44 +42,6 @@ import { findSmsCreditOrderForFlexPay, verifySmsCreditOrder } from '../services/
 
 function frontendBaseUrl(): string {
   return (process.env.FRONTEND_URL || 'http://localhost:3000').trim().replace(/\/$/, '');
-}
-
-async function findTicketOrderForFlexPay(opts: { reference?: string; orderNumber?: string }) {
-  if (opts.orderNumber) {
-    const byNumber = await prisma.ticketOrder.findFirst({
-      where: { flexPayOrderNumber: opts.orderNumber },
-      include: { event: { select: { id: true, slug: true, title: true, tenantId: true } } },
-    });
-    if (byNumber) return byNumber;
-  }
-  if (opts.reference) {
-    const byRef = await prisma.ticketOrder.findFirst({
-      where: {
-        OR: [{ id: opts.reference }, { flexPayReference: opts.reference }],
-      },
-      include: { event: { select: { id: true, slug: true, title: true, tenantId: true } } },
-    });
-    if (byRef) return byRef;
-  }
-  return null;
-}
-
-async function findSubscriptionRequestForFlexPay(opts: { reference?: string; orderNumber?: string }) {
-  if (opts.orderNumber) {
-    const byNumber = await prisma.subscriptionRequest.findFirst({
-      where: { flexPayOrderNumber: opts.orderNumber },
-    });
-    if (byNumber) return byNumber;
-  }
-  if (opts.reference) {
-    const byRef = await prisma.subscriptionRequest.findFirst({
-      where: {
-        OR: [{ id: opts.reference }, { flexPayReference: opts.reference }],
-      },
-    });
-    if (byRef) return byRef;
-  }
-  return null;
 }
 
 function metadataFromCheck(checked: FlexPayCheckResult): FlexPayMetadataUpdate {
@@ -103,10 +69,6 @@ async function verifyRecordedFlexPayOrder(
   }
 }
 
-function withMeta<T extends object>(data: T, meta: FlexPayMetadataUpdate): T & FlexPayMetadataUpdate {
-  return { ...data, ...meta };
-}
-
 /** Callback serveur FlexPay — POST/GET /api/public/payments/flexpay/callback */
 export async function flexPayCardCallback(req: Request, res: Response) {
   try {
@@ -115,86 +77,36 @@ export async function flexPayCardCallback(req: Request, res: Response) {
       (req.query || {}) as Record<string, unknown>,
     );
 
-    // 1) Billet événement
-    const order = await findTicketOrderForFlexPay({
-      reference: parsed.reference || undefined,
-      orderNumber: parsed.orderNumber || undefined,
+    // 1) Billet ou don d'événement (numéro courant ou d'une tentative précédente)
+    const ticketOrderId = await findTicketOrderIdForFlexPay({
+      reference: parsed.reference || null,
+      orderNumber: parsed.orderNumber || null,
     });
-
-    if (order) {
-      if (order.status === 'PAID') {
-        return res.json({ ok: true, alreadyPaid: true, kind: 'ticket', orderId: order.id });
+    if (ticketOrderId) {
+      const settled = await settleTicketOrderPayment(ticketOrderId, { hintOrderNumber: parsed.orderNumber || null });
+      if (settled.status === 'PENDING') {
+        return res.status(202).json({ ok: true, pending: true, kind: 'ticket', orderId: ticketOrderId });
       }
-
-      const { outcome, checkMeta } = await verifyRecordedFlexPayOrder(order.flexPayOrderNumber);
-      if (outcome === 'unverified') {
-        return res.status(202).json({ ok: true, pending: true, kind: 'ticket', orderId: order.id });
-      }
-
-      if (outcome === 'failed') {
-        const wasPending = order.status === 'PENDING';
-        await prisma.ticketOrder.update({
-          where: { id: order.id },
-          data: withMeta({ status: 'CANCELLED' as const }, checkMeta),
-        });
-        if (wasPending) {
-          void notifyTicketPaymentFailed({
-            id: order.id,
-            tenantId: order.event.tenantId,
-            eventId: order.event.id,
-            eventTitle: order.event.title,
-            buyerName: order.buyerName,
-            buyerEmail: order.buyerEmail,
-            amountFc: order.amountFc,
-            quantity: order.quantity,
-            isDonation: order.pricingZoneId === 'donation',
-          });
-        }
-        return res.json({ ok: true, paid: false, kind: 'ticket', orderId: order.id });
-      }
-
-      if (Object.keys(checkMeta).length) {
-        await prisma.ticketOrder.update({ where: { id: order.id }, data: checkMeta });
-      }
-      await fulfillTicketOrder(order.id, {
-        id: order.flexPayOrderNumber || order.id,
-        payment_intent: order.flexPayOrderNumber || null,
+      return res.json({
+        ok: true,
+        paid: settled.status === 'PAID',
+        refunded: settled.status === 'REFUNDED' || undefined,
+        kind: 'ticket',
+        orderId: ticketOrderId,
       });
-      return res.json({ ok: true, paid: true, kind: 'ticket', orderId: order.id });
     }
 
-    // 2) Forfait SaaS
-    const sub = await findSubscriptionRequestForFlexPay({
-      reference: parsed.reference || undefined,
-      orderNumber: parsed.orderNumber || undefined,
+    // 2) Forfait
+    const subscriptionId = await findSubscriptionRequestIdForFlexPay({
+      reference: parsed.reference || null,
+      orderNumber: parsed.orderNumber || null,
     });
-
-    if (sub) {
-      if (sub.status === 'APPROVED') {
-        return res.json({ ok: true, alreadyPaid: true, kind: 'subscription', requestId: sub.id });
+    if (subscriptionId) {
+      const settled = await settleSubscriptionPayment(subscriptionId, { hintOrderNumber: parsed.orderNumber || null });
+      if (settled.status === 'PENDING') {
+        return res.status(202).json({ ok: true, pending: true, kind: 'subscription', requestId: subscriptionId });
       }
-
-      const { outcome, checkMeta } = await verifyRecordedFlexPayOrder(sub.flexPayOrderNumber);
-      if (outcome === 'unverified') {
-        return res.status(202).json({ ok: true, pending: true, kind: 'subscription', requestId: sub.id });
-      }
-
-      if (outcome === 'failed') {
-        await prisma.subscriptionRequest.update({
-          where: { id: sub.id },
-          data: withMeta({ status: statusAfterFailedQuotedPayment(sub.status) }, checkMeta),
-        });
-        return res.json({ ok: true, paid: false, kind: 'subscription', requestId: sub.id });
-      }
-
-      if (Object.keys(checkMeta).length) {
-        await prisma.subscriptionRequest.update({ where: { id: sub.id }, data: checkMeta });
-      }
-      await activateSubscriptionRequest(sub.id, {
-        approvedAmount: sub.approvedAmount ?? undefined,
-        markPaid: true,
-      });
-      return res.json({ ok: true, paid: true, kind: 'subscription', requestId: sub.id });
+      return res.json({ ok: true, paid: settled.status === 'PAID', kind: 'subscription', requestId: subscriptionId });
     }
 
     // 3) Recharge Jetons IA
@@ -349,22 +261,10 @@ export async function flexPayCardReturn(req: Request, res: Response) {
         return res.redirect(`${FRONTEND_URL}/dashboard/billing?flexpay=error`);
       }
 
-      if (sub.status !== 'APPROVED' && sub.flexPayOrderNumber) {
-        try {
-          const checked = await checkFlexPayCardOrder(sub.flexPayOrderNumber);
-          const meta = metadataFromCheck(checked);
-          if (Object.keys(meta).length) {
-            await prisma.subscriptionRequest.update({ where: { id: sub.id }, data: meta });
-          }
-          if (checked.status === 'success') {
-            await activateSubscriptionRequest(sub.id, {
-              approvedAmount: sub.approvedAmount ?? undefined,
-              markPaid: true,
-            });
-          }
-        } catch (err) {
-          console.warn('[FlexPay] verify subscription on return:', err);
-        }
+      if (sub.status !== 'APPROVED') {
+        await settleSubscriptionPayment(sub.id).catch((err) =>
+          console.warn('[FlexPay] verify subscription on return:', err),
+        );
       }
 
       return res.redirect(
@@ -415,21 +315,26 @@ export async function flexPayCardReturn(req: Request, res: Response) {
         return res.redirect(`${FRONTEND_URL}/simulateur?ai_tokens_status=canceled`);
       }
 
-      let tokensCount = 6;
+      // On n'annonce « crédités » que si FlexPay confirme le paiement ; sinon l'écran attend.
+      let status: 'success' | 'pending' | 'failed' = 'pending';
+      let tokensCount = 0;
       if (orderId) {
         try {
           const verified = await verifyAndFinalizeAiTokenOrder(orderId);
-          if (verified?.tokensCount && verified.tokensCount > 0) {
+          if (verified.paid) {
+            status = 'success';
             tokensCount = verified.tokensCount;
+          } else if (verified.status === 'FAILED') {
+            status = 'failed';
           }
         } catch (err) {
           console.warn('[FlexPay] verify ai_tokens on return:', err);
         }
       }
 
-      return res.redirect(
-        `${FRONTEND_URL}/simulateur?ai_tokens_status=success&tokens=${tokensCount}&orderId=${encodeURIComponent(orderId)}`,
-      );
+      const params = new URLSearchParams({ ai_tokens_status: status, orderId });
+      if (status === 'success' && tokensCount > 0) params.set('tokens', String(tokensCount));
+      return res.redirect(`${FRONTEND_URL}/simulateur?${params.toString()}`);
     }
 
     const orderId = String(req.query.orderId || '');
@@ -455,26 +360,22 @@ export async function flexPayCardReturn(req: Request, res: Response) {
       );
     }
 
-    if (order.status !== 'PAID' && order.flexPayOrderNumber) {
-      try {
-        const checked = await checkFlexPayCardOrder(order.flexPayOrderNumber);
-        const meta = metadataFromCheck(checked);
-        if (Object.keys(meta).length) {
-          await prisma.ticketOrder.update({ where: { id: order.id }, data: meta });
-        }
-        if (checked.status === 'success') {
-          await fulfillTicketOrder(order.id, {
-            id: order.flexPayOrderNumber,
-            payment_intent: order.flexPayOrderNumber,
-          });
-        }
-      } catch (err) {
+    let settledStatus: string = order.status === 'PAID' ? 'PAID' : 'PENDING';
+    if (order.status !== 'PAID') {
+      const settled = await settleTicketOrderPayment(order.id).catch((err) => {
         console.warn('[FlexPay] verify on return:', err);
-      }
+        return null;
+      });
+      if (settled) settledStatus = settled.status;
+    }
+    if (settledStatus === 'FAILED') {
+      return res.redirect(
+        `${FRONTEND_URL}/marketplace/evenements/${slug}?payment=paused&order=${encodeURIComponent(order.id)}&declined=1`,
+      );
     }
 
     return res.redirect(
-      `${FRONTEND_URL}/marketplace/evenements/${slug}/succes?order=${order.id}&provider=flexpay&method=card&pending=1`,
+      `${FRONTEND_URL}/marketplace/evenements/${slug}/succes?order=${order.id}&provider=flexpay&method=card${settledStatus === 'PAID' ? '' : '&pending=1'}`,
     );
   } catch (error) {
     console.error('[FlexPay] return', error);
@@ -496,103 +397,90 @@ export async function verifyFlexPayCardOrder(req: Request, res: Response) {
     });
     if (!order) return res.status(404).json({ error: 'Commande introuvable.' });
 
-    if (order.status === 'PAID' && order.guests.length > 0) {
-      const primary = order.guests[0];
-      return res.json({
+    const paidResponse = (guests: Array<{ id: string; email: string; firstName: string }>, channel: string | null) => {
+      const primary = guests.find((g) => g.email.toLowerCase() === order.buyerEmail.toLowerCase()) || guests[0];
+      return {
         paid: true,
         orderId: order.id,
         quantity: order.quantity,
         guestId: primary?.id,
         rsvpUrl: primary ? buildGuestRsvpUrl(FRONTEND_URL, primary.id) : null,
-        guests: order.guests.map((g) => ({
+        guests: guests.map((g) => ({
           id: g.id,
           firstName: g.firstName,
           email: g.email,
           rsvpUrl: buildGuestRsvpUrl(FRONTEND_URL, g.id),
         })),
         event: order.event,
-        channel: order.flexPayChannel,
-      });
+        channel,
+      };
+    };
+
+    if (order.status === 'PAID') {
+      return res.json(paidResponse(order.guests, order.flexPayChannel));
     }
 
-    if (!order.flexPayOrderNumber) {
+    if (!order.flexPayOrderNumber && order.flexPayPreviousOrderNumbers.length === 0) {
       return res.json({
         paid: false,
         status: order.status === 'CANCELLED' ? 'failed' : 'pending',
         orderId: order.id,
         event: order.event,
         canRetry: true,
-        message: 'Aucun paiement FlexPay associé. Relancez une tentative.',
+        message:
+          order.status === 'CANCELLED'
+            ? 'Le paiement n’a pas abouti. Vous pouvez réessayer.'
+            : 'Aucun paiement en cours pour cette commande. Relancez le paiement.',
       });
     }
 
-    const checked = await checkFlexPayCardOrder(order.flexPayOrderNumber);
-    const meta = metadataFromCheck(checked);
-    if (Object.keys(meta).length) {
-      await prisma.ticketOrder.update({ where: { id: order.id }, data: meta });
+    const settled = await settleTicketOrderPayment(order.id);
+
+    if (settled.status === 'PAID') {
+      const guests = await prisma.guest.findMany({
+        where: { ticketOrderId: order.id },
+        select: { id: true, email: true, firstName: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      return res.json(paidResponse(guests, settled.channel));
     }
 
-    if (checked.status === 'failed') {
-      const wasPending = order.status === 'PENDING';
-      await prisma.ticketOrder.update({
-        where: { id: order.id },
-        data: { status: 'CANCELLED', ...meta },
+    if (settled.status === 'REFUNDED') {
+      return res.json({
+        paid: false,
+        status: 'failed',
+        refunded: true,
+        orderId: order.id,
+        event: order.event,
+        channel: settled.channel,
+        canRetry: false,
+        message: 'Il n’y avait plus de place au moment de la confirmation : votre paiement vous est remboursé.',
       });
-      if (wasPending) {
-        void notifyTicketPaymentFailed({
-          id: order.id,
-          tenantId: order.event.tenantId,
-          eventId: order.event.id,
-          eventTitle: order.event.title,
-          buyerName: order.buyerName,
-          buyerEmail: order.buyerEmail,
-          amountFc: order.amountFc,
-          quantity: order.quantity,
-          isDonation: order.pricingZoneId === 'donation',
-        });
-      }
+    }
+
+    if (settled.status === 'FAILED') {
       return res.json({
         paid: false,
         status: 'failed',
         orderId: order.id,
         event: order.event,
-        channel: checked.channel || order.flexPayChannel,
+        channel: settled.channel,
         canRetry: true,
+        message: 'Le paiement a été refusé ou annulé. Vous pouvez réessayer.',
       });
     }
-
-    if (checked.status !== 'success') {
-      return res.json({
-        paid: false,
-        status: checked.status === 'pending' ? 'pending' : checked.status,
-        orderId: order.id,
-        event: order.event,
-        channel: checked.channel || order.flexPayChannel,
-      });
-    }
-
-    const fulfilled = await fulfillTicketOrder(order.id, {
-      id: order.flexPayOrderNumber,
-      payment_intent: order.flexPayOrderNumber,
-    });
-    const primary =
-      fulfilled?.guests?.find((g) => g.email.toLowerCase() === order.buyerEmail.toLowerCase()) ||
-      fulfilled?.guests?.[0];
 
     return res.json({
-      paid: true,
+      paid: false,
+      status: 'pending',
       orderId: order.id,
-      quantity: order.quantity,
-      guestId: primary?.id,
-      rsvpUrl: primary ? buildGuestRsvpUrl(FRONTEND_URL, primary.id) : null,
-      guests: (fulfilled?.guests || []).map((g) => ({
-        id: g.id,
-        firstName: g.firstName,
-        email: g.email,
-        rsvpUrl: buildGuestRsvpUrl(FRONTEND_URL, g.id),
-      })),
       event: order.event,
-      channel: checked.channel || order.flexPayChannel,
+      channel: settled.channel,
+      canRetry: settled.flexPayStatus === 'unknown',
+      message:
+        settled.flexPayStatus === 'unknown'
+          ? 'Paiement pas encore visible chez FlexPay. Patientez quelques instants.'
+          : 'En attente de votre confirmation sur le téléphone ou la page de paiement.',
     });
   } catch (error: any) {
     console.error('[FlexPay] verify', error);
@@ -611,7 +499,7 @@ export async function retryFlexPayTicketOrder(req: Request, res: Response) {
       return res.status(503).json({ error: 'Les paiements en ligne sont temporairement désactivés.' });
     }
     if (!isFlexPayCardConfigured()) {
-      return res.status(503).json({ error: 'Paiements FlexPay non configurés.' });
+      return res.status(503).json({ error: 'Le paiement en ligne est momentanément indisponible. Réessayez plus tard ou contactez le support.' });
     }
 
     const orderId = String(req.params.orderId || '');
@@ -642,12 +530,14 @@ export async function retryFlexPayTicketOrder(req: Request, res: Response) {
     const donationCharge =
       order.pricingZoneId === 'donation' ? readDonationCurrency(order.selectedSeats, order.amountFc) : null;
 
-    // Libère l’ancien orderNumber unique avant une nouvelle session
+    // Libère l’ancien orderNumber unique avant une nouvelle session, en le gardant de côté :
+    // si cette tentative est finalement confirmée, le callback retrouvera encore la commande.
     await prisma.ticketOrder.update({
       where: { id: order.id },
       data: {
         status: 'PENDING',
         flexPayOrderNumber: null,
+        flexPayPreviousOrderNumbers: withPreviousFlexPayOrderNumber(order.flexPayPreviousOrderNumbers, order.flexPayOrderNumber),
         flexPayChannel: null,
         flexPayAmountCustomer: null,
         flexPayProviderReference: null,
