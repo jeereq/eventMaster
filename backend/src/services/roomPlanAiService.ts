@@ -858,6 +858,8 @@ export interface RoomPlanVisionDraft {
   warnings: string[];
   /** Objets hors catalogue à recréer en éléments personnalisés (lecture vidéo). */
   customObjects?: RoomPlanVisionCustomObject[];
+  /** Origine du plan : « video » garde les écarts réels mesurés dans la vidéo. */
+  source?: 'video';
 }
 
 function fail(status: number, message: string): never {
@@ -1825,6 +1827,12 @@ FIDELITY FIRST — in video mode these rules override the photo rules above:
 - STEP 2 — "items": exactly the catalog objects of the inventory, as many items of each kind as its count, no more, no less.
 - Real scale, no stretching: keep each object's real size and the real gaps between objects (sofa depth ≈ 0.8–0.95 m, 2-seat ≈ 1.6 m, 3-seat ≈ 2.2 m, armchair ≈ 0.8 m, coffee table ≈ 0.6–1.2 m, floor tiles ≈ 0.6 m are a good ruler). If the video shows only part of the room, draw that part at real scale where it is (for example along the railing) and leave the rest of the plan empty: never spread objects out to fill the canvas.
 - Arrangement: reproduce how the objects relate — sofas facing each other or in an L around a table, back against the railing or wall, two sofas back to back — and give each sofa the "rotation" that makes it face the way it faces in the video.
+- SPACING AND PLACEMENT — measure, never guess:
+  · Place each object from its distance to the nearest wall and to its neighbours, in meters, then convert to %. Rulers: floor tiles (count them, ≈ 0.6 m each), ceiling grid bays or beams (count them and use the same spacing on the floor below), pendant lamps (each one usually hangs over a table, so the lamps give the table spacing), wall lights and windows (regular spacing), doors (0.9 m), people (shoulders ≈ 0.45 m, a step ≈ 0.7 m).
+  · Against the wall means ON the wall line: a banquette, sofa, bar or counter that touches a wall in the video has its back edge exactly on that wall (0 m gap), not 0.5 m in front of it.
+  · Restaurant rows: tables along a banquette sit right in front of it (0.05–0.2 m); tables of one row share the same line and the same spacing as in the video (count the tables between two landmarks — column, lamp, window — to get the pitch). Keep the walkway between rows at its real width (usually 0.8–2 m), and never close it.
+  · Long rooms filmed while walking: the camera moves forward about 0.7 m per step; use the order objects pass by and the ceiling bays to place them along the length, and keep both sides of the room (left wall, right wall) on the correct side.
+  · No overlaps: two pieces of furniture never share floor space (except chairs tucked under their own table).
 - Colors and materials: take them from the frames (blue velvet sofa → its blue as "color", light wood → "#c9a273"), never from the venue type. Identical units (the same model of sofa) get the SAME color. A sofa or banquette that sits on a wooden plinth or base instead of legs gets "material": "wood".
 - Low tables between sofas are "coffeeTable" (no chairs), never "table": only a dining table with real chairs around it is a "table", and its "seats" = the chairs you actually see.
 - CATEGORY GUIDE for look-alikes:
@@ -1869,6 +1877,7 @@ Check every CATEGORY with the look-alike guide (sofa / banquette "row" / lounge 
 Names: "label" is the short common French name, 1 to 3 words, no color or material ("Canapé 3 places", "Table basse", "Narguilé"): fix labels that are long, descriptive or wrong. Sofas are usually 0.3–0.6 m from the low table they surround: fix any sofa drawn further away than in the video.
 
 Check sizes with scale cues: sofa seat ≈ 0.45 m high and 0.8–0.95 m deep, 3-seat sofa ≈ 2.2 m long, coffee table ≈ 0.4–0.5 m high, dining table ≈ 0.75 m high, door ≈ 2.1 m high, floor tile ≈ 0.6 m.
+Check spacing with rulers (floor tiles ≈ 0.6 m, ceiling bays, pendant lamps over tables, windows): what touches a wall in the video must touch it on the plan (back edge on the wall line), tables of one row keep the same line and the same pitch as in the video, the walkway keeps its real width, and no two objects overlap. Fix x, y of every object placed on the wrong side of the room or at the wrong distance.
 Check positions: which side of the table each sofa is on, what stands against the railing or wall, which way each sofa faces, and that nothing is spread out further apart than in the video.
 Be strict: an object you cannot see in any frame must be removed, even if it is plausible for this kind of venue.
 
@@ -2290,7 +2299,9 @@ export function arrangeVideoLounge(
       j !== index && other.kind === kind && boxes[j] && meterGap(box, boxes[j]!) <= maxGap
     ));
     const lowByLabel = Boolean(item.label && LOW_TABLE_LABEL.test(item.label));
-    if (lowByLabel || (near('loungeSofa', 2.5) && !near('chair', 1.5))) {
+    // Une table collée à une banquette est une table de restaurant, même si un canapé est dans la salle.
+    const atBanquette = near('row', 0.5);
+    if (lowByLabel || (near('loungeSofa', 1.5) && !near('chair', 1.5) && !atBanquette)) {
       next[index] = { ...item, kind: 'coffeeTable' };
       delete next[index].seats;
       delete next[index].chairStyle;
@@ -2414,6 +2425,243 @@ export function arrangeVideoLounge(
     }
   }
   return { items: next, converted, moved, turned, joined };
+}
+
+/** Objets posés au sol qui ne peuvent pas se chevaucher (les revêtements, zones et luminaires suspendus en sont exclus). */
+const VIDEO_SOLID_KINDS = new Set<RoomPlanVisionItemKind>([
+  'table', 'row', 'chair', 'loungeSofa', 'coffeeTable', 'bar', 'buffet', 'column', 'partition', 'podium',
+  'djBooth', 'instrument', 'pedestal', 'fountain', 'orderCounter', 'pickupCounter', 'pizzaOven', 'kitchenLine',
+  'displayCase', 'stylingStation', 'washBasin', 'condimentStation', 'car',
+]);
+/** Objets qui, dans une salle réelle, se posent contre le mur quand ils en sont tout près. */
+const VIDEO_WALL_KINDS = new Set<RoomPlanVisionItemKind>([
+  'loungeSofa', 'row', 'bar', 'buffet', 'displayCase', 'kitchenLine', 'orderCounter', 'pickupCounter',
+  'condimentStation', 'washBasin', 'stylingStation', 'pizzaOven',
+]);
+/** Éléments fixes du bâtiment : on déplace l’autre objet plutôt qu’eux. */
+const VIDEO_FIXED_KINDS = new Set<RoomPlanVisionItemKind>(['column', 'bar', 'kitchenLine', 'pizzaOven']);
+/** Un objet à moins de cet écart d’un mur y est adossé (l’IA estime mal les derniers décimètres). */
+const VIDEO_WALL_SNAP_M = 0.6;
+/** Objets plus proches que cet écart : un même ensemble (banquette + tables, salon), déplacé d’un bloc. */
+const VIDEO_CLUSTER_GAP_M = 0.5;
+const VIDEO_LOUNGE_CLUSTER_GAP_M = 1.0;
+/** Tables d’une même rangée : centres à moins de cet écart de la même ligne. */
+const VIDEO_ROW_LINE_M = 0.4;
+const VIDEO_ROW_MAX_GAP_M = 3.5;
+
+type RoomRect = { x0: number; y0: number; x1: number; y1: number };
+
+/** Murs de la salle en mètres : enveloppe des murs dessinés, sinon contour de la pièce. */
+function videoRoomRect(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'outline' | 'walls'>): RoomRect {
+  const { widthM, heightM } = draft.canvas;
+  const toM = (x: number, y: number) => ({ x: (x / 100) * widthM, y: (y / 100) * heightM });
+  const points = (draft.walls || []).flatMap((wall) => [toM(wall.start.x, wall.start.y), toM(wall.end.x, wall.end.y)]);
+  if ((draft.walls || []).length >= 3) {
+    const rect = {
+      x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)),
+      x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)),
+    };
+    if (rect.x1 - rect.x0 >= 2 && rect.y1 - rect.y0 >= 2) return rect;
+  }
+  const o = draft.outline;
+  if (o && o.w >= 5 && o.h >= 5) {
+    const a = toM(o.x, o.y);
+    const b = toM(Math.min(100, o.x + o.w), Math.min(100, o.y + o.h));
+    if (b.x - a.x >= 2 && b.y - a.y >= 2) return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+  }
+  return { x0: 0, y0: 0, x1: widthM, y1: heightM };
+}
+
+/**
+ * Espacements et emplacements fidèles à la vidéo, en mètres réels :
+ * objets ramenés dans la salle, adossés au mur quand ils en sont tout près (avec leur ensemble),
+ * tables d’une même rangée alignées à intervalles réguliers, chevauchements supprimés.
+ */
+export function arrangeVideoSpacing(
+  draft: Pick<RoomPlanVisionDraft, 'canvas' | 'outline' | 'walls' | 'items'>,
+): { items: RoomPlanVisionItem[]; inside: number; walled: number; aligned: number; separated: number } {
+  const canvas = draft.canvas;
+  const room = videoRoomRect(draft);
+  const next = draft.items.map((item) => ({ ...item }));
+  const boxes = next.map((item) => (VIDEO_SOLID_KINDS.has(item.kind) ? itemMeterBox(item, canvas) : null));
+  const solid = boxes.map((box, i) => (box ? i : -1)).filter((i) => i >= 0);
+  const touched = new Set<number>();
+  const shift = (box: MeterBox, dx: number, dy: number): MeterBox => ({ x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy });
+  const insideRoom = (box: MeterBox) => box.x0 >= room.x0 - 0.01 && box.y0 >= room.y0 - 0.01 && box.x1 <= room.x1 + 0.01 && box.y1 <= room.y1 + 0.01;
+  /** Chaises autour d’une table, tabourets au bar : ils se recouvrent normalement. */
+  const mayOverlap = (a: number, b: number) => {
+    const ka = next[a].kind;
+    const kb = next[b].kind;
+    const seat = (k: string) => k === 'chair';
+    const host = (k: string) => k === 'table' || k === 'bar' || k === 'coffeeTable' || k === 'podium';
+    return (seat(ka) && host(kb)) || (seat(kb) && host(ka));
+  };
+  const collides = (members: number[], moved: MeterBox[]) => moved.some((box, k) => solid.some((j) => (
+    !members.includes(j) && !mayOverlap(members[k], j) && meterOverlap(box, boxes[j]!)
+  )));
+  const write = (index: number, box: MeterBox, extra: Partial<RoomPlanVisionItem> = {}) => {
+    boxes[index] = box;
+    touched.add(index);
+    next[index] = {
+      ...next[index],
+      ...extra,
+      x: Math.round((box.x0 / canvas.widthM) * 1000) / 10,
+      y: Math.round((box.y0 / canvas.heightM) * 1000) / 10,
+      w: Math.round(((box.x1 - box.x0) / canvas.widthM) * 1000) / 10,
+      h: Math.round(((box.y1 - box.y0) / canvas.heightM) * 1000) / 10,
+      anchor: 'box',
+    };
+  };
+
+  // 1) Rien ne dépasse des murs.
+  let inside = 0;
+  for (const i of solid) {
+    const box = boxes[i]!;
+    if (insideRoom(box)) continue;
+    const w = box.x1 - box.x0;
+    const h = box.y1 - box.y0;
+    const x0 = w >= room.x1 - room.x0 ? (room.x0 + room.x1 - w) / 2 : clamp(box.x0, room.x0, room.x1 - w);
+    const y0 = h >= room.y1 - room.y0 ? (room.y0 + room.y1 - h) / 2 : clamp(box.y0, room.y0, room.y1 - h);
+    write(i, { x0, y0, x1: x0 + w, y1: y0 + h });
+    inside += 1;
+  }
+
+  // 2) Ensembles : objets qui se touchent presque (banquette + ses tables, canapés + table basse).
+  const parent = new Map<number, number>(solid.map((i) => [i, i]));
+  const root = (i: number): number => (parent.get(i) === i ? i : root(parent.get(i)!));
+  const lounge = (k: string) => k === 'loungeSofa' || k === 'coffeeTable';
+  for (const a of solid) {
+    for (const b of solid) {
+      if (b <= a) continue;
+      const limit = lounge(next[a].kind) && lounge(next[b].kind) ? VIDEO_LOUNGE_CLUSTER_GAP_M : VIDEO_CLUSTER_GAP_M;
+      if (meterGap(boxes[a]!, boxes[b]!) <= limit) parent.set(root(b), root(a));
+    }
+  }
+  const clusters = new Map<number, number[]>();
+  for (const i of solid) clusters.set(root(i), [...(clusters.get(root(i)) ?? []), i]);
+
+  // 3) Adossé au mur : l’objet le plus proche d’un mur s’y colle, et tout son ensemble le suit.
+  let walled = 0;
+  for (const members of clusters.values()) {
+    let best: { i: number; side: 'top' | 'bottom' | 'left' | 'right'; gap: number } | null = null;
+    for (const i of members) {
+      if (!VIDEO_WALL_KINDS.has(next[i].kind)) continue;
+      const box = boxes[i]!;
+      const wide = box.x1 - box.x0;
+      const deep = box.y1 - box.y0;
+      // Un canapé ou une banquette s’adosse par son long côté.
+      const lengthwise = next[i].kind === 'loungeSofa' || next[i].kind === 'row';
+      const square = Math.max(wide, deep) / Math.max(0.01, Math.min(wide, deep)) < 1.25;
+      const sides = [
+        { side: 'top' as const, gap: box.y0 - room.y0, ok: !lengthwise || square || wide >= deep },
+        { side: 'bottom' as const, gap: room.y1 - box.y1, ok: !lengthwise || square || wide >= deep },
+        { side: 'left' as const, gap: box.x0 - room.x0, ok: !lengthwise || square || deep >= wide },
+        { side: 'right' as const, gap: room.x1 - box.x1, ok: !lengthwise || square || deep >= wide },
+      ];
+      for (const s of sides) {
+        if (!s.ok || s.gap <= 0.02 || s.gap > VIDEO_WALL_SNAP_M) continue;
+        if (!best || s.gap < best.gap) best = { i, side: s.side, gap: s.gap };
+      }
+    }
+    if (!best) continue;
+    const dx = best.side === 'left' ? -best.gap : best.side === 'right' ? best.gap : 0;
+    const dy = best.side === 'top' ? -best.gap : best.side === 'bottom' ? best.gap : 0;
+    const target = members.map((i) => shift(boxes[i]!, dx, dy));
+    // Un ensemble qui touche déjà le mur d’en face (salle étroite et pleine) ne s’en décolle pas.
+    const leavesWall = members.some((i, k) => {
+      const a = boxes[i]!;
+      const b = target[k];
+      return (a.x0 - room.x0 <= 0.05 && b.x0 - room.x0 > 0.05) || (room.x1 - a.x1 <= 0.05 && room.x1 - b.x1 > 0.05)
+        || (a.y0 - room.y0 <= 0.05 && b.y0 - room.y0 > 0.05) || (room.y1 - a.y1 <= 0.05 && room.y1 - b.y1 > 0.05);
+    });
+    if (leavesWall || !target.every(insideRoom) || collides(members, target)) continue;
+    // Canapé seul contre le mur (sans table basse) : il tourne le dos au mur.
+    const facing = best.side === 'top' ? 0 : best.side === 'bottom' ? 180 : best.side === 'left' ? 90 : 270;
+    const alone = !members.some((i) => next[i].kind === 'coffeeTable');
+    members.forEach((i, k) => write(i, target[k], (
+      i === best!.i && alone && next[i].kind === 'loungeSofa' && next[i].rotation == null ? { rotation: facing } : {}
+    )));
+    walled += 1;
+  }
+
+  // 4) Tables en rangée : même ligne, intervalles réguliers (premier et dernier restent en place).
+  let aligned = 0;
+  const similar = (a: MeterBox, b: MeterBox) => {
+    const ratio = (u: number, v: number) => Math.max(u, v) / Math.max(0.01, Math.min(u, v));
+    return ratio(a.x1 - a.x0, b.x1 - b.x0) <= 1.3 && ratio(a.y1 - a.y0, b.y1 - b.y0) <= 1.3;
+  };
+  for (const kind of ['table', 'coffeeTable'] as const) {
+    for (const axis of ['x', 'y'] as const) {
+      const pool = solid.filter((i) => next[i].kind === kind);
+      const along = (i: number) => (axis === 'x' ? (boxes[i]!.x0 + boxes[i]!.x1) / 2 : (boxes[i]!.y0 + boxes[i]!.y1) / 2);
+      const across = (i: number) => (axis === 'x' ? (boxes[i]!.y0 + boxes[i]!.y1) / 2 : (boxes[i]!.x0 + boxes[i]!.x1) / 2);
+      const used = new Set<number>();
+      for (const start of [...pool].sort((a, b) => along(a) - along(b))) {
+        if (used.has(start)) continue;
+        const line = [start];
+        for (const i of [...pool].sort((a, b) => along(a) - along(b))) {
+          if (used.has(i) || line.includes(i) || along(i) <= along(line[line.length - 1])) continue;
+          const last = line[line.length - 1];
+          const edgeGap = axis === 'x' ? boxes[i]!.x0 - boxes[last]!.x1 : boxes[i]!.y0 - boxes[last]!.y1;
+          if (Math.abs(across(i) - across(start)) <= VIDEO_ROW_LINE_M && edgeGap >= 0 && edgeGap <= VIDEO_ROW_MAX_GAP_M
+            && similar(boxes[i]!, boxes[start]!)) line.push(i);
+        }
+        if (line.length < 3) continue;
+        line.forEach((i) => used.add(i));
+        const mid = [...line.map(across)].sort((a, b) => a - b)[Math.floor(line.length / 2)];
+        const first = along(line[0]);
+        const step = (along(line[line.length - 1]) - first) / (line.length - 1);
+        const gaps = line.slice(1).map((i, k) => along(i) - along(line[k]));
+        // Écarts vraiment irréguliers (une table isolée plus loin) : on n’invente pas de régularité.
+        const regular = Math.max(...gaps) / Math.max(0.01, Math.min(...gaps)) <= 1.8;
+        const target = line.map((i, k) => {
+          const box = boxes[i]!;
+          const da = regular ? first + step * k - along(i) : 0;
+          const dc = mid - across(i);
+          return axis === 'x' ? shift(box, da, dc) : shift(box, dc, da);
+        });
+        const moved = target.some((box, k) => Math.abs(box.x0 - boxes[line[k]]!.x0) > 0.02 || Math.abs(box.y0 - boxes[line[k]]!.y0) > 0.02);
+        if (!moved || !target.every(insideRoom) || collides(line, target)) continue;
+        line.forEach((i, k) => write(i, target[k]));
+        aligned += line.length;
+      }
+    }
+  }
+
+  // 5) Chevauchements : l’objet le plus petit (ou mobile) sort par le plus court chemin.
+  let separated = 0;
+  for (let pass = 0; pass < 4; pass += 1) {
+    let changed = false;
+    for (const a of solid) {
+      for (const b of solid) {
+        if (b <= a || mayOverlap(a, b) || !meterOverlap(boxes[a]!, boxes[b]!)) continue;
+        const area = (i: number) => (boxes[i]!.x1 - boxes[i]!.x0) * (boxes[i]!.y1 - boxes[i]!.y0);
+        const fixedA = VIDEO_FIXED_KINDS.has(next[a].kind);
+        const fixedB = VIDEO_FIXED_KINDS.has(next[b].kind);
+        const mover = fixedA && !fixedB ? b : fixedB && !fixedA ? a : area(a) <= area(b) ? a : b;
+        const other = mover === a ? b : a;
+        const m = boxes[mover]!;
+        const o = boxes[other]!;
+        const options = [
+          { dx: o.x0 - 0.05 - m.x1, dy: 0 },
+          { dx: o.x1 + 0.05 - m.x0, dy: 0 },
+          { dx: 0, dy: o.y0 - 0.05 - m.y1 },
+          { dx: 0, dy: o.y1 + 0.05 - m.y0 },
+        ].sort((p, q) => Math.abs(p.dx) + Math.abs(p.dy) - Math.abs(q.dx) - Math.abs(q.dy));
+        const pick = options.find((p) => {
+          const box = shift(m, p.dx, p.dy);
+          return insideRoom(box) && !collides([mover], [box]);
+        });
+        if (!pick) continue;
+        write(mover, shift(m, pick.dx, pick.dy));
+        separated += 1;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  return { items: next, inside, walled, aligned, separated };
 }
 
 /** Nom français par défaut de chaque catégorie, quand l’IA n’en donne pas. */
@@ -2740,6 +2988,17 @@ export async function analyzeRoomPlanVideo(input: {
   if (lounge.moved) notes.push(`${lounge.moved} siège${lounge.moved > 1 ? 's' : ''} rapproché${lounge.moved > 1 ? 's' : ''} de la table`);
   if (notes.length) draft = { ...draft, warnings: [...draft.warnings, `Coin salon : ${notes.join(', ')}.`] };
 
+  // 3 bis) Espacements réels : dans les murs, adossés au mur, rangées régulières, sans chevauchement.
+  const spacing = arrangeVideoSpacing(draft);
+  draft = { ...draft, items: spacing.items };
+  const spaced: string[] = [];
+  const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+  if (spacing.inside) spaced.push(`${plural(spacing.inside, 'objet ramené', 'objets ramenés')} dans la salle`);
+  if (spacing.walled) spaced.push(`${plural(spacing.walled, 'ensemble adossé', 'ensembles adossés')} au mur`);
+  if (spacing.aligned) spaced.push(`${plural(spacing.aligned, 'table alignée', 'tables alignées')} en rangée à intervalles réguliers`);
+  if (spacing.separated) spaced.push(`${plural(spacing.separated, 'chevauchement corrigé', 'chevauchements corrigés')}`);
+  if (spaced.length) draft = { ...draft, warnings: [...draft.warnings, `Espacements : ${spaced.join(', ')}.`] };
+
   // 4) Noms courts et numérotés ; les catégories douteuses sont signalées.
   const naming = nameVideoObjects(draft.items, customObjects, draft.canvas);
   customObjects = naming.customObjects;
@@ -2754,6 +3013,8 @@ export async function analyzeRoomPlanVideo(input: {
     };
   }
 
+  // Le plan vient d’une vidéo : l’éditeur garde les écarts mesurés au lieu d’imposer les normes de réception.
+  draft = { ...draft, source: 'video' };
   return customObjects.length ? { ...draft, customObjects } : draft;
 }
 

@@ -244,6 +244,8 @@ export interface RoomPlanVisionDraft {
   }>;
   confidence: number;
   warnings: string[];
+  /** « video » : plan relevé dans une vidéo, dont les écarts réels sont gardés tels quels. */
+  source?: 'video';
 }
 
 export type RoomPlanAiResult = {
@@ -1850,6 +1852,8 @@ export function applyRoomPlanVisionDraft(
   }
   const chandelierFixtures = fixtures.filter((fixture) => fixture.kind === 'chandelier');
 
+  // Une salle filmée garde ses vrais écarts (banquette contre le mur, tables serrées) :
+  // les normes de placement pour réception ne s’appliquent qu’aux plans composés.
   const aligned = tidyImportedFloorLayout(ensureBlueprintDefaults({
     ...current,
     roomOutline: outline,
@@ -1880,7 +1884,7 @@ export function applyRoomPlanVisionDraft(
       // Les lustres importés sont dessinés à leur place : pas de jeu d’ambiance en double par-dessus.
       showChandeliers: chandelierFixtures.length > 0 ? false : current.metadata.showChandeliers,
     },
-  }));
+  }), { keepRealSpacing: draft.source === 'video' });
 
   return {
     blueprint: refreshBlueprintMetadata(aligned),
