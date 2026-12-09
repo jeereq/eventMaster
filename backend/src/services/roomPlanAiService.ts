@@ -1186,7 +1186,7 @@ function optionalMeters(value: unknown, min: number, max: number): number | unde
 export function parseWallOpenings(value: unknown): RoomPlanVisionOpening[] {
   if (!Array.isArray(value)) return [];
   const out: RoomPlanVisionOpening[] = [];
-  for (const entry of value.slice(0, 8)) {
+  for (const entry of value.slice(0, 12)) {
     if (!entry || typeof entry !== 'object') continue;
     const row = entry as Record<string, unknown>;
     const kind = row.kind === 'window' ? 'window' : row.kind === 'door' ? 'door' : null;
@@ -1398,12 +1398,12 @@ export function parseRoomPlanVisionDraft(
     if (!start || !end) continue;
     const openings = parseWallOpenings(row.openings);
     const art = parseWallArt(row.art);
-    let doors = asRatioList(row.doors, 3);
-    let windows = asRatioList(row.windows, 4);
+    let doors = asRatioList(row.doors, 4);
+    let windows = asRatioList(row.windows, 8);
     // Ouvertures détaillées : elles font foi (les listes simples restent pour les anciens clients).
     if (openings.length > 0) {
-      doors = openings.filter((o) => o.kind === 'door').map((o) => o.t).slice(0, 3);
-      windows = openings.filter((o) => o.kind === 'window').map((o) => o.t).slice(0, 4);
+      doors = openings.filter((o) => o.kind === 'door').map((o) => o.t).slice(0, 4);
+      windows = openings.filter((o) => o.kind === 'window').map((o) => o.t).slice(0, 8);
     }
     walls.push({
       start: { x: clampPctMaybeUnit(start.x, 8, scaleMode), y: clampPctMaybeUnit(start.y, 8, scaleMode) },
@@ -2389,22 +2389,51 @@ export function arrangeVideoLounge(
 
   // 2) Chaque groupe (ou siège seul) se rapproche de sa table basse et la regarde.
   let turned = 0;
-  for (const members of groups.values()) {
+  // Deux passes : un canapé bloqué par son voisin au premier passage se recale au second.
+  const movedSeats = new Set<number>();
+  for (let pass = 0; pass < 2; pass += 1) for (const members of groups.values()) {
     let box = unionBox(members);
+    // La table du siège est celle qu’il a EN FACE (recouvrement sur un axe), la plus proche ;
+    // une table seulement en diagonale ne compte qu’à défaut, et ne sert pas à l’orienter.
+    const facingShare = (t: number) => {
+      const b = boxes[t]!;
+      const along = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)) / Math.max(0.01, Math.min(a1 - a0, b1 - b0));
+      return Math.max(along(box.x0, box.x1, b.x0, b.x1), along(box.y0, box.y1, b.y0, b.y1));
+    };
     let best = -1;
-    let bestGap = Infinity;
+    let bestScore = Infinity;
     for (const t of tables) {
-      const gap = meterGap(box, boxes[t]!);
-      if (gap < bestGap) { best = t; bestGap = gap; }
+      const share = facingShare(t);
+      // 1 m de pénalité sans vis-à-vis, et un vis-à-vis franc l’emporte à écart égal.
+      const score = meterGap(box, boxes[t]!) + (share > 0.05 ? 0 : 1) - share * 0.2;
+      if (score < bestScore) { best = t; bestScore = score; }
     }
+    const bestGap = best >= 0 ? meterGap(box, boxes[best]!) : Infinity;
     if (best < 0 || bestGap > 4) continue;
     const table = boxes[best]!;
-    const overlapX = box.x0 < table.x1 && table.x0 < box.x1;
-    const overlapY = box.y0 < table.y1 && table.y0 < box.y1;
+    const overlapX = box.x0 < table.x1 - 0.05 && table.x0 < box.x1 - 0.05;
+    const overlapY = box.y0 < table.y1 - 0.05 && table.y0 < box.y1 - 0.05;
     let side: 'above' | 'below' | 'left' | 'right' | null = null;
     if (overlapX && !overlapY) side = box.y1 <= table.y0 + 0.01 ? 'above' : 'below';
     else if (overlapY && !overlapX) side = box.x1 <= table.x0 + 0.01 ? 'left' : 'right';
     if (!side) continue; // en diagonale : on ne devine pas de quel côté il va
+    // Un canapé fait face au milieu de sa table basse : l’IA le décale souvent d’un demi-canapé.
+    {
+      const horizontal = side === 'above' || side === 'below';
+      const offset = horizontal
+        ? (table.x0 + table.x1) / 2 - (box.x0 + box.x1) / 2
+        : (table.y0 + table.y1) / 2 - (box.y0 + box.y1) / 2;
+      const seatSpan = horizontal ? box.x1 - box.x0 : box.y1 - box.y0;
+      const tableSpan = horizontal ? table.x1 - table.x0 : table.y1 - table.y0;
+      if (Math.abs(offset) > 0.25 && tableSpan <= seatSpan + 0.2) {
+        const target = members.map((i) => shift(boxes[i]!, horizontal ? offset : 0, horizontal ? 0 : offset));
+        if (!collidesOutside(members, target)) {
+          members.forEach((i, k) => writeBox(i, target[k]));
+          box = unionBox(members);
+          members.forEach((i) => movedSeats.add(i));
+        }
+      }
+    }
     if (bestGap > 0.7) {
       const dx = side === 'left' ? table.x0 - LOUNGE_SOFA_GAP_M - box.x1 : side === 'right' ? table.x1 + LOUNGE_SOFA_GAP_M - box.x0 : 0;
       const dy = side === 'above' ? table.y0 - LOUNGE_SOFA_GAP_M - box.y1 : side === 'below' ? table.y1 + LOUNGE_SOFA_GAP_M - box.y0 : 0;
@@ -2412,7 +2441,7 @@ export function arrangeVideoLounge(
       if (!collidesOutside(members, target)) {
         members.forEach((i, k) => writeBox(i, target[k]));
         box = unionBox(members);
-        moved += members.length;
+        members.forEach((i) => movedSeats.add(i));
       }
     }
     if (meterGap(box, table) > 1.5) continue;
@@ -2424,7 +2453,54 @@ export function arrangeVideoLounge(
       turned += 1;
     }
   }
+  moved += movedSeats.size;
   return { items: next, converted, moved, turned, joined };
+}
+
+const BANQUETTE_LABEL = /banquette|banc|bench|booth|box|alc[oô]ve|canap|sofa|m[ée]ridienne/i;
+
+/**
+ * Banquette de restaurant filmée : un seul siège continu avec dossier, à sa vraie longueur et
+ * dans sa couleur, et non une rangée de chaises de réception. Elle regarde ses tables,
+ * ou, sans table, tourne le dos au mur le plus proche.
+ */
+export function videoBanquettesAsSofas(
+  draft: Pick<RoomPlanVisionDraft, 'canvas' | 'outline' | 'walls' | 'items'>,
+): { items: RoomPlanVisionItem[]; converted: number } {
+  const canvas = draft.canvas;
+  const room = videoRoomRect(draft);
+  const boxes = draft.items.map((item) => itemMeterBox(item, canvas));
+  let converted = 0;
+  const items = draft.items.map((item, index) => {
+    const box = boxes[index];
+    if (item.kind !== 'row' || !box || (item.label && !BANQUETTE_LABEL.test(item.label))) return item;
+    // Gradins et rangées de théâtre restent des rangées.
+    if ((item.tier ?? 0) > 0) return item;
+    const horizontal = box.x1 - box.x0 >= box.y1 - box.y0;
+    const mid = horizontal ? (box.y0 + box.y1) / 2 : (box.x0 + box.x1) / 2;
+    // Tables servies par la banquette : en face d’elle, à moins de 1,5 m.
+    const sides = draft.items.flatMap((other, j) => {
+      const b = boxes[j];
+      if (!b || (other.kind !== 'table' && other.kind !== 'coffeeTable') || meterGap(box, b) > 1.5) return [];
+      const facing = horizontal ? b.x0 < box.x1 && box.x0 < b.x1 : b.y0 < box.y1 && box.y0 < b.y1;
+      if (!facing) return [];
+      const c = horizontal ? (b.y0 + b.y1) / 2 : (b.x0 + b.x1) / 2;
+      return [c > mid ? 1 : -1];
+    });
+    const towardTables = sides.reduce((sum, side) => sum + side, 0);
+    const towardRoom = horizontal
+      ? (box.y0 - room.y0 <= room.y1 - box.y1 ? 1 : -1)
+      : (box.x0 - room.x0 <= room.x1 - box.x1 ? 1 : -1);
+    const facing = towardTables !== 0 ? Math.sign(towardTables) : towardRoom;
+    // Face avant = +y local : vers le bas 0°, vers le haut 180°, vers la droite 90°, vers la gauche 270°.
+    const rotation = horizontal ? (facing > 0 ? 0 : 180) : (facing > 0 ? 90 : 270);
+    converted += 1;
+    const next: RoomPlanVisionItem = { ...item, kind: 'loungeSofa', rotation, label: item.label || 'Banquette' };
+    delete next.seats;
+    delete next.chairStyle;
+    return next;
+  });
+  return { items, converted };
 }
 
 /** Objets posés au sol qui ne peuvent pas se chevaucher (les revêtements, zones et luminaires suspendus en sont exclus). */
@@ -2988,7 +3064,11 @@ export async function analyzeRoomPlanVideo(input: {
   if (lounge.moved) notes.push(`${lounge.moved} siège${lounge.moved > 1 ? 's' : ''} rapproché${lounge.moved > 1 ? 's' : ''} de la table`);
   if (notes.length) draft = { ...draft, warnings: [...draft.warnings, `Coin salon : ${notes.join(', ')}.`] };
 
-  // 3 bis) Espacements réels : dans les murs, adossés au mur, rangées régulières, sans chevauchement.
+  // 3 bis) Banquettes de restaurant : un siège continu à leur vraie longueur, tourné vers leurs tables.
+  const banquettes = videoBanquettesAsSofas(draft);
+  draft = { ...draft, items: banquettes.items };
+
+  // 3 ter) Espacements réels : dans les murs, adossés au mur, rangées régulières, sans chevauchement.
   const spacing = arrangeVideoSpacing(draft);
   draft = { ...draft, items: spacing.items };
   const spaced: string[] = [];

@@ -17,6 +17,7 @@ import {
   applyRoomPlanVideoReview,
   arrangeVideoLounge,
   arrangeVideoSpacing,
+  videoBanquettesAsSofas,
   cleanVideoObjectName,
   nameVideoObjects,
   normalizeRoomPlanVisionKind,
@@ -813,5 +814,78 @@ describe('espacements et emplacements', () => {
     assert.equal(column.x, 50);
     assert.equal(column.y, 50);
     assert.ok(table.y >= column.y + column.h!, `table sous la colonne : ${table.y}`);
+  });
+});
+
+describe('salon importé : canapés face à leur table', () => {
+  // Disposition de la capture (salle 30 × 16 m) : canapés décalés d’un demi-canapé par rapport aux tables basses.
+  const canvas = { widthM: 30, heightM: 16 };
+  const m = (kind: RoomPlanVisionItem['kind'], xM: number, yM: number, wM: number, hM: number, extra: Partial<RoomPlanVisionItem> = {}): RoomPlanVisionItem => ({
+    kind, x: (xM / 30) * 100, y: (yM / 16) * 100, w: (wM / 30) * 100, h: (hM / 16) * 100, anchor: 'box', ...extra,
+  });
+  const meters = (item: RoomPlanVisionItem) => ({ x: (item.x / 100) * 30, y: (item.y / 100) * 16, w: (item.w! / 100) * 30, h: (item.h! / 100) * 16 });
+
+  it('un canapé sous une table basse la regarde, même à égale distance d’une table en diagonale', () => {
+    const out = arrangeVideoLounge([
+      m('coffeeTable', 4.3, 8.4, 2.3, 0.9),
+      m('coffeeTable', 9.4, 8.4, 2.3, 0.9),
+      m('loungeSofa', 6.6, 10.6, 3.4, 0.9, { rotation: 0 }),
+    ], canvas);
+    const sofa = meters(out.items[2]);
+    assert.equal(out.items[2].rotation, 180);
+    // Centré sous la table de droite, à 45 cm d’elle.
+    assert.ok(Math.abs(sofa.x + sofa.w / 2 - 10.55) < 0.1, `centre ${sofa.x + sofa.w / 2}`);
+    assert.ok(Math.abs(sofa.y - 9.75) < 0.1, `haut ${sofa.y}`);
+  });
+
+  it('centre le canapé sur sa table basse quand l’IA l’a décalé', () => {
+    const out = arrangeVideoLounge([m('loungeSofa', 1.5, 7, 3.4, 0.9), m('coffeeTable', 4.3, 8.4, 2.3, 0.9)], canvas);
+    const sofa = meters(out.items[0]);
+    assert.ok(Math.abs(sofa.x + sofa.w / 2 - 5.45) < 0.1, `centre ${sofa.x + sofa.w / 2}`);
+    assert.equal(out.items[0].rotation, 0);
+  });
+
+  it('ne centre pas un canapé plus court que sa table', () => {
+    const out = arrangeVideoLounge([m('loungeSofa', 1.5, 7, 0.9, 0.9), m('coffeeTable', 1.6, 8.4, 2.3, 0.9)], canvas);
+    assert.ok(Math.abs(meters(out.items[0]).x - 1.5) < 0.05);
+  });
+});
+
+describe('banquettes de restaurant', () => {
+  const draft = (items: RoomPlanVisionItem[]) => ({
+    canvas: { widthM: 20, heightM: 10 },
+    outline: { shape: 'rectangle', x: 0, y: 0, w: 100, h: 100 },
+    walls: [],
+    items,
+  });
+  const box = (kind: RoomPlanVisionItem['kind'], x: number, y: number, w: number, h: number, extra: Partial<RoomPlanVisionItem> = {}): RoomPlanVisionItem => ({ kind, x, y, w, h, anchor: 'box', ...extra });
+
+  it('une banquette devient un siège continu tourné vers ses tables, dans sa couleur', () => {
+    const out = videoBanquettesAsSofas(draft([
+      box('row', 10, 0, 60, 6, { label: 'Banquette', color: '#5a3d6b', seats: 22 }),
+      box('table', 12, 7, 4, 8, { seats: 2 }),
+    ]));
+    const [bench] = out.items;
+    assert.equal(out.converted, 1);
+    assert.equal(bench.kind, 'loungeSofa');
+    assert.equal(bench.rotation, 0);
+    assert.equal(bench.color, '#5a3d6b');
+    assert.equal(bench.seats, undefined);
+    assert.equal(bench.w, 60);
+  });
+
+  it('une banquette du mur de droite sans table tourne le dos au mur', () => {
+    const out = videoBanquettesAsSofas(draft([box('row', 97, 20, 3, 60, { label: 'Banquette' })]));
+    assert.equal(out.items[0].rotation, 270);
+  });
+
+  it('garde les rangées de chaises et les gradins', () => {
+    const out = videoBanquettesAsSofas(draft([
+      box('row', 10, 30, 40, 5, { label: 'Rangée de chaises' }),
+      box('row', 10, 50, 40, 5, { label: 'Banquette', tier: 1 }),
+    ]));
+    assert.equal(out.converted, 0);
+    assert.equal(out.items[0].kind, 'row');
+    assert.equal(out.items[1].kind, 'row');
   });
 });

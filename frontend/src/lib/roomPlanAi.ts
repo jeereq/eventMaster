@@ -20,6 +20,8 @@ import {
   defaultRoomOutline,
   ensureBlueprintDefaults,
   refreshBlueprintMetadata,
+  screenKindDefaultRatio,
+  screenKindDefaults,
   wallLengthMeters,
   wallsFromRoomOutline,
   type AisleStyle,
@@ -30,6 +32,8 @@ import {
   type RoomLayoutBlueprint,
   type RoomOutlineShape,
   type RoomWallOpening,
+  type ScreenKind,
+  type ScreenRatio,
   type SeatMaterial,
   type TableShape,
   type TableSurfaceStyle,
@@ -893,6 +897,14 @@ function applyDraftCanvas(
 ): RoomLayoutBlueprint['canvas'] {
   const widthM = Number.isFinite(draft.canvas?.widthM) ? draft.canvas.widthM : current.widthM;
   const heightM = Number.isFinite(draft.canvas?.heightM) ? draft.canvas.heightM : current.heightM;
+  // Plan vidéo : le serveur a placé et mesuré chaque objet en mètres sur SA toile (la taille
+  // annoncée sert déjà d’indice à l’IA). Garder une autre toile étirerait tous les objets.
+  if (draft.source === 'video' && Number.isFinite(draft.canvas?.widthM) && Number.isFinite(draft.canvas?.heightM)) {
+    return {
+      widthM: Math.min(CANVAS_MAX_M, Math.max(CANVAS_MIN_M, widthM)),
+      heightM: Math.min(CANVAS_MAX_M, Math.max(CANVAS_MIN_M, heightM)),
+    };
+  }
   const confidence = Number.isFinite(draft.confidence) ? draft.confidence : 0;
   return {
     widthM: shouldKeepUserCanvasAxis(current.widthM, widthM, confidence)
@@ -994,6 +1006,55 @@ export function orientImportedBox(
   const w = clampPct((hM / canvas.widthM) * 100);
   const h = clampPct((wM / canvas.heightM) * 100);
   return { x: box.cx - w / 2, y: box.cy - h / 2, w, h, rotation: next };
+}
+
+/**
+ * Taille mesurée d’une table vue en vidéo (empreinte du plateau, sans les chaises).
+ * Sans elle, l’éditeur reprend la taille type du nombre de places (une table d’hôtes
+ * de 3 m pour 8 devenait une table de 2,25 m).
+ */
+export function measuredTableSize(
+  item: Pick<RoomPlanVisionItem, 'w' | 'h'>,
+  shape: TableShape,
+  rotation: number | undefined,
+  canvas: RoomLayoutBlueprint['canvas'],
+): { customWidthM?: number; customDepthM?: number } {
+  if (item.w == null || item.h == null) return {};
+  const turn = quarterTurn(rotation ?? 0);
+  if (turn == null) return {};
+  const xM = (item.w / 100) * canvas.widthM;
+  const yM = (item.h / 100) * canvas.heightM;
+  // Dimensions locales : un quart de tour échange largeur et profondeur.
+  const [wM, dM] = turn === 90 || turn === 270 ? [yM, xM] : [xM, yM];
+  const ok = (m: number) => Number.isFinite(m) && m >= 0.4 && m <= 8;
+  const round = (m: number) => Math.round(m * 100) / 100;
+  if (shape === 'round' || shape === 'cocktail' || shape === 'highTop') {
+    const diameter = (wM + dM) / 2;
+    return ok(diameter) ? { customWidthM: round(diameter) } : {};
+  }
+  if (!ok(wM) || !ok(dM)) return {};
+  return { customWidthM: round(wM), customDepthM: round(dM) };
+}
+
+/**
+ * Écran vu sur la photo ou la vidéo : une télévision accrochée au mur dans la plupart des salles
+ * (restaurant, bar, salon). Le mur LED scénique, posé au sol, est réservé aux grands écrans.
+ */
+export function importedScreenLook(
+  item: Pick<RoomPlanVisionItem, 'w' | 'h' | 'label'>,
+  canvas: RoomLayoutBlueprint['canvas'],
+): { screenKind: ScreenKind; screenElevationM: number; screenTiltDeg: number; screenRatio?: ScreenRatio } {
+  const label = (item.label || '').toLowerCase();
+  const widthM = Math.max(((item.w ?? 0) / 100) * canvas.widthM, ((item.h ?? 0) / 100) * canvas.heightM);
+  const pick = (screenKind: ScreenKind) => ({
+    screenKind,
+    screenElevationM: screenKindDefaults[screenKind].elevationM,
+    screenTiltDeg: screenKindDefaults[screenKind].tiltDeg,
+    ...(screenKindDefaultRatio[screenKind] ? { screenRatio: screenKindDefaultRatio[screenKind] } : {}),
+  });
+  if (/projec|toile|cin[ée]ma/.test(label)) return pick('cinemaScreen');
+  if (/led|mur d.?images|mur vid|video ?wall/.test(label)) return pick(widthM >= 3 ? 'stageLedWall' : 'videoWall');
+  return pick(widthM > 0 && widthM <= 2.6 ? 'wallTv' : 'stageLedWall');
 }
 
 /** Table longue ou rangée dessinée de haut en bas : quart de tour (les sièges suivent). */
@@ -1609,6 +1670,9 @@ export function applyRoomPlanVisionDraft(
         created = { ...created, landscapeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
         if (style === 'pool') created = { ...created, poolShape: inferPoolShape(item) };
       }
+      if (fixtureKind === 'screen') {
+        created = { ...created, ...importedScreenLook(item, canvas) };
+      }
       if (kind === 'coffeeTable') {
         const style: HomeFurnitureStyle = item.shape === 'round' || item.shape === 'oval' ? 'coffeeTable' : 'coffeeTableSquare';
         const meta = HOME_FURNITURE_META[style];
@@ -1643,6 +1707,7 @@ export function applyRoomPlanVisionDraft(
       tableCount += 1;
       const box = itemFootprint(item, DEFAULT_FOOTPRINT.table);
       const shape = inferTableShape(item, caps.tableShapes);
+      const tableRotation = seatingRotation(item, canvas, shape === 'rectangular' || shape === 'oval' || shape === 'arc');
       const table = {
         ...createBlueprintTable(tableCount, {
           shape,
@@ -1652,7 +1717,8 @@ export function applyRoomPlanVisionDraft(
         name: item.label || `Table ${tableCount}`,
         x: box.cx,
         y: box.cy,
-        rotation: seatingRotation(item, canvas, shape === 'rectangular' || shape === 'oval' || shape === 'arc'),
+        rotation: tableRotation,
+        ...(draft.source === 'video' ? measuredTableSize(item, shape, tableRotation, canvas) : {}),
         tableColor: item.color ?? defaultTableColor,
         tableSurface: asTableSurface(item.surface) ?? defaultSurface,
         ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
@@ -1685,6 +1751,7 @@ export function applyRoomPlanVisionDraft(
           groupId: `${AI_ROOM_IMPORT_GROUP_ID}-row`,
         }),
         rotation: seatingRotation(item, canvas, true),
+        ...(item.color ? { chairSeatColor: item.color } : {}),
         ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
         ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
         ...(typeof item.tier === 'number' && item.tier > 0
