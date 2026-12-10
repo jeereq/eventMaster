@@ -130,7 +130,7 @@ export default function RegisterPage() {
  return (
  <Suspense
  fallback={
-        <AuthPhotoLayout title="Créez votre compte." description="" cardTitle="Créer un compte" cardWidthClassName="lg:max-w-xl">
+        <AuthPhotoLayout tone="pink" title="Créez votre compte." description="" cardTitle="Créer un compte" cardWidthClassName="lg:max-w-xl">
           <div className="h-96 rounded-2xl bg-surface-muted animate-pulse">
             <span className="sr-only">Chargement du formulaire d&apos;inscription</span>
           </div>
@@ -459,7 +459,7 @@ function RegisterPageContent() {
   const loginHref = targetNextPath ? `/login?next=${encodeURIComponent(targetNextPath)}` : '/login';
 
  return (
- <AuthPhotoLayout
+ <AuthPhotoLayout tone="pink"
       title={layoutTitle}
       description={layoutDescription}
       cardTitle="Créer un compte"

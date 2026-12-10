@@ -124,7 +124,7 @@ function VerifyOtpForm() {
 
  if (!email) {
  return (
- <AuthPhotoLayout
+ <AuthPhotoLayout tone="pink"
  title="Confirmez votre identité"
  description="Le code de vérification se demande depuis la connexion ou l’inscription."
  cardTitle="Vérification"
@@ -151,7 +151,7 @@ function VerifyOtpForm() {
  }
 
  return (
- <AuthPhotoLayout
+ <AuthPhotoLayout tone="pink"
  title="Confirmez votre identité"
  cardTitle="Validez votre compte"
  description={
@@ -263,7 +263,7 @@ function VerifyOtpForm() {
 export default function VerifyOtpPage() {
  return (
  <Suspense fallback={
- <AuthPhotoLayout title="Confirmez votre identité" description="" cardTitle="Validez votre compte" backHref="/login" backLabel="Retour à la connexion">
+ <AuthPhotoLayout tone="pink" title="Confirmez votre identité" description="" cardTitle="Validez votre compte" backHref="/login" backLabel="Retour à la connexion">
  <div className="flex flex-col items-center py-12 gap-3">
  <Loader2 className="w-8 h-8 text-primary animate-spin" />
  <p className="text-xs text-muted">Chargement…</p>
