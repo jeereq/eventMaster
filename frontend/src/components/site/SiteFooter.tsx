@@ -133,27 +133,36 @@ function useFallingStickers(
 
     let stop: (() => void) | null = null;
     let cancelled = false;
+    let started = false;
     layer.dataset.state = 'waiting';
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        import('matter-js')
-          .then((mod) => {
-            if (cancelled) return;
-            const Matter = ((mod as unknown as { default?: MatterApi }).default ?? mod) as MatterApi;
-            stop = dropStickers(Matter, stage, layer, ground);
-          })
-          .catch(() => {
-            delete layer.dataset.state;
-          });
-      },
-      { rootMargin: '0px 0px -12% 0px' },
-    );
+    const start = () => {
+      if (started) return;
+      started = true;
+      observer.disconnect();
+      earlyObserver.disconnect();
+      import('matter-js')
+        .then((mod) => {
+          if (cancelled) return;
+          const Matter = ((mod as unknown as { default?: MatterApi }).default ?? mod) as MatterApi;
+          stop = dropStickers(Matter, stage, layer, ground);
+        })
+        .catch(() => {
+          delete layer.dataset.state;
+        });
+    };
+    const onEntries = (entries: IntersectionObserverEntry[]) => {
+      if (entries.some((entry) => entry.isIntersecting)) start();
+    };
+    // Une section marquée data-stickers-trigger (accueil : « En quoi EventMaster est différent ? »)
+    // lance la chute dès qu'elle apparaît ; sinon le sol du pied de page s'en charge.
+    const earlyObserver = new IntersectionObserver(onEntries, { rootMargin: '0px 0px -25% 0px' });
+    document.querySelectorAll('[data-stickers-trigger]').forEach((el) => earlyObserver.observe(el));
+    const observer = new IntersectionObserver(onEntries, { rootMargin: '0px 0px -12% 0px' });
     observer.observe(ground);
     return () => {
       cancelled = true;
       observer.disconnect();
+      earlyObserver.disconnect();
       stop?.();
     };
   }, [stageRef, layerRef, groundRef]);

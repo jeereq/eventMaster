@@ -72,7 +72,7 @@ function NoteCard({ note }: { note: Note }) {
 /** Ce qui distingue EventMaster : sept notes épinglées sur fond vert profond. */
 export default function HomeDiff() {
   return (
-    <section className="band-dark diff" id="difference">
+    <section className="band-dark diff" id="difference" data-stickers-trigger>
       <div className="diff__head">
         <h2 className="h1">En quoi EventMaster<br />est différent ?</h2>
         <p>
