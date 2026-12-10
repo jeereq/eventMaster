@@ -20,7 +20,7 @@ const SITE = {
   yellow: '#ffe680',
   pink: '#f3c0fa',
   blue: '#b3d6f6',
-  orange: '#ee6c2f',
+  green: '#2c5a45',
   ink: '#012b24',
 } as const;
 
@@ -103,7 +103,7 @@ function RibbonsMobile() {
 const GRAIN =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 -0.45'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>\")";
 
-/** Petite boucle orange, même tracé que les rubans de la photo (bouts arrondis, boucle en « e »). */
+/** Petite boucle verte, même tracé que les rubans de la photo (bouts arrondis, boucle en « e »). */
 function CardRibbon() {
   return (
     <svg
@@ -114,7 +114,7 @@ function CardRibbon() {
     >
       <path
         d="M 8 112 C 18 70, 52 34, 86 42 C 112 48, 112 82, 88 84 C 70 85, 66 66, 80 60"
-        stroke={SITE.orange}
+        stroke={SITE.green}
         strokeWidth="12"
         strokeLinecap="round"
         opacity="0.9"
@@ -300,19 +300,22 @@ export function AuthPhotoLayout({
         @keyframes em-sticker-in { from { opacity: 0; transform: rotate(var(--angle)) scale(.6); } to { opacity: 1; transform: rotate(var(--angle)) scale(1); } }
         @media (prefers-reduced-motion: reduce) { .em-auth-sticker { animation: none; } }
         .em-auth-head a { color: #012b24; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
-        /* Bouton principal : orange du site avec sa pastille foncée et sa flèche rose. */
+        /* Bouton principal : vert du site avec sa pastille foncée et sa flèche menthe. */
         .em-auth-card button[type="submit"] {
-          position: relative; min-height: 50px; padding: 6px 56px; background: #b94c1e; color: #fff;
+          position: relative; min-height: 50px; padding: 6px 56px; background: #2c5a45; color: #fff;
           font-weight: 600; font-size: 16px; border-radius: 6px;
         }
         .em-auth-card button[type="submit"]::after {
           content: ""; position: absolute; right: 6px; top: 50%; width: 38px; height: 38px; margin-top: -19px;
-          border-radius: 5px; background: #1a3d35 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f3c0fa' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / 20px no-repeat;
+          border-radius: 5px; background: #012b24 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236ee6b6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / 20px no-repeat;
           transition: transform .25s cubic-bezier(.2,.7,.2,1);
         }
-        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: #9f3f16; }
+        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: #23493a; }
         .em-auth-card button[type="submit"]:hover:not(:disabled)::after { transform: translateX(3px); }
-        .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid #ee6c2f; outline-offset: 2px; }
+        .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid #6ee6b6; outline-offset: 2px; }
+        /* Astérisque des champs obligatoires dans le vert de la carte (le rouge reste pour les erreurs). */
+        .em-auth-card label > .text-danger { color: #2c5a45; }
+        .dark .em-auth-card label > .text-danger { color: #6ee6b6; }
         .em-auth-card [role="radio"][aria-checked="true"] { background: var(--primary-solid); color: var(--primary-foreground); }
         .em-auth-card input[type="checkbox"] { accent-color: var(--primary-solid); }
         .em-auth-card input:not([type="checkbox"]):not([type="radio"]), .em-auth-card select, .em-auth-card [aria-haspopup="listbox"] { min-height: 48px; font-size: 16px; background: var(--background); border: 1.5px solid var(--border); border-radius: var(--radius-button); }
