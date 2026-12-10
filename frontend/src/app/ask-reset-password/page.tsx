@@ -63,7 +63,7 @@ export default function AskResetPasswordPage() {
   };
 
   return (
-    <AuthPhotoLayout tone="blue"
+    <AuthPhotoLayout
       title="Mot de passe oublié ? Ça arrive."
       description="Recevez un lien, choisissez un nouveau mot de passe : vos événements restent intacts."
       cardTitle="Mot de passe oublié"

@@ -112,7 +112,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
  return (
- <AuthPhotoLayout tone="blue"
+ <AuthPhotoLayout
  title="Récupérez l'accès à votre compte."
  description="Définissez un nouveau mot de passe pour reprendre le contrôle de votre espace."
  cardTitle="Nouveau mot de passe"

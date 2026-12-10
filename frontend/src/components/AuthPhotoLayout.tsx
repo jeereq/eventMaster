@@ -12,29 +12,15 @@ import { useMessagingChannels } from '@/hooks/useMessagingChannels';
 import { BRAND_LOGO_MINT } from '@/lib/brandLogo';
 import { STICKERS } from '@/components/site/stickers';
 
-/** Menthe du logo : premier ruban de la photo. */
+/** Menthe du logo : rubans, mot mis en avant, accents sur fond sombre. */
 const MINT = BRAND_LOGO_MINT;
 
-/** Couleurs du site vitrine. */
-const SITE = {
-  yellow: '#ffe680',
-  pink: '#f3c0fa',
-  blue: '#b3d6f6',
-  green: '#2c5a45',
-  ink: '#012b24',
-} as const;
-
-/** Fond pastel de l’en-tête de carte, une teinte par page. */
-export type AuthTone = 'yellow' | 'pink' | 'blue';
-
 interface AuthPhotoLayoutProps {
-  /** Titre sur la photo ; son dernier mot passe en italique jaune. */
+  /** Titre sur la photo ; son dernier mot passe en italique menthe (logo). */
   title: string;
   description: string;
-  /** Titre et ligne d’action de l’en-tête de carte. */
+  /** Titre et ligne d’action du bandeau vert en tête de carte. */
   cardTitle: string;
-  /** Teinte pastel de l’en-tête de carte (jaune par défaut). */
-  tone?: AuthTone;
   cardSubtitle?: React.ReactNode;
   cardWidthClassName?: string;
   photo?: string;
@@ -47,7 +33,7 @@ interface AuthPhotoLayoutProps {
   children: React.ReactNode;
 }
 
-/** Rubans menthe et rose qui balaient la photo, tracés au chargement. */
+/** Rubans menthe qui balaient la photo, tracés au chargement. */
 function Ribbons() {
   return (
     <svg
@@ -67,10 +53,10 @@ function Ribbons() {
       />
       <path
         d="M 1180 -80 C 1420 120, 1480 420, 1300 620 C 1220 710, 1120 720, 1060 680"
-        stroke={SITE.pink}
+        stroke={MINT}
         strokeWidth="56"
         strokeLinecap="round"
-        opacity="0.85"
+        opacity="0.55"
         pathLength={1}
       />
     </svg>
@@ -103,7 +89,7 @@ function RibbonsMobile() {
 const GRAIN =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 -0.45'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>\")";
 
-/** Petite boucle verte, même tracé que les rubans de la photo (bouts arrondis, boucle en « e »). */
+/** Petite boucle menthe, même tracé que les rubans de la photo (bouts arrondis, boucle en « e »). */
 function CardRibbon() {
   return (
     <svg
@@ -114,7 +100,7 @@ function CardRibbon() {
     >
       <path
         d="M 8 112 C 18 70, 52 34, 86 42 C 112 48, 112 82, 88 84 C 70 85, 66 66, 80 60"
-        stroke={SITE.green}
+        stroke={MINT}
         strokeWidth="12"
         strokeLinecap="round"
         opacity="0.9"
@@ -123,8 +109,8 @@ function CardRibbon() {
   );
 }
 
-/** Autocollants du pied de page du site, posés autour de la carte sur grand écran. */
-const CARD_STICKERS = ['mbote', 'ticket', 'stamp'].map((id) => ({
+/** Autocollant « Mbote ! » du pied de page, posé sur le coin de la carte sur grand écran. */
+const CARD_STICKERS = ['mbote'].map((id) => ({
   id,
   svg: STICKERS.find((sticker) => sticker.id === id)?.svg ?? '',
 }));
@@ -140,7 +126,6 @@ export function AuthPhotoLayout({
   description,
   cardTitle,
   cardSubtitle,
-  tone = 'yellow',
   cardWidthClassName = 'lg:max-w-[460px]',
   photo = '/images/landing/hero-reception-soiree.webp',
   video,
@@ -218,8 +203,8 @@ export function AuthPhotoLayout({
                 {word.includes('-') ? <span className="whitespace-nowrap">{word}</span> : word}{' '}
               </React.Fragment>
             ))}
-            {/* Dernier mot en italique fin et jaune, comme les titres des bandeaux sombres du site. */}
-            <em className="font-light italic" style={{ color: SITE.yellow, fontFamily: 'var(--font-serif), Georgia, serif' }}>
+            {/* Dernier mot en italique fin et menthe, couleur du logo. */}
+            <em className="font-light italic" style={{ color: MINT, fontFamily: 'var(--font-serif), Georgia, serif' }}>
               {last}
             </em>
           </h1>
@@ -252,10 +237,7 @@ export function AuthPhotoLayout({
               dangerouslySetInnerHTML={{ __html: svg }}
             />
           ))}
-          <div
-            className="em-auth-head relative overflow-hidden rounded-t-[20px] px-5 pt-6 pb-6 sm:px-9 sm:pt-7"
-            style={{ background: SITE[tone] }}
-          >
+          <div className="relative overflow-hidden rounded-t-[20px] bg-[#012b24] dark:bg-[#0b1512] px-5 pt-6 pb-6 sm:px-9 sm:pt-7">
             <span
               aria-hidden
               className="pointer-events-none absolute inset-0 opacity-[0.14] mix-blend-overlay"
@@ -269,10 +251,10 @@ export function AuthPhotoLayout({
             <CardRibbon />
             <div className="relative pr-16">
               <div className="min-w-0">
-                <h2 className="font-display text-3xl sm:text-[2.1rem] font-normal leading-tight tracking-[-0.03em]" style={{ color: SITE.ink }}>
+                <h2 className="font-display text-3xl sm:text-[2.1rem] font-normal leading-tight tracking-[-0.03em] text-white">
                   {messaging.adapt(cardTitle)}
                 </h2>
-                {cardSubtitle ? <div className="mt-1.5 text-sm text-[#2b3a36]">{cardSubtitle}</div> : null}
+                {cardSubtitle ? <div className="mt-1.5 text-sm text-[#d7f6e9]">{cardSubtitle}</div> : null}
               </div>
             </div>
           </div>
@@ -294,15 +276,12 @@ export function AuthPhotoLayout({
         }
         .em-auth-sticker svg { display: block; width: 100%; height: auto; }
         .em-auth-sticker--mbote { --angle: -10deg; --delay: .5s; z-index: 2; width: 140px; top: -34px; left: -118px; }
-        .em-auth-sticker--ticket { --angle: 9deg; --delay: .65s; z-index: -1; width: 190px; bottom: -58px; right: -44px; }
-        .em-auth-sticker--stamp { --angle: -12deg; --delay: .8s; z-index: -1; width: 124px; bottom: -44px; left: -84px; }
         @media (min-width: 1024px) { .em-auth-sticker { display: block; } }
         @keyframes em-sticker-in { from { opacity: 0; transform: rotate(var(--angle)) scale(.6); } to { opacity: 1; transform: rotate(var(--angle)) scale(1); } }
         @media (prefers-reduced-motion: reduce) { .em-auth-sticker { animation: none; } }
-        .em-auth-head a { color: #012b24; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
-        /* Bouton principal : vert du site avec sa pastille foncée et sa flèche menthe. */
+        /* Bouton principal : vert d’origine, avec une pastille foncée et une flèche menthe. */
         .em-auth-card button[type="submit"] {
-          position: relative; min-height: 50px; padding: 6px 56px; background: #2c5a45; color: #fff;
+          position: relative; min-height: 50px; padding: 6px 56px; background: var(--primary-solid); color: var(--primary-foreground);
           font-weight: 600; font-size: 16px; border-radius: 6px;
         }
         .em-auth-card button[type="submit"]::after {
@@ -310,7 +289,7 @@ export function AuthPhotoLayout({
           border-radius: 5px; background: #012b24 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236ee6b6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / 20px no-repeat;
           transition: transform .25s cubic-bezier(.2,.7,.2,1);
         }
-        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: #23493a; }
+        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: var(--primary-solid-hover); }
         .em-auth-card button[type="submit"]:hover:not(:disabled)::after { transform: translateX(3px); }
         .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid #6ee6b6; outline-offset: 2px; }
         /* Astérisque des champs obligatoires dans le vert de la carte (le rouge reste pour les erreurs). */
