@@ -168,6 +168,11 @@ import {
   Palette as PhPalette,
   PaperPlaneTilt as PhPaperPlaneTilt,
   Path as PhPath,
+  ArrowCircleDown as PhArrowCircleDown,
+  Broadcast as PhBroadcast,
+  CellSignalHigh as PhCellSignalHigh,
+  Champagne as PhChampagne,
+  SealPercent as PhSealPercent,
   Pause as PhPause,
   PenNib as PhPenNib,
   PencilLine as PhPencilLine,
@@ -573,6 +578,17 @@ export const Truck = make(PhTruck, 'duotone', 'Truck');
 export const Undo = make(PhArrowArcLeft, 'bold', 'Undo');
 export const UploadCloud = make(PhCloudArrowUp, 'duotone', 'UploadCloud');
 export const UserRound = make(PhUserCircle, 'duotone', 'UserRound');
+
+// Noms repris des pages publiques (nouveau design du site).
+export const BadgePercent = make(PhSealPercent, 'duotone', 'BadgePercent');
+export const ChartColumn = make(PhChartBar, 'duotone', 'ChartColumn');
+export const CircleArrowDown = make(PhArrowCircleDown, 'duotone', 'CircleArrowDown');
+export const CircleCheck = make(PhCheckCircle, 'duotone', 'CircleCheck');
+export const CircleX = make(PhXCircle, 'duotone', 'CircleX');
+export const GlassWater = make(PhChampagne, 'duotone', 'GlassWater');
+export const Radio = make(PhBroadcast, 'duotone', 'Radio');
+export const Route = make(PhPath, 'duotone', 'Route');
+export const Signal = make(PhCellSignalHigh, 'duotone', 'Signal');
 
 // Logos des réseaux sociaux : dessins officiels, pas Phosphor.
 export * from './brands';

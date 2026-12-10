@@ -119,7 +119,7 @@ export default function EventGuestGuidelinesEditor({
             type="button"
             onClick={onSave}
             disabled={saving}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary-solid px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary-solid-hover disabled:opacity-50"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary-solid px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary-solid-hover disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             {saving ? 'Enregistrement…' : 'Enregistrer'}

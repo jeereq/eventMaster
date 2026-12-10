@@ -405,7 +405,7 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
         {canCreateEvents && events.length > 0 ? (
           <div className="flex justify-end">
             
-<Button href="/dashboard/events?create=1" leftIcon={<Plus className="w-4 h-4" />} className="rounded-full px-5">
+<Button href="/dashboard/events?create=1" leftIcon={<Plus className="w-4 h-4" />} className="px-5">
               Nouvel événement
             </Button>
           </div>
@@ -545,7 +545,7 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
                 {events.length === 0 ? 'Aucun événement' : 'Aucun événement pour ce filtre'}
               </p>
               {events.length === 0 && canCreateEvents ? (
-                <Button href="/dashboard/events?create=1" leftIcon={<Plus className="w-4 h-4" />} className="rounded-full px-5">
+                <Button href="/dashboard/events?create=1" leftIcon={<Plus className="w-4 h-4" />} className="px-5">
                   Créer un événement
                 </Button>
               ) : null}

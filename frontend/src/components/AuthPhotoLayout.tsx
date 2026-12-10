@@ -10,15 +10,10 @@ import LandingLoopVideo from '@/components/landing/LandingLoopVideo';
 import { cn } from '@/lib/cn';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useMessagingChannels } from '@/hooks/useMessagingChannels';
-import { BRAND_LOGO_DARK, BRAND_LOGO_MINT } from '@/lib/brandLogo';
+import { BRAND_LOGO_MINT } from '@/lib/brandLogo';
 
 /** Menthe du logo : rubans, mot mis en avant, accents sur fond sombre. */
 const MINT = BRAND_LOGO_MINT;
-/** Vert forêt du logo : boutons pleins (texte blanc 5.8:1), liens et focus en clair. */
-const FOREST = BRAND_LOGO_DARK;
-const FOREST_HOVER = '#275a3d';
-/** Encre vert nuit, lisible sur la menthe (jamais de blanc sur la menthe). */
-const INK = '#10291c';
 
 interface AuthPhotoLayoutProps {
   /** Titre sur la photo ; son dernier mot passe en menthe (logo). */
@@ -219,7 +214,7 @@ export function AuthPhotoLayout({
             cardWidthClassName,
           )}
         >
-          <div className="relative overflow-hidden rounded-t-[28px] bg-[#1f4a33] dark:bg-[#173a28] px-5 pt-6 pb-6 sm:px-9 sm:pt-7">
+          <div className="relative overflow-hidden rounded-t-[28px] bg-[#012b24] dark:bg-[#0b1512] px-5 pt-6 pb-6 sm:px-9 sm:pt-7">
             <span
               aria-hidden
               className="pointer-events-none absolute inset-0 opacity-[0.14] mix-blend-overlay"
@@ -252,18 +247,13 @@ export function AuthPhotoLayout({
         .em-ribbons path + path { animation-delay: .35s; }
         @keyframes em-ribbon-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
         @media (prefers-reduced-motion: reduce) { .em-ribbons path { animation: none; } }
-        .em-auth-card button[type="submit"] { background: ${FOREST}; color: #fff; font-weight: 700; border-radius: 1rem; box-shadow: 0 10px 24px -12px rgba(49,113,76,.9); }
-        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: ${FOREST_HOVER}; }
-        .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid ${FOREST}; outline-offset: 2px; }
-        html.dark .em-auth-card button[type="submit"] { background: ${MINT}; color: ${INK}; box-shadow: 0 10px 24px -12px rgba(110,230,182,.55); }
-        html.dark .em-auth-card button[type="submit"]:hover:not(:disabled) { background: #b0eed5; }
-        html.dark .em-auth-card button[type="submit"]:focus-visible { outline-color: ${MINT}; }
-        .em-auth-card [role="radio"][aria-checked="true"] { background: ${FOREST}; color: #fff; }
-        html.dark .em-auth-card [role="radio"][aria-checked="true"] { background: ${MINT}; color: ${INK}; }
-        .em-auth-card input[type="checkbox"] { accent-color: ${FOREST}; }
-        html.dark .em-auth-card input[type="checkbox"] { accent-color: ${MINT}; }
-        .em-auth-card input:not([type="checkbox"]):not([type="radio"]), .em-auth-card select, .em-auth-card [aria-haspopup="listbox"] { background: var(--surface-muted); border-color: transparent; border-radius: 0.9rem; }
-        .em-auth-card input:not([type="checkbox"]):not([type="radio"]):focus-visible, .em-auth-card select:focus-visible, .em-auth-card [aria-haspopup="listbox"]:focus-visible { background: var(--surface); border-color: var(--primary); box-shadow: 0 0 0 3px rgba(110,230,182,.45); }
+        .em-auth-card button[type="submit"] { background: var(--primary-solid); color: var(--primary-foreground); font-weight: 600; border-radius: var(--radius-button); }
+        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: var(--primary-solid-hover); }
+        .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .em-auth-card [role="radio"][aria-checked="true"] { background: var(--primary-solid); color: var(--primary-foreground); }
+        .em-auth-card input[type="checkbox"] { accent-color: var(--primary-solid); }
+        .em-auth-card input:not([type="checkbox"]):not([type="radio"]), .em-auth-card select, .em-auth-card [aria-haspopup="listbox"] { background: var(--background); border: 1.5px solid var(--border); border-radius: var(--radius-button); }
+        .em-auth-card input:not([type="checkbox"]):not([type="radio"]):focus-visible, .em-auth-card select:focus-visible, .em-auth-card [aria-haspopup="listbox"]:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
       `}</style>
     </div>
   );

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { publicPageMetadata } from '@/lib/pageMetadata';
+import SiteShell from '@/components/site/SiteShell';
+import { SiteCta } from '@/components/site/sections';
 import FaqPageClient from './FaqPageClient';
 
 export const metadata: Metadata = publicPageMetadata(
@@ -9,5 +11,13 @@ export const metadata: Metadata = publicPageMetadata(
 );
 
 export default function FaqPage() {
-  return <FaqPageClient />;
+  return (
+    <SiteShell>
+      <FaqPageClient />
+      <SiteCta
+        title="Toujours une question ?"
+        text="L'équipe répond sur les forfaits, le protocole QR, le marketplace et la facturation."
+      />
+    </SiteShell>
+  );
 }

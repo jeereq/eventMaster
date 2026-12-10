@@ -3265,7 +3265,7 @@ Merci de confirmer votre présence :
                       </section>
 
                       <div className="flex justify-end">
-                        <Button variant="secondary" onClick={openNewInvitationModal} leftIcon={<PlusCircle className="w-4 h-4" />} className="rounded-full px-5">
+                        <Button variant="secondary" onClick={openNewInvitationModal} leftIcon={<PlusCircle className="w-4 h-4" />} className="px-5">
                           Nouvelle invitation
                         </Button>
                       </div>

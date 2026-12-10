@@ -149,7 +149,7 @@ function LoginPageContent() {
             }
           />
 
-          <Button type="submit" fullWidth size="lg" loading={loading} className="rounded-2xl">
+          <Button type="submit" fullWidth size="lg" loading={loading}>
             Se connecter
           </Button>
         </form>

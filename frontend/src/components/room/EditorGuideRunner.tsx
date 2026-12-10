@@ -273,7 +273,7 @@ export default function EditorGuideRunner({
               <span>{lock?.message}</span>
             </p>
             <div className="flex flex-wrap gap-2">
-              <a href={upgradeHref} className="inline-flex min-h-10 items-center rounded-full bg-primary-solid px-3 text-sm font-semibold text-primary-foreground">
+              <a href={upgradeHref} className="inline-flex min-h-10 items-center rounded-[var(--radius-button)] bg-primary-solid px-3 text-sm font-semibold text-primary-foreground">
                 Voir les forfaits
               </a>
               <button type="button" onClick={() => go(1)} className="inline-flex min-h-10 items-center rounded-full border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-muted">
@@ -350,7 +350,7 @@ export default function EditorGuideRunner({
                 <button type="button" onClick={() => onExit('more')} className="inline-flex min-h-10 items-center gap-1 rounded-full px-2.5 text-sm font-semibold text-muted hover:bg-surface-muted hover:text-foreground">
                   <MessageCircle className="h-4 w-4" aria-hidden /> Autre guide
                 </button>
-                <button type="button" onClick={() => onExit('done')} className="inline-flex min-h-10 items-center rounded-full bg-primary-solid px-3 text-sm font-semibold text-primary-foreground">
+                <button type="button" onClick={() => onExit('done')} className="inline-flex min-h-10 items-center rounded-[var(--radius-button)] bg-primary-solid px-3 text-sm font-semibold text-primary-foreground">
                   Terminer
                 </button>
               </>

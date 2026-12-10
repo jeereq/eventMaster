@@ -1,100 +1,46 @@
-'use client';
-
-import React, { useEffect, useState } from 'react';
+import SiteShell from '@/components/site/SiteShell';
+import SiteIcon from '@/components/site/SiteIcon';
+import PricingSection from '@/components/site/pricing/PricingSection';
+import { FaqSection, SiteCta } from '@/components/site/sections';
+import { formatFc } from '@/content/site/plans';
+import { BIG_EVENT_PASS_TIERS, formatPassCapacity } from '@/lib/bigEventPass';
 import Link from 'next/link';
-import PublicPageShell, { PublicPageHero } from '@/components/PublicPageShell';
-import LandingPricingSection from '@/components/landing/LandingPricingSection';
-import FaqSection from '@/components/landing/FaqSection';
-import BigEventPassSection from '@/components/landing/BigEventPassSection';
-import PublicCtaBand from '@/components/PublicCtaBand';
-import { api } from '@/lib/api';
-import { useAuth } from '@/context/AuthContext';
-import { usePlatformSite } from '@/context/PlatformSiteContext';
-import { enabledPublicCities, formatCityList } from '@/lib/platformCities';
-import { Sparkles, MessageSquare, Wallet, Zap, ShieldCheck, MapPin } from '@/components/icons';
 
 export default function TarifsPage() {
-  const { user } = useAuth();
-  const { site } = usePlatformSite();
-  const cityLabel = formatCityList(enabledPublicCities(site));
-  const [dbPlans, setDbPlans] = useState<any>(null);
-  const [plansLoading, setPlansLoading] = useState(true);
-
-  useEffect(() => {
-    async function fetchPlans() {
-      try {
-        const plansData = await api.get('/public/plans');
-        if (plansData) setDbPlans(plansData);
-      } catch {
-        /* offline — tarifs fallback configurés dans landingPricing.ts */
-      } finally {
-        setPlansLoading(false);
-      }
-    }
-    void fetchPlans();
-  }, []);
-
   return (
-    <PublicPageShell
-      faqHref="#faq"
-      mobileFooterPad
-    >
-      <PublicPageHero
-        title="Des forfaits clairs selon votre usage"
-        description="Choisissez votre profil, comparez en francs congolais et payez par Mobile Money ou carte. La recherche de salles et de prestataires reste gratuite."
-        compact
-      >
-        <div className="pt-1 flex flex-wrap items-center gap-2.5">
-          <Link
-            href={user ? '/dashboard/billing' : '/register'}
-            className="inline-flex items-center gap-1.5 min-h-11 px-4 py-2 rounded-full bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-hover active:scale-95 transition shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{user ? 'Gérer mon abonnement' : 'Commencer gratuitement'}</span>
-          </Link>
-          <Link
-            href="/contact"
-            className="inline-flex items-center gap-1.5 min-h-11 px-4 py-2 rounded-full bg-surface border border-border text-xs font-semibold text-muted hover:text-foreground hover:bg-surface-muted transition shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Besoin d’un conseil ?</span>
+    <SiteShell>
+      <PricingSection />
+      <section className="pass" id="pass">
+        <div className="pass__copy">
+          <h2 className="h1">Pass Grand événement</h2>
+          <p>
+            Pour un concert ou un festival de plusieurs milliers de personnes, les billets ne comptent plus dans le
+            quota d&apos;invités de votre forfait. L&apos;équipe active le pass après paiement.
+          </p>
+          <p className="pass__note">
+            <SiteIcon name="ticket" /> Commission de 3 à 10 % sur les billets et les dons, en plus de l&apos;abonnement.
+          </p>
+        </div>
+        <div className="pass__grid">
+          {BIG_EVENT_PASS_TIERS.map((tier) => (
+            <div className="pass__tile reveal" key={tier.capacity}>
+              <strong>{formatPassCapacity(tier.capacity)}</strong>
+              <span>places</span>
+              <em>{formatFc(tier.priceFc)}</em>
+            </div>
+          ))}
+          <Link className="pass__tile pass__tile--more reveal" href="/entreprise">
+            <strong>20 000+</strong>
+            <span>places</span>
+            <em>Sur devis <SiteIcon name="arrow-up-right" /></em>
           </Link>
         </div>
-      </PublicPageHero>
-
-      <div className="space-y-12">
-        <LandingPricingSection
-          dbPlans={dbPlans}
-          plansLoading={plansLoading}
-          defaultAudience="B2C"
-        />
-
-        <BigEventPassSection />
-
-        <div className="page-container py-4">
-          <FaqSection
-            id="faq"
-            title="Questions fréquentes sur les tarifs"
-            subtitle="Paiement, activation et changement de forfait."
-            itemIds={['plans-quotas', 'guest-quota-period', 'big-event-pass', 'free-trial', 'b2c-annual', 'upgrade', 'support']}
-          />
-        </div>
-
-        <PublicCtaBand
-          title="Une question avant de choisir votre forfait ?"
-          description={`Notre équipe à ${cityLabel} vous conseille : forfaits clairs et paiements Mobile Money.`}
-          highlights={[
-            { icon: Wallet, label: 'Mobile Money' },
-            { icon: Zap, label: 'Activation immédiate' },
-            { icon: ShieldCheck, label: 'Sans frais cachés' },
-            { icon: MapPin, label: cityLabel },
-          ]}
-          primaryHref="/contact"
-          primaryLabel="Contacter un conseiller"
-          secondaryHref="/marketplace"
-          secondaryLabel="Explorer le marketplace"
-        />
-      </div>
-    </PublicPageShell>
+      </section>
+      <FaqSection
+        ids={['plans-quotas', 'guest-quota-period', 'b2c-annual', 'upgrade', 'big-event-pass', 'free-trial']}
+        title="Questions<br />sur les tarifs"
+      />
+      <SiteCta />
+    </SiteShell>
   );
 }

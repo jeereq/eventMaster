@@ -6095,7 +6095,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
                             const sel = space.selection;
                             if (sel) onSelect({ kind: sel.kind, id: sel.id });
                           }}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary-solid px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-button)] bg-primary-solid px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                         >
                           Modifier
                         </button>

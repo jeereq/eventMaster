@@ -27,39 +27,50 @@ import { fetchPublicSiteSnapshot, getMetadataBase } from "@/lib/publicSiteServer
  * (module-not-found dans dm_sans_*.module.css).
  */
 
-/** Manrope : texte, titres et site public. Un seul fichier, trois variables CSS (--font-body, --font-heading, --font-serif). */
-const manrope = localFont({
-  src: "./fonts/Manrope-latin-var.woff2",
+/** IBM Plex Sans : texte de toute l'application. */
+const plexSans = localFont({
+  src: [
+    { path: "./fonts/IBMPlexSans-latin-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/IBMPlexSans-latin-400-italic.woff2", weight: "400", style: "italic" },
+    { path: "./fonts/IBMPlexSans-latin-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/IBMPlexSans-latin-600.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/IBMPlexSans-latin-700.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-body",
   display: "swap",
-  weight: "200 800",
 });
 
-const manropeHeading = localFont({
-  src: "./fonts/Manrope-latin-var.woff2",
+/** Fraunces (variable, taille optique) : titres. Un seul fichier, deux variables CSS (--font-heading, --font-serif). */
+const frauncesHeading = localFont({
+  src: "./fonts/Fraunces-opsz-latin-var.woff2",
   variable: "--font-heading",
   display: "swap",
-  weight: "200 800",
+  weight: "100 900",
 });
 
-const manropeSerif = localFont({
-  src: "./fonts/Manrope-latin-var.woff2",
+const frauncesSerif = localFont({
+  src: [
+    { path: "./fonts/Fraunces-opsz-latin-var.woff2", weight: "100 900", style: "normal" },
+    { path: "./fonts/Fraunces-opsz-latin-italic-var.woff2", weight: "100 900", style: "italic" },
+  ],
   variable: "--font-serif",
   display: "swap",
-  weight: "200 800",
 });
 
-const geistMono = localFont({
-  src: "./fonts/GeistMono-latin-var.woff2",
+/** IBM Plex Mono : chiffres et codes. */
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/IBMPlexMono-latin-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/IBMPlexMono-latin-500.woff2", weight: "500", style: "normal" },
+  ],
   variable: "--font-geist-mono",
   display: "swap",
-  weight: "100 900",
   preload: false,
 });
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#31714c' },
+    { media: '(prefers-color-scheme: light)', color: '#2c5a45' },
     { media: '(prefers-color-scheme: dark)', color: '#6ee6b6' },
   ],
   width: 'device-width',
@@ -106,7 +117,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fr" className={`${manrope.variable} ${manropeHeading.variable} ${manropeSerif.variable} ${geistMono.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="fr" data-scroll-behavior="smooth" className={`${plexSans.variable} ${frauncesHeading.variable} ${frauncesSerif.variable} ${plexMono.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://res.cloudinary.com" />
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />
@@ -115,7 +126,7 @@ export default function RootLayout({
         <style
           dangerouslySetInnerHTML={{
             __html: `
-#em-native-splash{position:fixed;inset:0;z-index:2147483000;display:none;flex-direction:column;align-items:center;justify-content:center;padding:max(2rem,env(safe-area-inset-top)) 1.5rem max(1.5rem,env(safe-area-inset-bottom));background:#f6f7f8;color:#1e1f21;font-family:system-ui,-apple-system,sans-serif;transition:opacity .28s ease}
+#em-native-splash{position:fixed;inset:0;z-index:2147483000;display:none;flex-direction:column;align-items:center;justify-content:center;padding:max(2rem,env(safe-area-inset-top)) 1.5rem max(1.5rem,env(safe-area-inset-bottom));background:#f8f7f5;color:#14201e;font-family:system-ui,-apple-system,sans-serif;transition:opacity .28s ease}
 #em-native-splash.is-on{display:flex!important}
 #em-native-splash.is-leaving{opacity:0;pointer-events:none}
 #em-native-splash .em-ns-mark{width:4rem;height:4rem;display:block}
@@ -131,7 +142,7 @@ html.em-splash-boot,html.em-splash-boot body{background:#f6f7f8!important;overfl
           }}
         />
       </head>
-      <body className={`${manrope.className} min-h-full flex flex-col font-sans bg-background text-foreground`}>
+      <body className={`${plexSans.className} min-h-full flex flex-col font-sans bg-background text-foreground`}>
         {/* Le script inline ci-dessous modifie hidden / aria-hidden / class avant l'hydratation. */}
         <div id="em-native-splash" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="EventMaster" suppressHydrationWarning>
           <span className="em-ns-mark">
