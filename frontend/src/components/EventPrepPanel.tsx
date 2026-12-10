@@ -919,11 +919,11 @@ export default function EventPrepPanel({
             </p>
             <div className="flex gap-2">
               {proposedCount > 0 ? (
-                <Button type="button" size="sm" onClick={takeAllProposed} className="rounded-full px-4">
+                <Button type="button" size="sm" onClick={takeAllProposed} className="px-4">
                   Tout prendre
                 </Button>
               ) : null}
-              <Button type="button" size="sm" variant="ghost" onClick={() => setProposal(null)} className="rounded-full">
+              <Button type="button" size="sm" variant="ghost" onClick={() => setProposal(null)}>
                 Ignorer
               </Button>
             </div>
@@ -1029,7 +1029,7 @@ export default function EventPrepPanel({
                     {need.proposed.map((item) => (
                       <PrepItemRow key={item.slug} item={item} icon={<NeedIcon className="w-4 h-4" />} onOpen={() => openPreview(item)}>
                         <StatusPill tone="sky">IA</StatusPill>
-                        <Button type="button" size="sm" onClick={() => takeProposed(item)} className="rounded-full px-4">
+                        <Button type="button" size="sm" onClick={() => takeProposed(item)} className="px-4">
                           {item.kind === 'venue' && selection.venue ? 'Remplacer' : 'Prendre'}
                         </Button>
                       </PrepItemRow>

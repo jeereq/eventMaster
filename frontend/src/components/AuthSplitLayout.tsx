@@ -51,7 +51,7 @@ export function AuthSplitLayout({
     <div className="min-h-screen flex bg-background text-foreground">
       <CelebrateMood />
       {/* Panneau marketing — couleurs via --auth-* / --primary */}
-      <div className="hidden lg:flex lg:w-[46%] xl:w-1/2 bg-[#1f4a33] text-white p-10 xl:p-14 flex-col justify-between relative overflow-hidden">
+      <div className="hidden lg:flex lg:w-[46%] xl:w-1/2 bg-[#012b24] text-white p-10 xl:p-14 flex-col justify-between relative overflow-hidden">
         {/* Photo de fête en fond, très atténuée : le panneau reste lisible mais plus chaleureux. */}
         <Image
           src="/images/landing/card-son-ambiance.jpg"
@@ -60,7 +60,7 @@ export function AuthSplitLayout({
           sizes="50vw"
           className="object-cover opacity-[0.16] mix-blend-luminosity pointer-events-none"
         />
-        <span aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#1f4a33]/40 via-[#1f4a33]/70 to-[#1f4a33]" />
+        <span aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#012b24]/40 via-[#012b24]/70 to-[#012b24]" />
         <span
           aria-hidden
           className="pointer-events-none absolute -right-24 -top-24 h-[22rem] w-[22rem] rounded-[5rem] border-[3.5rem] border-[#275a3d]/80"

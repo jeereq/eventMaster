@@ -77,7 +77,7 @@ function GuideCard({ action, caps, started, onStart }: { action: EditorGuideActi
       <button
         type="button"
         onClick={() => onStart(action.id)}
-        className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-primary-solid px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary-solid-hover"
+        className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-button)] bg-primary-solid px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary-solid-hover"
       >
         <Play className="h-3.5 w-3.5" aria-hidden /> {started ? 'Relancer' : 'Me guider'} · {stepsLabel(action)}
       </button>

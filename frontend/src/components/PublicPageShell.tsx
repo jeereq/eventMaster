@@ -20,7 +20,7 @@ export default function PublicPageShell({
 }) {
   return (
     <div className={cn(
-      'flex flex-col min-h-screen bg-background text-foreground font-sans antialiased em-public-bottom-pad',
+      'flex flex-col min-h-screen bg-background text-foreground font-sans antialiased',
       hideFooter && 'h-dvh overflow-hidden',
     )}>
       {hideHeader ? null : <SiteHeader />}

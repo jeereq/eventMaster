@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { getMetadataBase } from '@/lib/publicSiteServer';
 import { fetchPublicJson } from '@/lib/listingMetadata';
+import { PRODUCTS } from '@/content/site/products';
+import { USE_CASES } from '@/content/site/usecases';
 
 /**
  * Pages publiques fixes : priorité aux parcours d’acquisition.
@@ -21,6 +23,10 @@ const STATIC_ROUTES: Array<{ path: string; priority: number; changeFrequency: 'd
   { path: '/plans-3d', priority: 0.7, changeFrequency: 'monthly' },
   { path: '/tarifs', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/activite', priority: 0.5, changeFrequency: 'daily' },
+  { path: '/entreprise', priority: 0.6, changeFrequency: 'monthly' },
+  { path: '/a-propos', priority: 0.4, changeFrequency: 'monthly' },
+  ...PRODUCTS.map((p) => ({ path: `/fonctionnalites/${p.slug}`, priority: 0.7, changeFrequency: 'monthly' as const })),
+  ...USE_CASES.map((u) => ({ path: `/pour-qui/${u.slug}`, priority: 0.7, changeFrequency: 'monthly' as const })),
   { path: '/contact', priority: 0.5, changeFrequency: 'monthly' },
   { path: '/faq', priority: 0.5, changeFrequency: 'monthly' },
   { path: '/guide/invite', priority: 0.3, changeFrequency: 'monthly' },

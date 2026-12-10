@@ -162,7 +162,7 @@ export default function VenueImmersiveViewer({
                 type="button"
                 onClick={startExperience}
                 disabled={started}
-                className="inline-flex min-h-12 items-center gap-2 rounded-full bg-primary-solid px-5 text-sm font-semibold text-primary-foreground shadow-lg transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 touch-manipulation"
+                className="inline-flex min-h-12 items-center gap-2 rounded-[var(--radius-button)] bg-primary-solid px-5 text-sm font-semibold text-primary-foreground shadow-lg transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 touch-manipulation"
               >
                 {started ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <Box className="h-4 w-4" aria-hidden />}
                 {started ? 'Chargement…' : 'Explorer en 3D'}

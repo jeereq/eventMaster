@@ -8,20 +8,15 @@ import { useTheme } from '@/context/ThemeContext';
 import SiteBrandMark from '@/components/SiteBrandMark';
 import LandingLoopVideo from '@/components/landing/LandingLoopVideo';
 import { cn } from '@/lib/cn';
-import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useMessagingChannels } from '@/hooks/useMessagingChannels';
-import { BRAND_LOGO_DARK, BRAND_LOGO_MINT } from '@/lib/brandLogo';
+import { BRAND_LOGO_MINT } from '@/lib/brandLogo';
+import { STICKERS } from '@/components/site/stickers';
 
 /** Menthe du logo : rubans, mot mis en avant, accents sur fond sombre. */
 const MINT = BRAND_LOGO_MINT;
-/** Vert forêt du logo : boutons pleins (texte blanc 5.8:1), liens et focus en clair. */
-const FOREST = BRAND_LOGO_DARK;
-const FOREST_HOVER = '#275a3d';
-/** Encre vert nuit, lisible sur la menthe (jamais de blanc sur la menthe). */
-const INK = '#10291c';
 
 interface AuthPhotoLayoutProps {
-  /** Titre sur la photo ; son dernier mot passe en menthe (logo). */
+  /** Titre sur la photo ; son dernier mot passe en italique menthe (logo). */
   title: string;
   description: string;
   /** Titre et ligne d’action du bandeau vert en tête de carte. */
@@ -114,6 +109,12 @@ function CardRibbon() {
   );
 }
 
+/** Autocollant « Mbote ! » du pied de page, posé sur le coin de la carte sur grand écran. */
+const CARD_STICKERS = ['mbote'].map((id) => ({
+  id,
+  svg: STICKERS.find((sticker) => sticker.id === id)?.svg ?? '',
+}));
+
 /** Sépare le dernier mot (avec une ponctuation détachée « ? », « ! ») du reste du titre. */
 function splitTitle(title: string) {
   const m = title.trim().match(/^(.*?)\s*(\S+(?:\s[?!:;])?)$/);
@@ -133,7 +134,6 @@ export function AuthPhotoLayout({
   photoAction,
   children,
 }: AuthPhotoLayoutProps) {
-  const { site } = usePlatformSite();
   const { theme, toggleTheme } = useTheme();
   const messaging = useMessagingChannels();
   const { lead, last } = splitTitle(messaging.adapt(title));
@@ -192,12 +192,21 @@ export function AuthPhotoLayout({
         <div className="absolute inset-x-5 bottom-8 sm:inset-x-8 lg:left-14 lg:right-auto lg:top-1/2 lg:bottom-auto lg:-translate-y-1/2 lg:max-w-xl xl:left-20 z-10">
           <h1
             className={cn(
-              'font-display font-bold text-white tracking-tight [hyphens:none] text-balance',
+              'font-display font-normal text-white tracking-[-0.035em] [hyphens:none] text-balance',
               title.length > 30 ? 'text-[clamp(2.2rem,4.4vw,4.3rem)]' : 'text-[clamp(2.6rem,6.2vw,6rem)]',
               'leading-[1.04]',
             )}
           >
-            {lead ? `${lead} ` : null}<span style={{ color: MINT }}>{last}</span>
+            {/* Un mot à trait d'union (« voulez-vous ») reste sur une seule ligne. */}
+            {lead.split(' ').filter(Boolean).map((word, i) => (
+              <React.Fragment key={i}>
+                {word.includes('-') ? <span className="whitespace-nowrap">{word}</span> : word}{' '}
+              </React.Fragment>
+            ))}
+            {/* Dernier mot en italique fin et menthe, couleur du logo. */}
+            <em className="font-light italic" style={{ color: MINT, fontFamily: 'var(--font-serif), Georgia, serif' }}>
+              {last}
+            </em>
           </h1>
           <p className="mt-5 max-w-md text-white/90 text-[clamp(1.05rem,1.5vw,1.4rem)] leading-snug">
             {messaging.adapt(description)}
@@ -215,11 +224,20 @@ export function AuthPhotoLayout({
         <main
           id="main-content"
           className={cn(
-            'em-auth-card w-full rounded-t-[28px] lg:rounded-[28px] bg-surface lg:pointer-events-auto lg:shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)]',
+            'em-auth-card relative w-full rounded-t-[20px] lg:rounded-[20px] bg-surface lg:pointer-events-auto lg:shadow-[0_0_0_8px_rgba(255,255,255,0.12),0_30px_80px_-20px_rgba(0,0,0,0.6)]',
             cardWidthClassName,
           )}
         >
-          <div className="relative overflow-hidden rounded-t-[28px] bg-[#1f4a33] dark:bg-[#173a28] px-5 pt-6 pb-6 sm:px-9 sm:pt-7">
+          {CARD_STICKERS.map(({ id, svg }) => (
+            <span
+              key={id}
+              aria-hidden
+              className={`em-auth-sticker em-auth-sticker--${id}`}
+              // Dessins SVG fixes (stickers.ts), sans donnée saisie par un utilisateur.
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
+          ))}
+          <div className="relative overflow-hidden rounded-t-[20px] bg-[#012b24] dark:bg-[#0b1512] px-5 pt-6 pb-6 sm:px-9 sm:pt-7">
             <span
               aria-hidden
               className="pointer-events-none absolute inset-0 opacity-[0.14] mix-blend-overlay"
@@ -233,7 +251,7 @@ export function AuthPhotoLayout({
             <CardRibbon />
             <div className="relative pr-16">
               <div className="min-w-0">
-                <h2 className="font-display text-3xl sm:text-[2.1rem] font-bold leading-tight tracking-tight text-white">
+                <h2 className="font-display text-3xl sm:text-[2.1rem] font-normal leading-tight tracking-[-0.03em] text-white">
                   {messaging.adapt(cardTitle)}
                 </h2>
                 {cardSubtitle ? <div className="mt-1.5 text-sm text-[#d7f6e9]">{cardSubtitle}</div> : null}
@@ -242,7 +260,6 @@ export function AuthPhotoLayout({
           </div>
           <div className="px-5 pt-6 pb-10 sm:px-9 sm:pb-8">
             {children}
-            <p className="mt-8 text-center text-xs text-muted">© {new Date().getFullYear()} {site.platformName}</p>
           </div>
         </main>
       </div>
@@ -252,18 +269,37 @@ export function AuthPhotoLayout({
         .em-ribbons path + path { animation-delay: .35s; }
         @keyframes em-ribbon-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
         @media (prefers-reduced-motion: reduce) { .em-ribbons path { animation: none; } }
-        .em-auth-card button[type="submit"] { background: ${FOREST}; color: #fff; font-weight: 700; border-radius: 1rem; box-shadow: 0 10px 24px -12px rgba(49,113,76,.9); }
-        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: ${FOREST_HOVER}; }
-        .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid ${FOREST}; outline-offset: 2px; }
-        html.dark .em-auth-card button[type="submit"] { background: ${MINT}; color: ${INK}; box-shadow: 0 10px 24px -12px rgba(110,230,182,.55); }
-        html.dark .em-auth-card button[type="submit"]:hover:not(:disabled) { background: #b0eed5; }
-        html.dark .em-auth-card button[type="submit"]:focus-visible { outline-color: ${MINT}; }
-        .em-auth-card [role="radio"][aria-checked="true"] { background: ${FOREST}; color: #fff; }
-        html.dark .em-auth-card [role="radio"][aria-checked="true"] { background: ${MINT}; color: ${INK}; }
-        .em-auth-card input[type="checkbox"] { accent-color: ${FOREST}; }
-        html.dark .em-auth-card input[type="checkbox"] { accent-color: ${MINT}; }
-        .em-auth-card input:not([type="checkbox"]):not([type="radio"]), .em-auth-card select, .em-auth-card [aria-haspopup="listbox"] { background: var(--surface-muted); border-color: transparent; border-radius: 0.9rem; }
-        .em-auth-card input:not([type="checkbox"]):not([type="radio"]):focus-visible, .em-auth-card select:focus-visible, .em-auth-card [aria-haspopup="listbox"]:focus-visible { background: var(--surface); border-color: var(--primary); box-shadow: 0 0 0 3px rgba(110,230,182,.45); }
+        .em-auth-sticker {
+          display: none; position: absolute; line-height: 0; pointer-events: none; user-select: none;
+          transform: rotate(var(--angle)); filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.32));
+          animation: em-sticker-in .55s cubic-bezier(.34, 1.56, .64, 1) var(--delay) both;
+        }
+        .em-auth-sticker svg { display: block; width: 100%; height: auto; }
+        .em-auth-sticker--mbote { --angle: -10deg; --delay: .5s; z-index: 2; width: 140px; top: -34px; left: -118px; }
+        @media (min-width: 1024px) { .em-auth-sticker { display: block; } }
+        @keyframes em-sticker-in { from { opacity: 0; transform: rotate(var(--angle)) scale(.6); } to { opacity: 1; transform: rotate(var(--angle)) scale(1); } }
+        @media (prefers-reduced-motion: reduce) { .em-auth-sticker { animation: none; } }
+        /* Bouton principal : vert d’origine, avec une pastille foncée et une flèche menthe. */
+        .em-auth-card button[type="submit"] {
+          position: relative; min-height: 50px; padding: 6px 56px; background: var(--primary-solid); color: var(--primary-foreground);
+          font-weight: 600; font-size: 16px; border-radius: 6px;
+        }
+        .em-auth-card button[type="submit"]::after {
+          content: ""; position: absolute; right: 6px; top: 50%; width: 38px; height: 38px; margin-top: -19px;
+          border-radius: 5px; background: #012b24 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236ee6b6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / 20px no-repeat;
+          transition: transform .25s cubic-bezier(.2,.7,.2,1);
+        }
+        .em-auth-card button[type="submit"]:hover:not(:disabled) { background: var(--primary-solid-hover); }
+        .em-auth-card button[type="submit"]:hover:not(:disabled)::after { transform: translateX(3px); }
+        .em-auth-card button[type="submit"]:focus-visible { outline: 2px solid #6ee6b6; outline-offset: 2px; }
+        /* Astérisque des champs obligatoires dans le vert de la carte (le rouge reste pour les erreurs). */
+        .em-auth-card label > .text-danger { color: #2c5a45; }
+        .dark .em-auth-card label > .text-danger { color: #6ee6b6; }
+        .em-auth-card [role="radio"][aria-checked="true"] { background: var(--primary-solid); color: var(--primary-foreground); }
+        .em-auth-card input[type="checkbox"] { accent-color: var(--primary-solid); }
+        .em-auth-card input:not([type="checkbox"]):not([type="radio"]), .em-auth-card select, .em-auth-card [aria-haspopup="listbox"] { min-height: 48px; font-size: 16px; background: var(--background); border: 1.5px solid var(--border); border-radius: var(--radius-button); }
+        .em-auth-card label.block, .em-auth-card #identifier-mode-label { font-size: 14px; color: var(--foreground); }
+        .em-auth-card input:not([type="checkbox"]):not([type="radio"]):focus-visible, .em-auth-card select:focus-visible, .em-auth-card [aria-haspopup="listbox"]:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
       `}</style>
     </div>
   );

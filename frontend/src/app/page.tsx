@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
-import SiteHeader from '@/components/SiteHeader';
-import LandingHeroStreamlined from '@/components/landing/LandingHeroStreamlined';
-import LandingBelowFold from '@/components/landing/LandingBelowFold';
-import LandingMotion from '@/components/landing/LandingMotion';
 import JsonLd from '@/components/JsonLd';
+import SiteShell from '@/components/site/SiteShell';
+import { Audiences, SiteCta, Trio } from '@/components/site/sections';
+import HomeHero from '@/components/site/home/HomeHero';
+import HomeSteps from '@/components/site/home/HomeSteps';
+import HomeDiff from '@/components/site/home/HomeDiff';
+import HomeJourney from '@/components/site/home/HomeJourney';
 import { fetchPublicSiteSnapshot } from '@/lib/publicSiteServer';
 import { organizationLd, websiteLd } from '@/lib/structuredData';
 
@@ -23,14 +25,15 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Home() {
   const site = await fetchPublicSiteSnapshot();
   return (
-    <div className="em-home flex flex-col min-h-screen bg-background text-foreground font-sans antialiased em-public-bottom-pad">
+    <SiteShell>
       <JsonLd data={[organizationLd(site.platformName, site.description), websiteLd(site.platformName)]} />
-      <LandingMotion />
-      <SiteHeader variant="landing" />
-      <main id="main-content" className="flex-1 flex flex-col">
-        <LandingHeroStreamlined />
-        <LandingBelowFold />
-      </main>
-    </div>
+      <HomeHero />
+      <HomeSteps />
+      <Trio />
+      <Audiences />
+      <HomeDiff />
+      <HomeJourney />
+      <SiteCta />
+    </SiteShell>
   );
 }

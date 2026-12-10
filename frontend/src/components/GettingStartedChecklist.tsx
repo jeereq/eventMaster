@@ -209,7 +209,7 @@ export default function GettingStartedChecklist({
   const laterSteps = steps.filter((s) => !s.done && s.id !== nextStep?.id);
   const openCreateHere = nextStep?.id === 'event' && Boolean(onCreateEvent);
   const nextClass =
-    'inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-primary-solid px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+    'inline-flex min-h-11 max-w-full items-center gap-2 rounded-[var(--radius-button)] bg-primary-solid px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
   return (
     <details

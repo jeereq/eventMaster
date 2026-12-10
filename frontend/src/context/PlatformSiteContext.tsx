@@ -208,9 +208,8 @@ function applySiteToDocument(next: PublicSiteConfig) {
   }
 
   if (typeof document !== 'undefined' && next.platformName) {
-    document.title = document.title.includes('—')
-      ? document.title.replace(/^[^—]+/, next.platformName)
-      : document.title;
+    // Les titres portent le nom par défaut (« Tarifs — EventMaster ») : seul ce nom change.
+    document.title = document.title.replace(/EventMaster/g, next.platformName);
   }
 }
 

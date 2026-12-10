@@ -51,7 +51,7 @@ export default function Button({
   ...props
 }: ButtonProps) {
   const classes = cn(
-    'inline-flex items-center justify-center font-medium transition duration-120 touch-manipulation select-none active:scale-[0.98] motion-reduce:active:scale-100 motion-reduce:transition-none',
+    'inline-flex items-center justify-center font-semibold transition duration-120 touch-manipulation select-none active:scale-[0.98] motion-reduce:active:scale-100 motion-reduce:transition-none',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
     'disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none disabled:active:scale-100',
     'cursor-pointer',
