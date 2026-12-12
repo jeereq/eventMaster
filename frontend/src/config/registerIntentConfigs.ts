@@ -26,8 +26,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/rooms',
     submitButtonLabel: 'Ouvrir l’éditeur de salle',
-    orgLabel: 'Nom de l’espace ou célébration',
-    orgPlaceholder: 'Ex: Salle Polyvalente / Fête Privée',
+    orgLabel: 'Espace ou célébration',
+    orgPlaceholder: 'Salle Polyvalente',
     features: [
       { step: 1, icon: LayoutGrid, title: 'Plan 2D au millimètre', desc: 'Tables rondes, rectangulaires, estrade et allées de passage.' },
       { step: 2, icon: Eye, title: 'Immersion 3D interactive', desc: 'Visite virtuelle fluide sans logiciel ni plugin à installer.' },
@@ -42,8 +42,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/events',
     submitButtonLabel: 'Créer mon événement gratuit',
-    orgLabel: 'Nom de l’événement ou famille',
-    orgPlaceholder: 'Ex: Mariage Sarah & David / Famille Dupont',
+    orgLabel: 'Événement ou famille',
+    orgPlaceholder: 'Mariage Sarah & David',
     features: [
       { step: 1, icon: Calendar, title: 'Créer la fête', desc: 'Date, lieu, programme et dress code en 1 clic.' },
       { step: 2, icon: Mail, title: 'Inviter sur WhatsApp', desc: 'Lien direct et personnalisé avec choix de menu (Réponse à l’invitation).' },
@@ -59,7 +59,7 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultNextPath: '/dashboard/templates',
     submitButtonLabel: 'Personnaliser mon invitation',
     orgLabel: 'Nom de l’événement',
-    orgPlaceholder: 'Ex: Anniversaire 30 ans / Célébration',
+    orgPlaceholder: 'Anniversaire 30 ans',
     features: [
       { step: 1, icon: Sparkles, title: 'Modèle sélectionné', desc: 'Typographies soignées et animations prêtes à l’emploi.' },
       { step: 2, icon: MessageSquare, title: 'Partage WhatsApp', desc: 'Lien personnel sans aucune application à installer pour vos proches.' },
@@ -75,7 +75,7 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultNextPath: '/dashboard/events',
     submitButtonLabel: 'Organiser le plan de table',
     orgLabel: 'Nom de l’événement',
-    orgPlaceholder: 'Ex: Banquet Annuel / Mariage',
+    orgPlaceholder: 'Banquet Annuel',
     features: [
       { step: 1, icon: LayoutGrid, title: 'Agencement des tables', desc: 'Tables numérotées, carrés VIP et allées de passage.' },
       { step: 2, icon: Users, title: 'Placement nominatif', desc: 'Glissez les invités sur leurs sièges respectifs.' },
@@ -90,8 +90,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/tickets',
     submitButtonLabel: 'Lancer ma billetterie',
-    orgLabel: 'Nom de l’entreprise ou agence',
-    orgPlaceholder: 'Ex: Horizon Events SARL / Prod Festival',
+    orgLabel: 'Entreprise ou agence',
+    orgPlaceholder: 'Horizon Events SARL',
     features: [
       { step: 1, icon: Wallet, title: 'Billetterie FlexPay', desc: 'Paiements par Mobile Money (M-Pesa, Airtel, Orange, Afrimoney) et Cartes bancaires.' },
       { step: 2, icon: Ticket, title: 'Tarifs multi-zones', desc: 'Pass Standard, Carré VIP, Early Bird et billets numérotés.' },
@@ -106,8 +106,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/team',
     submitButtonLabel: 'Créer l’organisation',
-    orgLabel: 'Nom de l’organisation ou événement',
-    orgPlaceholder: 'Ex: Desk Accueil / Festival 2026',
+    orgLabel: 'Organisation ou événement',
+    orgPlaceholder: 'Desk Accueil',
     features: [
       { step: 1, icon: ScanLine, title: 'Scan ultra-rapide', desc: 'Validation instantanée par la caméra du téléphone.' },
       { step: 2, icon: LayoutGrid, title: 'Repérage de table', desc: 'Affichage immédiat de la zone et du numéro de place.' },
@@ -123,7 +123,7 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultNextPath: '/dashboard/tickets',
     submitButtonLabel: 'Accéder aux recettes',
     orgLabel: 'Organisation / Société',
-    orgPlaceholder: 'Ex: Agence Événementielle',
+    orgPlaceholder: 'Agence Événementielle',
     features: [
       { step: 1, icon: Wallet, title: 'Encaissements en direct', desc: 'Suivi transparent des flux Mobile Money et cartes.' },
       { step: 2, icon: Sparkles, title: 'Rapports exportables', desc: 'Listes complètes d’entrées pour votre comptabilité.' },
@@ -139,7 +139,7 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultNextPath: '/dashboard/team',
     submitButtonLabel: 'Configurer mon équipe',
     orgLabel: 'Nom de l’organisation',
-    orgPlaceholder: 'Ex: Agence & Partenaires',
+    orgPlaceholder: 'Agence & Partenaires',
     features: [
       { step: 1, icon: Users, title: 'Rôles dédiés', desc: 'Profils Admin, Protocole, Billetterie et Régie.' },
       { step: 2, icon: ShieldCheck, title: 'Accès sécurisés', desc: 'Chaque membre dispose de ses identifiants propres.' },
@@ -154,8 +154,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'VENDOR',
     defaultNextPath: '/dashboard/rooms',
     submitButtonLabel: 'Référencer mon établissement',
-    orgLabel: 'Nom de la salle ou complexe',
-    orgPlaceholder: 'Ex: Domaine Royal / Complexe Grand Duc',
+    orgLabel: 'Salle ou complexe',
+    orgPlaceholder: 'Domaine Royal',
     features: [
       { step: 1, icon: Building2, title: 'Fiche vitrine 3D', desc: 'Photos haute résolution, tarifs de réservation et capacité d’accueil.' },
       { step: 2, icon: MessageSquare, title: 'Demandes de devis directes', desc: 'Échangez sans intermédiaire avec les futurs organisateurs.' },
@@ -170,8 +170,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'VENDOR',
     defaultNextPath: '/dashboard/marketplace',
     submitButtonLabel: 'Créer ma fiche prestataire',
-    orgLabel: 'Nom de l’enseigne ou entreprise',
-    orgPlaceholder: 'Ex: Prestige Traiteur / Sonorisation Pro Kin',
+    orgLabel: 'Enseigne ou entreprise',
+    orgPlaceholder: 'Prestige Traiteur',
     features: [
       { step: 1, icon: Store, title: 'Choisir le métier', desc: 'Prestation (traiteur, photo, DJ…) ou Matériel & Équipements.' },
       { step: 2, icon: Mail, title: 'Publier une offre', desc: 'Tarif de départ, zone et photos — visible par les organisateurs.' },
@@ -187,7 +187,7 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultNextPath: '/dashboard/catalogue',
     submitButtonLabel: 'Accéder à mes devis',
     orgLabel: 'Nom de votre enseigne',
-    orgPlaceholder: 'Ex: Studio Photo / Traiteur Événementiel',
+    orgPlaceholder: 'Studio Photo',
     features: [
       { step: 1, icon: MessageSquare, title: 'Réception des demandes', desc: 'Notifications directes par e-mail et WhatsApp.' },
       { step: 2, icon: Wallet, title: 'Acomptes sécurisés', desc: 'Validation directe des paiements avec le client.' },
@@ -234,8 +234,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/events',
     submitButtonLabel: 'Créer mon événement gratuit',
-    orgLabel: 'Nom de l’événement ou famille',
-    orgPlaceholder: 'Ex: Mariage Sarah & David / Famille Dupont',
+    orgLabel: 'Événement ou famille',
+    orgPlaceholder: 'Mariage Sarah & David',
     features: [
       { step: 1, icon: Calendar, title: 'Créer la fête', desc: 'Date, lieu, programme et dress code en 1 clic.' },
       { step: 2, icon: Mail, title: 'Inviter sur WhatsApp', desc: 'Lien direct et personnalisé avec choix de menu (Réponse à l’invitation).' },
@@ -250,8 +250,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/tickets',
     submitButtonLabel: 'Lancer mon espace Pro',
-    orgLabel: 'Nom de l’entreprise ou agence',
-    orgPlaceholder: 'Ex: Horizon Events SARL / Agence Prestige',
+    orgLabel: 'Entreprise ou agence',
+    orgPlaceholder: 'Horizon Events SARL',
     features: [
       { step: 1, icon: Wallet, title: 'Billetterie FlexPay', desc: 'Ventes multi-zones en Franc Congolais (CDF).' },
       { step: 2, icon: Store, title: 'Vitrine incluse', desc: 'Salles publiables et prestations marketplace (Business+).' },
@@ -266,8 +266,8 @@ export const REGISTER_INTENT_CONFIGS: Record<string, RegistrationActionConfig> =
     defaultAccountKind: 'VENDOR',
     defaultNextPath: '/dashboard/catalogue',
     submitButtonLabel: 'Référencer mon activité',
-    orgLabel: 'Nom de votre enseigne ou établissement',
-    orgPlaceholder: 'Ex: Espace Grand Hôtel / Sono Prestige',
+    orgLabel: 'Enseigne ou établissement',
+    orgPlaceholder: 'Espace Grand Hôtel',
     features: [
       { step: 1, icon: Store, title: 'Publier ma vitrine', desc: 'Photos HD, visite 3D et tarifs pour séduire vos clients.' },
       { step: 2, icon: MessageSquare, title: 'Répondre aux devis', desc: 'Recevez les demandes et discutez avec vos futurs clients.' },

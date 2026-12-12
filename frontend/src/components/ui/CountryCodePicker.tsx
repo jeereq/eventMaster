@@ -32,10 +32,12 @@ interface CountryCodePickerProps {
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
+  /** Posé dans un champ commun (PhoneInput) : ni bordure ni fond propres. */
+  embedded?: boolean;
 }
 
 /** Choix de l’indicatif avec le drapeau du pays (remplace un <select> natif, qui ne sait pas afficher d’image). */
-export default function CountryCodePicker({ id, value, onChange, disabled, invalid, describedBy }: CountryCodePickerProps) {
+export default function CountryCodePicker({ id, value, onChange, disabled, invalid, describedBy, embedded }: CountryCodePickerProps) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -121,14 +123,19 @@ export default function CountryCodePicker({ id, value, onChange, disabled, inval
           }
         }}
         className={cn(
-          'inline-flex min-h-10 h-full items-center gap-2 rounded-[var(--radius-button)] border bg-surface-muted pl-3 pr-2.5',
+          cn('inline-flex min-h-10 h-full items-center pl-3 pr-2.5', embedded ? 'gap-1.5' : 'gap-2'),
           'text-sm font-medium text-foreground tabular-nums',
-          'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:border-primary disabled:opacity-60',
-          invalid ? 'border-danger/40' : 'border-border',
+          'focus:outline-none disabled:opacity-60',
+          embedded
+            ? 'rounded-l-[var(--radius-button)] bg-transparent focus-visible:bg-black/5 dark:focus-visible:bg-white/5'
+            : cn(
+                'rounded-[var(--radius-button)] border bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:border-primary',
+                invalid ? 'border-danger/40' : 'border-border',
+              ),
         )}
       >
         <Flag iso={selected.iso} />
-        {selected.code}
+        {embedded ? null : selected.code}
         <ChevronDown className={cn('w-3.5 h-3.5 text-muted transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
 

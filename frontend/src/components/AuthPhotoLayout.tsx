@@ -3,8 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, Sun, Moon } from '@/components/icons';
-import { useTheme } from '@/context/ThemeContext';
+import { ArrowLeft } from '@/components/icons';
 import SiteBrandMark from '@/components/SiteBrandMark';
 import LandingLoopVideo from '@/components/landing/LandingLoopVideo';
 import { cn } from '@/lib/cn';
@@ -134,13 +133,12 @@ export function AuthPhotoLayout({
   photoAction,
   children,
 }: AuthPhotoLayoutProps) {
-  const { theme, toggleTheme } = useTheme();
   const messaging = useMessagingChannels();
   const { lead, last } = splitTitle(messaging.adapt(title));
 
   const roundBtn =
-    // em-light-island : le mode sombre ne repeint pas ce fond blanc (sinon flèche invisible).
-    'em-light-island inline-flex items-center justify-center gap-2 min-h-11 min-w-11 px-3 rounded-2xl bg-white text-[#10291c] text-sm font-semibold shadow-lg hover:bg-[#effbf6] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6ee6b6] focus-visible:ring-offset-2 focus-visible:ring-offset-black/40';
+    // Retour discret : fond sombre translucide, flèche atténuée, s’éclaire au survol.
+    'inline-flex items-center justify-center min-h-11 min-w-11 rounded-2xl bg-black/25 text-white/60 border border-white/10 hover:bg-black/40 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6ee6b6] focus-visible:ring-offset-2 focus-visible:ring-offset-black/40';
 
   const shades = (
     <>
@@ -179,14 +177,6 @@ export function AuthPhotoLayout({
             </Link>
           ) : null}
           <SiteBrandMark href="/" tone="onDark" className="ml-1" />
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className={cn(roundBtn, 'ml-2 px-0')}
-            aria-label={theme === 'light' ? 'Passer en thème sombre' : 'Passer en thème clair'}
-          >
-            {theme === 'light' ? <Moon className="w-5 h-5" aria-hidden /> : <Sun className="w-5 h-5" aria-hidden />}
-          </button>
         </div>
 
         <div className="absolute inset-x-5 bottom-8 sm:inset-x-8 lg:left-14 lg:right-auto lg:top-1/2 lg:bottom-auto lg:-translate-y-1/2 lg:max-w-xl xl:left-20 z-10">
@@ -298,6 +288,9 @@ export function AuthPhotoLayout({
         .em-auth-card [role="radio"][aria-checked="true"] { background: var(--primary-solid); color: var(--primary-foreground); }
         .em-auth-card input[type="checkbox"] { accent-color: var(--primary-solid); }
         .em-auth-card input:not([type="checkbox"]):not([type="radio"]), .em-auth-card select, .em-auth-card [aria-haspopup="listbox"] { min-height: 48px; font-size: 16px; background: var(--background); border: 1.5px solid var(--border); border-radius: var(--radius-button); }
+        .em-auth-card .em-phone-field { min-height: 48px; background: var(--background); border: 1.5px solid var(--border); }
+        .em-auth-card .em-phone-field:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
+        .em-auth-card .em-phone-field input:not([type="checkbox"]):not([type="radio"]), .em-auth-card .em-phone-field [aria-haspopup="listbox"] { min-height: 45px; background: transparent; border: 0; box-shadow: none; }
         .em-auth-card label.block, .em-auth-card #identifier-mode-label { font-size: 14px; color: var(--foreground); }
         .em-auth-card input:not([type="checkbox"]):not([type="radio"]):focus-visible, .em-auth-card select:focus-visible, .em-auth-card [aria-haspopup="listbox"]:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
       `}</style>
