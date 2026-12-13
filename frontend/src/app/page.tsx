@@ -6,6 +6,7 @@ import HomeHero from '@/components/site/home/HomeHero';
 import HomeSteps from '@/components/site/home/HomeSteps';
 import HomeDiff from '@/components/site/home/HomeDiff';
 import HomeJourney from '@/components/site/home/HomeJourney';
+import HomePrices from '@/components/site/home/HomePrices';
 import { fetchPublicSiteSnapshot } from '@/lib/publicSiteServer';
 import { organizationLd, websiteLd } from '@/lib/structuredData';
 
@@ -33,6 +34,7 @@ export default async function Home() {
       <Audiences />
       <HomeDiff />
       <HomeJourney />
+      <HomePrices />
       <SiteCta />
     </SiteShell>
   );

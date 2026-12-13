@@ -3229,6 +3229,28 @@ html:has(.em-site) {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.em-site .plans--2 {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: 720px;
+}
+
+.em-site .cinema-plans {
+  width: 100%;
+  margin-top: 56px;
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+}
+
+.em-site .cinema-plans__lead {
+  max-width: 60ch;
+  color: var(--ink-soft);
+}
+
+.em-site .cinema-plans__lead a {
+  text-decoration: underline;
+}
+
 .em-site .plans--3 {
   grid-template-columns: repeat(3, 1fr);
   max-width: 1040px;
@@ -3490,6 +3512,374 @@ html:has(.em-site) {
 
 .em-site .pass__tile--more span {
   color: #c6d6d0;
+}
+
+/* ---------- Tarifs : promotion, notes, comparatif complet, paiement ---------- */
+
+.em-site .plan__saving {
+  display: grid;
+  gap: 2px;
+}
+
+.em-site .plan__note {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.em-site .plan.is-featured .plan__note {
+  color: #c6d6d0;
+}
+
+.em-site .pricing__promo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--yellow);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.em-site .big-table s,
+.em-site .compare s {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.em-site .compare {
+  width: 100%;
+  margin-top: 40px;
+  text-align: left;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.em-site .compare summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 24px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.em-site .compare summary::-webkit-details-marker {
+  display: none;
+}
+
+.em-site .compare summary > span {
+  display: grid;
+  gap: 4px;
+}
+
+.em-site .compare summary strong {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 24px;
+  letter-spacing: -0.03em;
+}
+
+.em-site .compare summary em {
+  font-style: normal;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.em-site .compare summary svg {
+  flex-shrink: 0;
+  font-size: 20px;
+  transition: rotate 0.2s var(--ease);
+}
+
+.em-site .compare[open] summary svg {
+  rotate: 180deg;
+}
+
+.em-site .compare summary:focus-visible {
+  outline: 2px solid var(--orange-bright);
+  outline-offset: 2px;
+}
+
+.em-site .compare__scroll {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  max-height: 72vh;
+  overflow: auto;
+}
+
+.em-site .compare table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.em-site .compare th,
+.em-site .compare td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.em-site .compare thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--card);
+  font-weight: 500;
+}
+
+.em-site .compare tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 240px;
+  text-align: left;
+  font-weight: 400;
+  background: var(--white);
+}
+
+.em-site .compare thead tr > :first-child {
+  z-index: 3;
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.em-site .compare__plan {
+  display: block;
+  font-family: var(--serif);
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.em-site .compare__price {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.em-site .compare__category th {
+  background: #eef3ef !important;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600 !important;
+  text-align: left;
+}
+
+.em-site .compare__yes {
+  color: var(--green);
+  font-size: 18px;
+}
+
+.em-site .compare__no {
+  color: #b4b0a8;
+  font-size: 14px;
+}
+
+.em-site .paybar {
+  width: 100%;
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 20px 24px;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.em-site .paybar__title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.em-site .paybar__title svg {
+  font-size: 22px;
+  color: var(--green);
+  flex-shrink: 0;
+}
+
+.em-site .paybar__title strong {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.em-site .paybar__methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.em-site .paybar__methods li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.em-site .pricing__foot {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.em-site .pass__perks {
+  display: grid;
+  gap: 10px;
+}
+
+.em-site .pass__perks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.em-site .pass__perks svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+/* Accueil : prix d'entrée par profil */
+
+.em-site .home-prices {
+  padding: 104px var(--gutter);
+}
+
+.em-site .home-prices__head {
+  max-width: var(--wrap);
+  margin: 0 auto 40px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.em-site .home-prices__head p {
+  margin-top: 14px;
+  font-size: 18px;
+  color: var(--ink-soft);
+}
+
+.em-site .home-prices__grid {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.em-site .home-prices__tile {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 28px 24px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.em-site .home-prices__grid > li > a {
+  height: 100%;
+}
+
+.em-site .home-prices__tile--free {
+  background: var(--green-deep);
+  border-color: var(--green-deep);
+  color: var(--white);
+}
+
+.em-site .home-prices__label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+
+.em-site .home-prices__tile--free .home-prices__label {
+  color: var(--yellow);
+}
+
+.em-site .home-prices__tile strong {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 32px;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.em-site .home-prices__tile span:not(.home-prices__label) {
+  font-size: 14.5px;
+  color: var(--ink-soft);
+}
+
+.em-site .home-prices__tile--free span:not(.home-prices__label) {
+  color: #c6d6d0;
+}
+
+.em-site .home-prices__skeleton {
+  display: block;
+  height: 37px;
+  width: 70%;
+  border-radius: 4px;
+  background: var(--line);
+  animation: em-site-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes em-site-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.em-site .home-prices .paybar {
+  max-width: var(--wrap);
+  margin: 16px auto 0;
+}
+
+@media (max-width: 1180px) {
+  .em-site .home-prices__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .em-site .home-prices {
+    padding: 72px var(--gutter);
+  }
+  .em-site .home-prices__tile strong {
+    font-size: 26px;
+  }
+  .em-site .compare summary {
+    padding: 18px;
+  }
+  .em-site .compare tr > :first-child {
+    min-width: 180px;
+  }
+  .em-site .paybar {
+    padding: 18px;
+  }
 }
 
 /* ---------- Page des questions ---------- */
@@ -4106,6 +4496,7 @@ html:has(.em-site) {
 
 @media (max-width: 680px) {
   .em-site .pair__grid,
+  .em-site .plans--2,
   .em-site .plans--3,
   .em-site .plans--4,
   .em-site .details__list,
