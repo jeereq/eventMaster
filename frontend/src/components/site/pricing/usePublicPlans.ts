@@ -1,35 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { usePlanCatalog } from '@/hooks/usePlanCatalog';
+import type { DbPlanCatalogEntry } from '@/lib/planCatalogDb';
 import { resolvePlanMonthlyFc } from '@/config/landingPricing';
 
-/** Forfait tel que l'administration l'a enregistré (GET /public/plans). */
-export type DbPlan = {
-  name?: string;
-  price?: string | null;
-  monthlyPriceFc?: number | null;
-  promoActive?: boolean;
-  promoMonthlyPriceFc?: number | null;
-  promoLabel?: string | null;
-};
+/** Forfait tel que l'administration l'a enregistré (GET /public/plans) : prix, quotas, options, promotion. */
+export type DbPlan = DbPlanCatalogEntry;
 
-/** Catalogue des forfaits de la base ; `null` tant qu'il n'a pas répondu (les prix par défaut s'affichent). */
+/**
+ * Catalogue des forfaits de la base ; `null` tant qu'il n'a pas répondu (les valeurs par défaut s'affichent).
+ * Relu à chaque ouverture : un changement fait dans l'admin apparaît sans recharger l'application.
+ */
 export function usePublicPlans(): Record<string, DbPlan> | null {
-  const [plans, setPlans] = useState<Record<string, DbPlan> | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get('/public/plans')
-      .then((data: Record<string, DbPlan> | null) => {
-        if (!cancelled && data) setPlans(data);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return plans;
+  return usePlanCatalog().plans;
 }
 
 /** Prix d'une période (trimestre ou mois) : la base d'abord, sinon le prix par défaut du contenu. */
