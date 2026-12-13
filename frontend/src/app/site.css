@@ -3229,6 +3229,28 @@ html:has(.em-site) {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.em-site .plans--2 {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: 720px;
+}
+
+.em-site .cinema-plans {
+  width: 100%;
+  margin-top: 56px;
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+}
+
+.em-site .cinema-plans__lead {
+  max-width: 60ch;
+  color: var(--ink-soft);
+}
+
+.em-site .cinema-plans__lead a {
+  text-decoration: underline;
+}
+
 .em-site .plans--3 {
   grid-template-columns: repeat(3, 1fr);
   max-width: 1040px;
@@ -4474,6 +4496,7 @@ html:has(.em-site) {
 
 @media (max-width: 680px) {
   .em-site .pair__grid,
+  .em-site .plans--2,
   .em-site .plans--3,
   .em-site .plans--4,
   .em-site .details__list,

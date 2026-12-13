@@ -17,7 +17,7 @@ import {
   computePromoSavingsPercent,
   type PlanId,
 } from '@/config/landingPricing';
-import { LARGE_PLANS, PLAN_GROUPS, formatFc, type Plan, type PlanGroup } from '@/content/site/plans';
+import { CINEMA_GROUP, LARGE_PLANS, PLAN_GROUPS, formatFc, type Plan, type PlanGroup } from '@/content/site/plans';
 import { comparisonValueFromDb, formatQuota, guestQuotaLabel, highlightsFromDb } from '@/lib/planCatalogDb';
 import { ChannelText } from '@/components/ChannelText';
 import SiteIcon from '../SiteIcon';
@@ -282,7 +282,7 @@ export default function PricingSection() {
       ))}
 
       <div className="big-table" hidden={group !== 'organisation'}>
-        <h2 className="h2">Agences, entreprises et cinémas</h2>
+        <h2 className="h2">Agences et entreprises</h2>
         <div className="big-table__scroll">
           <table>
             <thead>
@@ -297,7 +297,7 @@ export default function PricingSection() {
               </tr>
             </thead>
             <tbody>
-              {LARGE_PLANS.map((l) => {
+              {LARGE_PLANS.filter((l) => !l.id.startsWith('CINEMA')).map((l) => {
                 const db = plans?.[l.id];
                 const promo = promoPriceFc(l.id, db);
                 const quota = (value: number | undefined, fallback: string) => {
@@ -329,6 +329,19 @@ export default function PricingSection() {
           </table>
         </div>
         <Link className="link-arrow" href="/entreprise">Demander un devis sur mesure <SiteIcon name="arrow-right" /></Link>
+      </div>
+
+      <div className="cinema-plans" id="cinema" hidden={group !== 'organisation'}>
+        <h2 className="h2">Cinémas</h2>
+        <p className="cinema-plans__lead">
+          Films et séances illimités, choix du siège, billet valable pour sa seule séance. Les billets ne comptent pas dans le
+          quota d&apos;invités. Multiplexe au-delà de 3 salles : <Link href="/entreprise">sur devis</Link>.
+        </p>
+        <div className="plans plans--2">
+          {CINEMA_GROUP.plans.map((plan) => (
+            <PlanCard key={plan.id} plan={plan} group={CINEMA_GROUP} db={plans?.[plan.id]} annual={annual} signedIn={Boolean(user)} />
+          ))}
+        </div>
       </div>
 
       <ComparisonTable group={group} plans={plans} />

@@ -153,6 +153,34 @@ export const PLAN_GROUPS: PlanGroup[] = [
   },
 ];
 
+/** Forfaits Cinéma, présentés en cartes sous l'onglet Organisation (facturés au mois). */
+export const CINEMA_GROUP: PlanGroup & { id: "organisation" } = {
+  id: "organisation",
+  label: "Cinéma",
+  period: "mois",
+  periodsPerYear: 12,
+  plans: [
+    {
+      id: "CINEMA_1",
+      name: "Cinéma",
+      price: 150000,
+      pitch: "Une salle de cinéma : films et séances illimités, choix du siège.",
+      features: ["1 salle · séances et événements illimités", "Billets hors quota d'invités", "Ventes et entrées par séance", "Commission de 3 à 10 % sur les billets"],
+      cta: "Vendre mes séances",
+      ctaPath: "/register",
+    },
+    {
+      id: "CINEMA_3",
+      name: "Cinéma 3 salles",
+      price: 300000,
+      pitch: "Jusqu'à 3 salles : programmation en série, plan partagé par salle.",
+      features: ["Jusqu'à 3 salles · séances et événements illimités", "Billets hors quota d'invités", "Multiplexe au-delà : sur devis", "Commission de 3 à 10 % sur les billets"],
+      cta: "Vendre mes séances",
+      ctaPath: "/register",
+    },
+  ],
+};
+
 /** Forfaits organisation au-delà de Premium Plus, présentés en tableau. */
 export const LARGE_PLANS = [
   { id: "AGENCY", name: "Agence", price: 300000, events: "14", guests: "800", rooms: "20", team: "15", support: "Prioritaire" },
