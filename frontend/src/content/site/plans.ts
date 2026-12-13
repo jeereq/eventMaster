@@ -14,6 +14,8 @@ export type Plan = {
   features: string[];
   cta: string;
   ctaPath: string;
+  /** Prix « à partir de » (forfait sur mesure). */
+  from?: boolean;
 };
 
 export type PlanGroup = {
@@ -191,6 +193,21 @@ export const LARGE_PLANS = [
   { id: "CINEMA_1", name: "Cinéma", price: 150000, events: "Illimités", guests: "300", rooms: "1", team: "5", support: "Prioritaire" },
   { id: "CINEMA_3", name: "Cinéma 3 salles", price: 300000, events: "Illimités", guests: "600", rooms: "3", team: "10", support: "Prioritaire" },
 ];
+
+/** Forfaits Agence et Enterprise, présentés en cartes sous l'onglet Organisation (facturés au mois). */
+export const LARGE_GROUP: PlanGroup & { id: "organisation" } = {
+  id: "organisation",
+  label: "Agences et entreprises",
+  period: "mois",
+  periodsPerYear: 12,
+  plans: [
+    { id: "AGENCY", name: "Agence", price: 300000, pitch: "Agences : plus de volume que Premium Plus, rapports et support prioritaire.", features: [], cta: "Choisir Agence", ctaPath: "/register" },
+    { id: "ENTERPRISE_1", name: "Enterprise", price: 420000, pitch: "Volume élevé, éditeur complet, salles et prestations.", features: [], cta: "Choisir Enterprise", ctaPath: "/register" },
+    { id: "ENTERPRISE_2", name: "Enterprise Pro", price: 630000, pitch: "Gros volumes et support dédié.", features: [], cta: "Choisir Enterprise Pro", ctaPath: "/register" },
+    { id: "ENTERPRISE_3", name: "Enterprise Max", price: 840000, pitch: "40 événements par mois, SLA 24/7 et accompagnement dédié.", features: [], cta: "Parler à un conseiller", ctaPath: "/contact" },
+    { id: "CUSTOM", name: "Custom", price: 1200000, pitch: "Sur mesure pour les très gros volumes : quotas et prix négociés.", features: [], cta: "Parler à un conseiller", ctaPath: "/contact", from: true },
+  ],
+};
 
 export function formatFc(amount: number): string {
   return `${new Intl.NumberFormat("fr-FR").format(amount).replace(/[\u202f\u00a0 ]/g, "\u00a0")}\u00a0FC`;

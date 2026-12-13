@@ -17,8 +17,8 @@ import {
   computePromoSavingsPercent,
   type PlanId,
 } from '@/config/landingPricing';
-import { CINEMA_GROUP, LARGE_PLANS, PLAN_GROUPS, formatFc, type Plan, type PlanGroup } from '@/content/site/plans';
-import { comparisonValueFromDb, formatQuota, guestQuotaLabel, highlightsFromDb } from '@/lib/planCatalogDb';
+import { CINEMA_GROUP, LARGE_GROUP, PLAN_GROUPS, formatFc, type Plan, type PlanGroup } from '@/content/site/plans';
+import { comparisonValueFromDb, highlightsFromDb } from '@/lib/planCatalogDb';
 import { ChannelText } from '@/components/ChannelText';
 import SiteIcon from '../SiteIcon';
 import PaymentBand from './PaymentBand';
@@ -103,7 +103,7 @@ function PlanCard({
         {badge ? <span className="plan__badge">{badge}</span> : null}
       </header>
       <p className="plan__price">
-        <strong>{period === 0 ? 'Gratuit' : formatFc(shown)}</strong>
+        <strong>{period === 0 ? 'Gratuit' : `${plan.from ? 'dès ' : ''}${formatFc(shown)}`}</strong>
         {period === 0 ? <span aria-hidden="true">&nbsp;</span> : <span>/ {annual ? 'an' : group.period}</span>}
       </p>
       <p className="plan__saving">
@@ -205,7 +205,7 @@ export default function PricingSection() {
   const [annual, setAnnual] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const activePromos = PLAN_GROUPS.flatMap((g) => g.plans)
-    .concat(LARGE_PLANS.map((l) => ({ id: l.id, name: l.name }) as Plan))
+    .concat(LARGE_GROUP.plans, CINEMA_GROUP.plans)
     .filter((p) => promoPriceFc(p.id, plans?.[p.id]) != null)
     .map((p) => planName(p.name, plans?.[p.id]));
   const sectionRef = useRef<HTMLElement>(null);
@@ -281,54 +281,17 @@ export default function PricingSection() {
         </div>
       ))}
 
-      <div className="big-table" hidden={group !== 'organisation'}>
+      <div className="cinema-plans" id="entreprise" hidden={group !== 'organisation'}>
         <h2 className="h2">Agences et entreprises</h2>
-        <div className="big-table__scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Forfait</th>
-                <th>Prix par mois</th>
-                <th>Événements</th>
-                <th>Invités par mois</th>
-                <th>Salles</th>
-                <th>Managers</th>
-                <th>Support</th>
-              </tr>
-            </thead>
-            <tbody>
-              {LARGE_PLANS.filter((l) => !l.id.startsWith('CINEMA')).map((l) => {
-                const db = plans?.[l.id];
-                const promo = promoPriceFc(l.id, db);
-                const quota = (value: number | undefined, fallback: string) => {
-                  const label = formatQuota(value);
-                  return value == null || label === '—' ? fallback : label === 'Illimité' ? 'Illimités' : label;
-                };
-                return (
-                  <tr key={l.id}>
-                    <th scope="row">{planName(l.name, db)}</th>
-                    <td>
-                      {'from' in l && l.from ? 'dès ' : ''}
-                      {promo != null ? (
-                        <>
-                          <s>{formatFc(periodPriceFc(l.price, db))}</s> {formatFc(promo)}
-                        </>
-                      ) : (
-                        formatFc(periodPriceFc(l.price, db))
-                      )}
-                    </td>
-                    <td>{quota(db?.maxEvents, l.events)}</td>
-                    <td>{db?.maxGuests != null ? guestQuotaLabel(l.id, db.maxGuests).replace(' / mois', '') : l.guests}</td>
-                    <td>{quota(db?.maxRooms, l.rooms)}</td>
-                    <td>{quota(db?.maxOrgManagers, l.team)}</td>
-                    <td>{l.support}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <p className="cinema-plans__lead">
+          Plus d&apos;événements, plus d&apos;invités, plusieurs salles et un support prioritaire ou dédié.{' '}
+          <Link href="/entreprise">Demander un devis sur mesure</Link>.
+        </p>
+        <div className="plans plans--3 plans--large">
+          {LARGE_GROUP.plans.map((plan) => (
+            <PlanCard key={plan.id} plan={plan} group={LARGE_GROUP} db={plans?.[plan.id]} annual={annual} signedIn={Boolean(user)} />
+          ))}
         </div>
-        <Link className="link-arrow" href="/entreprise">Demander un devis sur mesure <SiteIcon name="arrow-right" /></Link>
       </div>
 
       <div className="cinema-plans" id="cinema" hidden={group !== 'organisation'}>
