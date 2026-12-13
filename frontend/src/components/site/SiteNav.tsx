@@ -187,7 +187,17 @@ export default function SiteNav() {
               </div>
             </div>
           </li>
-          <li><Link className="nav__plain" href="/tarifs" aria-current={current('/tarifs')}>Tarifs</Link></li>
+          <li className="nav__extra">
+            <Link className="nav__plain" href="/marketplace/salles" aria-current={pathname.startsWith('/marketplace/salles') ? 'page' : undefined}>
+              Salles
+            </Link>
+          </li>
+          <li className="nav__extra">
+            <Link className="nav__plain" href="/marketplace/evenements" aria-current={pathname.startsWith('/marketplace/evenements') ? 'page' : undefined}>
+              Événements
+            </Link>
+          </li>
+          <li><Link className="nav__plain" href="/tarifs"aria-current={current('/tarifs')}>Tarifs</Link></li>
           <li>
             <Link className="nav__plain nav__accent" href="/entreprise" aria-current={current('/entreprise')}>
               Parler à l&apos;équipe

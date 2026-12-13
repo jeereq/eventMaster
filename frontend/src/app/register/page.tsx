@@ -7,7 +7,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import {
   Calendar,
-  Compass,
   Mail,
   MessageSquare,
   Smartphone,
@@ -32,7 +31,6 @@ import {
   authOtpMethodOptions,
   defaultAuthOtpMethod,
   phoneFieldLabel,
-  phoneFieldHint,
   type AuthOtpMethod,
 } from '@/lib/authOtpChannels';
 import { interpolateRates } from '@/lib/platformRates';
@@ -45,7 +43,6 @@ import {
 } from '@/lib/marketplace';
 import {
   registerAccountShortLabel,
-  registerAccountSummary,
 } from '@/lib/registerAccountKinds';
 import { safeAppPath, isClientReturnPath } from '@/lib/safeAppPath';
 import { LANDING_PLANS } from '@/config/landingPricing';
@@ -84,8 +81,8 @@ const REGISTRATION_KIND_CONFIGS: Record<string, RegistrationActionConfig> = {
     defaultAccountKind: 'ORGANIZER',
     defaultNextPath: '/dashboard/events',
     submitButtonLabel: 'Créer mon compte organisateur',
-    orgLabel: 'Nom de l’événement ou de l’organisation',
-    orgPlaceholder: 'Ex: Mariage Sarah & David / Famille Dupont',
+    orgLabel: 'Événement ou organisation',
+    orgPlaceholder: 'Mariage Sarah & David',
     features: [
       { step: 1, icon: Calendar, title: 'Organiser', desc: 'Invitations, réponse à l’invitation, plan de table et protocole QR.' },
       { step: 2, icon: Store, title: 'Vendre (Business+)', desc: 'Salles publiables et prestations marketplace illimitées.' },
@@ -116,8 +113,8 @@ const REGISTRATION_KIND_CONFIGS: Record<string, RegistrationActionConfig> = {
     defaultAccountKind: 'VENDOR',
     defaultNextPath: '/dashboard/catalogue',
     submitButtonLabel: 'Créer mon compte professionnel',
-    orgLabel: 'Nom de l’établissement ou de l’enseigne',
-    orgPlaceholder: 'Ex: Espace Prestige Kinshasa',
+    orgLabel: 'Établissement ou enseigne',
+    orgPlaceholder: 'Espace Prestige',
     features: [
       { step: 1, icon: Store, title: 'Publier', desc: 'Salle, métier ou locations — photos, tarifs, éventuellement visite 3D.' },
       { step: 2, icon: MessageSquare, title: 'Répondre', desc: 'Demandes de devis d’organisateurs, sans commission cachée.' },
@@ -536,72 +533,39 @@ function RegisterPageContent() {
 
             {showAccountForm && (
             <>
-            <div className="text-left mb-3 space-y-1.5">
-              {/* En-tête de l’étape : l’usage choisi, et où l’on en est. */}
-              <div className="flex items-center gap-3 pb-1">
-                <span
-                  aria-hidden
-                  className="w-10 h-10 shrink-0 rounded-[10px] bg-[#d7f6e9] text-[#275a3d] dark:bg-primary/15 dark:text-primary inline-flex items-center justify-center"
-                >
-                  {accountKind === 'CLIENT' ? (
-                    <Compass className="w-5 h-5" />
-                  ) : accountKind === 'VENDOR' ? (
-                    <Store className="w-5 h-5" />
-                  ) : (
-                    <Calendar className="w-5 h-5" />
-                  )}
-                </span>
-                <span className="min-w-0 flex flex-col">
-                  <span className="text-sm text-muted">Étape 2 sur 3 · Vos coordonnées</span>
-                  <h2 className="font-display text-lg sm:text-xl font-semibold text-foreground tracking-tight leading-tight">
-                    {registerAccountShortLabel(accountKind, vendorTrack)}
-                  </h2>
-                </span>
-              </div>
-              <p className="text-sm text-muted leading-relaxed">
-                {registerAccountSummary(accountKind, vendorTrack)}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <div className="text-left mb-4 space-y-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="font-display text-lg sm:text-xl font-semibold text-foreground tracking-tight leading-tight">
+                  {registerAccountShortLabel(accountKind, vendorTrack)}
+                </h2>
                 {!kindFromUrl ? (
                   <button
                     type="button"
                     onClick={vendorTrack && !vendorPlanLocked ? goBackToVendorTrack : goBackToKind}
-                    className={cn(AUTH_TEXT_LINK_CLASS, 'min-h-11 inline-flex items-center')}
+                    className={cn(AUTH_TEXT_LINK_CLASS, 'shrink-0 text-sm min-h-11 inline-flex items-center')}
                   >
-                    Changer le type de compte
+                    Modifier
                   </button>
                 ) : vendorTrack && !vendorPlanLocked ? (
                   <button
                     type="button"
                     onClick={goBackToVendorTrack}
-                    className={cn(AUTH_TEXT_LINK_CLASS, 'min-h-11 inline-flex items-center')}
+                    className={cn(AUTH_TEXT_LINK_CLASS, 'shrink-0 text-sm min-h-11 inline-flex items-center')}
                   >
-                    Choisir salle ou métier
+                    Modifier
                   </button>
                 ) : null}
-                <p className="text-xs text-muted inline-flex items-center gap-1 min-h-11">
-                  Déjà un compte ?{' '}
-                  <Link href={loginHref} className={AUTH_TEXT_LINK_CLASS}>
-                    Connexion
-                  </Link>
-                </p>
               </div>
               {matchedPlan && matchedPlan.id !== 'FREE' && (
                 <p className="text-xs text-muted">
-                  Forfait choisi :{' '}
+                  Forfait :{' '}
                   <span className="font-semibold text-foreground">
                     {planDisplayName(matchedPlan.id, planCatalog?.[matchedPlan.id], matchedPlan.ms365Name)}
                   </span>
-                  {' — vous pourrez le valider après confirmation.'}
                 </p>
-              )}
-              {templateIdParam && (
-                <p className="text-xs text-muted">Le modèle d’invitation reste réservé après confirmation.</p>
               )}
               {vendorTrack === 'service' && serviceCategory && (
-                <p className="text-xs text-muted">
-                  Métier : {SERVICE_CATEGORY_LABELS[serviceCategory]}. Vous pourrez le préciser après connexion.
-                </p>
+                <p className="text-xs text-muted">Métier : {SERVICE_CATEGORY_LABELS[serviceCategory]}</p>
               )}
             </div>
 
@@ -664,7 +628,7 @@ function RegisterPageContent() {
                   required={verificationMethod === 'WHATSAPP' || verificationMethod === 'SMS'}
                   placeholder="812345678"
                   error={phoneError || undefined}
-                  hint={phoneFieldHint(authChannels, verificationMethod)}
+                  showRecorded={false}
                 />
               </div>
 
@@ -676,8 +640,7 @@ function RegisterPageContent() {
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                hint="Au moins 8 caractères."
+                placeholder="8 caractères minimum"
               />
 
               <RegisterReferralGate
@@ -719,13 +682,7 @@ function RegisterPageContent() {
                       : []),
                   ]}
                 />
-              ) : (
-                <p className="text-xs text-muted">
-                  Code de confirmation envoyé{' '}
-                  {verificationMethod === 'WHATSAPP' ? 'par WhatsApp' : verificationMethod === 'SMS' ? 'par SMS' : 'par e-mail'}
-                  {' '}(réglage plateforme).
-                </p>
-              )}
+              ) : null}
 
               {/* ─── ENGAGEMENTS : liste groupée, libellés complets, lecture du texte ─── */}
               <LegalConsentChecklist
@@ -757,7 +714,10 @@ function RegisterPageContent() {
  </Button>
 
                 <p className="text-center text-xs text-muted">
-                  Sans carte. Un code de confirmation, puis l’accès.
+                  Déjà un compte ?{' '}
+                  <Link href={loginHref} className={AUTH_TEXT_LINK_CLASS}>
+                    Connexion
+                  </Link>
                 </p>
               </div>
  </form>

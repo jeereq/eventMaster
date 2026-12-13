@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { Phone } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { useSoberUi } from './SoberUi';
 import CountryCodePicker from '@/components/ui/CountryCodePicker';
@@ -95,42 +94,38 @@ export default function PhoneInput({
           {required ? <span className="text-danger"> *</span> : null}
         </label>
       )}
-      <div className="flex gap-2">
-        <div className="shrink-0">
-          <CountryCodePicker
-            id={selectId}
-            value={normalizeCountryCode(countryCode)}
-            onChange={onCountryCodeChange}
-            disabled={disabled}
-            invalid={Boolean(error)}
-            describedBy={error ? errorId : hint ? hintId : undefined}
-          />
-        </div>
-        <div className="relative flex-1 min-w-0">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted">
-            <Phone className="w-4 h-4" aria-hidden />
-          </div>
-          <input
-            id={inputId}
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            value={national}
-            onChange={(e) => onNationalChange(e.target.value.replace(/[^\d\s]/g, ''))}
-            placeholder={placeholder}
-            required={required}
-            disabled={disabled}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : hint ? hintId : undefined}
-            className={cn(
-              'block w-full min-h-10 pl-10 pr-3.5 rounded-[var(--radius-button)]',
-              'bg-surface-muted border text-sm text-foreground',
-              'placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:border-primary',
-              'disabled:opacity-60',
-              error ? 'border-danger/40' : 'border-border',
-            )}
-          />
-        </div>
+      <div
+        className={cn(
+          'em-phone-field flex items-stretch rounded-[var(--radius-button)] border bg-surface-muted',
+          'focus-within:ring-2 focus-within:ring-primary/25 focus-within:border-primary',
+          disabled && 'opacity-60',
+          error ? 'border-danger/40' : 'border-border',
+        )}
+      >
+        <CountryCodePicker
+          id={selectId}
+          value={normalizeCountryCode(countryCode)}
+          onChange={onCountryCodeChange}
+          disabled={disabled}
+          invalid={Boolean(error)}
+          describedBy={error ? errorId : hint ? hintId : undefined}
+          embedded
+        />
+        <span aria-hidden className="my-2 w-px shrink-0 bg-border" />
+        <input
+          id={inputId}
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          value={national}
+          onChange={(e) => onNationalChange(e.target.value.replace(/[^\d\s]/g, ''))}
+          placeholder={placeholder}
+          required={required}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : hint ? hintId : undefined}
+          className="block min-w-0 flex-1 min-h-10 bg-transparent px-3 text-sm text-foreground placeholder:text-muted focus:outline-none"
+        />
       </div>
       {hint && !error && (
         <p id={hintId} className="text-xs text-muted leading-relaxed">{hint}</p>
