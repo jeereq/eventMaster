@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -31,6 +31,9 @@ import { resolveAiFabPlacement, revealAndScrollToSection } from '@/lib/aiFabPlac
 import { isAiFabHiddenRoute } from '@/lib/aiFabVisibility';
 
 
+/** Ce que le bouton flottant ne doit jamais cacher (boutons d’action, liens, champs). */
+const FAB_COVERED_ACTIONS = 'a[href], button, input, select, textarea, [role="button"], [role="tab"], [role="link"]';
+
 export default function GlobalAiSimulatorFab() {
   const pathname = usePathname() || '/';
   const searchParams = useSearchParams();
@@ -44,6 +47,9 @@ export default function GlobalAiSimulatorFab() {
   const [open, setOpen] = useState(false);
   const [purchaseOpen, setPurchaseOpen] = useState(false);
   const [allowance, setAllowance] = useState<AiAllowance>(createEmptyAiAllowance);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  /** Le bouton recouvre un lien ou un bouton de la page : il s’efface le temps de passer. */
+  const [coversAction, setCoversAction] = useState(false);
   /** Page d’un événement : icône seule sur ordinateur, masqué sur mobile (« Simulateur » est dans la barre du bas). */
   const iconOnly = /^\/dashboard\/events\/[^/]+/.test(pathname);
 
@@ -80,6 +86,45 @@ export default function GlobalAiSimulatorFab() {
     return () => window.removeEventListener(AI_ALLOWANCE_CHANGED, sync);
   }, [open, pathname]);
 
+  useEffect(() => {
+    if (hidden || allStudiosBlocked) return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const fab = fabRef.current;
+      if (!fab) return;
+      const rect = fab.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const xs = [rect.left + 6, rect.left + rect.width / 2, rect.right - 6];
+      const ys = [rect.top + 6, rect.top + rect.height / 2, rect.bottom - 6];
+      let covers = false;
+      for (const x of xs) {
+        for (const y of ys) {
+          const under = document.elementsFromPoint(x, y);
+          if (under.some((el) => !fab.contains(el) && el.closest(FAB_COVERED_ACTIONS))) {
+            covers = true;
+            break;
+          }
+        }
+        if (covers) break;
+      }
+      setCoversAction((prev) => (prev === covers ? prev : covers));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(check);
+    };
+    schedule();
+    const settle = window.setTimeout(schedule, 800);
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', schedule);
+    };
+  }, [hidden, allStudiosBlocked, pathname]);
+
   if (hidden || allStudiosBlocked) return null;
 
   const showCounter = isAiSimulationThresholdReached(allowance);
@@ -112,8 +157,10 @@ export default function GlobalAiSimulatorFab() {
   return (
     <>
       <button
+        ref={fabRef}
         type="button"
         onClick={handleClick}
+        data-covers-action={coversAction ? '' : undefined}
         data-mood={placement.mood === 'celebrate' ? 'celebrate' : undefined}
         className={cn(
           'em-ai-fab em-ai-fab-pill fixed z-[60] right-[max(1rem,env(safe-area-inset-right))] bottom-[var(--em-site-fab-bottom)] md:bottom-6 md:right-6',

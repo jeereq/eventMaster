@@ -5770,7 +5770,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             'absolute left-2.5 z-10 flex items-center gap-1 p-1 rounded-full bg-background/85 dark:bg-surface-elevated/85 border border-border/70 shadow-sm overflow-x-auto no-scrollbar pointer-events-auto',
             hostTopInset ? 'top-[4.25rem] max-w-[calc(100%-1.25rem)]' : 'top-2.5 max-w-[calc(100%-4.5rem)]',
             // Assez large : une seule ligne à côté des boutons de l’éditeur ; sinon, juste en dessous.
-            reserveTopRight && 'lg:@max-[62rem]:top-[3.6rem] @min-[62rem]:max-w-[calc(100%-18.5rem)]',
+            reserveTopRight && 'lg:@max-[62rem]:top-[4.5rem] lg:@max-[62rem]:max-w-[calc(100%-1.25rem)] @min-[62rem]:max-w-[calc(100%-18.5rem)]',
           )}
           role="toolbar"
           aria-label="Angles de caméra 3D"
