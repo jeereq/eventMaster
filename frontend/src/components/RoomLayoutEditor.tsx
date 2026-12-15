@@ -652,6 +652,9 @@ function ToolbarCluster({
  * Menus flottants de la barre d’outils : ceux du bout de la barre (Rendu, Lumière…)
  * débordaient à droite de l’écran. S’il dépasse, le menu s’aligne sur le bord droit de son bouton.
  */
+/** Écran tactile large mais peu haut : tablette en paysage. */
+const TOUCH_LANDSCAPE_TABLET_QUERY = '(pointer: coarse) and (min-width: 1024px) and (max-height: 900px)';
+
 function keepPanelOnScreen(panel: HTMLDivElement | null) {
   if (!panel || typeof window === 'undefined') return;
   if (!window.matchMedia('(min-width: 1024px)').matches) return;
@@ -1327,6 +1330,17 @@ export default function RoomLayoutEditor({
   const [selection, setSelection] = useState<LayoutSelectionItem[]>([]);
   const [mobilePane, setMobilePane] = useState<'plan' | 'tools' | 'edit'>('plan');
   const [isExpanded, setIsExpanded] = useState(false);
+  /**
+   * Tablette en paysage (iPad 1024 × 768, 1180 × 820…) : dans une fenêtre, l’en-tête et les barres
+   * d’outils laissaient moins de la moitié du plan à l’écran, et le doigt sur le plan ne fait pas
+   * défiler la fenêtre. L’éditeur s’ouvre donc directement en plein écran ; « Réduire » reste possible.
+   */
+  useEffect(() => {
+    if (fillHost || readOnly || typeof window === 'undefined') return;
+    if (window.matchMedia(TOUCH_LANDSCAPE_TABLET_QUERY).matches) setIsExpanded(true);
+    // Seulement à l’ouverture : on ne force pas le plein écran si l’utilisateur l’a réduit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const actionLog = sanitizeLayoutActions(blueprint.metadata.layoutActions);
   const [cropTarget, setCropTarget] = useState<CropTarget>(null);
   const [aiPlanReading, setAiPlanReading] = useState(false);
@@ -4506,7 +4520,7 @@ export default function RoomLayoutEditor({
           <section aria-labelledby="editor-create-heading" className="rounded-[var(--radius-card)] border border-border bg-surface p-3 space-y-2.5 shadow-sm">
             <div className="flex items-baseline justify-between gap-2">
               <h3 id="editor-create-heading" className="text-sm font-semibold text-foreground">Créer le plan</h3>
-              <span className="text-xs text-muted">Annulable (Ctrl+Z)</span>
+              <span className="text-xs text-muted">Annulable<span className="pointer-coarse:hidden"> (Ctrl+Z)</span></span>
             </div>
             {canOpenStudio ? (
               <button
@@ -9682,7 +9696,7 @@ export default function RoomLayoutEditor({
         title="Consulter les raccourcis clavier"
         aria-label="Raccourcis clavier"
         data-tour="shortcuts"
-        className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE, 'px-0 min-w-11')}
+        className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE, 'px-0 min-w-11 pointer-coarse:hidden')}
       >
         <Keyboard className="w-4 h-4" aria-hidden />
       </button>
@@ -11561,7 +11575,7 @@ export default function RoomLayoutEditor({
   const planElementCount = blueprint.furniture.length + blueprint.fixtures.length + (blueprint.walls?.length ?? 0);
 
   const header = (
-    <div className="flex items-center justify-between gap-2 shrink-0">
+    <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
       <div className="min-w-0">
         <p className="text-sm font-semibold text-foreground truncate">
           Plan · {roomTypeLabels[blueprint.roomType as RoomType]}
@@ -11570,9 +11584,10 @@ export default function RoomLayoutEditor({
           {blueprint.metadata.totalSeats} places · {blueprint.canvas.widthM} × {blueprint.canvas.heightM} m · {planElementCount} élément{planElementCount > 1 ? 's' : ''}
         </p>
       </div>
-      <div className="flex items-center gap-1.5 shrink-0">
+      {/* Tablette en paysage (1024 px) : les boutons passent à la ligne au lieu de sortir de l’écran. */}
+      <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 ml-auto">
         {!readOnly ? (
-          <div className="hidden lg:flex items-center gap-1.5">
+          <div className="hidden lg:flex flex-wrap items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={startTour}
@@ -11602,7 +11617,7 @@ export default function RoomLayoutEditor({
             >
               <Search className="w-3.5 h-3.5" aria-hidden />
               Ajouter…
-              <kbd className="px-1.5 py-0.5 rounded border border-border bg-surface-muted font-mono text-xs leading-none text-muted">Ctrl K</kbd>
+              <kbd className="pointer-coarse:hidden px-1.5 py-0.5 rounded border border-border bg-surface-muted font-mono text-xs leading-none text-muted">Ctrl K</kbd>
             </button>
             {caps.canTemplates ? (
               <button

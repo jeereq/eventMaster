@@ -701,7 +701,8 @@ body[data-em-sheet-open] .em-ai-fab {
 }
 
 /* Sections de l’accueil qui portent déjà leurs boutons (simulateur, forfaits) : le bouton flottant s’efface. */
-body[data-em-ai-fab-muted] .em-ai-fab {
+body[data-em-ai-fab-muted] .em-ai-fab,
+.em-ai-fab[data-covers-action] {
   opacity: 0;
   visibility: hidden;
   transform: translateY(0.75rem);
@@ -710,7 +711,8 @@ body[data-em-ai-fab-muted] .em-ai-fab {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body[data-em-ai-fab-muted] .em-ai-fab {
+  body[data-em-ai-fab-muted] .em-ai-fab,
+  .em-ai-fab[data-covers-action] {
     transform: none;
   }
 }
