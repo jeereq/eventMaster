@@ -4,7 +4,7 @@ import {
   sunAnglesFromPosition,
   sunPositionFromAngles,
   type EnvironmentSettings,
-} from '@/lib/roomOutdoorUtils';
+} from './roomOutdoorUtils.ts';
 
 /** Qualité de rendu WebGL. */
 export type RenderQuality = 'draft' | 'standard' | 'showcase';
@@ -113,6 +113,8 @@ export type ScenicLightSettings = {
   showStars: boolean;
   /** Couleur brouillard atmosphérique. */
   fogColor: string;
+  /** Projecteur de face dirigé vers la scène (0 ou absent : aucun). */
+  stageLight?: number;
   /** Brouillard réglé à la main (0 → 1) : remplace le brouillard de la qualité de rendu. */
   fogStrength?: number;
 };
@@ -430,18 +432,58 @@ export function resolveRenderQuality(
 }
 
 export function lightingFromRoomType(roomType: RoomType): Exclude<LightingPreset, 'auto'> {
-  if (roomType === 'BANQUET' || roomType === 'SIMPLE') return 'banquet';
+  if (roomType === 'BANQUET') return 'banquet';
   if (roomType === 'CONFERENCE' || roomType === 'AMPHITHEATER') return 'conference';
   if (roomType === 'TENT') return 'tent';
   return 'neutral';
+}
+
+/**
+ * Retouches propres au type de salle, appliquées seulement en éclairage « Auto » :
+ * une ambiance choisie à la main n'est jamais modifiée.
+ */
+const ROOM_TYPE_LIGHTING: Partial<Record<RoomType, Partial<ScenicLightSettings>>> = {
+  // Salle polyvalente : lumière blanche, douce et homogène.
+  SIMPLE: {
+    ambient: 0.16,
+    keyIntensity: 2.1,
+    keyColor: '#fffaf2',
+    hemiSky: '#f4f6f8',
+    hemiGround: '#8d8478',
+    hemiIntensity: 0.32,
+    bounceColor: '#e4ded4',
+  },
+  // Amphithéâtre : gradins dans la pénombre, scène éclairée par des projecteurs de face.
+  AMPHITHEATER: {
+    ambient: 0.08,
+    keyIntensity: 0.95,
+    keyColor: '#ffe9cf',
+    fillIntensity: 0.14,
+    fillColor: '#c7d2e5',
+    hemiIntensity: 0.16,
+    environmentIntensity: 0.14,
+    bounceIntensity: 0.1,
+    stageLight: 2.4,
+  },
+};
+
+export type CeilingFinish = 'paint' | 'tiles' | 'dark';
+
+/** Plafond par défaut : dalles techniques en conférence, sombre en amphithéâtre, peint ailleurs. */
+export function ceilingFinishFromRoomType(roomType: RoomType): CeilingFinish {
+  if (roomType === 'CONFERENCE') return 'tiles';
+  if (roomType === 'AMPHITHEATER') return 'dark';
+  return 'paint';
 }
 
 export function resolveLightingPreset(
   preset: LightingPreset | undefined | null,
   roomType: RoomType,
 ): ScenicLightSettings {
-  const key = !preset || preset === 'auto' ? lightingFromRoomType(roomType) : preset;
-  return LIGHTING[key] ?? LIGHTING.neutral;
+  if (!preset || preset === 'auto') {
+    return { ...LIGHTING[lightingFromRoomType(roomType)], ...ROOM_TYPE_LIGHTING[roomType] };
+  }
+  return LIGHTING[preset] ?? LIGHTING.neutral;
 }
 
 /**
