@@ -222,6 +222,7 @@ export function drapedRectSkirtGeometry(w: number, d: number, drop: number, corn
     const hw = w / 2;
     const hd = d / 2;
     const r = Math.min(cornerR, hw * 0.5, hd * 0.5);
+    const longDrop = drop > 0.5;
     // Contour du plateau (rectangle arrondi) échantillonné à pas régulier.
     const outline: Array<{ x: number; z: number; nx: number; nz: number; corner: number }> = [];
     const straight = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
@@ -269,7 +270,10 @@ export function drapedRectSkirtGeometry(w: number, d: number, drop: number, corn
         const p = outline[i % outline.length];
         const dist = along[i];
         // Petites ondulations sur les pans, gros plis aux angles.
-        const ripple = Math.sin(dist / 0.11) * 0.006 * grow;
+        const ripple = longDrop
+          // Nappe jusqu'au sol : plis verticaux souples et irréguliers, comme sur les tables rondes.
+          ? (Math.sin((dist * Math.PI * 2) / 0.24) * 0.7 + Math.sin((dist * Math.PI * 2) / 0.41 + 1.1) * 0.3) * 0.02 * grow
+          : Math.sin(dist / 0.11) * 0.006 * grow;
         const off = 0.005 + 0.025 * grow * (0.4 + p.corner) + ripple;
         positions.push(p.x + p.nx * off, -drop * v, p.z + p.nz * off);
         uvs.push(dist * 2, 1 - v);

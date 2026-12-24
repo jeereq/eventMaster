@@ -244,8 +244,10 @@ import { HOME_FURNITURE_META, type HomeFurnitureStyle, type HomeMetalFinish } fr
 import { mixHex, resolveEnvironmentSettings, resolveOutdoorSurroundings, type LandscapeStyle } from '@/lib/roomOutdoorUtils';
 import {
   applyEnvironmentLighting,
+  ceilingFinishFromRoomType,
   resolveLightingPreset,
   resolveRenderQuality,
+  type CeilingFinish,
   type LightingPreset,
   type RenderQuality,
 } from '@/lib/roomRenderQuality';
@@ -388,6 +390,63 @@ function worldToPct(x: number, z: number, widthM: number, heightM: number): { x:
 }
 
 
+let ceilingTiles: THREE.CanvasTexture | null = null;
+
+/** Dalle de faux plafond de 60 cm : fibre finement mouchetée, joint creux et rail clair. */
+function ceilingTileTexture(): THREE.CanvasTexture {
+  if (ceilingTiles) return ceilingTiles;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f2f2f0';
+    ctx.fillRect(0, 0, size, size);
+    // Mouchetis pseudo-aléatoire fixe : même dalle à chaque chargement.
+    let seed = 7;
+    for (let i = 0; i < 900; i += 1) {
+      seed = (seed * 16807) % 2147483647;
+      const px = seed % size;
+      seed = (seed * 16807) % 2147483647;
+      ctx.fillStyle = i % 3 ? 'rgba(120,120,115,0.16)' : 'rgba(80,80,78,0.22)';
+      ctx.fillRect(px, seed % size, 1.5, 1.5);
+    }
+    ctx.strokeStyle = '#8f8f8c';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(0, 0, size, size);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1 / 0.6, 1 / 0.6);
+  tex.anisotropy = 8;
+  ceilingTiles = tex;
+  return tex;
+}
+
+/**
+ * Projecteur de face : éclaire la scène depuis la salle. `decay` nul : l'intensité se règle
+ * comme celle de la lumière principale, quelle que soit la profondeur de la salle.
+ */
+function StageFrontLight({ target, position, intensity, angle }: { target: [number, number, number]; position: [number, number, number]; intensity: number; angle: number }) {
+  const lightRef = useRef<THREE.SpotLight>(null);
+  const targetRef = useRef<THREE.Object3D>(null);
+  useEffect(() => {
+    if (lightRef.current && targetRef.current) lightRef.current.target = targetRef.current;
+  }, []);
+  return (
+    <>
+      <spotLight ref={lightRef} position={position} intensity={intensity} angle={angle} penumbra={0.7} decay={0} color="#fff1dc" />
+      <object3D ref={targetRef} position={target} />
+    </>
+  );
+}
+
 /**
  * Plafond intérieur des salles sans toiture affichée. Face tournée vers le bas uniquement :
  * vu d'en haut (vue d'ensemble, survol), il est éliminé par le back-face culling et la salle
@@ -401,10 +460,12 @@ function InteriorCeiling({
   outline,
   color,
   bounce,
+  finish = 'paint',
 }: {
   widthM: number;
   heightM: number;
   y: number;
+  finish?: CeilingFinish;
   outline?: RoomLayoutBlueprint['roomOutline'];
   color: string;
   /** Part d'auto-éclairage simulant la lumière renvoyée (faible la nuit). */
@@ -428,15 +489,28 @@ function InteriorCeiling({
       shape.lineTo(-hw, hh);
     }
     shape.closePath();
+    // UV en mètres : la dalle de plafond garde sa vraie taille (60 cm) quelle que soit la salle.
     return new THREE.ShapeGeometry(shape);
   }, [outline, widthM, heightM]);
+  const tiles = useMemo(() => (finish === 'tiles' ? ceilingTileTexture() : null), [finish]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
     // Rotation +π/2 sur X : la normale +Z de la forme pointe vers le bas (−Y), (x, z) restent alignés.
     <mesh geometry={geometry} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={-1}>
       {/* Lumière renvoyée par le sol et les murs (non simulée) : un léger auto-éclairage garde le plafond clair. */}
-      <meshStandardMaterial color={color} roughness={0.95} metalness={0} side={THREE.FrontSide} envMapIntensity={0.6} emissive={color} emissiveIntensity={bounce} />
+      <meshStandardMaterial
+        key={finish}
+        color={finish === 'dark' ? '#26262b' : color}
+        map={tiles}
+        emissiveMap={tiles}
+        roughness={0.95}
+        metalness={0}
+        side={THREE.FrontSide}
+        envMapIntensity={0.6}
+        emissive={finish === 'dark' ? '#26262b' : color}
+        emissiveIntensity={bounce}
+      />
     </mesh>
   );
 }
@@ -4062,6 +4136,25 @@ function SceneContent({
 }) {
   const blueprint = useMemo(() => ensureBlueprintDefaults(rawBlueprint), [rawBlueprint]);
   const isSmallScreen = useThree((state) => state.size.width < 768);
+  // Projecteur de face : 7 m devant la plus grande scène, sous le plafond, côté salle.
+  const stageSpot = useMemo(() => {
+    const stage = blueprint.fixtures
+      .filter((f) => f.kind === 'stage' || f.kind === 'podium')
+      .sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    if (!stage) return null;
+    const { widthM: rw, heightM: rh } = blueprint.canvas;
+    const [cx, cz] = pctToWorld(stage.x + stage.w / 2, stage.y + stage.h / 2, rw, rh);
+    const toRoom = Math.hypot(cx, cz);
+    if (toRoom < 0.5) return null;
+    const dist = 7;
+    const halfSpan = (Math.max((stage.w / 100) * rw, (stage.h / 100) * rh) / 2) + 1;
+    const y = Math.max(2.6, (resolveBlueprintWalls(blueprint)[0]?.heightM ?? 4) - 0.4);
+    return {
+      target: [cx, 0.8, cz] as [number, number, number],
+      position: [cx - (cx / toRoom) * dist, y, cz - (cz / toRoom) * dist] as [number, number, number],
+      angle: Math.min(1.1, Math.atan(halfSpan / dist)),
+    };
+  }, [blueprint]);
   const pendingIntroRef = useRef<IntroPath | null>(null);
   const [introRunning, setIntroRunning] = useState(false);
   const introPlayedRef = useRef(false);
@@ -4491,6 +4584,7 @@ function SceneContent({
         shadowMapSize={qualitySettings.shadowMapSize}
         hasSurroundings={outdoorSurroundings !== 'none'}
       />
+      {lighting.stageLight && stageSpot ? <StageFrontLight {...stageSpot} intensity={lighting.stageLight} /> : null}
       {/* Lumières de la salle : baissées en fondu pendant une vidéo à l'écran. */}
       <HouseLightsExposure exposure={lighting.exposure * (qualitySettings.exposure / 1.16)} />
 
@@ -4643,6 +4737,7 @@ function SceneContent({
           heightM={heightM}
           y={(stories[0]?.elevationM ?? 0) + wallHeightM - 0.01}
           outline={blueprint.roomOutline}
+          finish={ceilingFinishFromRoomType(blueprint.roomType)}
           bounce={lighting.preset === 'night' ? 0.03 : lighting.preset === 'dusk' ? 0.1 : 0.18}
           color={/^#[0-9a-f]{6}$/i.test(blueprint.metadata.wallPaintColor ?? '') ? mixHex(blueprint.metadata.wallPaintColor as string, '#ffffff', 0.7) : '#f3efe8'}
         />
@@ -5250,15 +5345,17 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     [renderQualityProp, blueprint.metadata.renderQuality, previewMode],
   );
   const tentVenue = isTentVenue(blueprint);
+  const openAirAmphi = blueprint.roomType === 'AMPHITHEATER' && !isBlueprintWallsVisible(blueprint.metadata);
   const lighting = useMemo(
     () => applyEnvironmentLighting(
       resolveLightingPreset(
         lightingPresetProp ?? blueprint.metadata.lightingPreset,
-        tentVenue ? 'TENT' : blueprint.roomType,
+        // Amphithéâtre sans murs, donc en plein air : pas de pénombre de salle de spectacle.
+        tentVenue ? 'TENT' : openAirAmphi ? 'CONFERENCE' : blueprint.roomType,
       ),
       resolveEnvironmentSettings(blueprint.metadata.environment),
     ),
-    [lightingPresetProp, blueprint.metadata.lightingPreset, blueprint.roomType, tentVenue, blueprint.metadata.environment],
+    [lightingPresetProp, blueprint.metadata.lightingPreset, blueprint.roomType, tentVenue, openAirAmphi, blueprint.metadata.environment],
   );
   const captureApiRef = useRef<RoomWebGLCaptureApi | null>(null);
   const viewerRootRef = useRef<HTMLDivElement | null>(null);

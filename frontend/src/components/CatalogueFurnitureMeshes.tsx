@@ -1092,6 +1092,10 @@ export function CatalogueTableStructure({
     return geom;
   }, [cornerRadiusM, isRound, shape, size]);
 
+  // Nappe de réception jusqu'au sol, qui cache le piètement par défaut. Une table dont le
+  // piètement a été choisi, ou une petite table de restaurant, garde la nappe courte.
+  const longCloth = mat.isCloth && !base && Math.max(size[0], size[1]) >= 1.2;
+
   if (shape === 'arc') {
     return (
       <CatalogueArcTable
@@ -1175,7 +1179,7 @@ export function CatalogueTableStructure({
         </mesh>
         {mat.isCloth ? (
           // Nappe drapée : arrondi sur le chant, léger évasement et plis souples vers l'ourlet.
-          <mesh position={[0, topY + 0.03, 0]} geometry={drapedSkirtGeometry(size[0] / 2, size[1] / 2, 0.4)} castShadow receiveShadow>
+          <mesh position={[0, topY + 0.03, 0]} geometry={drapedSkirtGeometry(size[0] / 2, size[1] / 2, longCloth ? topY + 0.025 : 0.4)} castShadow receiveShadow>
             <SurfaceMat
               color={topColor}
               map={withRepeat(mat.map, 1, 1)}
@@ -1190,7 +1194,7 @@ export function CatalogueTableStructure({
             />
           </mesh>
         ) : null}
-        {base ? (
+        {longCloth ? null : base ? (
           <TableBase base={base} w={size[0]} d={size[1]} topY={topY - 0.05} round color={baseColor} />
         ) : (
           <>
@@ -1221,7 +1225,7 @@ export function CatalogueTableStructure({
         </mesh>
         {mat.isCloth ? (
           // Nappe : retombée opaque en lin (même trame que le plateau), drapée en plis souples.
-          <mesh position={[0, topY + 0.03, 0]} geometry={drapedSkirtGeometry(size[0] / 2, size[0] / 2, 0.4)} castShadow receiveShadow>
+          <mesh position={[0, topY + 0.03, 0]} geometry={drapedSkirtGeometry(size[0] / 2, size[0] / 2, longCloth ? topY + 0.025 : 0.4)} castShadow receiveShadow>
             <SurfaceMat
               color={topColor}
               map={withRepeat(mat.map, 1, 1)}
@@ -1240,7 +1244,7 @@ export function CatalogueTableStructure({
           <torusGeometry args={[size[0] / 2 - 0.01, 0.01, 8, 36]} />
           <Mat color="#d6c4b0" metalness={0.25} roughness={0.4} />
         </mesh>
-        {base ? (
+        {longCloth ? null : base ? (
           <TableBase base={base} w={size[0]} d={size[0]} topY={topY - 0.05} round color={baseColor} />
         ) : (
           <>
@@ -1301,7 +1305,7 @@ function createRoundedRectShape(w: number, d: number, r: number): THREE.Shape {
         </mesh>
       ) : null}
       {mat.isCloth ? (
-        <mesh position={[0, topY + 0.0275, 0]} geometry={drapedRectSkirtGeometry(size[0], size[1], 0.36)} castShadow receiveShadow>
+        <mesh position={[0, topY + 0.0275, 0]} geometry={drapedRectSkirtGeometry(size[0], size[1], longCloth ? topY + 0.0225 : 0.36)} castShadow receiveShadow>
           <SurfaceMat
             color={topColor}
             map={withRepeat(mat.map, 1, 1)}
@@ -1310,11 +1314,13 @@ function createRoundedRectShape(w: number, d: number, r: number): THREE.Shape {
             roughness={0.92}
             metalness={0}
             finish="plain"
+            sheen={0.45}
+            sheenRoughness={0.6}
             side={THREE.DoubleSide}
           />
         </mesh>
       ) : null}
-      {base ? (
+      {longCloth ? null : base ? (
         <TableBase base={base} w={size[0]} d={size[1]} topY={withApron ? topY - 0.13 : topY - 0.03} round={false} color={baseColor} />
       ) : (
         <>
