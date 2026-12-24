@@ -2,7 +2,7 @@
 
 import React, { Suspense, useMemo, useRef, useCallback, useEffect, useState, forwardRef, useImperativeHandle, memo } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Html, ContactShadows, Environment, MeshReflectorMaterial, Sky, Stars } from '@react-three/drei';
+import { OrbitControls, Html, ContactShadows, Environment, Sky, Stars } from '@react-three/drei';
 import {
   Compass,
   Sparkles,
@@ -90,6 +90,9 @@ import {
   resolveZoneMaterialMap,
 } from '@/lib/roomWebGLMaterials';
 import { wantsHdTextures } from '@/lib/roomTextureDetail';
+import { createSlownessWatch, resolveLightingEffects, type LightingEffects } from '@/lib/roomDesktopEffects';
+import { FloorReflectorMaterial } from '@/components/room/FloorReflectorMaterial';
+import { installShaderGuard } from '@/lib/roomShaderGuard';
 import { wallPieceGeometry } from '@/lib/roomWallGeometry';
 import { cn } from '@/lib/cn';
 import { usePrefersReducedMotion } from '@/lib/prefersReducedMotion';
@@ -834,6 +837,15 @@ function NightLedStrip({
   );
 }
 
+/** Prévient quand l'ordinateur n'arrive pas à suivre : les effets de lumière sont alors coupés. */
+function FluidityWatch({ onSlow }: { onSlow: () => void }) {
+  const [watch] = useState(createSlownessWatch);
+  useFrame((_, delta) => {
+    if (watch.sample(delta)) onSlow();
+  });
+  return null;
+}
+
 function CaptureBridge({
   apiRef,
 }: {
@@ -867,6 +879,8 @@ function CaptureBridge({
   return null;
 }
 
+installShaderGuard();
+
 const NO_POOL_HOLES: Array<Array<[number, number]>> = [];
 
 function FloorPlane({
@@ -882,14 +896,16 @@ function FloorPlane({
   stairHoles = [],
   poolHoles = NO_POOL_HOLES,
   reflections = false,
+  reflectionEvery,
   hdTextures = false,
 }: {
   /** Texture de sol 2048 px (ordinateur). */
   hdTextures?: boolean;
   /** Bassins de piscine (contours x, z en mètres) : le sol est percé pour laisser voir le bassin creusé. */
   poolHoles?: Array<Array<[number, number]>>;
-  /** Mode vitrine : vrais reflets de la salle sur les sols brillants (marbre, résine, béton ciré…). */
+  /** Vrais reflets de la salle sur les sols brillants (marbre, résine, terrazzo, piste vitrifiée…). */
   reflections?: boolean;
+  reflectionEvery?: LightingEffects['reflectionEvery'];
   widthM: number;
   heightM: number;
   floorType?: import('@/lib/roomThemeUtils').FloorType;
@@ -974,16 +990,8 @@ function FloorPlane({
     >
       {!shapeGeo && <planeGeometry args={[widthM, heightM]} />}
       {reflections && glossy ? (
-        <MeshReflectorMaterial
-          resolution={1024}
-          blur={[250, 80]}
-          mixBlur={0.6}
-          mixStrength={mat.roughness < 0.15 ? 3 : 1.5}
-          mixContrast={1}
-          mirror={0}
-          depthScale={0.8}
-          minDepthThreshold={0.35}
-          maxDepthThreshold={1.3}
+        <FloorReflectorMaterial
+          every={reflectionEvery}
           color={mat.color}
           map={mat.map ?? undefined}
           normalMap={mat.normalMap ?? undefined}
@@ -991,7 +999,8 @@ function FloorPlane({
           roughnessMap={mat.roughnessMap ?? undefined}
           roughness={mat.roughness}
           metalness={mat.metalness}
-          envMapIntensity={mat.envMapIntensity}
+          // La salle se reflète pour de vrai : on baisse les reflets du décor générique.
+          envMapIntensity={mat.envMapIntensity * 0.35}
           polygonOffset
           polygonOffsetFactor={1}
           polygonOffsetUnits={1}
@@ -4586,16 +4595,24 @@ function SceneContent({
     return map;
   }, [blockedSeats]);
   // Au-delà de 200 places, les coutures ne se voient plus et coûteraient trop de triangles.
-  const fineChairs = useMemo(
-    () => qualitySettings.quality !== 'draft' && calculateBlueprintCapacity(blueprint) <= 200,
-    [qualitySettings.quality, blueprint],
-  );
+  const seats = useMemo(() => calculateBlueprintCapacity(blueprint), [blueprint]);
+  const fineChairs = qualitySettings.quality !== 'draft' && seats <= 200;
+  const [tooSlow, setTooSlow] = useState(false);
+  const effects = resolveLightingEffects({
+    quality: qualitySettings.quality,
+    desktop: !touchScreen && !isSmallScreen,
+    seats,
+    reduceMotion: Boolean(reduceMotion),
+    tooSlow,
+  });
+  const watchFluidity = qualitySettings.quality === 'standard' && !touchScreen && !isSmallScreen && !tooSlow;
   const surfacePickable = !lockOrbit && !dragSession;
   const outdoorSurroundings = resolveOutdoorSurroundings(blueprint.metadata.outdoorSurroundings);
 
   return (
     <ChairDetailContext.Provider value={fineChairs}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
+      {watchFluidity ? <FluidityWatch onSlow={() => setTooSlow(true)} /> : null}
       <ScenicLights
         widthM={widthM}
         heightM={heightM}
@@ -4696,7 +4713,8 @@ function SceneContent({
           onPointerMissed={() => onSelect(null)}
           stairHoles={activeStoryStairHoles}
           poolHoles={groundPoolHoles}
-          reflections={qualitySettings.quality === 'showcase' && !reduceMotion}
+          reflections={effects.floorReflections}
+          reflectionEvery={effects.reflectionEvery}
           hdTextures={hdTextures}
         />
       )}
@@ -4791,7 +4809,8 @@ function SceneContent({
           }}
           curtainColor={blueprint.metadata.curtainColor}
           interior={ambianceInterior}
-          maxChandeliers={qualitySettings.maxChandeliers}
+          maxChandeliers={effects.chandelierLamps?.max ?? qualitySettings.maxChandeliers}
+          chandelierIntensity={effects.chandelierLamps?.intensity}
           maxUplights={qualitySettings.maxUplights}
           chandelierPointLights={qualitySettings.chandelierPointLights}
           chandelierType={blueprint.metadata.chandelierType}
@@ -5296,7 +5315,7 @@ function SceneContent({
         // Standard sur grand écran : occlusion ambiante légère (pieds de chaises, dessous des
         // tables, coins), sans laquelle la scène paraît plate. Les téléphones en sont dispensés.
         <Room3DSubErrorBoundary name="PostProcessing">
-          <RoomShowcasePostProcessing lighting={lighting} variant="standard" />
+          <RoomShowcasePostProcessing lighting={lighting} variant="standard" glow={effects.glow} />
         </Room3DSubErrorBoundary>
       ) : null}
     </ChairDetailContext.Provider>

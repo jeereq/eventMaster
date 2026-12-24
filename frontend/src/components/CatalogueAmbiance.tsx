@@ -16,7 +16,7 @@ import { AtelierGlazing, CassettePanels, DoorHandles, Hinges, handleY } from '@/
 import type { HomeMetalFinish } from '@/lib/roomHomeFurniture';
 import { ChandelierModel, chandelierLightY } from '@/components/room/ChandelierMeshes';
 
-function ChandelierRecessed({ pointLights }: { pointLights: boolean }) {
+function ChandelierRecessed({ pointLights, intensity }: { pointLights: boolean; intensity: number }) {
   return (
     <group>
       <mesh position={[0, 0.02, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -28,7 +28,7 @@ function ChandelierRecessed({ pointLights }: { pointLights: boolean }) {
         <meshStandardMaterial color="#fffbeb" emissive="#fde68a" emissiveIntensity={1.1} roughness={0.5} />
       </mesh>
       {pointLights ? (
-        <pointLight position={[0, -0.35, 0]} intensity={0.45} color="#fff7ed" distance={7} decay={2} />
+        <pointLight position={[0, -0.35, 0]} intensity={intensity} color="#fff7ed" distance={7} decay={2} />
       ) : null}
     </group>
   );
@@ -62,6 +62,7 @@ export function RoomChandeliers({
   count = 3,
   pointLights = true,
   maxPointLights = 5,
+  intensity,
   chandelierType = 'classic',
 }: {
   widthM: number;
@@ -71,6 +72,8 @@ export function RoomChandeliers({
   pointLights?: boolean;
   /** Lampes réelles au-delà desquelles les lustres restent allumés sans éclairer (performances). */
   maxPointLights?: number;
+  /** Intensité de chaque lampe (candelas) ; absente : simple lueur, sans éclairer la salle. */
+  intensity?: number;
   chandelierType?: ChandelierType | string;
 }) {
   const type = resolveChandelierType(chandelierType);
@@ -84,7 +87,7 @@ export function RoomChandeliers({
         if (!model) {
           return (
             <group key={`${type}-${i}`} position={[x, wallHeightM - 0.02, z]}>
-              <ChandelierRecessed pointLights={lit} />
+              <ChandelierRecessed pointLights={lit} intensity={intensity ? intensity * 0.6 : 0.45} />
             </group>
           );
         }
@@ -92,7 +95,7 @@ export function RoomChandeliers({
           <group key={`${type}-${i}`} position={[x, 0, z]}>
             <ChandelierModel style={model} ceilingM={wallHeightM} lightColor="#ffd79a" />
             {lit ? (
-              <pointLight position={[0, chandelierLightY(model, wallHeightM), 0]} intensity={0.8} color="#fef3c7" distance={10} decay={2} />
+              <pointLight position={[0, chandelierLightY(model, wallHeightM), 0]} intensity={intensity ?? 0.8} color={intensity ? '#ffdfae' : '#fef3c7'} distance={intensity ? 16 : 10} decay={2} />
             ) : null}
           </group>
         );
@@ -268,6 +271,7 @@ export function RoomAmbiance({
   maxChandeliers = 3,
   maxUplights = 12,
   chandelierPointLights = true,
+  chandelierIntensity,
   chandelierType,
   chandelierCount,
   curtainColor,
@@ -279,6 +283,7 @@ export function RoomAmbiance({
   maxChandeliers?: number;
   maxUplights?: number;
   chandelierPointLights?: boolean;
+  chandelierIntensity?: number;
   chandelierType?: ChandelierType | string;
   chandelierCount?: number;
   curtainColor?: string;
@@ -298,6 +303,7 @@ export function RoomAmbiance({
           count={count}
           pointLights={chandelierPointLights}
           maxPointLights={maxChandeliers}
+          intensity={chandelierIntensity}
           chandelierType={chandelierType}
         />
       ) : null}
