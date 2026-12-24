@@ -197,23 +197,25 @@ const QUALITY: Record<RenderQuality, RenderQualitySettings> = {
 // des chaises et des tables disparaissaient et la salle paraissait plate. Ambiances intérieures :
 // lumière principale ≈ 2,5 × la somme des appoints.
 const LIGHTING: Record<Exclude<LightingPreset, 'auto'>, ScenicLightSettings> = {
-  // 1. Soleil de midi — lumière zénithale intense, ombres franches
+  // 1. Soleil de midi — lumière haute et intense, ombres franches. Le soleil reste à 60° et non au
+  // zénith : à la verticale, aucune face debout (nappe, fleurs, dossiers) n'est éclairée et tout
+  // ce qui est blanc paraît gris.
   day: {
     preset: 'day',
     ambient: 0.08,
-    keyIntensity: 3.6,
+    keyIntensity: 3.4,
     keyColor: '#fffdf5',
-    fillIntensity: 0.12,
+    fillIntensity: 0.3,
     fillColor: '#cfe8ff',
-    hemiSky: '#6eb6e8',
+    hemiSky: '#b4d6ee',
     hemiGround: '#b8a990',
-    hemiIntensity: 0.28,
+    hemiIntensity: 0.5,
     spotIntensity: 0,
     spotColor: '#ffffff',
     warmPoint: 0,
     coolPoint: 0.08,
     background: '#87b8dc',
-    sunPosition: [1.5, 48, 0.8],
+    sunPosition: [14, 42, 20],
     showSky: true,
     skyTop: '#1d7fd1',
     skyHorizon: '#d7ecfa',

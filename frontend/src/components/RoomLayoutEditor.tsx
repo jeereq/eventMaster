@@ -10664,7 +10664,7 @@ export default function RoomLayoutEditor({
       <button
         type="button"
         onClick={() => setLightingPreset('day')}
-        title="Soleil de midi — lumière zénithale, ombres franches"
+        title="Soleil de midi — lumière haute, ombres franches"
         className={cn(EDITOR_TOOL, lightingPreset === 'day' ? EDITOR_TOOL_ON : EDITOR_TOOL_MUTED)}
       >
         <Sun className="w-3.5 h-3.5" aria-hidden />

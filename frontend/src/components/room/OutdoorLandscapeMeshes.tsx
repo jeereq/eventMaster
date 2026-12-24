@@ -442,7 +442,7 @@ function Shrubs({ w, d, h, seed, detail = 1 }: { w: number; d: number; h: number
   return (
     <group>
       <Foliage clumps={clumps} kind="boxwood" tones={HEDGE_TONES} sprig={0.14} detail={detail} />
-      <Sprigs geometry={roseGeometry(true)} items={flowers} castShadow={false} />
+      <Sprigs geometry={roseGeometry(true)} items={flowers} evenLit castShadow={false} />
     </group>
   );
 }

@@ -39,7 +39,7 @@ const EVEN_LIT = {
   customProgramCacheKey: () => 'feuillage-deux-faces',
 };
 
-export function Sprigs({ geometry, items, roughness = 0.62, castShadow = true, evenLit = false }: { geometry: THREE.BufferGeometry; items: Sprig[]; roughness?: number; castShadow?: boolean; /** Feuillage : même éclairage des deux côtés de la feuille (normales tournées vers l'extérieur de la couronne). */ evenLit?: boolean }) {
+export function Sprigs({ geometry, items, roughness = 0.62, castShadow = true, receiveShadow = true, evenLit = false }: { geometry: THREE.BufferGeometry; items: Sprig[]; roughness?: number; castShadow?: boolean; receiveShadow?: boolean; /** Feuillage : même éclairage des deux côtés de la feuille (normales tournées vers l'extérieur de la couronne). */ evenLit?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -63,7 +63,7 @@ export function Sprigs({ geometry, items, roughness = 0.62, castShadow = true, e
   if (!items.length) return null;
   return (
     // La géométrie est partagée (cache) : elle ne doit pas être libérée avec le bouquet.
-    <instancedMesh key={items.length} ref={ref} args={[geometry, undefined, items.length]} castShadow={castShadow} receiveShadow dispose={null}>
+    <instancedMesh key={items.length} ref={ref} args={[geometry, undefined, items.length]} castShadow={castShadow} receiveShadow={receiveShadow} dispose={null}>
       <meshStandardMaterial vertexColors roughness={roughness} side={THREE.DoubleSide} {...(evenLit ? EVEN_LIT : null)} />
     </instancedMesh>
   );
@@ -125,7 +125,7 @@ export function BloomDome({
         <icosahedronGeometry args={[1, 2]} />
         <meshStandardMaterial color="#48603f" roughness={0.95} />
       </mesh>
-      <Sprigs geometry={roseGeometry(light)} items={roses} />
+      <Sprigs geometry={roseGeometry(light)} items={roses} evenLit receiveShadow={false} />
       <Sprigs geometry={leafGeometry(0.22, 0.3)} items={foliage} roughness={0.7} />
     </group>
   );
@@ -172,7 +172,7 @@ export function FlowerGarland({ curve, thickness, colors, seed = 3 }: { curve: T
       <mesh geometry={tube}>
         <meshStandardMaterial color="#48603f" roughness={0.95} />
       </mesh>
-      <Sprigs geometry={roseGeometry(true)} items={roses} />
+      <Sprigs geometry={roseGeometry(true)} items={roses} evenLit receiveShadow={false} />
       <Sprigs geometry={leafGeometry(0.22, 0.3)} items={foliage} roughness={0.7} />
     </group>
   );
