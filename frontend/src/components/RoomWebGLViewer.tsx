@@ -6376,6 +6376,10 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           };
           dom.addEventListener('webglcontextlost', handleContextLost, false);
           gl.outputColorSpace = THREE.SRGBColorSpace;
+          // Canvas opaque : three efface alors aussi les textures de rendu en noir plein, et les
+          // ombres de contact posaient un voile gris sur tout le sol (visible sur téléphone, où
+          // aucun effet d'écran ne remet cette valeur à zéro).
+          gl.setClearAlpha(0);
         }}
       >
         <color attach="background" args={[lighting.background]} />

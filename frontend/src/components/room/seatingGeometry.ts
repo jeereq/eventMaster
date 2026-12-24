@@ -13,12 +13,13 @@ import { puffBox } from './upholsteryGeometry.ts';
 
 type Vec3 = [number, number, number];
 type Part = { g: THREE.BufferGeometry; pos?: Vec3; rot?: Vec3; scale?: Vec3 };
-/** `accent` : pneus, roulettes… (matière sombre fixe). */
+/** `accent` : pneus, roulettes, pied chromé… (matière fixe, choisie par l'appelant). */
 export type SeatingModel = { frame: THREE.BufferGeometry; upholstery: THREE.BufferGeometry; accent?: THREE.BufferGeometry };
 
 export type SeatingKind =
   | 'crossback' | 'folding' | 'wishbone' | 'ghost' | 'office' | 'stool' | 'barstool' | 'pouf' | 'wheelchair'
-  | 'panton' | 'scandi' | 'theater' | 'classic' | 'club' | 'lounge' | 'bergere' | 'modern' | 'windsor' | 'bistro' | 'tulip' | 'acapulco';
+  | 'panton' | 'scandi' | 'theater' | 'classic' | 'club' | 'lounge' | 'bergere' | 'modern' | 'windsor' | 'bistro' | 'tulip' | 'acapulco'
+  | 'throne' | 'peacock' | 'egg' | 'barrel' | 'shell' | 'ladderBack' | 'parsons';
 
 const FLAT: Vec3 = [-Math.PI / 2, 0, 0];
 const SIDES = [-1, 1] as const;
@@ -92,7 +93,7 @@ function shell(profile: Array<[number, number]>, half: (t: number) => number, cu
 }
 
 /** Paroi rembourrée qui suit un tracé [x, z] : accoudoirs et dossier enveloppants. `span` = [bas, haut] selon t. */
-function wall(path: Array<[number, number]>, span: (t: number) => [number, number], thick: number, nt = 32): THREE.BufferGeometry {
+function wall(path: Array<[number, number]>, span: (t: number) => [number, number], thickness: number | ((t: number) => number), nt = 32): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(path.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
   const ring = 14;
   const pos: number[] = [];
@@ -104,6 +105,7 @@ function wall(path: Array<[number, number]>, span: (t: number) => [number, numbe
     const p = curve.getPointAt(t);
     const tan = curve.getTangentAt(t);
     const [lo, hi] = span(t);
+    const thick = typeof thickness === 'function' ? thickness(t) : thickness;
     // Extrémités arrondies : la section se referme sur les derniers centimètres.
     const end = Math.min(1, Math.min(t, 1 - t) * len / (thick * 0.5));
     const close = Math.sqrt(Math.max(0.0004, 1 - (1 - end) ** 2));
@@ -120,7 +122,7 @@ function wall(path: Array<[number, number]>, span: (t: number) => [number, numbe
     for (let k = 0; k < ring; k += 1) {
       const a = j * ring + k;
       const b = j * ring + ((k + 1) % ring);
-      idx.push(a, b, a + ring, b, b + ring, a + ring);
+      idx.push(a, a + ring, b, b, a + ring, b + ring);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -161,12 +163,56 @@ function puffDense(w: number, h: number, thick: number): THREE.BufferGeometry {
   });
 }
 
-/** Révolution d'un profil [rayon, y]. */
-const lathe = (pts: Array<[number, number]>, seg = 24) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(Math.max(0.0001, x), y)), seg);
+type SheetPoint = { at: Vec3; front: Vec3; back: Vec3 };
 
-/** Coussin rond au chant bombé, dessous à y = 0. */
-const roundPad = (r: number, h: number, seg = 28) =>
-  lathe([[0, 0], [r * 0.93, 0], [r * 0.985, h * 0.22], [r, h * 0.5], [r * 0.985, h * 0.76], [r * 0.93, h * 0.94], [r * 0.6, h * 1.06], [0, h * 1.12]], seg);
+/** Panneau à deux faces sur une grille u ∈ [-1, 1], v ∈ [0, 1] ; `front` et `back` = décalages de chaque face. */
+function sheet(f: (u: number, v: number) => SheetPoint, nu: number, nv: number): THREE.BufferGeometry {
+  const side = (name: 'front' | 'back') => {
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= nv; j += 1) {
+      for (let i = 0; i <= nu; i += 1) {
+        const p = f((i / nu) * 2 - 1, j / nv);
+        pos.push(p.at[0] + p[name][0], p.at[1] + p[name][1], p.at[2] + p[name][2]);
+        uv.push(p.at[0], p.at[1]);
+      }
+    }
+    for (let j = 0; j < nv; j += 1) {
+      for (let i = 0; i < nu; i += 1) {
+        const a = j * (nu + 1) + i;
+        const quad = [a, a + 1, a + nu + 1, a + 1, a + nu + 2, a + nu + 1];
+        idx.push(...(name === 'front' ? quad : quad.reverse()));
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+  return mergeParts([{ g: side('front') }, { g: side('back') }]);
+}
+
+/** Révolution d'un profil [rayon, y] ; UV en mètres. */
+function lathe(pts: Array<[number, number]>, seg = 24): THREE.LatheGeometry {
+  const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(Math.max(0.0001, x), y)), seg);
+  const around = Math.max(...pts.map(([x]) => x)) * Math.PI * 2;
+  const along = pts.slice(1).reduce((n, [x, y], i) => n + Math.hypot(x - pts[i][0], y - pts[i][1]), 0);
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * around, uv.getY(i) * along);
+  return g;
+}
+
+/** Coussin rond au chant bombé, dessous à y = 0. Tissu posé à plat sur le dessus, droit fil sur le chant. */
+function roundPad(r: number, h: number, seg = 28): THREE.BufferGeometry {
+  const g = lathe([[0, 0], [r * 0.93, 0], [r * 0.985, h * 0.22], [r, h * 0.5], [r * 0.985, h * 0.76], [r * 0.93, h * 0.94], [r * 0.6, h * 1.06], [0, h * 1.12]], seg);
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i += 1) if (pos.getY(i) > h * 0.9) uv.setXY(i, pos.getX(i), pos.getZ(i));
+  return g;
+}
 
 /** Quatre pieds inclinés : `top` et `foot` = demi-écarts [x, z] sous l'assise et au sol. */
 function splayed(h: number, top: [number, number], foot: [number, number], rTop: number, rFoot: number): Part[] {
@@ -673,8 +719,305 @@ const acapulco: Builder = ({ sw, sd, seatH, backH }, fine) => {
   };
 };
 
+/** Trône : dossier en arc capitonné, cadre doré à double moulure, couronne et accoudoirs à volute. */
+const throne: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const W = sw * 1.06;
+  const D = sd * 1.04;
+  const sides = fine ? 8 : 6;
+  const H = backH * 1.16;
+  const tilt: Vec3 = [-0.09, 0, 0];
+  const backAt: Vec3 = [0, seatH, -D * 0.45];
+  // Contour du dossier : montants droits, épaules, puis arc en plein cintre.
+  const top = (x: number, half: number) => H * 0.76 + H * 0.24 * Math.sqrt(Math.max(0, 1 - (x / half) ** 2));
+  const contour = (half: number, lift: number): Vec3[] => mirrored([
+    [-half, -0.05, 0], [-half, H * 0.4, 0], [-half, H * 0.72 + lift, 0],
+    ...Array.from({ length: 6 }, (_, i): Vec3 => {
+      const x = -half * Math.cos(((i + 1) / 6) * (Math.PI / 2));
+      return [x, top(x, half) + lift, 0];
+    }),
+  ]);
+  const w = W - 0.09;
+  const h = H * 0.95;
+  const pad = reshape(tufted(w, h, 0.08, 6, 11), (x, y, z) => [x, (y / h + 0.5) * (top(x, w / 2) - 0.045) + 0.03, z]);
+  const scroll = (s: number): Vec3[] => Array.from({ length: 11 }, (_, i) => {
+    const a = -Math.PI / 2 + (i / 10) * Math.PI * 2.6;
+    const r = 0.042 * (1 - i / 14);
+    return [s * W * 0.52, seatH + 0.2 + Math.sin(a) * r * -1, D * 0.4 + Math.cos(a) * r];
+  });
+  const legs = legGeometry(seatH - 0.09, 0.034, 0.02, 'turned');
+  return {
+    frame: [
+      ...SIDES.flatMap((sx) => SIDES.map((sz): Part => ({ g: legs, pos: [sx * W * 0.44, (seatH - 0.09) / 2, sz * D * 0.42] }))),
+      { g: puffBox(W, 0.085, D, { radius: 0.02 }), pos: [0, seatH - 0.075, 0] },
+      { g: outlineTubeGeometry(W * 1.02, D * 1.02, 0.12, 0.011, fine), pos: [0, seatH - 0.036, 0], rot: FLAT },
+      { g: outlineTubeGeometry(W * 1.02, D * 1.02, 0.12, 0.009, fine), pos: [0, seatH - 0.112, 0], rot: FLAT },
+      { g: rod(contour(W / 2 - 0.02, 0), 0.027, fine ? 64 : 36, sides), pos: backAt, rot: tilt },
+      { g: rod(contour(W / 2 - 0.046, -0.026), 0.008, fine ? 64 : 36, 5), pos: [0, seatH, -D * 0.45 + 0.026], rot: tilt },
+      // Couronne : palmette, deux volutes et pommeaux sur les épaules.
+      ...[-2, -1, 0, 1, 2].map((k): Part => ({ g: new THREE.SphereGeometry(0.03, 10, 8), pos: [k * 0.03, seatH + H + 0.038 - Math.abs(k) * 0.012, -D * 0.45 - H * 0.09], rot: [0, 0, -k * 0.38], scale: [0.55, 1.5 - Math.abs(k) * 0.2, 0.55] })),
+      ...SIDES.map((s): Part => ({ g: rod([[s * 0.05, seatH + H + 0.018, -D * 0.45 - H * 0.09], [s * 0.12, seatH + H + 0.03, -D * 0.45 - H * 0.088], [s * 0.17, seatH + H - 0.006, -D * 0.45 - H * 0.086], [s * 0.145, seatH + H - 0.018, -D * 0.45 - H * 0.082], [s * 0.128, seatH + H + 0.004, -D * 0.45 - H * 0.082]], 0.0095, 16) })),
+      ...SIDES.map((s): Part => ({ g: lathe([[0, 0], [0.026, 0.002], [0.03, 0.012], [0.016, 0.02], [0.024, 0.04], [0.018, 0.058], [0, 0.068]], 14), pos: [s * (W / 2 - 0.02), seatH + H * 0.8, -D * 0.45 - H * 0.072] })),
+      ...SIDES.flatMap((s): Part[] => [
+        { g: rod([[s * W * 0.47, seatH + 0.25, -D * 0.46], [s * W * 0.52, seatH + 0.24, -D * 0.15], [s * W * 0.53, seatH + 0.225, D * 0.18], ...scroll(s).slice(5)], 0.017, 34, sides) },
+        { g: rod([[s * W * 0.52, seatH + 0.17, D * 0.38], [s * W * 0.54, seatH + 0.1, D * 0.32], [s * W * 0.51, seatH + 0.03, D * 0.36], [s * W * 0.49, seatH - 0.05, D * 0.42]], 0.017, 14, sides) },
+      ]),
+    ],
+    upholstery: [
+      { g: puffBox(W * 0.95, 0.11, D * 0.96, { radius: 0.045, crown: 0.028, belly: 0.004 }), pos: [0, seatH + 0.005, 0.01] },
+      { g: pad, pos: [0, seatH, -D * 0.45 + 0.004], rot: tilt },
+      ...SIDES.map((s): Part => ({ g: puffBox(0.058, 0.04, D * 0.5, { radius: 0.018, crown: 0.006 }), pos: [s * W * 0.52, seatH + 0.256, -D * 0.06], rot: [0.03, 0, 0] })),
+    ],
+  };
+};
+
+/** Paon : base en sablier tressé, grand dossier en éventail de rotin qui enveloppe les bras. */
+const peacock: Builder = ({ seatH, backH }, fine) => {
+  const rx = 0.42;
+  const ry = backH * 0.5;
+  const reach = 1.95;
+  const origin: Vec3 = [0, seatH + 0.02, 0];
+  // Le dossier s'incurve vers l'avant sur les côtés et part en arrière vers le haut.
+  const bend = (x: number, y: number): Vec3 => [x, y, -0.23 - 0.16 * (y - seatH) + 1.05 * x * x];
+  const fan = (a: number, k: number): Vec3 => bend(
+    origin[0] + k * Math.sin(a) * rx,
+    origin[1] + k * (backH * 0.46 + Math.cos(a) * ry),
+  );
+  const band = (k: number, r: number, end = reach): Part => ({
+    g: rod(Array.from({ length: 17 }, (_, i) => fan(-end + (i / 16) * end * 2, k)), r, fine ? 40 : 26, 5),
+  });
+  const ribs = fine ? 27 : 17;
+  const cells = fine ? 26 : 16;
+  const lattice = (k0: number, k1: number, n: number): Part[] => Array.from({ length: n }, (_, i) => {
+    const a = -reach + (i / n) * reach * 2;
+    const b = a + (reach * 2) / n;
+    return [{ g: bar(fan(a, k0), fan(b, k1), 0.0032, 4) }, { g: bar(fan(b, k0), fan(a, k1), 0.0032, 4) }];
+  }).flat();
+  const base = lathe([[0, 0], [0.235, 0], [0.24, 0.02], [0.2, seatH * 0.24], [0.15, seatH * 0.5], [0.185, seatH * 0.76], [0.255, seatH - 0.03], [0.262, seatH], [0, seatH]], fine ? 48 : 32);
+  const uv = base.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * 0.8, uv.getY(i) * 0.8);
+  return {
+    frame: [
+      { g: base },
+      ...([[0.24, 0.014], [0.157, seatH * 0.5], [0.264, seatH - 0.008]] as const).map(([r, y]): Part => ({ g: new THREE.TorusGeometry(r, 0.0125, 6, fine ? 44 : 28), pos: [0, y, 0], rot: FLAT })),
+      // Cannes verticales de la base, en X autour de la taille.
+      ...Array.from({ length: fine ? 16 : 0 }, (_, i): Part => {
+        const a = (i / 16) * Math.PI * 2;
+        const p = (r: number, y: number, t: number): Vec3 => [Math.cos(a + t) * r, y, Math.sin(a + t) * r];
+        return { g: rod([p(0.243, 0.02, 0), p(0.205, seatH * 0.24, 0.1), p(0.156, seatH * 0.5, 0.2), p(0.192, seatH * 0.76, 0.3), p(0.262, seatH - 0.02, 0.4)], 0.005, 6, 4) };
+      }),
+      band(1, 0.0165),
+      band(0.945, 0.008),
+      band(0.76, 0.006),
+      band(0.72, 0.006),
+      band(0.5, 0.006),
+      ...Array.from({ length: ribs }, (_, i): Part => {
+        const a = -reach + (i / (ribs - 1)) * reach * 2;
+        return { g: rod([fan(a, 0.12), fan(a, 0.55), fan(a, 1)], 0.0048, 5, 4) };
+      }),
+      ...lattice(0.5, 0.72, cells),
+      ...lattice(0.76, 0.945, cells),
+      // Cœur tressé plein.
+      { g: sheet((u, v) => ({ at: fan(u * reach, v * 0.5), front: [0, 0, 0.004], back: [0, 0, -0.004] }), 24, 6) },
+      // Bras : le jonc extérieur redescend vers l'avant de l'assise.
+      ...SIDES.map((s): Part => ({ g: rod([fan(s * reach, 1), [s * 0.36, seatH + 0.17, 0.05], [s * 0.3, seatH + 0.08, 0.13], [s * 0.225, seatH - 0.01, 0.14]], 0.0165, 16) })),
+    ],
+    upholstery: [
+      { g: roundPad(0.245, 0.075, fine ? 36 : 24), pos: [0, seatH, 0.01] },
+      { g: puffBox(0.36, 0.32, 0.1, { radius: 0.045, crown: 0.004, belly: 0.02 }), pos: [0, seatH + 0.26, -0.18], rot: [-0.17, 0, 0] },
+    ],
+  };
+};
+
+/** Œuf : coque laquée ouverte vers l'avant, intérieur capitonné, coussins et pied trompette. */
+const egg: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const rx = sw * 0.53;
+  const ry = backH * 0.7;
+  const rz = sd * 0.54;
+  const cy = 0.15 + ry;
+  const open = 2.02;
+  // θ = 0 au fond de la coque, `open` au bord ; φ tourne autour de l'ouverture.
+  const at = (theta: number, phi: number, k: number): Vec3 => {
+    const y = Math.sin(theta) * Math.sin(phi);
+    const x = Math.sin(theta) * Math.cos(phi) * (1 - 0.16 * y);
+    const z = -Math.cos(theta);
+    // Le haut recule, le bas avance : l'ouverture regarde un peu vers le ciel.
+    return [x * rx * k, cy + y * ry * k, z * rz * k - y * 0.07];
+  };
+  const skin = (k: number, inward: boolean, quilt: number): THREE.BufferGeometry => {
+    const nu = fine ? 48 : 28;
+    const nv = fine ? 24 : 14;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= nv; j += 1) {
+      for (let i = 0; i <= nu; i += 1) {
+        const theta = Math.max(0.0005, (j / nv) * open);
+        const phi = (i / nu) * Math.PI * 2;
+        const p = at(theta, phi, k - quilt * Math.abs(Math.sin(phi * 6)) ** 0.6 * Math.sin(Math.min(1, theta / 0.9) * 1.57));
+        pos.push(...p);
+        uv.push(p[0], p[1]);
+      }
+    }
+    for (let j = 0; j < nv; j += 1) {
+      for (let i = 0; i < nu; i += 1) {
+        const a = j * (nu + 1) + i;
+        const quad = [a, a + nu + 1, a + 1, a + 1, a + nu + 1, a + nu + 2];
+        idx.push(...(inward ? quad : quad.reverse()));
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+  const lip = Array.from({ length: 28 }, (_, i) => at(open, (i / 28) * Math.PI * 2, 0.97));
+  const floor = cy - ry * 0.8;
+  return {
+    frame: [{ g: skin(1, false, 0) }, { g: rod(lip, 0.0165, fine ? 72 : 40, 8, true) }],
+    upholstery: [
+      { g: skin(0.95, true, 0.035) },
+      { g: reshape(roundPad(1, 1, fine ? 32 : 22), (x, y, z) => [x * rx * (0.62 + 0.18 * y), floor + y * (seatH - floor), z * rz * (0.6 + 0.2 * y) + 0.045]) },
+      { g: reshape(puffBox(rx * 1.15, ry * 0.72, 0.1, { radius: 0.045, belly: 0.016 }), (x, y, z) => [x, y, z + 0.9 * x * x]), pos: [0, seatH + ry * 0.48, -rz * 0.62], rot: [-0.2, 0, 0] },
+    ],
+    accent: [{ g: lathe([[0, 0], [0.27, 0], [0.275, 0.006], [0.26, 0.013], [0.12, 0.026], [0.045, 0.05], [0.032, 0.09], [0.034, 0.13], [0.1, 0.166], [0.13, 0.19], [0, 0.19]], fine ? 40 : 24) }],
+  };
+};
+
+/** Tonneau : enveloppe basse cannelée d'un seul tenant, assise ronde, bague et pieds dorés. */
+const barrel: Builder = ({ sw, seatH, backH }, fine) => {
+  const R = sw * 0.5;
+  const base = seatH * 0.4;
+  const a0 = 0.62;
+  const path = Array.from({ length: 13 }, (_, i): [number, number] => {
+    const a = Math.PI / 2 + a0 + (i / 12) * (Math.PI * 2 - a0 * 2);
+    return [Math.cos(a) * R, Math.sin(a) * R];
+  });
+  const flutes = 19;
+  const flute = (t: number) => Math.abs(Math.sin(t * flutes * Math.PI)) ** 0.55;
+  return {
+    frame: [
+      ...splayed(base, [R * 0.6, R * 0.6], [R * 0.72, R * 0.72], 0.0165, 0.01),
+      { g: lathe([[0, base - 0.006], [R * 1.0, base - 0.006], [R * 1.03, base], [R * 1.03, base + 0.016], [R * 1.0, base + 0.022], [0, base + 0.022]], fine ? 48 : 28) },
+    ],
+    upholstery: [
+      { g: lathe([[0, base + 0.02], [R * 0.97, base + 0.02], [R * 1.0, base + 0.04], [R * 0.99, seatH - 0.08], [R * 0.95, seatH - 0.06], [0, seatH - 0.06]], fine ? 48 : 28) },
+      { g: roundPad(R * 0.95, 0.12, fine ? 44 : 26), pos: [0, seatH - 0.07, 0.012] },
+      { g: wall(path, (t) => [base + 0.022, seatH + backH * (0.36 + 0.36 * Math.sin(Math.PI * t) ** 1.4)], (t) => 0.062 + 0.034 * flute(t), flutes * (fine ? 6 : 4)) },
+    ],
+  };
+};
+
+/** Coquillage : éventail de cannelures bombées au bord festonné, assise galette, pieds fuselés. */
+const scallop: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const ribs = 9;
+  const base = seatH * 0.7;
+  const spread = 1.36;
+  const R = backH * 1.12;
+  const ridge = (u: number) => Math.abs(Math.cos((u * ribs * Math.PI) / 2)) ** 0.6;
+  const back = sheet((u, v) => {
+    const a = u * spread;
+    const edge = R * (0.94 + 0.06 * ridge(u)) * (1 - 0.1 * u * u);
+    const r = 0.05 + v * (edge - 0.05);
+    const x = Math.sin(a) * r * 0.7;
+    const y = Math.cos(a) * r;
+    // Le bourrelet s'amincit vers la charnière et se referme sur le bord.
+    const close = Math.sqrt(Math.max(0, 1 - Math.max(0, (v - 0.86) / 0.14) ** 2)) * Math.sqrt(Math.max(0, 1 - Math.max(0, (Math.abs(u) - 0.94) / 0.06) ** 2));
+    return {
+      at: [x, y, 1.15 * x * x],
+      front: [0, 0, close * (0.02 + 0.055 * ridge(u) * v ** 0.6)],
+      back: [0, 0, -close * (0.022 + 0.02 * ridge(u) * v)],
+    };
+  }, ribs * (fine ? 8 : 5), fine ? 16 : 9);
+  const r = sw * 0.53;
+  return {
+    frame: [
+      ...splayed(base, [r * 0.58, r * 0.58], [r * 0.74, r * 0.74], 0.0165, 0.0095),
+      { g: lathe([[0, base - 0.006], [r * 0.95, base - 0.006], [r * 0.97, base + 0.002], [r * 0.95, base + 0.014], [0, base + 0.014]], 36) },
+    ],
+    upholstery: [
+      { g: reshape(roundPad(r, seatH - base + 0.02, fine ? 44 : 26), (x, y, z) => [x, y, z * ((sd * 1.02) / (r * 2)) * 1.06]), pos: [0, base + 0.012, 0.01] },
+      { g: back, pos: [0, seatH - 0.05, -sd * 0.36], rot: [-0.2, 0, 0] },
+      // Boudin qui ferme la charnière.
+      { g: rollGeometry(0.05, sw * 0.62), pos: [0, seatH + 0.012, -sd * 0.33], rot: [0, Math.PI / 2, 0] },
+    ],
+  };
+};
+
+/** Paillée : montants tournés à pommeau, barrettes cintrées au bord chantourné, paille en quatre quartiers. */
+const ladderBack: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const x = sw * 0.43;
+  const topY = seatH + backH * 0.96;
+  const zBack = (y: number) => -sd * 0.42 - Math.max(0, y - seatH) * 0.12;
+  const sides = fine ? 8 : 6;
+  const front = legGeometry(seatH + 0.018, 0.02, 0.0145, 'turned');
+  const ring = lathe([[0.012, -0.01], [0.0205, -0.004], [0.0205, 0.004], [0.012, 0.01]], 12);
+  const slat = (y: number, h: number): Part => ({
+    g: reshape(puffBox(x * 2, h, 0.013, { radius: 0.006 }), (px, py, pz) => {
+      const u = px / x;
+      return [px, py + (py > 0 ? h * 0.34 * (1 - u * u) : h * 0.1 * (1 - u * u)), pz - 0.026 * (1 - u * u)];
+    }),
+    pos: [0, y, zBack(y)],
+    rot: [-0.12, 0, 0],
+  });
+  const w = sw * 0.92;
+  const d = sd * 0.9;
+  const rush = reshape(puffDense(w, d, 0.044), (px, py, pz) => {
+    if (pz < 0) return [px, py, pz];
+    // Les brins se rejoignent sur les diagonales : quatre quartiers bombés, creusés à la couture.
+    const seam = Math.abs(Math.abs(px / w) - Math.abs(py / d));
+    const edge = Math.max(Math.abs(px / w), Math.abs(py / d)) * 2;
+    return [px, py, pz - 0.009 * Math.exp(-((seam / 0.035) ** 2)) - 0.007 * (1 - edge)];
+  });
+  return {
+    frame: [
+      ...SIDES.map((s): Part => ({ g: front, pos: [s * x * 1.03, (seatH + 0.018) / 2, sd * 0.42] })),
+      ...SIDES.flatMap((s): Part[] => [
+        { g: rod([[s * x, 0, zBack(0) - 0.015], [s * x, seatH * 0.6, zBack(0)], [s * x, seatH, zBack(seatH)], [s * x, topY, zBack(topY)]], 0.0155, 14, sides) },
+        ...[0.12, seatH * 0.62, seatH + backH * 0.18].map((y): Part => ({ g: ring, pos: [s * x, y, zBack(y)] })),
+        { g: lathe([[0.012, 0], [0.019, 0.006], [0.011, 0.014], [0.0185, 0.03], [0.014, 0.046], [0, 0.054]], 12), pos: [s * x, topY - 0.004, zBack(topY)] },
+        { g: bar([s * x, seatH * 0.3, -sd * 0.42], [s * x, seatH * 0.3, sd * 0.42], 0.0085, 6) },
+        { g: bar([s * x, seatH * 0.58, -sd * 0.42], [s * x, seatH * 0.58, sd * 0.42], 0.0085, 6) },
+      ]),
+      { g: bar([-x, seatH * 0.4, sd * 0.42], [x, seatH * 0.4, sd * 0.42], 0.009, 6) },
+      { g: bar([-x, seatH * 0.66, sd * 0.42], [x, seatH * 0.66, sd * 0.42], 0.009, 6) },
+      { g: bar([-x, seatH * 0.4, -sd * 0.42], [x, seatH * 0.4, -sd * 0.42], 0.0085, 6) },
+      slat(seatH + backH * 0.3, 0.046),
+      slat(seatH + backH * 0.55, 0.052),
+      slat(seatH + backH * 0.81, 0.06),
+    ],
+    upholstery: [{ g: rush, pos: [0, seatH - 0.006, 0], rot: FLAT }],
+  };
+};
+
+/** Parsons : housse ajustée, dossier légèrement galbé, passepoil et pieds de bois gainés au carré. */
+const parsons: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const W = sw * 1.0;
+  const D = sd * 1.0;
+  const legH = seatH - 0.1;
+  const leg = new THREE.CylinderGeometry(0.0285, 0.0195, legH, 4, 1).rotateY(Math.PI / 4).toNonIndexed();
+  leg.computeVertexNormals();
+  leg.setIndex(Array.from({ length: leg.attributes.position.count }, (_, i) => i));
+  const H = backH + 0.13;
+  const curve = (x: number, y: number, z: number): Vec3 => [x, y, z - 0.055 * ((y + H / 2) / H) ** 2 + 0.25 * x * x];
+  const backAt: Vec3 = [0, seatH - 0.1 + H / 2, -D * 0.42];
+  const tilt: Vec3 = [-0.04, 0, 0];
+  return {
+    frame: SIDES.flatMap((sx) => SIDES.map((sz): Part => ({ g: leg, pos: [sx * W * 0.43, legH / 2, sz * D * 0.42] }))),
+    upholstery: [
+      { g: puffBox(W, 0.085, D, { radius: 0.016 }), pos: [0, seatH - 0.065, 0] },
+      { g: puffBox(W * 0.985, 0.075, D * 0.93, { radius: 0.03, crown: 0.02 }), pos: [0, seatH - 0.012, D * 0.03] },
+      { g: outlineTubeGeometry(W * 1.0, D * 0.98, 0.1, 0.0045, fine), pos: [0, seatH - 0.022, 0.004], rot: FLAT },
+      { g: reshape(puffDense(W * 0.985, H, 0.075), curve), pos: backAt, rot: tilt },
+      { g: reshape(outlineTubeGeometry(W * 0.97, H * 0.99, 0.1, 0.0045, fine), curve), pos: [0, backAt[1], backAt[2] + 0.032], rot: tilt },
+    ],
+  };
+};
+
 const BUILDERS: Record<SeatingKind, Builder> = {
   crossback, folding, wishbone, ghost, office, stool, barstool, pouf, wheelchair, panton, scandi, theater, classic, club, lounge, bergere, modern, windsor, bistro, tulip, acapulco,
+  throne, peacock, egg, barrel, shell: scallop, ladderBack, parsons,
 };
 
 /** Modèle complet d'un siège, par matière. Une matière absente du modèle rend une géométrie vide. */
@@ -687,6 +1030,6 @@ export function seatingModel(kind: SeatingKind, d: ChairDims, fine = true): Seat
       const list = parts[name];
       return list?.length ? mergeParts(list) : new THREE.BufferGeometry();
     });
-  const hasAccent = kind === 'office' || kind === 'wheelchair' || kind === 'scandi';
+  const hasAccent = kind === 'office' || kind === 'wheelchair' || kind === 'scandi' || kind === 'egg';
   return { frame: pick('frame'), upholstery: pick('upholstery'), ...(hasAccent ? { accent: pick('accent') } : {}) };
 }

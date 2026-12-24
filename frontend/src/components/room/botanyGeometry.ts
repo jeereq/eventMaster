@@ -31,8 +31,8 @@ function surface(nu: number, nv: number, f: (u: number, v: number) => SurfacePoi
     for (let i = 0; i <= nu; i += 1) {
       const [x, y, z, s] = f((i / nu) * 2 - 1, j / nv);
       pos.push(x, y, z);
-      // Ombre chaude : la lumière qui traverse les pétales rougit plus qu'elle ne grise.
-      col.push(s ** 0.7, s, s ** 0.95);
+      // Ombre chaude : la lumière qui traverse les pétales dore plus qu'elle ne grise.
+      col.push(s ** 0.6, s ** 0.9, s);
     }
   }
   const stride = nu + 1;
@@ -57,6 +57,26 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
+/**
+ * Normales de pétales : un peu de la courbure réelle, surtout la direction qui sort du cœur.
+ * À utiliser avec `evenLit` : une fleur est translucide, elle s'éclaire comme un volume et non
+ * comme une feuille de papier dont l'envers serait gris.
+ */
+function softPetals(g: THREE.BufferGeometry, low: number, keep = 0.45): THREE.BufferGeometry {
+  const pos = g.attributes.position;
+  const nor = g.attributes.normal;
+  const n = new THREE.Vector3();
+  const out = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i += 1) {
+    out.set(pos.getX(i), pos.getY(i) - low, pos.getZ(i)).normalize();
+    n.fromBufferAttribute(nor, i);
+    if (n.dot(out) < 0) n.negate();
+    n.multiplyScalar(keep).addScaledVector(out, 1 - keep).normalize();
+    nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  return g;
+}
+
 /** Rose épanouie : pétales en spirale, serrés au cœur, ouverts et ourlés vers l'extérieur. */
 export function roseGeometry(light = false): THREE.BufferGeometry {
   return cachedGeometry(`rose:${light}`, () => {
@@ -66,9 +86,9 @@ export function roseGeometry(light = false): THREE.BufferGeometry {
     // Bouton fermé au cœur : sans lui on verrait le feuillage à travers la fleur.
     const heart = surface(light ? 6 : 8, 3, (u, v) => {
       const r = 0.2 * Math.sin(Math.PI * (0.3 + 0.7 * v));
-      return [Math.cos(u * Math.PI) * r, 0.2 + 0.56 * v, -Math.sin(u * Math.PI) * r, 0.66 + 0.2 * v];
+      return [Math.cos(u * Math.PI) * r, 0.2 + 0.56 * v, -Math.sin(u * Math.PI) * r, 0.8 + 0.12 * v];
     });
-    return merge([
+    return softPetals(merge([
       heart,
       ...Array.from({ length: n }, (_, k) => {
         const t = k / (n - 1);
@@ -78,13 +98,14 @@ export function roseGeometry(light = false): THREE.BufferGeometry {
         const half = 1.25 - 0.35 * t;
         const open = t * t * 0.28;
         return surface(nu, nv, (u, v) => {
-          const edge = 1 - 0.24 * u ** 4 * v;
-          const phi = phi0 + u * half * (0.75 + 0.25 * Math.sin(Math.PI * v));
+          // Bord arrondi : les coins du pétale redescendent et se resserrent.
+          const edge = 1 - 0.34 * Math.abs(u) ** 2.6 * v;
+          const phi = phi0 + u * half * (0.72 + 0.28 * Math.sin(Math.PI * Math.min(1, v * 0.86 + 0.06)));
           const r = reach * (0.3 + 0.7 * Math.sqrt(v)) + open * v ** 3;
-          return [Math.cos(phi) * r, tall * v * edge - open * 0.45 * v ** 4, Math.sin(phi) * r, (0.62 + 0.38 * v) * (0.8 + 0.2 * t)];
+          return [Math.cos(phi) * r, tall * v * edge - open * 0.45 * v ** 4, Math.sin(phi) * r, 0.8 + 0.06 * t + 0.14 * v];
         });
       }),
-    ]);
+    ]), 0.05);
   });
 }
 

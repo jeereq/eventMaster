@@ -14,7 +14,6 @@ import { CatalogueArcTable } from '@/components/roomCelebrationMeshes';
 import { TableBase } from '@/components/room/TableBaseMeshes';
 import { SurfaceMat, type SurfaceFinish } from '@/components/room/SurfaceMaterial';
 import { withRepeat } from '@/lib/roomSurfaceFinish';
-import { EXTRA_CHAIR_STYLES, ExtraChairStyleMesh, type ExtraChairContext } from '@/components/room/ChairStyleMeshes';
 import { banquetChairGeometries, chiavariChairGeometries, medallionChairGeometries, mergeParts } from '@/components/room/chairGeometry';
 import { BloomDome, OrchidStems, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
 import { seatingModel, type SeatingKind } from '@/components/room/seatingGeometry';
@@ -217,8 +216,14 @@ export function ChairPickVolume() {
   );
 }
 
+/** Styles qui l'emportent sur le type de chaise (pliante, résille…), sauf tabourets, poufs, gradins et fauteuil roulant. */
+const ADDED_STYLES = ['tulip', 'acapulco', 'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'parsons'] as const satisfies readonly (ChairStyle & SeatingKind)[];
+const FIXED_TYPES: ReadonlySet<ChairType> = new Set<ChairType>(['STOOL', 'THEATER', 'WHEELCHAIR', 'POUF', 'BARSTOOL']);
+
 /** Forme dédiée d'un siège ; `null` = modèles garnis (banquet, Chiavari, médaillon). */
 function seatingKind(type: ChairType, style: ChairStyle | undefined): SeatingKind | null {
+  const added = FIXED_TYPES.has(type) ? undefined : ADDED_STYLES.find((k) => k === style);
+  if (added) return added;
   switch (type) {
     case 'STOOL': return 'stool';
     case 'FOLDING': return 'folding';
@@ -228,7 +233,6 @@ function seatingKind(type: ChairType, style: ChairStyle | undefined): SeatingKin
     default: break;
   }
   const seatOnly = type !== 'BARSTOOL' && type !== 'POUF';
-  if (seatOnly && (style === 'tulip' || style === 'acapulco')) return style;
   if (seatOnly && (style === 'windsor' || style === 'bistro' || style === 'scandi')) return style;
   if (type === 'GHOST' || style === 'ghost') return 'ghost';
   if (type === 'MESH') return 'office';
@@ -242,7 +246,7 @@ function seatingKind(type: ChairType, style: ChairStyle | undefined): SeatingKin
   return null;
 }
 
-const WOOD_SEATS: ReadonlySet<SeatingKind> = new Set<SeatingKind>(['scandi', 'crossback', 'wishbone', 'windsor', 'bistro']);
+const WOOD_SEATS: ReadonlySet<SeatingKind> = new Set<SeatingKind>(['scandi', 'crossback', 'wishbone', 'windsor', 'bistro', 'ladderBack']);
 const METAL_SEATS: ReadonlySet<SeatingKind> = new Set<SeatingKind>(['folding', 'office', 'stool', 'barstool', 'wheelchair', 'acapulco']);
 
 /** Polycarbonate transparent. */
@@ -292,46 +296,6 @@ export function CatalogueChairMesh({
   const seatTint = visual.seatColor;
   const style = chairStyle ?? (chairType === 'ARMCHAIR' ? 'classic' : undefined);
 
-  // Styles ajoutés (trône, paon, œuf, tulipe…) : modèles dédiés, pour toute chaise « assise ».
-  const extraStyleAllowed = chairType !== 'STOOL' && chairType !== 'THEATER' && chairType !== 'WHEELCHAIR' && chairType !== 'POUF' && chairType !== 'BARSTOOL';
-  if (style && extraStyleAllowed && EXTRA_CHAIR_STYLES.has(style)) {
-    const ctx: ExtraChairContext = {
-      seatH,
-      sw,
-      sd,
-      backH,
-      seatColor: seatTint,
-      frameColor: visual.frameColor,
-      seat: (o = {}) => (
-        <Mat
-          color={seatTint}
-          map={map}
-          normalMap={seatNormal}
-          normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness}
-          roughness={o.roughness ?? fabric.roughness}
-          metalness={o.metalness ?? fabric.metalness}
-          side={o.side}
-          clearcoat={o.clearcoat}
-        />
-      ),
-      frame: (o = {}) => (
-        <Mat
-          finish={frameFinish}
-          color={visual.frameColor}
-          roughness={o.roughness ?? 0.42}
-          metalness={o.metalness ?? 0.3}
-          side={o.side}
-          clearcoat={o.clearcoat}
-        />
-      ),
-    };
-    return (
-      <group position={position} rotation={[0, rotationY, 0]}>
-        <ExtraChairStyleMesh style={style} c={ctx} />
-      </group>
-    );
-  }
-
   const kind = seatingKind(chairType, style);
   if (kind) {
     const model = seatingModel(kind, { sw, sh, sd, seatH, backH }, fineDetail);
@@ -341,10 +305,12 @@ export function CatalogueChairMesh({
     const seatMat = <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />;
     const frameMat = kind === 'ghost'
       ? <GhostMat />
-      : kind === 'tulip'
+      : kind === 'tulip' || kind === 'egg'
         ? <Mat finish="plastic" color={visual.frameColor} roughness={0.3} metalness={0} clearcoat={0.4} side={THREE.DoubleSide} />
         : kind === 'panton'
         ? shellMat
+        : kind === 'peacock'
+        ? <Mat finish="rattan" color={visual.frameColor} roughness={0.72} metalness={0} />
         : WOOD_SEATS.has(kind)
           ? <Mat finish="wood" color={isWoodTone(visual.frameColor) || !gold ? visual.frameColor : '#b98a5a'} roughness={0.44} metalness={0} />
           : METAL_SEATS.has(kind) || gold
@@ -361,12 +327,12 @@ export function CatalogueChairMesh({
                 ? shellMat
                 : kind === 'windsor' && !imported
                   ? <Mat finish="wood" color={seatTint} roughness={0.42} metalness={0} clearcoat={0.25} />
-                : (kind === 'wishbone' || kind === 'bistro') && !imported
-                  ? <Mat finish="rattan" color={seatMaterial ? seatTint : '#d9c3a0'} roughness={0.75} metalness={0} />
+                : (kind === 'wishbone' || kind === 'bistro' || kind === 'ladderBack') && !imported
+                  ? <Mat finish="rattan" color={seatMaterial || kind === 'ladderBack' ? seatTint : '#d9c3a0'} roughness={0.75} metalness={0} />
                   : seatMat}
           </mesh>
         )}
-        {model.accent ? <mesh geometry={model.accent} castShadow><Mat color="#1c1d20" roughness={0.6} metalness={0.1} /></mesh> : null}
+        {model.accent ? <mesh geometry={model.accent} castShadow>{kind === 'egg' ? <Mat finish="metal" color="#d4d4d8" roughness={0.2} metalness={0.9} /> : <Mat color="#1c1d20" roughness={0.6} metalness={0.1} />}</mesh> : null}
       </group>
     );
   }

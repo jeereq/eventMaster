@@ -584,7 +584,7 @@ export function GreeneryRunnerMesh({
   return (
     <group>
       <Sprigs geometry={leafGeometry(0.3, 0.25)} items={leaves} roughness={0.7} castShadow={false} />
-      <Sprigs geometry={roseGeometry(true)} items={buds} castShadow={false} />
+      <Sprigs geometry={roseGeometry(true)} items={buds} evenLit castShadow={false} />
       {Array.from({ length: n }).map((_, i) =>
         i % 2 === 0 ? (
           <group key={i} position={[(i / (n - 1) - 0.5) * length * 0.92, 0.03, 0]}>
