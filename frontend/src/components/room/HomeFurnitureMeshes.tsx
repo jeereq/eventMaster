@@ -9,6 +9,8 @@
 
 import { RoundedBox } from '@react-three/drei';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
+import { cachedGeometry, legGeometry, moldedDiscGeometry } from '@/components/room/furnitureGeometry';
+import { beddingGeometry, channelPanelGeometry, joineryBox, pillowGeometry, sofaGeometries } from '@/components/room/upholsteryGeometry';
 import type { HomeFurnitureStyle, HomeMetalFinish } from '@/lib/roomHomeFurniture';
 import {
   BuiltInBathtub,
@@ -56,36 +58,54 @@ function Lamp({ position, height = 0.42 }: { position: [number, number, number];
 
 function Bed({ w, d, color, selected }: Props) {
   const frame = tint(color ?? OAK, selected);
-  const mattressH = 0.24;
   const baseH = 0.3;
+  const mattressH = 0.24;
   const headH = 1.05;
+  const topY = baseH + mattressH - 0.03;
+  const mw = w - 0.08;
+  const len = d - 0.2;
+  const duvetLen = len * 0.68;
+  const cover = tint('#e6d8bf', selected);
   return (
     <group>
       {/* sommier bois */}
-      <RoundedBox args={[w, baseH, d - 0.08]} radius={0.03} smoothness={2} position={[0, baseH / 2, 0.04]} castShadow receiveShadow>
+      <mesh position={[0, 0.06 + (baseH - 0.06) / 2, 0.04]} geometry={joineryBox(w, baseH - 0.06, d - 0.08)} castShadow receiveShadow>
         <SurfaceMat color={frame} finish="wood" roughness={0.62} />
-      </RoundedBox>
-      {/* tête de lit capitonnée */}
-      <RoundedBox args={[w + 0.06, headH, 0.1]} radius={0.04} smoothness={3} position={[0, headH / 2, -d / 2 + 0.05]} castShadow>
-        <SurfaceMat color={tint(BOUCLE, selected)} finish="linen" />
-      </RoundedBox>
-      {/* matelas + drap */}
-      <RoundedBox args={[w - 0.08, mattressH, d - 0.22]} radius={0.06} smoothness={3} position={[0, baseH + mattressH / 2, 0.06]} castShadow>
-        <SurfaceMat color={LINEN} finish="linen" />
-      </RoundedBox>
-      {/* couette repliée au pied */}
-      <RoundedBox args={[w - 0.04, 0.08, (d - 0.22) * 0.55]} radius={0.04} smoothness={3} position={[0, baseH + mattressH + 0.04, 0.06 + (d - 0.22) * 0.2]} castShadow>
-        <SurfaceMat color={tint('#d9c7a7', selected)} finish="linen" />
-      </RoundedBox>
+      </mesh>
+      <mesh position={[0, 0.03, 0.02]}>
+        <boxGeometry args={[w - 0.16, 0.06, d - 0.24]} />
+        <SurfaceMat color="#2b221a" finish="plain" roughness={0.9} />
+      </mesh>
+      {/* tête de lit cannelée */}
+      <mesh position={[0, 0.02, -d / 2 + 0.06]} geometry={channelPanelGeometry(w + 0.06, headH - 0.02, 0.12)} castShadow receiveShadow>
+        <SurfaceMat color={tint(BOUCLE, selected)} finish="boucle" repeat={5} />
+      </mesh>
+      {/* matelas et drap */}
+      <mesh position={[0, baseH + mattressH / 2 - 0.03, 0.05]} geometry={joineryBox(mw, mattressH, len, 0.06)} castShadow receiveShadow>
+        <SurfaceMat color={LINEN} finish="linen" repeat={4} />
+      </mesh>
+      {/* couette, retombée sur les côtés et au pied */}
+      <mesh position={[0, topY, 0.05 + len / 2 - duvetLen / 2]} geometry={beddingGeometry({ w: mw, len: duvetLen, drop: 0.26, loft: 0.045, foot: true, seed: 1 })} castShadow receiveShadow>
+        <SurfaceMat color={cover} finish="linen" repeat={4} side={2} />
+      </mesh>
+      {/* revers de la couette */}
+      <mesh position={[0, topY + 0.03, 0.05 + len / 2 - duvetLen + 0.12]} geometry={beddingGeometry({ w: mw + 0.03, len: 0.3, drop: 0.22, loft: 0.035, foot: false, seed: 3 })} castShadow receiveShadow>
+        <SurfaceMat color="#fbf8f2" finish="linen" repeat={4} side={2} />
+      </mesh>
       {/* plaid */}
-      <RoundedBox args={[w + 0.02, 0.05, 0.42]} radius={0.02} smoothness={2} position={[0, baseH + mattressH + 0.1, d / 2 - 0.42]} castShadow>
-        <SurfaceMat color="#a98b63" finish="linen" />
-      </RoundedBox>
-      {/* oreillers */}
+      <mesh position={[0, topY + 0.05, d / 2 - 0.5]} geometry={beddingGeometry({ w: mw + 0.05, len: 0.46, drop: 0.3, loft: 0.03, foot: false, seed: 5 })} castShadow receiveShadow>
+        <SurfaceMat color="#a98b63" finish="boucle" repeat={5} side={2} />
+      </mesh>
+      {/* oreillers, puis coussins devant */}
       {([-1, 1] as const).map((s) => (
-        <RoundedBox key={s} args={[w * 0.4, 0.14, 0.42]} radius={0.06} smoothness={3} position={[s * w * 0.23, baseH + mattressH + 0.07, -d / 2 + 0.38]} rotation={[-0.2, 0, 0]} castShadow>
-          <SurfaceMat color="#fbf8f2" finish="linen" />
-        </RoundedBox>
+        <group key={s}>
+          <mesh position={[s * w * 0.235, topY + 0.2, -d / 2 + 0.27]} rotation={[0.95, 0, s * 0.03]} geometry={pillowGeometry(w * 0.42, 0.2, 0.48, s + 2)} castShadow receiveShadow>
+            <SurfaceMat color="#fbf8f2" finish="linen" repeat={4} />
+          </mesh>
+          <mesh position={[s * w * 0.15, topY + 0.18, -d / 2 + 0.45]} rotation={[0.95, 0, -s * 0.06]} geometry={pillowGeometry(0.42, 0.16, 0.38, s + 6)} castShadow receiveShadow>
+            <SurfaceMat color={s > 0 ? '#c9b18c' : '#a98b63'} finish="boucle" repeat={5} />
+          </mesh>
+        </group>
       ))}
     </group>
   );
@@ -256,37 +276,46 @@ function TvUnit({ w, d, color, selected }: Props) {
 
 function Armchair({ w, d, color, selected }: Props) {
   const fabric = tint(color ?? BOUCLE, selected);
+  const { fabric: body, piping } = sofaGeometries({ w, depth: d, arm: Math.min(0.19, w * 0.21), seats: 1, baseY: 0.13, round: 1.6 });
   return (
     <group>
-      <RoundedBox args={[w, 0.4, d]} radius={0.12} smoothness={4} position={[0, 0.2, 0]} castShadow receiveShadow>
-        <SurfaceMat color={fabric} finish="linen" />
-      </RoundedBox>
-      <RoundedBox args={[w, 0.42, 0.2]} radius={0.1} smoothness={4} position={[0, 0.56, -d / 2 + 0.1]} castShadow>
-        <SurfaceMat color={fabric} finish="linen" />
-      </RoundedBox>
-      {([-1, 1] as const).map((s) => (
-        <RoundedBox key={s} args={[0.16, 0.3, d * 0.85]} radius={0.07} smoothness={3} position={[s * (w / 2 - 0.08), 0.5, 0.02]} castShadow>
-          <SurfaceMat color={fabric} finish="linen" />
-        </RoundedBox>
-      ))}
-      <RoundedBox args={[w - 0.34, 0.12, d - 0.28]} radius={0.05} smoothness={3} position={[0, 0.46, 0.08]} castShadow>
-        <SurfaceMat color={fabric} finish="linen" />
-      </RoundedBox>
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.1), 0.07, sz * (d / 2 - 0.1)]} rotation={[-sz * 0.14, 0, sx * 0.14]} geometry={legGeometry(0.145, 0.024, 0.014)} castShadow>
+          <Wood color={OAK_DARK} selected={selected} />
+        </mesh>
+      )))}
+      <mesh geometry={body} castShadow receiveShadow>
+        <SurfaceMat color={fabric} finish="boucle" repeat={5} />
+      </mesh>
+      <mesh geometry={piping}>
+        <SurfaceMat color={fabric} finish="plain" roughness={0.85} />
+      </mesh>
     </group>
   );
+}
+
+/** Plateau rond mouluré, veinage à plat (et non enroulé autour du chant). */
+function planarUv(r: number) {
+  return cachedGeometry(`coffee-top:${Math.round(r * 1000)}`, () => {
+    const g = moldedDiscGeometry(r, 0.04).clone();
+    const pos = g.attributes.position;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, pos.getX(i) + 0.5, pos.getZ(i) + 0.5);
+    return g;
+  });
 }
 
 function CoffeeTable({ w, d, color, selected }: Props) {
   const r = Math.min(w, d) / 2;
   return (
     <group>
-      <mesh position={[0, 0.38, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[r, r, 0.04, 40]} />
+      <mesh position={[0, 0.38, 0]} geometry={planarUv(r)} castShadow receiveShadow>
         <Wood color={color ?? OAK} selected={selected} />
       </mesh>
-      <mesh position={[0, 0.18, 0]} castShadow>
-        <cylinderGeometry args={[r * 0.55, r * 0.6, 0.36, 32]} />
-        <Wood color={OAK_DARK} selected={selected} />
+      <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[r * 0.55, r * 0.6, 0.36, 40]} />
+        {/* fil du bois vertical, comme un tambour en lames */}
+        <SurfaceMat color={tint(OAK_DARK, selected)} finish="wood" roughness={0.6} repeat={[1, 3]} vertical />
       </mesh>
       <mesh position={[r * 0.3, 0.45, 0]} castShadow>
         <cylinderGeometry args={[0.07, 0.05, 0.1, 16]} />

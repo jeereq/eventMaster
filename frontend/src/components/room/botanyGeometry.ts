@@ -1,0 +1,219 @@
+/**
+ * Formes végétales partagées : fleurs à vrais pétales, feuilles galbées, palmes.
+ *
+ * Chaque fleur tient dans une géométrie à l'échelle 1 (rayon ≈ 1, posée sur y = 0, tournée vers +Y),
+ * répétée ensuite par instances : un bouquet entier coûte deux ou trois appels de rendu.
+ * La couleur par sommet ne porte que l'ombrage (cœur plus sombre, bord clair) ; la teinte vient
+ * de l'instance. Géométries en cache : l'appelant ne les libère jamais.
+ */
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { cachedGeometry } from './furnitureGeometry.ts';
+
+type SurfacePoint = [x: number, y: number, z: number, shade: number];
+
+/** Angle d'or : répartit pétales, fleurs et feuilles sans alignement visible. */
+export const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+/** Pseudo-aléatoire stable (même bouquet à chaque rendu). */
+export function plantRand(i: number, k: number): number {
+  const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Surface u ∈ [-1, 1], v ∈ [0, 1] échantillonnée en grille, `shade` = luminosité par sommet. */
+function surface(nu: number, nv: number, f: (u: number, v: number) => SurfacePoint): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= nv; j += 1) {
+    for (let i = 0; i <= nu; i += 1) {
+      const [x, y, z, s] = f((i / nu) * 2 - 1, j / nv);
+      pos.push(x, y, z);
+      // Ombre chaude : la lumière qui traverse les pétales rougit plus qu'elle ne grise.
+      col.push(s ** 0.7, s, s ** 0.95);
+    }
+  }
+  const stride = nu + 1;
+  for (let j = 0; j < nv; j += 1) {
+    for (let i = 0; i < nu; i += 1) {
+      const a = j * stride + i;
+      idx.push(a, a + 1, a + stride, a + 1, a + stride + 1, a + stride);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  if (!merged) throw new Error('Pièces végétales incompatibles');
+  return merged;
+}
+
+/** Rose épanouie : pétales en spirale, serrés au cœur, ouverts et ourlés vers l'extérieur. */
+export function roseGeometry(light = false): THREE.BufferGeometry {
+  return cachedGeometry(`rose:${light}`, () => {
+    const n = light ? 10 : 16;
+    const nu = 4;
+    const nv = light ? 2 : 3;
+    // Bouton fermé au cœur : sans lui on verrait le feuillage à travers la fleur.
+    const heart = surface(light ? 6 : 8, 3, (u, v) => {
+      const r = 0.2 * Math.sin(Math.PI * (0.3 + 0.7 * v));
+      return [Math.cos(u * Math.PI) * r, 0.2 + 0.56 * v, -Math.sin(u * Math.PI) * r, 0.66 + 0.2 * v];
+    });
+    return merge([
+      heart,
+      ...Array.from({ length: n }, (_, k) => {
+        const t = k / (n - 1);
+        const phi0 = k * GOLDEN_ANGLE;
+        const reach = 0.12 + 0.62 * t;
+        const tall = 0.95 - 0.36 * t * t;
+        const half = 1.25 - 0.35 * t;
+        const open = t * t * 0.28;
+        return surface(nu, nv, (u, v) => {
+          const edge = 1 - 0.24 * u ** 4 * v;
+          const phi = phi0 + u * half * (0.75 + 0.25 * Math.sin(Math.PI * v));
+          const r = reach * (0.3 + 0.7 * Math.sqrt(v)) + open * v ** 3;
+          return [Math.cos(phi) * r, tall * v * edge - open * 0.45 * v ** 4, Math.sin(phi) * r, (0.62 + 0.38 * v) * (0.8 + 0.2 * t)];
+        });
+      }),
+    ]);
+  });
+}
+
+/** Tulipe : six pétales en coupe, pointe légèrement rentrée. */
+export function tulipGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('tulip', () =>
+    merge(
+      Array.from({ length: 6 }, (_, k) => {
+        const outer = k % 2;
+        const phi0 = (k / 6) * Math.PI * 2;
+        return surface(4, 5, (u, v) => {
+          const width = 0.72 * Math.sin(Math.PI * Math.min(1, 0.18 + v * 0.78)) ** 0.7;
+          const r = (0.62 + outer * 0.07) * Math.sin(Math.PI * (0.08 + 0.6 * v)) ** 0.8;
+          const phi = phi0 + u * width;
+          return [Math.cos(phi) * r, v * 1.75 - 0.1 * u * u * v, Math.sin(phi) * r, 0.62 + 0.38 * v - 0.08 * Math.abs(u)];
+        });
+      }),
+    ),
+  );
+}
+
+/** Couronne de pétales étroits (tournesol, marguerite) ; le cœur est dessiné à part. */
+export function rayFlowerGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('ray', () => {
+    const n = 26;
+    return merge(
+      Array.from({ length: n }, (_, k) => {
+        const inner = k % 2;
+        const phi = (k / n) * Math.PI * 2;
+        const len = 1 - inner * 0.14 - 0.08 * plantRand(k, 1);
+        return surface(2, 4, (u, v) => {
+          const r = 0.3 + (len - 0.3) * v;
+          const half = 0.115 * Math.sin(Math.PI * (0.16 + 0.82 * v)) ** 0.8;
+          const y = 0.04 + inner * 0.05 + 0.16 * v - 0.2 * v * v + 0.03 * u * u;
+          return [Math.cos(phi) * r - Math.sin(phi) * u * half, y, Math.sin(phi) * r + Math.cos(phi) * u * half, 0.68 + 0.32 * v];
+        });
+      }),
+    );
+  });
+}
+
+/** Orchidée papillon : trois sépales, deux larges pétales latéraux, labelle au centre. */
+export function orchidGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('orchid', () => {
+    const petal = (angle: number, len: number, width: number, lift: number) =>
+      surface(4, 4, (u, v) => {
+        const half = width * Math.sin(Math.PI * (0.1 + 0.86 * v)) ** 0.75;
+        const y = lift + 0.12 * Math.sin(Math.PI * v) - 0.1 * u * u * v;
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        return [c * v * len - s * u * half, y, s * v * len + c * u * half, 0.72 + 0.28 * v];
+      });
+    return merge([
+      petal(-Math.PI / 2, 0.92, 0.32, 0),
+      petal(Math.PI * 0.2, 0.86, 0.3, 0),
+      petal(Math.PI * 0.8, 0.86, 0.3, 0),
+      petal(-0.12, 1, 0.56, 0.06),
+      petal(Math.PI + 0.12, 1, 0.56, 0.06),
+      surface(3, 3, (u, v) => [u * 0.17 * Math.sin(Math.PI * (0.2 + 0.7 * v)), 0.12 + 0.3 * Math.sin(Math.PI * v * 0.8), 0.06 + v * 0.34, 0.45]),
+    ]);
+  });
+}
+
+/** Épi de lavande : verticilles de petits boutons, hauteur 1, rayon ≈ 0,1. */
+export function lavenderGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('lavender', () => {
+    const buds: THREE.BufferGeometry[] = [];
+    const rows = 9;
+    for (let j = 0; j < rows; j += 1) {
+      const t = j / (rows - 1);
+      const r = 0.075 * (1 - 0.65 * t);
+      const count = j === rows - 1 ? 1 : 5;
+      for (let i = 0; i < count; i += 1) {
+        const a = (i / count) * Math.PI * 2 + j * 0.6;
+        const bud = new THREE.OctahedronGeometry(1, 0).scale(0.042, 0.075, 0.042);
+        bud.translate(Math.cos(a) * r, 0.06 + t * 0.9, Math.sin(a) * r);
+        bud.deleteAttribute('uv');
+        const c = bud.attributes.position.count;
+        bud.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: c * 3 }, () => 0.72 + 0.28 * plantRand(i, j)), 3));
+        buds.push(bud);
+      }
+    }
+    return merge(buds);
+  });
+}
+
+/**
+ * Feuille galbée, pliée sur sa nervure, qui part de l'origine vers +Y et retombe vers +Z.
+ * Longueur 1 ; `width` = demi-largeur, `droop` = retombée de la pointe.
+ */
+export function leafGeometry(width = 0.24, droop = 0.35): THREE.BufferGeometry {
+  return cachedGeometry(`leaf:${width}:${droop}`, () =>
+    surface(4, 6, (u, v) => {
+      const half = width * Math.sin(Math.PI * Math.min(1, 0.06 + v * 0.94)) ** 0.85;
+      const rib = Math.abs(u);
+      return [u * half, v - droop * 0.35 * v * v, droop * v * v + rib * half * 0.32, 0.72 + 0.28 * rib];
+    }),
+  );
+}
+
+/** Palme de kentia : rachis arqué et folioles pendantes, longueur 1, départ à l'origine vers +Y / +Z. */
+export function palmFrondGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('frond', () => {
+    const spine = (t: number): [number, number] => [t - 0.42 * t * t, 0.12 * t + 0.5 * t * t];
+    const parts: THREE.BufferGeometry[] = [
+      surface(1, 8, (u, v) => {
+        const [y, z] = spine(v);
+        return [u * 0.011 * (1.2 - v), y, z, 0.7];
+      }),
+    ];
+    const pairs = 12;
+    for (let i = 0; i < pairs; i += 1) {
+      const t = 0.3 + (0.7 * i) / (pairs - 1);
+      const [y0, z0] = spine(t);
+      const len = 0.36 * Math.sin(Math.PI * (0.22 + 0.68 * ((t - 0.3) / 0.7)));
+      for (const side of [-1, 1]) {
+        parts.push(
+          surface(2, 3, (u, v) => {
+            const half = 0.017 * Math.sin(Math.PI * (0.12 + 0.86 * v));
+            return [
+              side * v * len * 0.86,
+              y0 + v * len * 0.28 - 0.42 * len * v * v + u * half,
+              z0 + v * len * 0.5 + Math.abs(u) * 0.006,
+              0.7 + 0.3 * v,
+            ];
+          }),
+        );
+      }
+    }
+    return merge(parts);
+  });
+}

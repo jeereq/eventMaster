@@ -219,9 +219,10 @@ export function drapedSkirtGeometry(rx: number, rz: number, drop: number, option
 /**
  * Retombée de nappe d'une table rectangulaire : quatre pans qui tombent du plateau,
  * coins arrondis et plis plus marqués aux angles (là où le tissu s'accumule).
+ * `pleat` > 0 : juponnage froncé, amplitude des plis en mètres.
  */
-export function drapedRectSkirtGeometry(w: number, d: number, drop: number, cornerR = 0.04): THREE.BufferGeometry {
-  return cached(`rectskirt:${mm(w)}:${mm(d)}:${mm(drop)}:${mm(cornerR)}`, () => {
+export function drapedRectSkirtGeometry(w: number, d: number, drop: number, cornerR = 0.04, pleat = 0): THREE.BufferGeometry {
+  return cached(`rectskirt:${mm(w)}:${mm(d)}:${mm(drop)}:${mm(cornerR)}:${mm(pleat)}`, () => {
     const hw = w / 2;
     const hd = d / 2;
     const r = Math.min(cornerR, hw * 0.5, hd * 0.5);
@@ -230,7 +231,7 @@ export function drapedRectSkirtGeometry(w: number, d: number, drop: number, corn
     const outline: Array<{ x: number; z: number; nx: number; nz: number; corner: number }> = [];
     const straight = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
-      const n = Math.max(2, Math.round(len / 0.03));
+      const n = Math.max(2, Math.round(len / (pleat > 0 ? 0.018 : 0.03)));
       for (let i = 0; i < n; i += 1) {
         const t = i / n;
         outline.push({ x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t, nx, nz, corner: 0 });
@@ -253,7 +254,7 @@ export function drapedRectSkirtGeometry(w: number, d: number, drop: number, corn
     arc(-hw + r, hd - r, Math.PI / 2);
     // Contour convexe : trier par angle autour du centre donne l'ordre de parcours.
     outline.sort((p, q) => Math.atan2(p.x, p.z) - Math.atan2(q.x, q.z));
-    const rows = 8;
+    const rows = pleat > 0 ? 5 : 8;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
@@ -273,7 +274,10 @@ export function drapedRectSkirtGeometry(w: number, d: number, drop: number, corn
         const p = outline[i % outline.length];
         const dist = along[i];
         // Petites ondulations sur les pans, gros plis aux angles.
-        const ripple = longDrop
+        const ripple = pleat > 0
+          // Juponnage de buffet : plis cousus en tête, réguliers sur toute la hauteur.
+          ? pleat * (0.55 + 0.45 * v) * Math.sin((dist * Math.PI * 2) / 0.13 + 0.5 * v * Math.sin(dist * 5))
+          : longDrop
           // Nappe jusqu'au sol : plis verticaux souples et irréguliers, comme sur les tables rondes.
           ? (Math.sin((dist * Math.PI * 2) / 0.24) * 0.7 + Math.sin((dist * Math.PI * 2) / 0.41 + 1.1) * 0.3) * 0.02 * grow
           : Math.sin(dist / 0.11) * 0.006 * grow;

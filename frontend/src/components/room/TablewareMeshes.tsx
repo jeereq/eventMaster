@@ -10,6 +10,7 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
+import { BloomDome } from '@/components/room/BotanyMeshes';
 import { resolveCouvertSpec, type CenterpieceStyle, type CouvertSpec, type CouvertStyle } from '@/lib/roomTableware';
 
 /* ---------------------------------------------------------------------------------------------
@@ -623,17 +624,6 @@ function Succulents({ length = 0.42 }: { length?: number }) {
 }
 
 function RosePomander() {
-  const roses = useMemo(() => {
-    const out: Array<[number, number, number]> = [];
-    const n = 38;
-    for (let i = 0; i < n; i += 1) {
-      const y = 1 - (i / (n - 1)) * 2;
-      const r = Math.sqrt(1 - y * y);
-      const a = i * 2.39996;
-      out.push([Math.cos(a) * r, y, Math.sin(a) * r]);
-    }
-    return out;
-  }, []);
   const stand = useMemo(() => lathe([[0, 0], [0.07, 0], [0.07, 0.01], [0.015, 0.03], [0.01, 0.22], [0.05, 0.25], [0.055, 0.26], [0, 0.255]], 28), []);
   const R = 0.11;
   return (
@@ -642,16 +632,7 @@ function RosePomander() {
         <meshStandardMaterial color="#d1d5db" metalness={0.92} roughness={0.18} />
       </mesh>
       <group position={[0, 0.25 + R * 0.92, 0]}>
-        <mesh>
-          <sphereGeometry args={[R * 0.95, 20, 16]} />
-          <meshStandardMaterial color="#4c7a52" roughness={0.9} />
-        </mesh>
-        {roses.map(([x, y, z], i) => (
-          <mesh key={i} position={[x * R, y * R, z * R]} castShadow>
-            <sphereGeometry args={[0.026, 10, 8]} />
-            <meshStandardMaterial color={i % 5 === 0 ? '#fbcfe8' : i % 3 === 0 ? '#be123c' : '#e11d48'} roughness={0.75} />
-          </mesh>
-        ))}
+        <BloomDome radius={R + 0.02} colors={['#e11d48', '#be123c', '#e11d48', '#c81e4a', '#fbcfe8']} count={38} reach={1} leaves={0} />
       </group>
     </group>
   );

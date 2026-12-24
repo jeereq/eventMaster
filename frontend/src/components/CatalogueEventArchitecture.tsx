@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { PodiumStyle, ZoneKind, ZoneMaterial } from '@/lib/roomLayoutUtils';
 import { deckUsesSkirt, getStairWoodMap, loadTiledTexture, resolveDeckSurface, resolveZoneMaterialMap } from '@/lib/roomWebGLMaterials';
 import { rowArcZ, rowCurveFactor, rowSeatLocalX } from '@/lib/roomAmphitheaterGeom';
+import { BloomDome } from '@/components/room/BotanyMeshes';
 import { PleatedDrape, StageStairs, usePleatMap } from '@/components/room/StageDressing';
 
 /** Profondeur de marche derrière le siège quand aucune rangée ne suit (dos + passage). */
@@ -420,27 +421,11 @@ function DeckTopMaterial({
 
 /** Petite composition florale basse (bord d’estrade, podium des mariés). */
 export function StageFlowerCluster({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
-  const blooms: Array<[number, number, number, string]> = [
-    [0, 0.1, 0, '#fdf2f8'],
-    [0.09, 0.07, 0.03, '#f9d5e0'],
-    [-0.09, 0.07, 0.02, '#fffbeb'],
-    [0.04, 0.06, -0.08, '#fdf2f8'],
-    [-0.05, 0.05, 0.08, '#f4c2c2'],
-  ];
   return (
     <group position={position} scale={scale}>
-      {[[-0.12, 0.03, 0.05], [0.13, 0.03, -0.02], [0, 0.02, 0.12], [0.02, 0.03, -0.12]].map(([x, y, z], i) => (
-        <mesh key={`l-${i}`} position={[x, y, z]} scale={[1.4, 0.4, 0.8]} rotation={[0, i * 0.8, 0]} castShadow>
-          <sphereGeometry args={[0.06, 7, 5]} />
-          <meshStandardMaterial color="#5f7f5f" roughness={0.85} />
-        </mesh>
-      ))}
-      {blooms.map(([x, y, z, c], i) => (
-        <mesh key={i} position={[x, y, z]} castShadow>
-          <sphereGeometry args={[0.065, 12, 10]} />
-          <meshStandardMaterial color={c} roughness={0.75} />
-        </mesh>
-      ))}
+      <group position={[0, 0.02, 0]}>
+        <BloomDome radius={0.15} colors={['#fdf2f8', '#f9d5e0', '#fffbeb', '#f4c2c2']} count={13} reach={0.5} leaves={8} seed={Math.round((position[0] + position[2]) * 10)} />
+      </group>
     </group>
   );
 }
