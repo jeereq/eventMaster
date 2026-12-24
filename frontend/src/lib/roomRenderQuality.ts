@@ -96,7 +96,7 @@ export type ScenicLightSettings = {
   skyHorizon: string;
   /** Intensité intérieure (lustres / uplights relative). */
   interiorBoost: number;
-  /** Exposure ACES (réalité : jour plus haut, nuit plus bas). */
+  /** Exposition appliquée avant la tonalité (Khronos Neutral). */
   exposure: number;
   /** Intensité HDRI Environment. */
   environmentIntensity: number;
@@ -248,7 +248,7 @@ const LIGHTING: Record<Exclude<LightingPreset, 'auto'>, ScenicLightSettings> = {
     skyTop: '#5b21b6',
     skyHorizon: '#fb7185',
     interiorBoost: 0.45,
-    exposure: 0.88,
+    exposure: 1.05,
     environmentIntensity: 0.42,
     environmentPreset: 'sunset',
     bounceIntensity: 0.55,
@@ -281,7 +281,8 @@ const LIGHTING: Record<Exclude<LightingPreset, 'auto'>, ScenicLightSettings> = {
     skyTop: '#010309',
     skyHorizon: '#0b1220',
     interiorBoost: 0.55,
-    exposure: 0.95,
+    // La tonalité Neutral resserre les tons sombres : exposition relevée pour lire le plan.
+    exposure: 1.7,
     environmentIntensity: 0.12,
     environmentPreset: 'night',
     bounceIntensity: 0.18,

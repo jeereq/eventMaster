@@ -1,6 +1,7 @@
 'use client';
 
-import { Bloom, EffectComposer, N8AO, SMAA, Vignette } from '@react-three/postprocessing';
+import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
+import { ToneMappingMode } from 'postprocessing';
 import type { ScenicLightSettings } from '@/lib/roomRenderQuality';
 
 type RoomShowcasePostProcessingProps = {
@@ -15,6 +16,10 @@ type RoomShowcasePostProcessingProps = {
 /**
  * Rendu vitrine : occlusion ambiante, bloom et vignette légers
  * calibrés selon l’ambiance, puis anti-crénelage (le composeur coupe le MSAA).
+ *
+ * Le composeur désactive la tonalité du moteur (`gl.toneMapping`) : sans l'effet `ToneMapping`
+ * de la chaîne, ni la tonalité ni l'exposition ne s'appliquent et les blancs sont écrêtés.
+ * Garder le même mode que le Canvas (Neutral). L'exposition vient de `gl.toneMappingExposure`.
  */
 export default function RoomShowcasePostProcessing({ lighting, variant = 'showcase' }: RoomShowcasePostProcessingProps) {
   const bloomIntensity =
@@ -43,6 +48,7 @@ export default function RoomShowcasePostProcessing({ lighting, variant = 'showca
     return (
       <EffectComposer multisampling={0}>
         <N8AO aoRadius={0.45} distanceFalloff={1} intensity={aoIntensity * 0.85} quality="performance" halfRes depthAwareUpsampling />
+        <ToneMapping mode={ToneMappingMode.NEUTRAL} />
         <SMAA />
       </EffectComposer>
     );
@@ -57,6 +63,7 @@ export default function RoomShowcasePostProcessing({ lighting, variant = 'showca
         luminanceSmoothing={0.38}
         mipmapBlur
       />
+      <ToneMapping mode={ToneMappingMode.NEUTRAL} />
       <Vignette eskil={false} offset={0.32} darkness={vignetteDarkness} />
       <SMAA />
     </EffectComposer>

@@ -6202,10 +6202,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
 
       <ScreenTrailerContext.Provider value={screenVideo}>
       <Canvas
-        // Type d'ombre explicite : avec `shadows` seul, R3F impose PCFSoftShadowMap à chaque
-        // reconfiguration ; three (r180+) le remplace par PCF au rendu, mais les matériaux compilés
-        // entre-temps lisaient la carte d'ombre comme une carte « basique » et n'affichaient aucune
-        // ombre portée. PCF filtre la pénombre (douceur réglée par lumière via `shadow-radius`).
+        // Type d'ombre explicite : `shadows` seul demande PCFSoftShadowMap, déprécié dans three
+        // (remplacé par PCF avec un avertissement). La douceur se règle par lumière (`shadow-radius`).
         shadows={qualitySettings.softShadows ? 'percentage' : 'basic'}
         style={{ touchAction: 'none' }}
         frameloop={freezeFrames ? 'never' : 'always'}
@@ -6219,7 +6217,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           // Tonalité Khronos PBR Neutral : restitue fidèlement les teintes choisies (nappes, tissus,
           // bois), là où ACES désaturait et jaunissait les blancs ; les hautes lumières restent douces.
           toneMapping: THREE.NeutralToneMapping,
-          toneMappingExposure: qualitySettings.exposure,
+          // Pas d'exposition ici : R3F réapplique `gl` à chaque rendu du Canvas et écraserait
+          // celle de l'ambiance et du réglage utilisateur, posée par HouseLightsExposure.
         }}
         camera={{ position: [0, 18, 12], fov: qualitySettings.fov, near: 0.1, far: 200 }}
         onPointerMissed={() => onSelect(null)}
