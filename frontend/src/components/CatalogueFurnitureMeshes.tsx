@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import * as THREE from 'three';
 import type { ChairType, ChairStyle, SeatMaterial, TableBaseStyle, TableShape } from '@/lib/roomLayoutUtils';
 import {
@@ -15,6 +15,7 @@ import { TableBase } from '@/components/room/TableBaseMeshes';
 import { SurfaceMat, type SurfaceFinish } from '@/components/room/SurfaceMaterial';
 import { withRepeat } from '@/lib/roomSurfaceFinish';
 import { EXTRA_CHAIR_STYLES, ExtraChairStyleMesh, type ExtraChairContext } from '@/components/room/ChairStyleMeshes';
+import { banquetChairGeometries, chiavariChairGeometries, medallionChairGeometries } from '@/components/room/chairGeometry';
 import { cushionGeometry, drapedRectSkirtGeometry, drapedSkirtGeometry, legGeometry, moldedDiscGeometry, softBoxGeometry } from '@/components/room/furnitureGeometry';
 
 type MatProps = {
@@ -39,6 +40,16 @@ type MatProps = {
   sheen?: number;
   sheenRoughness?: number;
 };
+
+/** Coutures et passepoils des chaises : coupés en brouillon et dans les très grandes salles. */
+export const ChairDetailContext = createContext(true);
+
+/** Doré ou laiton : jaune franc, ni bois ni pastel. */
+function isGoldTone(hex: string): boolean {
+  const hsl = new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+  const hue = hsl.h * 360;
+  return hue > 40 && hue < 56 && hsl.s > 0.4 && hsl.l > 0.3 && hsl.l < 0.7;
+}
 
 /** Teintes « bois » (brun orangé, pas trop clair) : les montants reçoivent alors un vrai veinage. */
 function isWoodTone(hex: string): boolean {
@@ -108,7 +119,7 @@ function Mat({
       metalness={dielectric ? 0 : gold && metalness < 0.5 ? 0.9 : metalness}
       clearcoat={clearcoat}
       clearcoatRoughness={clearcoatRoughness}
-      envMapIntensity={gold ? 1.3 : undefined}
+      envMapIntensity={gold ? 2.4 : undefined}
       transparent={transparent}
       opacity={opacity}
       side={side}
@@ -203,7 +214,7 @@ export function ChairPickVolume() {
   );
 }
 
-function CatalogueChairMesh({
+export function CatalogueChairMesh({
   chairType,
   chairStyle,
   seatMaterial,
@@ -235,6 +246,7 @@ function CatalogueChairMesh({
   // Photo importée : relief tiré de l’image elle-même (grain du tissu, capitons).
   const seatNormal = imported ? imported.normalMap : imageUrl ? null : fabric.normalMap;
   const frameFinish: SurfaceFinish = isWoodTone(visual.frameColor) ? 'wood' : 'auto';
+  const fineDetail = useContext(ChairDetailContext);
   const seatH = 0.42 * visual.scale;
   const [sw0, sh0, sd0] = visual.seatSize;
   const sw = sw0 * visual.scale;
@@ -770,127 +782,62 @@ function CatalogueChairMesh({
   const isChiavari = style === 'chiavari' || style === 'tiffany' || (chairType === 'BANQUET' && style === 'napoleon');
   const isTolix = style === 'tolix';
   const isArmchair = chairType === 'ARMCHAIR' || style === 'lounge' || style === 'club' || style === 'bergere';
-  const isBanquet = chairType === 'BANQUET' && !isChiavari;
   const isMedallion = style === 'louis' || style === 'ovalBack' || style === 'phoenix';
-  const legR = isChiavari ? 0.012 : isTolix ? 0.014 : isArmchair ? 0.028 : isMedallion ? 0.022 : 0.02;
+  const legR = isTolix ? 0.014 : isArmchair ? 0.028 : isMedallion ? 0.022 : 0.02;
+  const dims = { sw, sh, sd, seatH, backH };
+  // Structure métallique : doré et argent réfléchissent la salle ; bois et laqué restent mats.
+  const metalFrame = isChiavari || isTolix || isGoldTone(visual.frameColor) || visual.frameColor.toLowerCase() === '#d4d4d8';
+  const frameMat = frameFinish === 'wood'
+    ? <Mat finish="wood" color={visual.frameColor} metalness={0} roughness={0.42} />
+    : metalFrame
+      ? <Mat finish={isGoldTone(visual.frameColor) ? 'brass' : 'metal'} color={visual.frameColor} metalness={0.9} roughness={0.28} />
+      : <Mat color={visual.frameColor} metalness={0.35} roughness={0.42} />;
+  const upholstery = (
+    <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
+  );
+
+  if (isMedallion || isChiavari || !isArmchair) {
+    const geo = isMedallion
+      ? medallionChairGeometries(dims, { legR, stretch: style === 'phoenix' ? 1.55 : 1.3, crest: style === 'phoenix', piping: fineDetail })
+      : isChiavari
+        ? chiavariChairGeometries(dims, { bars: style === 'tiffany', piping: fineDetail })
+        : banquetChairGeometries(dims, { legR, cushion: visual.cushion, arms: visual.hasArms, piping: fineDetail });
+    return (
+      <group position={position} rotation={[0, rotationY, 0]}>
+        <mesh geometry={geo.frame} castShadow receiveShadow>{frameMat}</mesh>
+        <mesh geometry={geo.upholstery} castShadow receiveShadow>
+          {isChiavari ? <Mat color={seatColor ? seatTint : '#f8fafc'} finish="linen" roughness={0.75} /> : upholstery}
+        </mesh>
+        {style === 'tiffany' && isChiavari ? (
+          <>
+            {/* Nœud en organza au dos */}
+            {([-1, 1] as const).map((side) => (
+              <mesh key={side} position={[side * 0.05, seatH + backH * 0.62, -sd * 0.46]} rotation={[0, 0, side * 0.5]} scale={[1, 0.55, 0.3]} castShadow>
+                <sphereGeometry args={[0.05, 10, 8]} />
+                <Mat color="#f5d0dc" finish="linen" roughness={0.75} />
+              </mesh>
+            ))}
+            {([-1, 1] as const).map((side) => (
+              <mesh key={`tail-${side}`} position={[side * 0.03, seatH + backH * 0.42, -sd * 0.465]} rotation={[0, 0, side * 0.18]} castShadow>
+                <boxGeometry args={[0.035, backH * 0.32, 0.004]} />
+                <Mat color="#f5d0dc" finish="linen" roughness={0.75} />
+              </mesh>
+            ))}
+          </>
+        ) : null}
+      </group>
+    );
+  }
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       {([-1, 1] as const).flatMap((sx) =>
         ([-1, 1] as const).map((sz) => (
-          <mesh
-            key={`${sx}-${sz}`}
-            position={[sx * sw * 0.38, seatH / 2, sz * sd * 0.36]}
-            // Chiavari : pied bambou à nœuds ; Louis / médaillon : pied tourné ; sinon fuseau effilé.
-            geometry={legGeometry(seatH, legR * 1.15, legR * (isMedallion ? 0.8 : 0.9), isChiavari ? 'bamboo' : isMedallion ? 'turned' : 'taper')}
-            castShadow
-          >
-            <Mat
-              color={visual.frameColor}
-              metalness={isChiavari ? 0.85 : isTolix ? 0.82 : 0.35}
-              roughness={isChiavari ? 0.2 : isTolix ? 0.25 : 0.45}
-            />
+          <mesh key={`${sx}-${sz}`} position={[sx * sw * 0.38, seatH / 2, sz * sd * 0.36]} geometry={legGeometry(seatH, legR * 1.15, legR * 0.9, 'taper')} castShadow>
+            <Mat color={visual.frameColor} metalness={0.35} roughness={0.45} />
           </mesh>
         )),
       )}
-
-      {isMedallion ? (
-        <>
-          {/* Ceinture moulurée (arêtes adoucies) et galette rembourrée bombée */}
-          <mesh position={[0, seatH, 0]} geometry={softBoxGeometry(sw * 1.02, 0.05, sd, 0.014)} castShadow receiveShadow>
-            <Mat finish={frameFinish} color={visual.frameColor} roughness={0.45} metalness={0.15} />
-          </mesh>
-          <mesh position={[0, seatH + 0.045, 0.004]} geometry={cushionGeometry(sw * 0.94, 0.045, sd * 0.9, 0.45)} castShadow receiveShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.7} />
-          </mesh>
-          {/* Dossier médaillon : cadre ovale mouluré + garniture capitonnée plate (pas de boule) */}
-          {(() => {
-            const ovalR = sw * 0.3;
-            const ovalScaleY = style === 'phoenix' ? 1.55 : 1.3;
-            const cy = seatH + 0.06 + ovalR * ovalScaleY;
-            return (
-              <group position={[0, cy, -sd * 0.42]} rotation={[-0.1, 0, 0]}>
-                {/* Pieds arrière prolongés jusqu’au médaillon */}
-                {([-1, 1] as const).map((side) => (
-                  <mesh key={side} position={[side * ovalR * 0.92, -ovalR * ovalScaleY * 0.62, 0]} geometry={legGeometry(ovalR * ovalScaleY * 0.9, 0.015, 0.016, 'spindle')} castShadow>
-                    <Mat finish={frameFinish} color={visual.frameColor} roughness={0.4} metalness={0.12} />
-                  </mesh>
-                ))}
-                <mesh scale={[1, ovalScaleY, 1]} castShadow>
-                  <torusGeometry args={[ovalR, 0.02, 10, 36]} />
-                  <Mat finish={frameFinish} color={visual.frameColor} roughness={0.4} metalness={0.12} />
-                </mesh>
-                <mesh scale={[1, ovalScaleY, 1]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                  <cylinderGeometry args={[ovalR * 0.96, ovalR * 0.96, 0.045, 36]} />
-                  <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.65} />
-                </mesh>
-                {style === 'phoenix' ? (
-                  <mesh position={[0, ovalR * ovalScaleY + 0.03, 0]} rotation={[0, 0, Math.PI / 4]} castShadow>
-                    <boxGeometry args={[0.05, 0.05, 0.03]} />
-                    <Mat finish={frameFinish} color={visual.frameColor} roughness={0.35} metalness={0.2} />
-                  </mesh>
-                ) : null}
-              </group>
-            );
-          })()}
-        </>
-      ) : isChiavari ? (
-        <>
-          <mesh position={[0, seatH, 0]} geometry={softBoxGeometry(sw, 0.04, sd, 0.012)} castShadow receiveShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.55} metalness={0.1} />
-          </mesh>
-          {/* Dossier ajouré chiavari : montants bambou, traverses en échelle */}
-          {([-1, 1] as const).map((side) => (
-            <mesh key={`post-${side}`} position={[side * sw * 0.38, seatH + backH * 0.5, -sd * 0.42]} geometry={legGeometry(backH, 0.01, 0.011, 'bamboo')} castShadow>
-              <Mat finish={frameFinish} color={visual.frameColor} metalness={0.85} roughness={0.2} />
-            </mesh>
-          ))}
-          <mesh position={[0, seatH + backH * 0.85, -sd * 0.42]} castShadow>
-            <torusGeometry args={[sw * 0.28, 0.01, 8, 20, Math.PI]} />
-            <Mat finish={frameFinish} color={visual.frameColor} metalness={0.85} roughness={0.2} />
-          </mesh>
-          {[0.3, 0.52, 0.72].map((t) => (
-            <mesh key={`rail-${t}`} position={[0, seatH + backH * t, -sd * 0.42]} rotation={[0, 0, Math.PI / 2]} geometry={legGeometry(sw * 0.74, 0.0075, 0.0075, 'spindle')} castShadow>
-              <Mat finish={frameFinish} color={visual.frameColor} metalness={0.85} roughness={0.2} />
-            </mesh>
-          ))}
-          {/* Entretoises latérales entre les pieds */}
-          {([-1, 1] as const).map((side) => (
-            <mesh key={`rung-${side}`} position={[side * sw * 0.38, seatH * 0.3, 0]} rotation={[Math.PI / 2, 0, 0]} geometry={legGeometry(sd * 0.72, 0.007, 0.007, 'spindle')} castShadow>
-              <Mat finish={frameFinish} color={visual.frameColor} metalness={0.85} roughness={0.2} />
-            </mesh>
-          ))}
-          {/* Galette d'assise amovible, bombée */}
-          <mesh position={[0, seatH + 0.035, 0.005]} geometry={cushionGeometry(sw * 0.86, 0.035, sd * 0.84, 0.4)} castShadow receiveShadow>
-            <Mat color={seatColor ? seatTint : '#f8fafc'} finish="linen" roughness={0.75} />
-          </mesh>
-          {style === 'tiffany' && (
-            <>
-              {/* Barreaux verticaux du dossier Tiffany */}
-              {[-0.18, -0.06, 0.06, 0.18].map((t) => (
-                <mesh key={t} position={[t * sw, seatH + backH * 0.55, -sd * 0.42]} castShadow>
-                  <cylinderGeometry args={[0.007, 0.007, backH * 0.6, 6]} />
-                  <Mat finish={frameFinish} color={visual.frameColor} metalness={0.85} roughness={0.2} />
-                </mesh>
-              ))}
-              {/* Nœud en organza au dos */}
-              {([-1, 1] as const).map((side) => (
-                <mesh key={side} position={[side * 0.05, seatH + backH * 0.62, -sd * 0.46]} rotation={[0, 0, side * 0.5]} scale={[1, 0.55, 0.3]} castShadow>
-                  <sphereGeometry args={[0.05, 10, 8]} />
-                  <Mat color="#f5d0dc" finish="linen" roughness={0.75} />
-                </mesh>
-              ))}
-              {([-1, 1] as const).map((side) => (
-                <mesh key={`tail-${side}`} position={[side * 0.03, seatH + backH * 0.42, -sd * 0.465]} rotation={[0, 0, side * 0.18]} castShadow>
-                  <boxGeometry args={[0.035, backH * 0.32, 0.004]} />
-                  <Mat color="#f5d0dc" finish="linen" roughness={0.75} />
-                </mesh>
-              ))}
-            </>
-          )}
-        </>
-      ) : isArmchair ? (
-        <>
           <mesh position={[0, seatH - 0.02, 0]} geometry={softBoxGeometry(sw * 1.08, 0.1, sd * 1.05, 0.02)} castShadow>
             <Mat finish={frameFinish} color={visual.frameColor} metalness={0.15} roughness={0.55} />
           </mesh>
@@ -941,39 +888,6 @@ function CatalogueChairMesh({
               </mesh>
             </group>
           ))}
-        </>
-      ) : (
-        <>
-          {/* Banquet classique — assise ronde, dossier légèrement cambré (sur ses quatre pieds) */}
-          <mesh position={[0, seatH - sh * 0.08, 0]} castShadow>
-            <cylinderGeometry args={[sw * 0.5, sw * 0.52, sh * 0.45, 24]} />
-            <Mat finish={frameFinish} color={visual.frameColor} metalness={isBanquet ? 0.55 : 0.25} roughness={0.4} />
-          </mesh>
-          <mesh position={[0, seatH + sh * 0.38, 0.01]} rotation={[-0.06, 0, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[sw * 0.46, sw * 0.48, sh * (visual.cushion ? 1.05 : 0.65), 28]} />
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
-          </mesh>
-          <mesh position={[0, seatH + backH * 0.48, -sd * 0.4]} rotation={[0.08, 0, 0]} geometry={cushionGeometry(sw * 0.9, backH, 0.055, 0)} castShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
-          </mesh>
-          <mesh position={[0, seatH + backH * 0.5, -sd * 0.43]} rotation={[0.08, 0, 0]} geometry={softBoxGeometry(sw * 0.94, backH * 1.02, 0.02, 0.008)} castShadow>
-            <Mat finish={frameFinish} color={visual.frameColor} metalness={0.45} roughness={0.4} />
-          </mesh>
-          {isBanquet && (
-            <mesh position={[0, seatH + backH * 0.75, -sd * 0.4]} castShadow>
-              <torusGeometry args={[sw * 0.26, 0.012, 8, 18, Math.PI]} />
-              <Mat finish={frameFinish} color={visual.frameColor} metalness={0.75} roughness={0.25} />
-            </mesh>
-          )}
-          {visual.hasArms && ([-1, 1] as const).map((side) => (
-            <group key={side} position={[side * sw * 0.48, seatH + 0.12, 0]}>
-              <mesh geometry={softBoxGeometry(0.05, 0.07, sd * 0.75, 0.02)} castShadow>
-                <Mat finish={frameFinish} color={visual.frameColor} metalness={0.5} roughness={0.35} />
-              </mesh>
-            </group>
-          ))}
-        </>
-      )}
     </group>
   );
 }

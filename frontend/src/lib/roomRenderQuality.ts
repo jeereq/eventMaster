@@ -57,7 +57,7 @@ export type RenderQualitySettings = {
   showHints: boolean;
   fov: number;
   /** Détail des chaises de rangées. */
-  rowChairLod: 'instanced' | 'simple' | 'full';
+  rowChairLod: 'instanced' | 'full';
   /** Ombres portées sur chaises de rangée. */
   rowChairShadows: boolean;
   maxChandeliers: number;
@@ -156,7 +156,7 @@ const QUALITY: Record<RenderQuality, RenderQualitySettings> = {
     softShadows: true,
     showHints: true,
     fov: 44,
-    rowChairLod: 'simple',
+    rowChairLod: 'full',
     rowChairShadows: false,
     maxChandeliers: 2,
     maxUplights: 8,

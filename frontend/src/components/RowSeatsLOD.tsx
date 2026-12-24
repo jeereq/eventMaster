@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 import type { ChairType, ChairStyle, SeatMaterial } from '@/lib/roomLayoutUtils';
 import { resolveChairVisual } from '@/lib/roomWebGLMaterials';
-import { CatalogueChair, ChairSelectionHalo } from '@/components/CatalogueFurnitureMeshes';
+import { CatalogueChairMesh, ChairDetailContext, ChairSelectionHalo } from '@/components/CatalogueFurnitureMeshes';
 import type { RenderQualitySettings } from '@/lib/roomRenderQuality';
 import { computeRowSeatPose, rowSeatCode } from '@/lib/roomAmphitheaterGeom';
 import { TheaterSeatRow, type SeatPose } from '@/components/room/TheaterSeatRow';
+import { InstancedChairs } from '@/components/room/InstancedChairs';
 import { PmrSpotMarker } from '@/components/room/PmrSpotMarker';
 
 type Lod = RenderQualitySettings['rowChairLod'];
@@ -70,6 +71,7 @@ export function RowSeatsLOD({
     () => resolveChairVisual(chairType, chairStyle, seatMaterial, { seat: chairSeatColor, frame: chairFrameColor }),
     [chairType, chairStyle, seatMaterial, chairSeatColor, chairFrameColor],
   );
+  const fineDetail = useContext(ChairDetailContext);
   const color = visual.seatColor;
   const frame = visual.frameColor;
   const picked = selectedSeatIndices;
@@ -183,13 +185,13 @@ export function RowSeatsLOD({
   const upholsteredRow = chairType === 'THEATER' || chairType === 'ARMCHAIR' || chairStyle === 'cinema';
   const poses = useMemo<SeatPose[]>(
     () =>
-      upholsteredRow
+      upholsteredRow || lod === 'full'
         ? Array.from({ length: count }, (_, i) =>
             computeRowSeatPose(i, count, spacing, curve, elevation, focusLocal, aisleSplit, aisleWidthPct),
           )
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [upholsteredRow, count, spacing, curve, elevation, focusLocal.x, focusLocal.z, aisleSplit, aisleWidthPct],
+    [upholsteredRow, lod, count, spacing, curve, elevation, focusLocal.x, focusLocal.z, aisleSplit, aisleWidthPct],
   );
 
   if (upholsteredRow) {
@@ -221,103 +223,36 @@ export function RowSeatsLOD({
   }
 
   if (lod === 'full') {
+    const kept = poses.map((_, i) => i).filter((i) => !gone.has(i));
     return (
       <group>
-        {Array.from({ length: count }).map((_, i) => {
-          const p = computeRowSeatPose(i, count, spacing, curve, elevation, focusLocal, aisleSplit, aisleWidthPct);
-          if (gone.has(i)) return null;
-          const chairSelected = picked.includes(i);
-          const chairBlocked = blocked.has(i);
-          return (
-            <group
-              key={i}
-              onClick={(e) => emitSeat(i, e)}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <CatalogueChair
-                chairType={chairType}
-                chairStyle={chairStyle}
-                seatMaterial={seatMaterial}
-                seatColor={chairSeatColor}
-                frameColor={chairFrameColor}
-                imageUrl={chairImageUrl}
-                position={[p.localX, p.y, p.localZ]}
-                rotationY={p.faceY}
-                selected={chairSelected}
-              />
-              {chairBlocked ? (
-                <mesh position={[p.localX, p.y + 0.55, p.localZ]} rotation={[0, p.faceY, 0]}>
-                  <boxGeometry args={[0.42, 0.9, 0.42]} />
-                  <meshStandardMaterial color="#0f172a" transparent opacity={0.28} />
-                </mesh>
-              ) : null}
-            </group>
-          );
-        })}
-        {pmrSpots}
-        {numbers}
-      </group>
-    );
-  }
-
-  if (lod === 'simple') {
-    return (
-      <group>
-        {Array.from({ length: count }).map((_, i) => {
-          if (gone.has(i)) return null;
-          const p = computeRowSeatPose(i, count, spacing, curve, elevation, focusLocal, aisleSplit, aisleWidthPct);
-          return (
-            <group
-              key={i}
-              position={[p.localX, p.y, p.localZ]}
-              rotation={[0, p.faceY, 0]}
-              onClick={(e) => emitSeat(i, e)}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <ChairSelectionHalo selected={picked.includes(i)} />
-              {/* Assise rembourrée */}
-              <mesh position={[0, 0.44, 0.01]} castShadow={castShadow}>
-                <boxGeometry args={[0.38, 0.08, 0.36]} />
-                <meshStandardMaterial
-                  color={blocked.has(i) ? '#64748b' : picked.includes(i) ? '#93c5fd' : color}
-                  roughness={0.85}
-                />
+        <InstancedChairs
+          poses={gone.size ? kept.map((i) => poses[i]) : poses}
+          modelKey={[chairType, chairStyle, seatMaterial, chairSeatColor, chairFrameColor, chairImageUrl, fineDetail].join('|')}
+          castShadow={castShadow}
+          onSeat={(i, e) => emitSeat(kept[i], e)}
+        >
+          <CatalogueChairMesh
+            chairType={chairType}
+            chairStyle={chairStyle}
+            seatMaterial={seatMaterial}
+            seatColor={chairSeatColor}
+            frameColor={chairFrameColor}
+            imageUrl={chairImageUrl}
+            position={[0, 0, 0]}
+          />
+        </InstancedChairs>
+        {kept.filter((i) => blocked.has(i) || picked.includes(i)).map((i) => (
+          <group key={`mark-${i}`} position={[poses[i].localX, poses[i].y, poses[i].localZ]} rotation={[0, poses[i].faceY, 0]}>
+            <ChairSelectionHalo selected={picked.includes(i)} />
+            {blocked.has(i) ? (
+              <mesh position={[0, 0.55, 0]} raycast={() => null}>
+                <boxGeometry args={[0.5, 0.95, 0.5]} />
+                <meshStandardMaterial color="#0f172a" transparent opacity={0.28} />
               </mesh>
-              {/* Dossier rembourré */}
-              <mesh position={[0, 0.70, -0.16]} castShadow={castShadow}>
-                <boxGeometry args={[0.36, 0.44, 0.06]} />
-                <meshStandardMaterial color={color} roughness={0.85} />
-              </mesh>
-              {/* Coque arrière de dossier */}
-              <mesh position={[0, 0.70, -0.195]} castShadow={castShadow}>
-                <boxGeometry args={[0.37, 0.44, 0.015]} />
-                <meshStandardMaterial color="#1c1917" roughness={0.5} />
-              </mesh>
-              {/* Pied central et platine */}
-              <mesh position={[0, 0.21, -0.02]} castShadow={castShadow}>
-                <cylinderGeometry args={[0.025, 0.035, 0.42, 8]} />
-                <meshStandardMaterial color={frame} metalness={0.55} roughness={0.35} />
-              </mesh>
-              <mesh position={[0, 0.01, -0.02]} receiveShadow>
-                <cylinderGeometry args={[0.10, 0.12, 0.02, 10]} />
-                <meshStandardMaterial color="#111827" metalness={0.65} roughness={0.3} />
-              </mesh>
-              {/* Accoudoirs latéraux */}
-              {([-1, 1] as const).map((s) => (
-                <group key={s}>
-                  <mesh position={[s * 0.19, 0.48, -0.04]} castShadow={castShadow}>
-                    <boxGeometry args={[0.025, 0.22, 0.04]} />
-                    <meshStandardMaterial color={frame} metalness={0.5} roughness={0.35} />
-                  </mesh>
-                  <mesh position={[s * 0.19, 0.58, -0.04]} castShadow={castShadow}>
-                    <boxGeometry args={[0.045, 0.025, 0.28]} />
-                    <meshStandardMaterial color="#1c1917" roughness={0.8} />
-                  </mesh>
-                </group>
-              ))}
-            </group>
-          );
-        })}
+            ) : null}
+          </group>
+        ))}
         {pmrSpots}
         {numbers}
       </group>

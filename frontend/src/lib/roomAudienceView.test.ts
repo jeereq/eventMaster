@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRoomTemplate, type RoomLayoutBlueprint } from './roomLayoutUtils.ts';
-import { audienceFocus, audienceViewPose, isTieredRoom } from './roomAudienceView.ts';
+import { applyRoomTemplate, generateRoomBlueprint, type RoomLayoutBlueprint } from './roomLayoutUtils.ts';
+import { audienceFocus, audienceViewPose, clearOfRisers, isTieredRoom } from './roomAudienceView.ts';
 
 describe('découverte des salles en gradins', () => {
   it('reconnaît un cinéma et un amphithéâtre, pas un banquet', () => {
@@ -51,5 +51,25 @@ describe('découverte des salles en gradins', () => {
 
   it('ne propose rien pour une salle sans gradins', () => {
     assert.equal(audienceViewPose(applyRoomTemplate('banquet-honor') as RoomLayoutBlueprint), null);
+  });
+});
+
+describe('clearOfRisers', () => {
+  it('remonte la caméra quand la porte donne derrière les gradins', () => {
+    const bp = generateRoomBlueprint('AMPHITHEATER', { tableCount: 8, seatsPerTable: 8 });
+    const rows = bp.furniture.filter((f) => f.kind === 'row');
+    const last = rows.reduce((a, b) => (b.y > a.y ? b : a));
+    const z = (last.y / 100 - 0.5) * bp.canvas.heightM + 0.8;
+    const pose = clearOfRisers(bp, { pos: [0, 1.6, z], target: [0, 1.15, 0] });
+    assert.ok(pose.pos[1] >= (last.elevationM ?? 0) + 1.1);
+  });
+
+  it('ne touche ni une salle plate, ni une porte côté scène', () => {
+    const flat = generateRoomBlueprint('CONFERENCE', {});
+    const pose = { pos: [0, 1.6, 5] as [number, number, number], target: [0, 1.15, 0] as [number, number, number] };
+    assert.deepEqual(clearOfRisers(flat, pose), pose);
+    const amphi = generateRoomBlueprint('AMPHITHEATER', { tableCount: 8, seatsPerTable: 8 });
+    const front = { pos: [0, 1.6, -amphi.canvas.heightM / 2 + 1] as [number, number, number], target: [0, 1.15, 0] as [number, number, number] };
+    assert.deepEqual(clearOfRisers(amphi, front), front);
   });
 });
