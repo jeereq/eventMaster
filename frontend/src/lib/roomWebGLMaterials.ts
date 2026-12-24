@@ -314,8 +314,13 @@ export function resolveFloorMap(
       type === 'boisBlond' || type === 'chevronGreige' ? 0.55 :
       type === 'boisPanel' || type === 'boisMarqueterie' ? 0.62 : 0.48;
     metalness = 0.05;
-    clearcoat = type === 'pointDeHongrie' ? 0.45 : type === 'boisAmber' || type === 'boisBlond' ? 0.25 : 0.1;
-    envMapIntensity = 0.55;
+    // Vitrificateur satiné : un vernis visible (reflets étirés des fenêtres et des lumières)
+    // sans effet miroir ; les parquets bruts ou cérusés restent plus mats.
+    clearcoat =
+      type === 'pointDeHongrie' ? 0.55 :
+      type === 'boisAmber' || type === 'boisBlond' ? 0.38 :
+      type === 'boisRustique' || type === 'boisPanel' || type === 'boisMarqueterie' ? 0.18 : 0.32;
+    envMapIntensity = 0.7;
   }
 
   const { normalMap, roughnessMap } = generatedDetailMaps(asset.url, widthM / tileM, heightM / tileM);
@@ -541,6 +546,9 @@ export function resolveSeatFabricMap(material?: SeatMaterial, _tint?: string): {
   normalScale: number;
   roughness: number;
   metalness: number;
+  /** Lustre des fibres (0 pour cuir, plastique, bois, rotin, maille). */
+  sheen: number;
+  sheenRoughness: number;
 } {
   const mat = material ?? 'fabric';
   const { kind, repeat } = SEAT_DETAIL[mat] ?? SEAT_DETAIL.fabric;
@@ -564,6 +572,13 @@ export function resolveSeatFabricMap(material?: SeatMaterial, _tint?: string): {
     roughness,
     // Tissus, cuir, bois, plastique : diélectriques.
     metalness: 0,
+    sheen:
+      mat === 'velvet' ? 1 :
+      mat === 'suede' ? 0.5 :
+      mat === 'boucle' ? 0.4 :
+      mat === 'linen' ? 0.3 :
+      mat === 'fabric' ? 0.35 : 0,
+    sheenRoughness: mat === 'velvet' ? 0.32 : mat === 'suede' ? 0.55 : 0.68,
   };
 }
 

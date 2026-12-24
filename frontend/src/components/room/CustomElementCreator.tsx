@@ -11,11 +11,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
 import { OrbitControls } from '@react-three/drei';
 import { Film, ImagePlus, Scissors } from '@/components/icons';
 import { Alert, Button, Modal } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { CustomElementMesh } from '@/components/room/CustomElementMesh';
+import { LocalRoomEnvironment } from '@/components/room/LocalRoomEnvironment';
 import {
   CUSTOM_ELEMENT_MODES,
   CUSTOM_ELEMENT_MODE_META,
@@ -238,10 +240,17 @@ function PreviewScene({ def }: { def: CustomElementDefinition }) {
   const fp = customElementFootprintM(def);
   const span = Math.max(def.widthM, def.heightM + (def.elevationM ?? 0), 1.8);
   return (
-    <Canvas shadows camera={{ position: [span * 0.9, span * 0.75, span * 1.5], fov: 40 }} dpr={[1, 1.5]}>
+    <Canvas
+      shadows="percentage"
+      camera={{ position: [span * 0.9, span * 0.75, span * 1.5], fov: 40 }}
+      dpr={[1, 1.5]}
+      gl={{ toneMapping: THREE.NeutralToneMapping }}
+    >
       <color attach="background" args={['#eef2f7']} />
-      <hemisphereLight args={['#ffffff', '#cbd5e1', 0.9]} />
-      <directionalLight position={[3, 6, 4]} intensity={1.6} castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
+      {/* Reflets d'environnement : sans eux, métal, vernis et verre de l'aperçu paraissaient mats. */}
+      <LocalRoomEnvironment intensity={0.55} />
+      <hemisphereLight args={['#ffffff', '#cbd5e1', 0.7]} />
+      <directionalLight position={[3, 6, 4]} intensity={1.6} castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-radius={4} shadow-bias={-0.0002} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <circleGeometry args={[span * 2, 48]} />
         <meshStandardMaterial color="#e2e8f0" roughness={0.9} />
