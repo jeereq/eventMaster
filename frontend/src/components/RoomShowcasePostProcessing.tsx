@@ -7,10 +7,12 @@ import type { ScenicLightSettings } from '@/lib/roomRenderQuality';
 type RoomShowcasePostProcessingProps = {
   lighting: ScenicLightSettings;
   /**
-   * `standard` : occlusion ambiante seule (demi-résolution, qualité « performance ») + SMAA,
-   * pour donner du volume sans le coût du bloom. `showcase` : chaîne complète.
+   * `standard` : occlusion ambiante (demi-résolution, qualité « performance ») + SMAA.
+   * `showcase` : chaîne complète.
    */
   variant?: 'standard' | 'showcase';
+  /** Standard sur ordinateur : halo doux autour des lampes seulement (murs et nappes n'en ont pas). */
+  glow?: boolean;
 };
 
 /**
@@ -21,7 +23,7 @@ type RoomShowcasePostProcessingProps = {
  * de la chaîne, ni la tonalité ni l'exposition ne s'appliquent et les blancs sont écrêtés.
  * Garder le même mode que le Canvas (Neutral). L'exposition vient de `gl.toneMappingExposure`.
  */
-export default function RoomShowcasePostProcessing({ lighting, variant = 'showcase' }: RoomShowcasePostProcessingProps) {
+export default function RoomShowcasePostProcessing({ lighting, variant = 'showcase', glow = false }: RoomShowcasePostProcessingProps) {
   const bloomIntensity =
     lighting.preset === 'night' ? 0.9
       : lighting.preset === 'dusk' ? 0.58
@@ -48,6 +50,7 @@ export default function RoomShowcasePostProcessing({ lighting, variant = 'showca
     return (
       <EffectComposer multisampling={0}>
         <N8AO aoRadius={0.45} distanceFalloff={1} intensity={aoIntensity * 0.85} quality="performance" halfRes depthAwareUpsampling />
+        {glow ? <Bloom intensity={bloomIntensity * 0.6} luminanceThreshold={1.1} luminanceSmoothing={0.25} mipmapBlur /> : <></>}
         <ToneMapping mode={ToneMappingMode.NEUTRAL} />
         <SMAA />
       </EffectComposer>
