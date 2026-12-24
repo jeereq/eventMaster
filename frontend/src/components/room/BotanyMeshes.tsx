@@ -2,7 +2,7 @@
 
 /** Bouquets, guirlandes et plantes : placement par instances des formes de `botanyGeometry`. */
 
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { createContext, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { GOLDEN_ANGLE, leafGeometry, orchidGeometry, palmFrondGeometry, plantRand, roseGeometry } from '@/components/room/botanyGeometry';
@@ -25,7 +25,21 @@ export function varyColor(color: string, seed: number, amount = 0.05): string {
   return `#${c.getHexString()}`;
 }
 
-export function Sprigs({ geometry, items, roughness = 0.62, castShadow = true }: { geometry: THREE.BufferGeometry; items: Sprig[]; roughness?: number; castShadow?: boolean }) {
+/** Densité du feuillage : 1 sur ordinateur, moins sur téléphone et dans les très grandes salles. */
+export const FoliageDetailContext = createContext(1);
+
+/** three retourne la normale au dos des faces ; sur un feuillage cela ferait une feuille sur deux noire. */
+const EVEN_LIT = {
+  onBeforeCompile: (shader: { fragmentShader: string }) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      'float faceDirection = 1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;',
+    );
+  },
+  customProgramCacheKey: () => 'feuillage-deux-faces',
+};
+
+export function Sprigs({ geometry, items, roughness = 0.62, castShadow = true, evenLit = false }: { geometry: THREE.BufferGeometry; items: Sprig[]; roughness?: number; castShadow?: boolean; /** Feuillage : même éclairage des deux côtés de la feuille (normales tournées vers l'extérieur de la couronne). */ evenLit?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -50,7 +64,7 @@ export function Sprigs({ geometry, items, roughness = 0.62, castShadow = true }:
   return (
     // La géométrie est partagée (cache) : elle ne doit pas être libérée avec le bouquet.
     <instancedMesh key={items.length} ref={ref} args={[geometry, undefined, items.length]} castShadow={castShadow} receiveShadow dispose={null}>
-      <meshStandardMaterial vertexColors roughness={roughness} side={THREE.DoubleSide} />
+      <meshStandardMaterial vertexColors roughness={roughness} side={THREE.DoubleSide} {...(evenLit ? EVEN_LIT : null)} />
     </instancedMesh>
   );
 }

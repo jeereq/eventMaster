@@ -11,7 +11,7 @@ import { useMemo } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
-import { legGeometry } from '@/components/room/furnitureGeometry';
+import { cachedGeometry, legGeometry } from '@/components/room/furnitureGeometry';
 import { joineryBox, pillowGeometry, sofaGeometries } from '@/components/room/upholsteryGeometry';
 import { loadTiledTexture } from '@/lib/roomWebGLMaterials';
 
@@ -613,6 +613,46 @@ function Car({ w, d, color, selected }: Props) {
   );
 }
 
+/** Toile de parasol : pans creusés entre les baleines, bord en feston et lambrequin tombant. Bord à y = 0. */
+function parasolCanopyGeometry(r: number, rise: number, ribs: number): THREE.BufferGeometry {
+  return cachedGeometry(`parasol:${Math.round(r * 1000)}:${ribs}`, () => {
+    const per = 8;
+    const cols = ribs * per;
+    const rows = 9;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= rows; j += 1) {
+      const skirt = j === rows;
+      const t = Math.min(1, j / (rows - 1));
+      for (let i = 0; i <= cols; i += 1) {
+        const a = (i / cols) * Math.PI * 2;
+        const m = ((i % per) / per) * 2 - 1; // -1 et 1 sur les baleines, 0 au milieu du pan
+        const span = 1 - m * m;
+        // Corde droite entre deux baleines, encore rentrée par la tension de la toile.
+        const chord = Math.cos(Math.PI / ribs) / Math.cos((m * Math.PI) / ribs);
+        const radius = r * t * chord * (1 - 0.05 * span * t);
+        const y = rise * (1 - t) + 0.012 - 0.07 * span * Math.sin(Math.PI * t * 0.85) - (skirt ? 0.13 - 0.045 * (1 - span) : 0);
+        pos.push(Math.cos(a) * radius * (skirt ? 1.012 : 1), y, Math.sin(a) * radius * (skirt ? 1.012 : 1));
+        uv.push(a * r, t * r + (skirt ? 0.13 : 0));
+      }
+    }
+    const stride = cols + 1;
+    for (let j = 0; j < rows; j += 1) {
+      for (let i = 0; i < cols; i += 1) {
+        const p = j * stride + i;
+        idx.push(p, p + 1, p + stride, p + 1, p + stride + 1, p + stride);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
 function Parasol({ w, d, color, selected }: Props) {
   const r = Math.min(w, d) / 2;
   const cloth = tint(color && color !== '#78716c' ? color : '#f5f0e6', selected);
@@ -628,26 +668,32 @@ function Parasol({ w, d, color, selected }: Props) {
         <cylinderGeometry args={[0.025, 0.03, 2.5, 12]} />
         <SurfaceMat color="#a16207" finish="wood" />
       </mesh>
-      {/* toile octogonale */}
-      <mesh position={[0, 2.35, 0]} castShadow receiveShadow>
-        <coneGeometry args={[r, 0.5, ribs, 1, true]} />
-        <SurfaceMat color={cloth} finish="linen" side={THREE.DoubleSide} />
+      {/* toile tendue entre les baleines, lambrequin compris */}
+      <mesh position={[0, 2.1, 0]} geometry={parasolCanopyGeometry(r, 0.5, ribs)} castShadow receiveShadow>
+        <SurfaceMat color={cloth} finish="linen" repeat={3} side={THREE.DoubleSide} />
       </mesh>
-      {/* lambrequin */}
-      <mesh position={[0, 2.06, 0]} castShadow>
-        <cylinderGeometry args={[r, r, 0.1, ribs, 1, true]} />
-        <SurfaceMat color={cloth} finish="linen" side={THREE.DoubleSide} />
-      </mesh>
-      {/* baleines */}
+      {/* baleines sous la toile et contrefiches */}
       {Array.from({ length: ribs }).map((_, i) => {
-        const a = (i / ribs) * Math.PI * 2 + Math.PI / ribs;
+        const a = (i / ribs) * Math.PI * 2;
+        const strut = r * 0.52;
         return (
-          <mesh key={i} position={[Math.cos(a) * r * 0.5, 2.33, Math.sin(a) * r * 0.5]} rotation={[0, -a, Math.atan2(0.5, r)]}>
-            <boxGeometry args={[r * 1.02, 0.015, 0.015]} />
-            <SurfaceMat color="#78350f" finish="wood" />
-          </mesh>
+          <group key={i} rotation={[0, -a, 0]}>
+            <mesh position={[r * 0.5, 2.335, 0]} rotation={[0, 0, -Math.atan2(0.5, r)]}>
+              <boxGeometry args={[Math.hypot(r, 0.5) * 0.98, 0.014, 0.02]} />
+              <SurfaceMat color="#8a5a2b" finish="wood" />
+            </mesh>
+            <mesh position={[strut / 2, 2.08, 0]} rotation={[0, 0, Math.atan2(0.46, strut)]}>
+              <boxGeometry args={[Math.hypot(strut, 0.46), 0.012, 0.016]} />
+              <SurfaceMat color="#8a5a2b" finish="wood" />
+            </mesh>
+          </group>
         );
       })}
+      {/* bague coulissante */}
+      <mesh position={[0, 1.86, 0]} castShadow>
+        <cylinderGeometry args={[0.045, 0.045, 0.1, 16]} />
+        <SurfaceMat color="#b08d57" finish="brass" />
+      </mesh>
       <mesh position={[0, 2.62, 0]}>
         <sphereGeometry args={[0.05, 12, 8]} />
         <SurfaceMat color="#78350f" finish="wood" />

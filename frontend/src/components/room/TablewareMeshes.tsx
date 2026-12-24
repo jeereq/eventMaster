@@ -9,8 +9,11 @@
 
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
+import { mergeParts } from '@/components/room/chairGeometry';
+import { cachedGeometry } from '@/components/room/furnitureGeometry';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
-import { BloomDome } from '@/components/room/BotanyMeshes';
+import { BloomDome, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
+import { GOLDEN_ANGLE, leafGeometry, orchidGeometry, plantRand } from '@/components/room/botanyGeometry';
 import { resolveCouvertSpec, type CenterpieceStyle, type CouvertSpec, type CouvertStyle } from '@/lib/roomTableware';
 
 /* ---------------------------------------------------------------------------------------------
@@ -18,6 +21,13 @@ import { resolveCouvertSpec, type CenterpieceStyle, type CouvertSpec, type Couve
  * ------------------------------------------------------------------------------------------- */
 
 let shared: ReturnType<typeof buildShared> | null = null;
+
+/** Tige de hauteur 1 (couleur par sommet, comme les autres formes végétales). */
+const STEM_GEO = (() => {
+  const g = new THREE.CylinderGeometry(0.01, 0.013, 1, 6, 1).translate(0, 0.5, 0);
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+  return g;
+})();
 
 function lathe(pts: Array<[number, number]>, segments = 28): THREE.LatheGeometry {
   return new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), segments);
@@ -52,17 +62,6 @@ function buildShared() {
       return g;
     })(),
     bead: new THREE.SphereGeometry(0.0032, 8, 6),
-    // Couteau : lame + manche ; fourchette : manche + dents ; cuillère : manche + cuilleron.
-    knifeBlade: new THREE.BoxGeometry(0.0085, 0.0018, 0.07),
-    handle: new THREE.BoxGeometry(0.0075, 0.0034, 0.058),
-    tine: new THREE.BoxGeometry(0.0016, 0.0016, 0.022),
-    neck: new THREE.BoxGeometry(0.008, 0.002, 0.012),
-    spoonBowl: (() => {
-      const g = new THREE.SphereGeometry(0.009, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
-      g.scale(1, 0.35, 1.45);
-      g.rotateX(Math.PI);
-      return g;
-    })(),
     napkinRing: new THREE.TorusGeometry(0.0105, 0.0025, 8, 20),
   };
 }
@@ -225,11 +224,10 @@ function Napkin({ spec, y }: { spec: CouvertSpec; y: number }) {
     default:
       return (
         <group position={[0, y, 0]} rotation={[0, 0.15, 0]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.042, 0.005, 0.068]} />
-            {mat}
+          <mesh geometry={ringNapkinGeometry()} receiveShadow>
+            <SurfaceMat color={spec.napkin} finish="linen" roughness={0.9} repeat={1} side={THREE.DoubleSide} />
           </mesh>
-          <mesh position={[0, 0.004, 0]} geometry={g.napkinRing} rotation={[0, Math.PI / 2, 0]} castShadow>
+          <mesh position={[0, 0.0055, 0]} geometry={g.napkinRing} scale={[0.85, 0.62, 1]} castShadow>
             <meshStandardMaterial color={spec.napkinAccent} metalness={0.9} roughness={0.15} />
           </mesh>
         </group>
@@ -237,40 +235,104 @@ function Napkin({ spec, y }: { spec: CouvertSpec; y: number }) {
   }
 }
 
+/** Silhouette de couvert (x = largeur, y = longueur) extrudée puis couchée sur la table, chants adoucis. */
+function cutlery(shape: THREE.Shape, thick = 0.0014): THREE.BufferGeometry {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: true, bevelThickness: 0.0005, bevelSize: 0.0005, bevelSegments: 1, curveSegments: 4 });
+  return g.rotateX(Math.PI / 2).translate(0, thick, 0);
+}
+
+/** Manche en spatule : fin au col, évasé et arrondi au bout. Va de `y0` (bout) à `y1` (col). */
+function handleOutline(shape: THREE.Shape, y0: number, y1: number, end: number, neck: number) {
+  const mid = y0 + (y1 - y0) * 0.35;
+  shape.moveTo(neck, y1);
+  shape.bezierCurveTo(neck, mid + 0.012, end, mid, end, y0 + end);
+  shape.absarc(0, y0 + end, end, 0, -Math.PI, true);
+  shape.bezierCurveTo(-end, mid, -neck, mid + 0.012, -neck, y1);
+}
+
+function knifeShape(): THREE.Shape {
+  const s = new THREE.Shape();
+  handleOutline(s, -0.06, 0.004, 0.0042, 0.0032);
+  s.lineTo(-0.0032, 0.058);
+  s.bezierCurveTo(-0.0032, 0.066, -0.001, 0.071, 0.0008, 0.071);
+  s.bezierCurveTo(0.0048, 0.064, 0.0056, 0.04, 0.0052, 0.008);
+  s.lineTo(0.0032, 0.004);
+  return s;
+}
+
+function forkShape(): THREE.Shape {
+  const s = new THREE.Shape();
+  handleOutline(s, -0.06, 0.004, 0.0042, 0.0017);
+  s.bezierCurveTo(-0.002, 0.01, -0.0058, 0.012, -0.0058, 0.02);
+  // Quatre dents effilées
+  const tine = 0.0018;
+  const gap = (0.0116 - tine * 4) / 3;
+  for (let i = 0; i < 4; i += 1) {
+    const x = -0.0058 + i * (tine + gap);
+    s.lineTo(x + 0.0004, 0.05);
+    s.lineTo(x + tine - 0.0004, 0.05);
+    s.lineTo(x + tine, 0.024);
+    if (i < 3) s.lineTo(x + tine + gap, 0.024);
+  }
+  s.lineTo(0.0058, 0.02);
+  s.bezierCurveTo(0.0058, 0.012, 0.002, 0.01, 0.0017, 0.004);
+  return s;
+}
+
+function spoonParts(): Array<{ g: THREE.BufferGeometry; pos?: [number, number, number] }> {
+  const s = new THREE.Shape();
+  handleOutline(s, -0.06, 0.024, 0.0042, 0.0016);
+  s.lineTo(0.0016, 0.024);
+  // Cuilleron : coupelle ovale posée au bout du manche, creux vers le haut.
+  const bowl = lathe([[0, 0], [0.0045, 0.0004], [0.0078, 0.0022], [0.0092, 0.0045], [0.0088, 0.0046], [0.0074, 0.0028], [0.0043, 0.0011], [0, 0.0008]], 16);
+  bowl.scale(1, 0.7, 1.5);
+  return [{ g: cutlery(s) }, { g: bowl, pos: [0, 0, 0.036] }];
+}
+
+/** Couverts d’un convive (en -Z, regard vers +Z : sa droite est en -X), fusionnés. */
+function flatwareGeometry(dx: number, soup: boolean): THREE.BufferGeometry {
+  return cachedGeometry(`flatware:${Math.round(dx * 1000)}:${soup}`, () => {
+    type Part = Parameters<typeof mergeParts>[0][number];
+    const at = (x: number, z: number, scale = 1, turn = 0) => (p: { g: THREE.BufferGeometry; pos?: [number, number, number] }): Part => {
+      const local = new THREE.Vector3(...(p.pos ?? [0, 0, 0])).multiplyScalar(scale).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+      return { g: p.g, pos: [x + local.x, local.y, z + local.z], rot: [0, turn, 0], scale: [scale, scale, scale] };
+    };
+    return mergeParts([
+      at(-dx, 0.004)({ g: cutlery(knifeShape()) }),
+      ...(soup ? spoonParts().map(at(-dx - 0.018, 0.004)) : []),
+      at(dx, 0.004)({ g: cutlery(forkShape()) }),
+      ...spoonParts().map(at(0.002, 0.09, 0.68, Math.PI / 2)),
+    ]);
+  });
+}
+
+/** Serviette passée dans un anneau : serrée au centre, ouverte en éventail aux deux bouts. */
+function ringNapkinGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('ring-napkin', () => {
+    const g = new THREE.PlaneGeometry(1, 1, 16, 10);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const u = pos.getX(i) * 2;
+      const v = pos.getY(i) * 2;
+      const open = Math.min(1, Math.abs(v)) ** 1.3;
+      const half = 0.0085 + 0.0195 * open;
+      const pleat = Math.abs(((u * 2 + 8) % 1) - 0.5) * 2;
+      pos.setXYZ(i, u * half, 0.0026 + pleat * (0.0075 - 0.0015 * open) + (1 - open) * 0.003 * (1 - u * u), v * 0.042 + 0.003 * open * Math.sign(v) * (1 - u * u));
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
 function Flatware({ spec }: { spec: CouvertSpec }) {
-  const g = useShared();
   const metal = (
     <meshStandardMaterial color={spec.flatware} metalness={spec.flatwareShine > 0.3 ? 0.95 : 0.4} roughness={0.05 + (1 - spec.flatwareShine) * 0.45} />
   );
-  const dx = spec.fold === 'flat' ? 0.088 : 0.092;
   return (
-    <group position={[0, 0.0012, 0]}>
-      {/* Couteau à droite du convive (convive en -Z, regard vers +Z : sa droite est en -X) */}
-      <group position={[-dx, 0, 0.004]}>
-        <mesh geometry={g.knifeBlade} position={[0, 0, 0.035]} castShadow>{metal}</mesh>
-        <mesh geometry={g.handle} position={[0, 0.0008, -0.028]} castShadow>{metal}</mesh>
-      </group>
-      {/* Cuillère à soupe à côté du couteau quand il y a une assiette creuse */}
-      {spec.bowl ? (
-        <group position={[-dx - 0.018, 0, 0.004]}>
-          <mesh geometry={g.spoonBowl} position={[0, 0.0012, 0.044]} castShadow>{metal}</mesh>
-          <mesh geometry={g.handle} position={[0, 0.0008, -0.004]} scale={[0.75, 1, 1.25]} castShadow>{metal}</mesh>
-        </group>
-      ) : null}
-      {/* Fourchette à gauche : manche, col et quatre dents */}
-      <group position={[dx, 0, 0.004]}>
-        <mesh geometry={g.handle} position={[0, 0.0008, -0.03]} castShadow>{metal}</mesh>
-        <mesh geometry={g.neck} position={[0, 0.0005, 0.005]} castShadow>{metal}</mesh>
-        {[-0.0027, -0.0009, 0.0009, 0.0027].map((x) => (
-          <mesh key={x} geometry={g.tine} position={[x, 0.0005, 0.022]} castShadow>{metal}</mesh>
-        ))}
-      </group>
-      {/* Cuillère à dessert au-dessus de l’assiette */}
-      <group position={[0, 0, 0.088]} rotation={[0, Math.PI / 2, 0]}>
-        <mesh geometry={g.spoonBowl} position={[0, 0.001, 0.024]} scale={0.7} castShadow>{metal}</mesh>
-        <mesh geometry={g.handle} position={[0, 0.0006, -0.008]} scale={[0.6, 0.8, 0.85]} castShadow>{metal}</mesh>
-      </group>
-    </group>
+    // Tous les couverts d’un convive en une seule pièce.
+    <mesh geometry={flatwareGeometry(spec.fold === 'flat' ? 0.088 : 0.092, Boolean(spec.bowl))} position={[0, 0.0012, 0]}>
+      {metal}
+    </mesh>
   );
 }
 
@@ -639,38 +701,38 @@ function RosePomander() {
 }
 
 function Tropical() {
-  const leaves = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => ({ a: (i / 7) * Math.PI * 2, tilt: 0.5 + (i % 2) * 0.25, s: 1 + (i % 3) * 0.2 })),
-    [],
-  );
-  const vase = useMemo(() => lathe([[0, 0], [0.06, 0], [0.065, 0.16], [0.07, 0.17], [0, 0.17]], 28), []);
+  const vase = useMemo(() => lathe([[0, 0], [0.06, 0], [0.065, 0.16], [0.07, 0.17], [0.066, 0.17], [0.061, 0.16], [0.056, 0.006], [0, 0.006]], 28), []);
+  const { stems, leaves, blooms } = useMemo(() => {
+    const stemItems: Sprig[] = [];
+    const leafItems: Sprig[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      const a = i * GOLDEN_ANGLE;
+      const open = 0.25 + 0.65 * (i / 11);
+      const len = 0.3 - 0.1 * (i / 11);
+      const dir = new THREE.Vector3(Math.cos(a) * open, 1, Math.sin(a) * open).normalize();
+      stemItems.push({ at: [0, 0.02, 0], dir: [dir.x, dir.y, dir.z], size: len, color: '#3f6b35' });
+      leafItems.push({
+        at: [dir.x * len, 0.02 + dir.y * len, dir.z * len],
+        dir: [dir.x * 1.4, dir.y * 0.7, dir.z * 1.4],
+        size: 0.17 + 0.06 * plantRand(i, 1),
+        spin: Math.PI / 2 - a,
+        color: varyColor(i % 2 ? '#1f5c34' : '#2f7a3e', i, 0.06),
+      });
+    }
+    const bloomItems: Sprig[] = ['#f472b6', '#fb923c', '#f472b6', '#fde047', '#fb7185'].map((color, i) => {
+      const a = i * GOLDEN_ANGLE + 0.5;
+      return { at: [Math.cos(a) * 0.06, 0.29 + 0.03 * (i % 3), Math.sin(a) * 0.06], dir: [Math.cos(a), 0.7, Math.sin(a)], size: 0.05, spin: i, color };
+    });
+    return { stems: stemItems, leaves: leafItems, blooms: bloomItems };
+  }, []);
   return (
     <group>
+      <Sprigs geometry={STEM_GEO} items={stems} roughness={0.8} castShadow={false} />
+      <Sprigs geometry={leafGeometry(0.42, 0.45)} items={leaves} roughness={0.45} />
+      <Sprigs geometry={orchidGeometry()} items={blooms} roughness={0.5} />
       <mesh geometry={vase} castShadow>
-        <meshPhysicalMaterial color="#e0f2fe" roughness={0.04} transparent opacity={0.35} clearcoat={1} depthWrite={false} />
+        <meshPhysicalMaterial color="#e0f2fe" roughness={0.04} transparent opacity={0.3} clearcoat={1} depthWrite={false} />
       </mesh>
-      {leaves.map(({ a, tilt, s }, i) => (
-        <group key={i} position={[0, 0.16, 0]} rotation={[0, a, 0]}>
-          <group rotation={[tilt, 0, 0]}>
-            <mesh position={[0, 0.12 * s, 0]}>
-              <cylinderGeometry args={[0.003, 0.003, 0.24 * s, 6]} />
-              <meshStandardMaterial color="#166534" roughness={0.8} />
-            </mesh>
-            {/* Feuille de monstera : disque aplati et nervuré */}
-            <mesh position={[0, 0.25 * s, 0.02]} rotation={[-0.6, 0, 0]} scale={[0.75, 1.7, 0.1]} castShadow>
-              <sphereGeometry args={[0.05 * s, 16, 10]} />
-              <meshStandardMaterial color={i % 2 ? '#14532d' : '#15803d'} roughness={0.55} />
-            </mesh>
-          </group>
-        </group>
-      ))}
-      {/* Orchidées et protée */}
-      {[[0.04, 0.33, 0.03, '#f472b6'], [-0.05, 0.3, -0.02, '#fde047'], [0, 0.36, -0.05, '#fb923c']].map(([x, y, z, c], i) => (
-        <mesh key={`f${i}`} position={[x as number, y as number, z as number]} castShadow>
-          <sphereGeometry args={[0.03, 12, 10]} />
-          <meshStandardMaterial color={c as string} roughness={0.6} />
-        </mesh>
-      ))}
     </group>
   );
 }
