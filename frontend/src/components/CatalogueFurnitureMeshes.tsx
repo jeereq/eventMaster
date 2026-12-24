@@ -15,8 +15,10 @@ import { TableBase } from '@/components/room/TableBaseMeshes';
 import { SurfaceMat, type SurfaceFinish } from '@/components/room/SurfaceMaterial';
 import { withRepeat } from '@/lib/roomSurfaceFinish';
 import { EXTRA_CHAIR_STYLES, ExtraChairStyleMesh, type ExtraChairContext } from '@/components/room/ChairStyleMeshes';
-import { banquetChairGeometries, chiavariChairGeometries, medallionChairGeometries } from '@/components/room/chairGeometry';
-import { cushionGeometry, drapedRectSkirtGeometry, drapedSkirtGeometry, legGeometry, moldedDiscGeometry, softBoxGeometry } from '@/components/room/furnitureGeometry';
+import { banquetChairGeometries, chiavariChairGeometries, medallionChairGeometries, mergeParts } from '@/components/room/chairGeometry';
+import { BloomDome, OrchidStems, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
+import { GOLDEN_ANGLE, lavenderGeometry, leafGeometry, rayFlowerGeometry, tulipGeometry } from '@/components/room/botanyGeometry';
+import { cachedGeometry, cushionGeometry, drapedRectSkirtGeometry, drapedSkirtGeometry, legGeometry, moldedDiscGeometry, softBoxGeometry } from '@/components/room/furnitureGeometry';
 
 type MatProps = {
   color: string;
@@ -1414,6 +1416,15 @@ function flowerRand(i: number, k: number) {
   return x - Math.floor(x);
 }
 
+/** Tige de hauteur 1 et cœur de tournesol, au format des formes végétales (couleur par sommet). */
+function shadedGeometry(g: THREE.BufferGeometry, scaleY: number, y: number): THREE.BufferGeometry {
+  g.scale(1, scaleY, 1).translate(0, y, 0);
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+  return g;
+}
+const FLOWER_STEM_GEO = shadedGeometry(new THREE.CylinderGeometry(0.012, 0.015, 1, 6, 1), 1, 0.5);
+const SUNFLOWER_HEART_GEO = shadedGeometry(new THREE.SphereGeometry(0.36, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0.4, 0.05);
+
 /**
  * Composition florale en pot : vasque céramique, feuillage et fleurs selon l’espèce
  * (roses, tulipes, orchidées, tournesols, lavande ou bouquet mixte) et la couleur choisies.
@@ -1438,96 +1449,104 @@ export function CatalogueFlower({
   const span = Math.max(0.35, Math.min(1.2, Math.min(w, d)));
   const potR = span * 0.32;
   const potH = Math.max(0.28, Math.min(0.6, height * 0.5));
-  const crownY = potH + Math.max(0.12, span * 0.22);
   const tint = selected ? '#fda4af' : color;
   const type = flowerType;
-  const bloomCount = type === 'orchidee' ? 9 : type === 'tournesol' ? 5 : type === 'lavande' ? 16 : 14;
-  const mixed = ['#fdf2f8', tint, '#fffbeb', '#f9a8d4', tint];
+  const dome = type !== 'orchidee' && type !== 'tournesol' && type !== 'lavande' && type !== 'tulipe';
+  const vase = useMemo(() => {
+    const profile: Array<[number, number]> = [
+      [0, 0], [0.7, 0], [0.73, 0.015], [0.78, 0.12], [0.9, 0.55], [0.97, 0.9], [1.03, 0.94], [1.04, 0.975], [1.02, 1], [0.95, 1], [0.92, 0.96], [0.9, 0.9], [0, 0.9],
+    ];
+    return new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x * potR, y * potH)), 40);
+  }, [potR, potH]);
+  const { blooms, stems, foliage } = useMemo(() => {
+    const count = type === 'tournesol' ? 7 : type === 'lavande' ? 34 : type === 'tulipe' ? 15 : 0;
+    const base = potH * 0.9;
+    const bloomItems: Sprig[] = [];
+    const stemItems: Sprig[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const a = i * GOLDEN_ANGLE;
+      const out = Math.sqrt((i + 0.5) / count);
+      const lean = type === 'tournesol' ? 0.55 : 0.42;
+      const dir = new THREE.Vector3(Math.cos(a) * out * lean, 1, Math.sin(a) * out * lean).normalize();
+      const len = span * (type === 'tournesol' ? 0.62 : 0.5) * (0.85 + 0.3 * flowerRand(i, 7)) * (1.08 - out * 0.18);
+      const from = new THREE.Vector3(Math.cos(a) * out * potR * 0.7, base, Math.sin(a) * out * potR * 0.7);
+      const tip = from.clone().addScaledVector(dir, len);
+      stemItems.push({ at: from.toArray(), dir: dir.toArray(), size: len, color: '#5b8043' });
+      bloomItems.push({
+        at: tip.toArray(),
+        // Le tournesol regarde vers l’extérieur, les autres dans l’axe de la tige.
+        dir: type === 'tournesol' ? [Math.cos(a) * (0.5 + out), 0.75, Math.sin(a) * (0.5 + out)] : dir.toArray(),
+        size: span * (type === 'tournesol' ? 0.15 : type === 'lavande' ? 0.2 : 0.052) * (0.9 + 0.2 * flowerRand(i, 6)),
+        spin: flowerRand(i, 5) * 6.28,
+        color: varyColor(type === 'tournesol' ? '#fbbf24' : tint, i, 0.08),
+      });
+    }
+    const leafCount = type === 'orchidee' ? 7 : type === 'lavande' ? 22 : dome ? 14 : 18;
+    const leafItems: Sprig[] = Array.from({ length: leafCount }, (_, i) => {
+      const a = i * GOLDEN_ANGLE + 0.4;
+      const open = type === 'orchidee' ? 1.1 : dome ? 1.3 : 0.35 + flowerRand(i, 1) * 0.6;
+      return {
+        at: [Math.cos(a) * potR * 0.35, base, Math.sin(a) * potR * 0.35],
+        dir: [Math.cos(a) * open, 1, Math.sin(a) * open],
+        size: span * (type === 'orchidee' ? 0.34 : type === 'lavande' ? 0.26 : 0.4) * (0.8 + 0.35 * flowerRand(i, 2)),
+        // La feuille retombe vers l’extérieur du pot.
+        spin: Math.PI / 2 - a,
+        color: varyColor(i % 2 ? '#4a7340' : '#5d874c', i, 0.06),
+      };
+    });
+    return { blooms: bloomItems, stems: stemItems, foliage: leafItems };
+  }, [type, dome, span, potR, potH, tint]);
+  const domeColors = type === 'boquet' ? ['#fdf2f8', tint, '#fffbeb', '#f3b6cf', tint] : [tint];
 
   return (
     <group>
-      {/* Vasque céramique évasée */}
-      <mesh position={[0, potH / 2, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[potR, potR * 0.72, potH, 28]} />
+      {/* Vasque céramique évasée, lèvre roulée */}
+      <mesh geometry={vase} castShadow receiveShadow>
         <SurfaceMat color="#ece7df" finish="ceramic" roughness={0.35} />
       </mesh>
-      <mesh position={[0, potH, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[potR, 0.012, 8, 32]} />
-        <SurfaceMat color="#e2dccf" finish="ceramic" roughness={0.3} />
-      </mesh>
-      <mesh position={[0, potH - 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[potR * 0.97, 24]} />
+      <mesh position={[0, potH * 0.905, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <circleGeometry args={[potR * 0.9, 28]} />
         <meshStandardMaterial color="#3f2d20" roughness={1} />
       </mesh>
-      {/* Feuillage en couronne */}
-      {Array.from({ length: 9 }).map((_, i) => {
-        const a = (i / 9) * Math.PI * 2 + flowerRand(i, 1);
-        const r = potR * (0.55 + flowerRand(i, 2) * 0.45);
-        return (
-          <mesh
-            key={`leaf-${i}`}
-            position={[Math.cos(a) * r, potH + 0.05 + flowerRand(i, 3) * 0.06, Math.sin(a) * r]}
-            rotation={[flowerRand(i, 4) * 0.8, -a, 0.6]}
-            scale={[1.6, 0.35, 0.8]}
-            castShadow
-          >
-            <sphereGeometry args={[span * 0.1, 8, 6]} />
-            <Mat color={i % 2 ? '#3f6b3f' : '#4f7d46'} roughness={0.85} />
-          </mesh>
-        );
-      })}
-      {Array.from({ length: bloomCount }).map((_, i) => {
-        const a = (i / bloomCount) * Math.PI * 2 + flowerRand(i, 5) * 0.6;
-        const r = potR * (type === 'lavande' ? 0.2 + flowerRand(i, 6) * 0.6 : 0.1 + flowerRand(i, 6) * 0.75);
-        const y = crownY + flowerRand(i, 7) * span * (type === 'orchidee' ? 0.45 : 0.14);
-        const x = Math.cos(a) * r;
-        const z = Math.sin(a) * r;
-        const stemH = y - potH;
-        const bloomColor = type === 'boquet' ? mixed[i % mixed.length] : type === 'tournesol' ? '#facc15' : tint;
-        return (
-          <group key={`b-${i}`}>
-            <mesh position={[x * 0.6, potH + stemH / 2, z * 0.6]} rotation={[z * 0.6, 0, -x * 0.6]}>
-              <cylinderGeometry args={[0.005, 0.006, stemH, 5]} />
-              <meshStandardMaterial color="#4d7c3a" roughness={0.8} />
-            </mesh>
-            {type === 'lavande' ? (
-              <mesh position={[x, y + 0.05, z]} castShadow>
-                <capsuleGeometry args={[0.012, 0.12, 4, 8]} />
-                <meshStandardMaterial color={tint} roughness={0.9} />
-              </mesh>
-            ) : type === 'tulipe' ? (
-              <mesh position={[x, y, z]} castShadow>
-                <sphereGeometry args={[span * 0.045, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62]} />
-                <meshStandardMaterial color={bloomColor} roughness={0.55} side={THREE.DoubleSide} />
-              </mesh>
-            ) : type === 'tournesol' ? (
-              <group position={[x, y, z]} rotation={[-0.9 + flowerRand(i, 8) * 0.4, a, 0]}>
-                <mesh castShadow>
-                  <cylinderGeometry args={[span * 0.075, span * 0.075, 0.012, 16]} />
-                  <meshStandardMaterial color="#facc15" roughness={0.7} />
-                </mesh>
-                <mesh position={[0, 0.008, 0]}>
-                  <cylinderGeometry args={[span * 0.035, span * 0.035, 0.014, 14]} />
-                  <meshStandardMaterial color="#4a2c16" roughness={0.9} />
-                </mesh>
-              </group>
-            ) : type === 'orchidee' ? (
-              <mesh position={[x, y, z]} rotation={[0.3, a, 0.2]} scale={[1.2, 0.5, 1]} castShadow>
-                <sphereGeometry args={[span * 0.035, 10, 8]} />
-                <meshStandardMaterial color={bloomColor} roughness={0.5} />
-              </mesh>
-            ) : (
-              // Rose / bouquet : tête pleine légèrement aplatie
-              <mesh position={[x, y, z]} scale={[1, 0.8, 1]} castShadow>
-                <sphereGeometry args={[span * 0.05, 12, 10]} />
-                <meshStandardMaterial color={bloomColor} roughness={0.7} />
-              </mesh>
-            )}
-          </group>
-        );
-      })}
+      <Sprigs geometry={type === 'tulipe' || type === 'lavande' ? leafGeometry(type === 'lavande' ? 0.05 : 0.11, 0.3) : leafGeometry(0.24, 0.4)} items={foliage} roughness={0.6} />
+      {dome ? (
+        <group position={[0, potH + span * 0.13, 0]}>
+          <BloomDome radius={span * 0.36} colors={domeColors} count={30} reach={0.62} leaves={12} light={false} />
+        </group>
+      ) : type === 'orchidee' ? (
+        <OrchidStems height={span * 0.85} spread={span * 0.24} y={potH * 0.9} color={tint} />
+      ) : (
+        <>
+          <Sprigs geometry={FLOWER_STEM_GEO} items={stems} roughness={0.8} castShadow={false} />
+          <Sprigs geometry={type === 'tournesol' ? rayFlowerGeometry() : type === 'lavande' ? lavenderGeometry() : tulipGeometry()} items={blooms} roughness={0.55} />
+          {type === 'tournesol' ? <Sprigs geometry={SUNFLOWER_HEART_GEO} items={blooms.map((b) => ({ ...b, color: '#4a2c16' }))} roughness={0.95} /> : null}
+        </>
+      )}
     </group>
   );
+}
+
+/** Réchaud traiteur : cadre sur pieds, cuve, couvercle roll-top et brûleurs, fusionnés en une pièce. */
+function chafingDishGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('chafer', () => {
+    // Couvercle : demi-ellipse extrudée dans la longueur, chants adoucis.
+    const profile = new THREE.Shape();
+    profile.absellipse(0, 0, 0.155, 0.13, 0, Math.PI, false, 0);
+    const lid = new THREE.ExtrudeGeometry(profile, { depth: 0.44, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 2, curveSegments: 14 });
+    lid.translate(0, 0, -0.22).rotateY(Math.PI / 2);
+    const legs = ([-1, 1] as const).flatMap((sx) =>
+      ([-1, 1] as const).map((sz) => ({ g: legGeometry(0.13, 0.011, 0.008), pos: [sx * 0.23, 0.065, sz * 0.14] as [number, number, number], rot: [sz * 0.08, 0, -sx * 0.08] as [number, number, number] })),
+    );
+    return mergeParts([
+      ...legs,
+      { g: softBoxGeometry(0.54, 0.022, 0.35, 0.008), pos: [0, 0.135, 0] },
+      { g: softBoxGeometry(0.5, 0.075, 0.32, 0.02), pos: [0, 0.112, 0] },
+      { g: lid, pos: [0, 0.15, 0] },
+      ...([-1, 1] as const).map((s) => ({ g: legGeometry(0.03, 0.007, 0.007), pos: [s * 0.055, 0.3, 0.02] as [number, number, number] })),
+      // Brûleurs sous la cuve
+      ...([-1, 1] as const).map((s) => ({ g: legGeometry(0.045, 0.034, 0.034), pos: [s * 0.13, 0.024, 0] as [number, number, number] })),
+    ]);
+  });
 }
 
 export function CatalogueBuffet({
@@ -1557,21 +1576,16 @@ export function CatalogueBuffet({
   return (
     <group>
       {/* Plateau nappé */}
-      <mesh position={[0, topY - 0.02, 0]} castShadow receiveShadow>
-        <boxGeometry args={[w, 0.04, d]} />
-        <Mat color={clothColor} finish="linen" roughness={0.85} />
+      <mesh position={[0, topY - 0.02, 0]} geometry={softBoxGeometry(w, 0.04, d, 0.012)} castShadow receiveShadow>
+        <SurfaceMat color={clothColor} finish="linen" roughness={0.85} repeat={[w * 3, d * 3]} />
       </mesh>
-      {/* Juponnage plissé jusqu’au sol */}
-      <mesh position={[0, (topY - 0.04) / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[w * 0.995, topY - 0.04, d * 0.99]} />
-        <Mat color={skirtColor} finish="velvet" roughness={0.9} />
+      {/* Juponnage plissé jusqu’au sol, puis retombée de la nappe par-dessus */}
+      <mesh position={[0, topY - 0.012, 0]} geometry={drapedRectSkirtGeometry(w - 0.05, d - 0.05, topY - 0.02, 0.04, 0.016)} castShadow receiveShadow>
+        <Mat color={skirtColor} finish="linen" roughness={0.85} side={THREE.DoubleSide} />
       </mesh>
-      {Array.from({ length: Math.max(4, Math.round(w / 0.18)) }).map((_, i, arr) => (
-        <mesh key={`pli-${i}`} position={[(-0.5 + (i + 0.5) / arr.length) * w, (topY - 0.04) / 2, d * 0.5]} castShadow>
-          <cylinderGeometry args={[0.018, 0.024, topY - 0.06, 6]} />
-          <Mat color={skirtColor} finish="velvet" roughness={0.9} />
-        </mesh>
-      ))}
+      <mesh position={[0, topY - 0.004, 0]} geometry={drapedRectSkirtGeometry(w + 0.03, d + 0.03, 0.18)} castShadow receiveShadow>
+        <Mat color={clothColor} finish="linen" roughness={0.85} side={THREE.DoubleSide} />
+      </mesh>
       {/* Runner doré */}
       <mesh position={[0, topY + 0.003, 0]} receiveShadow>
         <boxGeometry args={[w * 0.98, 0.004, Math.min(0.36, d * 0.4)]} />
@@ -1584,22 +1598,11 @@ export function CatalogueBuffet({
             const x = ((i + 0.5) / chafers - 0.5) * usable - 0.2;
             return (
               <group key={`ch-${i}`} position={[x, topY, 0]}>
-                {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
-                  <mesh key={`${sx}${sz}`} position={[sx * 0.22, 0.05, sz * 0.14]}>
-                    <cylinderGeometry args={[0.008, 0.008, 0.1, 6]} />
-                    <Mat color="#cbd5e1" finish="chrome" roughness={0.1} metalness={0.95} />
-                  </mesh>
-                )))}
-                <mesh position={[0, 0.12, 0]} castShadow>
-                  <boxGeometry args={[0.5, 0.07, 0.32]} />
-                  <Mat color="#d4d4d8" finish="chrome" roughness={0.12} metalness={0.95} />
+                <mesh geometry={chafingDishGeometry()} castShadow receiveShadow>
+                  <SurfaceMat color="#e2e3e6" finish="chrome" roughness={0.22} metalness={0.9} envMapIntensity={1.6} />
                 </mesh>
-                <mesh position={[0, 0.16, 0]} scale={[1, 0.28, 0.64]} castShadow>
-                  <sphereGeometry args={[0.25, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                  <Mat color="#e4e4e7" finish="chrome" roughness={0.08} metalness={0.95} />
-                </mesh>
-                <mesh position={[0, 0.235, 0]}>
-                  <boxGeometry args={[0.1, 0.018, 0.02]} />
+                <mesh position={[0, 0.315, 0.02]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                  <capsuleGeometry args={[0.009, 0.13, 4, 8]} />
                   <Mat color="#18181b" roughness={0.4} />
                 </mesh>
               </group>

@@ -15,6 +15,8 @@ import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { AtelierGlazing, CassettePanels, DoorHandles, Hinges, handleY } from '@/components/room/DoorHardware';
 import type { HomeMetalFinish } from '@/lib/roomHomeFurniture';
 import { ChandelierModel, chandelierLightY } from '@/components/room/ChandelierMeshes';
+import { PleatedDrape } from '@/components/room/StageDressing';
+import { PottedPalm } from '@/components/room/BotanyMeshes';
 
 function ChandelierRecessed({ pointLights, intensity }: { pointLights: boolean; intensity: number }) {
   return (
@@ -178,33 +180,27 @@ export function RoomCurtains({
   color?: string;
 }) {
   const h = Math.min(wallHeightM * 0.92, wallHeightM - 0.15);
-  const fold = color === '#7f1d1d' ? '#991b1b' : color;
   const panels = useMemo(() => ([
-    { pos: [0, h / 2, -heightM / 2 + 0.12] as [number, number, number], w: widthM * 0.42, rot: 0 },
-    { pos: [0, h / 2, heightM / 2 - 0.12] as [number, number, number], w: widthM * 0.42, rot: Math.PI },
-  ]), [widthM, heightM, h]);
+    { pos: [0, 0.02, -heightM / 2 + 0.14] as [number, number, number], w: widthM * 0.42, rot: 0 },
+    { pos: [0, 0.02, heightM / 2 - 0.14] as [number, number, number], w: widthM * 0.42, rot: Math.PI },
+  ]), [widthM, heightM]);
 
   return (
     <group>
       {panels.map((p, i) => (
         <group key={i} position={p.pos} rotation={[0, p.rot, 0]}>
-          <mesh castShadow>
-            <boxGeometry args={[p.w, h, 0.05]} />
-            <meshStandardMaterial color={color} roughness={0.88} metalness={0.02} />
-          </mesh>
-          {Array.from({ length: 8 }).map((_, f) => {
-            const x = ((f + 0.5) / 8 - 0.5) * p.w * 0.95;
-            return (
-              <mesh key={f} position={[x, 0, 0.03]} castShadow>
-                <boxGeometry args={[p.w / 18, h * 0.98, 0.04]} />
-                <meshStandardMaterial color={fold} roughness={0.9} />
-              </mesh>
-            );
-          })}
-          <mesh position={[0, h / 2 + 0.04, 0.02]} castShadow>
-            <cylinderGeometry args={[0.02, 0.02, p.w * 1.05, 8]} />
+          <PleatedDrape width={p.w} height={h} color={color} foldM={0.24} depth={0.06} />
+          {/* Tringle laiton et embouts */}
+          <mesh position={[0, h + 0.03, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.02, 0.02, p.w * 1.03, 12]} />
             <SurfaceMat color="#d4af37" metalness={0.75} roughness={0.25} />
           </mesh>
+          {([-1, 1] as const).map((s) => (
+            <mesh key={s} position={[s * p.w * 0.52, h + 0.03, 0]} castShadow>
+              <sphereGeometry args={[0.04, 16, 12]} />
+              <SurfaceMat color="#d4af37" metalness={0.75} roughness={0.25} />
+            </mesh>
+          ))}
         </group>
       ))}
     </group>
@@ -230,22 +226,7 @@ export function RoomCornerPlants({
     <group>
       {corners.map((pos, i) => (
         <group key={i} position={pos}>
-          <mesh position={[0, 0.18, 0]} castShadow>
-            <cylinderGeometry args={[0.18, 0.22, 0.36, 12]} />
-            <meshStandardMaterial color="#78716c" roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.55, 0]} castShadow>
-            <sphereGeometry args={[0.35, 12, 12]} />
-            <meshStandardMaterial color="#166534" roughness={0.9} />
-          </mesh>
-          <mesh position={[0.15, 0.7, 0.1]} castShadow>
-            <sphereGeometry args={[0.22, 10, 10]} />
-            <meshStandardMaterial color="#15803d" roughness={0.9} />
-          </mesh>
-          <mesh position={[-0.12, 0.65, -0.08]} castShadow>
-            <sphereGeometry args={[0.2, 10, 10]} />
-            <meshStandardMaterial color="#14532d" roughness={0.92} />
-          </mesh>
+          <PottedPalm seed={i + 1} />
         </group>
       ))}
     </group>

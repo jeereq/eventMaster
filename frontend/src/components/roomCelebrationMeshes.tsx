@@ -10,6 +10,7 @@ import { useScreenImageTexture } from '@/components/room/useScreenImage';
 import type { ImageCropRect, ScreenRatio } from '@/lib/roomLayoutUtils';
 import { screenRatioAspect } from '@/lib/roomLayoutUtils';
 import { useDefaultScreenPicture } from '@/components/room/screenPictures';
+import { BloomDome, FlowerGarland } from '@/components/room/BotanyMeshes';
 
 const GOLD = '#c9a227';
 const CREAM = '#f5f0e8';
@@ -29,23 +30,7 @@ function FlowerBloom({
   const tint = selected ? '#fda4af' : color;
   return (
     <group scale={scale}>
-      <mesh castShadow>
-        <sphereGeometry args={[0.12, 10, 10]} />
-        <meshStandardMaterial color={tint} roughness={0.7} />
-      </mesh>
-      {([0, 1, 2, 3, 4] as const).map((i) => {
-        const a = (i / 5) * Math.PI * 2;
-        return (
-          <mesh key={i} position={[Math.cos(a) * 0.1, 0.04, Math.sin(a) * 0.1]} castShadow>
-            <sphereGeometry args={[0.055, 8, 8]} />
-            <meshStandardMaterial color={tint} roughness={0.75} />
-          </mesh>
-        );
-      })}
-      <mesh position={[0, -0.06, 0]} castShadow>
-        <sphereGeometry args={[0.08, 8, 8]} />
-        <meshStandardMaterial color={LEAF} roughness={0.9} />
-      </mesh>
+      <BloomDome radius={0.17} colors={[tint, '#fffaf2', tint]} count={20} reach={0.78} leaves={8} />
     </group>
   );
 }
@@ -63,21 +48,20 @@ export function FloralArchMesh({
   selected?: boolean;
 }) {
   const radius = Math.max(0.9, Math.min(w, d) * 0.48);
-  const blooms = 16;
+  const curve = useMemo(
+    () =>
+      new THREE.CatmullRomCurve3(
+        Array.from({ length: 25 }, (_, i) => {
+          const a = Math.PI * (i / 24);
+          return new THREE.Vector3(Math.cos(a) * radius, 0.35 + Math.sin(a) * radius * 1.15, 0);
+        }),
+      ),
+    [radius],
+  );
+  const tint = selected ? '#fda4af' : color;
   return (
     <group>
-      {Array.from({ length: blooms }).map((_, i) => {
-        const t = i / (blooms - 1);
-        const a = Math.PI * t;
-        const x = Math.cos(a) * radius;
-        const y = 0.35 + Math.sin(a) * radius * 1.15;
-        const z = Math.sin(a * 2) * 0.04;
-        return (
-          <group key={i} position={[x, y, z]}>
-            <FlowerBloom color={i % 3 === 0 ? ROSE : color} scale={0.95 + (i % 2) * 0.15} selected={selected} />
-          </group>
-        );
-      })}
+      <FlowerGarland curve={curve} thickness={0.2} colors={[tint, tint, ROSE, '#fffaf2']} />
       {([-1, 1] as const).map((side) => (
         <mesh key={side} position={[side * radius, 0.18, 0]} castShadow>
           <boxGeometry args={[0.28, 0.36, 0.28]} />
@@ -110,14 +94,13 @@ export function TallCenterpiece({
         <cylinderGeometry args={[0.055, 0.03, 0.1, 14]} />
         <meshStandardMaterial color={GOLD} metalness={0.8} roughness={0.2} />
       </mesh>
-      <group position={[0, 1.02, 0]}>
+      <group position={[0, 0.98, 0]}>
         <FlowerBloom color={color} scale={1.35} selected={selected} />
       </group>
       {([-0.12, 0.12] as const).map((x) => (
-        <mesh key={x} position={[x, 0.08, 0.08]} castShadow>
-          <sphereGeometry args={[0.05, 8, 8]} />
-          <meshStandardMaterial color={color} roughness={0.7} />
-        </mesh>
+        <group key={x} position={[x, 0.02, 0.08]}>
+          <BloomDome radius={0.065} colors={[color]} count={5} reach={0.45} leaves={4} seed={x > 0 ? 2 : 5} />
+        </group>
       ))}
     </group>
   );

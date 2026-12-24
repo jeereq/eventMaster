@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import type { StageRig, ZoneMaterial } from '@/lib/roomLayoutUtils';
 import { resolveDeckSurface } from '@/lib/roomWebGLMaterials';
 
@@ -62,12 +63,24 @@ export function usePleatMap(widthM: number): THREE.Texture | null {
 export function PleatedDrape({ width, height, color, foldM = 0.22, depth = 0.07, sheen = 0.85 }: { width: number; height: number; color: string; foldM?: number; depth?: number; sheen?: number }) {
   const geo = useMemo(() => {
     const folds = Math.max(4, Math.round(width / foldM));
-    const g = new THREE.PlaneGeometry(width, height, folds * 6, 1);
+    const rows = 8;
+    const cols = folds * 7;
+    const g = new THREE.PlaneGeometry(width, height, cols, rows);
     const p = g.getAttribute('position');
     for (let i = 0; i < p.count; i += 1) {
-      const x = p.getX(i);
-      p.setZ(i, Math.sin(((x + width / 2) / width) * folds * Math.PI * 2) * depth);
+      const t = (p.getX(i) + width / 2) / width;
+      // v : 0 à la tringle, 1 à l’ourlet. Plis serrés et réguliers en tête, plus amples et irréguliers en bas.
+      const v = Math.max(0, 0.5 - p.getY(i) / height);
+      const loose = v ** 0.8;
+      const phase = t * folds * Math.PI * 2 + loose * 0.55 * Math.sin(t * folds * 0.9 + 1.7) + loose * 0.35 * Math.sin(t * folds * 2.3);
+      const wave = Math.sin(phase);
+      const amp = depth * (0.55 + 0.45 * loose) * (1 + 0.22 * loose * Math.sin(t * folds * 1.37 + 0.6));
+      // Crêtes arrondies, creux resserrés : profil d’un tissu lourd plutôt qu’une tôle ondulée.
+      p.setZ(i, amp * (wave - 0.28 * Math.cos(phase * 2)));
+      p.setX(i, p.getX(i) + Math.cos(phase) * amp * 0.28);
     }
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * width, uv.getY(i) * height);
     g.translate(0, height / 2, 0);
     g.computeVertexNormals();
     return g;
@@ -75,7 +88,8 @@ export function PleatedDrape({ width, height, color, foldM = 0.22, depth = 0.07,
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo} castShadow receiveShadow>
-      <meshStandardMaterial color={color} roughness={sheen} side={THREE.DoubleSide} />
+      {/* Velours sans marbrure : la lumière des plis suffit, le lustre borde les crêtes. */}
+      <SurfaceMat color={color} finish="plain" roughness={sheen} sheen={0.7} sheenRoughness={0.35} side={THREE.DoubleSide} />
     </mesh>
   );
 }

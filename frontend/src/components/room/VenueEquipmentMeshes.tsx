@@ -11,6 +11,8 @@ import { useMemo } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
+import { legGeometry } from '@/components/room/furnitureGeometry';
+import { joineryBox, pillowGeometry, sofaGeometries } from '@/components/room/upholsteryGeometry';
 import { loadTiledTexture } from '@/lib/roomWebGLMaterials';
 
 export type VenueEquipmentKind =
@@ -61,6 +63,10 @@ type Props = {
 const SEL = '#c7d2fe';
 const STEEL = '#c9ccd1';
 const STONE_TOP = '#e7e2d8';
+
+function shade(color: string, lightness: number) {
+  return `#${new THREE.Color(color).offsetHSL(0, 0, lightness).getHexString()}`;
+}
 
 function tint(color: string, selected?: boolean) {
   return selected ? SEL : color;
@@ -503,69 +509,44 @@ function WashBasin({ w, d, selected }: Props) {
 function LoungeSofa({ w, d, color, selected, material }: Props) {
   const fabric = tint(color ?? '#475569', selected);
   const arm = Math.min(0.2, w * 0.1);
-  const seats = Math.max(1, Math.min(4, Math.round((w - arm * 2) / 0.62)));
-  const seatW = (w - arm * 2) / seats;
+  const seats = Math.max(1, Math.min(8, Math.round((w - arm * 2) / 0.72)));
   const depth = Math.min(d, 0.95);
+  const baseY = material === 'wood' ? 0.14 : 0.12;
+  const { fabric: body, piping } = sofaGeometries({ w, depth, arm, seats, baseY });
+  const pale = new THREE.Color(fabric).getHSL({ h: 0, s: 0, l: 0 }).l > 0.6;
+  const throwY = baseY + 0.5;
   return (
     <group>
       {material === 'wood' ? (
         /* socle bois plein (banquette de lounge) */
-        <mesh position={[0, 0.07, 0]} castShadow receiveShadow>
-          <boxGeometry args={[w, 0.14, depth]} />
+        <mesh position={[0, 0.07, 0]} geometry={joineryBox(w, 0.14, depth)} castShadow receiveShadow>
           <SurfaceMat color={tint('#a8794c', selected)} finish="wood" />
         </mesh>
       ) : (
-        /* pieds laiton */
+        /* pieds laiton fuselés, légèrement ouverts */
         ([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
-          <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.08), 0.06, sz * (depth / 2 - 0.08)]}>
-            <cylinderGeometry args={[0.018, 0.012, 0.12, 8]} />
+          <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.09), 0.062, sz * (depth / 2 - 0.09)]} rotation={[-sz * 0.12, 0, sx * 0.12]} geometry={legGeometry(0.128, 0.02, 0.011)} castShadow>
             <SurfaceMat color="#b08d57" finish="brass" />
           </mesh>
         )))
       )}
-      <RoundedBox args={[w, 0.22, depth]} radius={0.05} smoothness={3} position={[0, 0.23, 0]} castShadow receiveShadow>
-        <SurfaceMat color={fabric} finish="velvet" />
-      </RoundedBox>
-      {/* coussins d’assise */}
-      {Array.from({ length: seats }).map((_, i) => (
-        <RoundedBox
-          key={`s${i}`}
-          args={[seatW - 0.02, 0.14, depth - 0.22]}
-          radius={0.06}
-          smoothness={3}
-          position={[-w / 2 + arm + (i + 0.5) * seatW, 0.41, 0.08]}
-          castShadow
-        >
-          <SurfaceMat color={fabric} finish="velvet" />
-        </RoundedBox>
-      ))}
-      {/* dossier */}
-      <RoundedBox args={[w, 0.46, 0.18]} radius={0.07} smoothness={3} position={[0, 0.58, -depth / 2 + 0.09]} castShadow>
-        <SurfaceMat color={fabric} finish="velvet" />
-      </RoundedBox>
-      {Array.from({ length: seats }).map((_, i) => (
-        <RoundedBox
-          key={`b${i}`}
-          args={[seatW - 0.04, 0.36, 0.14]}
-          radius={0.06}
-          smoothness={3}
-          position={[-w / 2 + arm + (i + 0.5) * seatW, 0.62, -depth / 2 + 0.22]}
-          rotation={[-0.14, 0, 0]}
-          castShadow
-        >
-          <SurfaceMat color={fabric} finish="velvet" />
-        </RoundedBox>
-      ))}
-      {/* accoudoirs */}
-      {([-1, 1] as const).map((s) => (
-        <RoundedBox key={s} args={[arm, 0.3, depth]} radius={0.06} smoothness={3} position={[s * (w / 2 - arm / 2), 0.48, 0]} castShadow>
-          <SurfaceMat color={fabric} finish="velvet" />
-        </RoundedBox>
-      ))}
-      {/* coussin déco */}
-      <RoundedBox args={[0.36, 0.34, 0.1]} radius={0.05} smoothness={3} position={[-w / 2 + arm + 0.25, 0.62, -depth / 2 + 0.32]} rotation={[-0.2, 0.3, 0.1]} castShadow>
-        <SurfaceMat color="#d4a373" finish="linen" />
-      </RoundedBox>
+      {/* caisse, dossier, accoudoirs et coussins : un seul tissu */}
+      <mesh geometry={body} castShadow receiveShadow>
+        {/* Le velours marbre les teintes claires : elles passent en tissu tramé. */}
+        <SurfaceMat color={fabric} finish={pale ? 'linen' : 'velvet'} repeat={pale ? 4 : 1.2} />
+      </mesh>
+      <mesh geometry={piping}>
+        <SurfaceMat color={shade(fabric, pale ? -0.07 : 0.05)} finish="plain" roughness={0.8} />
+      </mesh>
+      {/* coussins déco adossés */}
+      <mesh position={[-w / 2 + arm + 0.24, throwY + 0.06, -depth / 2 + 0.44]} rotation={[Math.PI / 2 - 0.32, 0, 0.22]} geometry={pillowGeometry(0.44, 0.17, 0.44, 1)} castShadow>
+        <SurfaceMat color="#d4a373" finish="linen" repeat={4} />
+      </mesh>
+      {w > 1.5 ? (
+        <mesh position={[w / 2 - arm - 0.26, throwY + 0.03, -depth / 2 + 0.45]} rotation={[Math.PI / 2 - 0.34, 0, -0.16]} geometry={pillowGeometry(0.5, 0.16, 0.36, 2)} castShadow>
+          <SurfaceMat color="#ece4d6" finish="boucle" repeat={5} />
+        </mesh>
+      ) : null}
     </group>
   );
 }
