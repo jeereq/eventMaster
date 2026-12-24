@@ -143,7 +143,7 @@ const HEDGE_TONES: FoliageTones = ['#38562a', '#4d7236', '#6c8f48'];
 
 /** Teinte du cœur : la texture de feuillage est déjà verte, on ne fait que la nuancer. */
 function coreTint(tones: FoliageTones): string {
-  return `#${new THREE.Color(tones[1]).lerp(new THREE.Color('#ffffff'), 0.72).getHexString()}`;
+  return `#${new THREE.Color(tones[1]).lerp(new THREE.Color('#fbeadb'), 0.72).getHexString()}`;
 }
 
 /** Du bas de la couronne à la cime : `t` de 0 (bas) à 1 (haut), avec une variation par touffe. */
@@ -397,7 +397,7 @@ function HedgeBody({ len, h, thick, detail = 1 }: { len: number; h: number; thic
         position={[0, (h - 0.03) / 2, 0]}
         castShadow
         receiveShadow
-        material={foliageMat('#dfe8c8', [Math.max(1, Math.round(len / 1.2)), Math.max(1, Math.round(h / 1.2))])}
+        material={foliageMat('#efdcc6', [Math.max(1, Math.round(len / 1.2)), Math.max(1, Math.round(h / 1.2))])}
       />
       <Sprigs geometry={leafSprigGeometry('boxwood')} items={items} roughness={0.7} castShadow={false} evenLit />
     </group>
