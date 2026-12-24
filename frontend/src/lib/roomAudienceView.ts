@@ -148,6 +148,7 @@ export function clearOfRisers(
   const len = Math.hypot(pose.target[0] - px, pose.target[2] - pz) || 1;
   const ux = (pose.target[0] - px) / len;
   const uz = (pose.target[2] - pz) / len;
+  const focus = audienceFocus(bp);
   let blocking = 0;
   for (const row of (bp.furniture ?? []) as unknown as Array<RowLike & { seatCount?: number; rotation?: number }>) {
     if (row.kind !== 'row') continue;
@@ -159,7 +160,10 @@ export function clearOfRisers(
     const rot = ((row.rotation ?? 0) * Math.PI) / 180;
     const half = ((row.seatCount ?? 10) * 0.55) / 2 + 1;
     // Écart au rang, le long du rang et en profondeur, pour la caméra puis 3 m devant elle.
-    const near = [0, 1, 2, 3].some((step) => {
+    // Porte au fond, dans le dos du public : le haut des gradins ferme la vue même de plus loin.
+    const fromBehind = focus != null
+      && Math.hypot(px - focus.x, pz - focus.z) > Math.hypot(px + dx - focus.x, pz + dz - focus.z) + 0.5;
+    const near = (fromBehind ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [0, 1, 2, 3]).some((step) => {
       const ex = dx - ux * step;
       const ez = dz - uz * step;
       const along = ex * Math.cos(rot) - ez * Math.sin(rot);
@@ -170,7 +174,9 @@ export function clearOfRisers(
   }
   if (blocking === 0) return pose;
   const ceiling = opts.ceilingM != null && opts.ceilingM > 0 ? opts.ceilingM - 0.35 : Infinity;
+  // Plafond trop bas au-dessus du dernier gradin : la caméra passerait à travers. On se place alors
+  // au plus haut rang où l'on tient debout.
+  if (blocking + 1.1 > ceiling) return audienceViewPose(bp, 'top', opts) ?? pose;
   const y = Math.max(blocking + 1.1, Math.min(blocking + 1.65, ceiling));
-  const focus = audienceFocus(bp);
   return { pos: [px, y, pz], target: focus ? [focus.x, focus.y, focus.z] : pose.target };
 }

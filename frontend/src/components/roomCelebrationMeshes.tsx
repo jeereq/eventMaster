@@ -12,6 +12,7 @@ import { screenRatioAspect } from '@/lib/roomLayoutUtils';
 import { useDefaultScreenPicture } from '@/components/room/screenPictures';
 import { BloomDome, FlowerGarland, FoliageDetailContext, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
 import { leafGeometry, plantRand, roseGeometry } from '@/components/room/botanyGeometry';
+import { StringLightPowerContext } from '@/components/room/NightSky';
 
 const GOLD = '#c9a227';
 const CREAM = '#f5f0e8';
@@ -708,6 +709,11 @@ export function EdisonStringLightMesh({
     () => (style === 'fairy' ? [] : bulbs.map((p) => [p[0], p[1] + (style === 'lanterns' ? 0.12 : 0.055), p[2]] as [number, number, number])),
     [bulbs, style],
   );
+  const power = useContext(StringLightPowerContext);
+  // Deux foyers répartis sur la longueur : la lueur couvre toute la guirlande, pas seulement son milieu.
+  const wide = Math.max(w, d) > 9;
+  const spreadX = wide && w >= d ? w * 0.25 : 0;
+  const spreadZ = wide && w < d ? d * 0.25 : 0;
   const glow = style === 'guinguette' ? '#ffe2a8' : style === 'fairy' ? '#fff2c4' : '#ffcf87';
   const poleColor = selected ? '#c7d2fe' : '#44403c';
   const anchors = onCeiling ? [...plan.poles, ...(plan.mast ? [plan.mast] : [])] : [];
@@ -746,9 +752,9 @@ export function EdisonStringLightMesh({
       ))}
       <InstancedPoints points={sockets} geometry={socketGeo} material={socketMat} />
       <InstancedPoints points={bulbs} colors={colors} geometry={bulbGeo} material={bulbMat} />
-      <pointLight position={[0, h * 0.85, 0]} intensity={selected ? 0.9 : 0.65} color={glow} distance={Math.max(w, d) * 1.4} decay={2} />
-      {Math.max(w, d) > 9 ? (
-        <pointLight position={[w * 0.25, h * 0.85, d * 0.25]} intensity={0.4} color={glow} distance={Math.max(w, d)} decay={2} />
+      <pointLight position={[-spreadX, h * 0.85, -spreadZ]} intensity={(selected ? 0.9 : 0.6) * power} color={glow} distance={Math.max(w, d) * 1.4} decay={2} />
+      {wide ? (
+        <pointLight position={[spreadX, h * 0.85, spreadZ]} intensity={0.6 * power} color={glow} distance={Math.max(w, d) * 1.4} decay={2} />
       ) : null}
     </group>
   );

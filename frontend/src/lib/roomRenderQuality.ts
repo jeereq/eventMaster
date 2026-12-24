@@ -267,27 +267,27 @@ const LIGHTING: Record<Exclude<LightingPreset, 'auto'>, ScenicLightSettings> = {
   // Assez de lune pour lire le plan (tables, allées), sans perdre l’ambiance nocturne.
   night: {
     preset: 'night',
-    ambient: 0.07,
-    keyIntensity: 0.42,
-    keyColor: '#9fb4d9',
+    ambient: 0.3,
+    keyIntensity: 1.15,
+    keyColor: '#b3c6ec',
     fillIntensity: 0.12,
     fillColor: '#1e293b',
-    hemiSky: '#1e2a4a',
-    hemiGround: '#1a1410',
-    hemiIntensity: 0.34,
+    hemiSky: '#4d66a3',
+    hemiGround: '#3a3230',
+    hemiIntensity: 0.8,
     spotIntensity: 0.25,
     spotColor: '#ffd9a0',
-    warmPoint: 0.35,
+    warmPoint: 0.6,
     coolPoint: 0,
-    background: '#01040c',
+    background: '#0d1424',
     sunPosition: [-18, 30, -12],
     showSky: true,
-    skyTop: '#010309',
-    skyHorizon: '#0b1220',
+    skyTop: '#070c1a',
+    skyHorizon: '#2c3850',
     interiorBoost: 0.55,
     // La tonalité Neutral resserre les tons sombres : exposition relevée pour lire le plan.
     exposure: 1.7,
-    environmentIntensity: 0.12,
+    environmentIntensity: 0.3,
     environmentPreset: 'night',
     bounceIntensity: 0.18,
     bounceColor: '#f59e0b',
@@ -295,7 +295,7 @@ const LIGHTING: Record<Exclude<LightingPreset, 'auto'>, ScenicLightSettings> = {
     skyRayleigh: 0.2,
     skyMie: 0.001,
     showStars: true,
-    fogColor: '#020617',
+    fogColor: '#2c3850',
   },
   // Salle de réception : spots chauds, ambiance chandelier
   banquet: {
@@ -457,14 +457,14 @@ const ROOM_TYPE_LIGHTING: Partial<Record<RoomType, Partial<ScenicLightSettings>>
   },
   // Amphithéâtre : gradins dans la pénombre, scène éclairée par des projecteurs de face.
   AMPHITHEATER: {
-    ambient: 0.08,
+    ambient: 0.12,
     keyIntensity: 0.95,
     keyColor: '#ffe9cf',
     fillIntensity: 0.14,
     fillColor: '#c7d2e5',
-    hemiIntensity: 0.16,
-    environmentIntensity: 0.14,
-    bounceIntensity: 0.1,
+    hemiIntensity: 0.32,
+    environmentIntensity: 0.18,
+    bounceIntensity: 0.3,
     stageLight: 2.4,
   },
 };
@@ -485,7 +485,17 @@ export function resolveLightingPreset(
   if (!preset || preset === 'auto') {
     return { ...LIGHTING[lightingFromRoomType(roomType)], ...ROOM_TYPE_LIGHTING[roomType] };
   }
+  // Gradins sombres vus de dos depuis l'entrée : lumière de salle allumée, qui prend aussi le dos
+  // des sièges, et projecteurs de face sur la scène.
+  if (preset === 'conference' && roomType === 'AMPHITHEATER') {
+    return { ...LIGHTING.conference, ambient: 0.2, hemiIntensity: 0.8, bounceIntensity: 0.9, stageLight: 1.4, exposure: 1.3 };
+  }
   return LIGHTING[preset] ?? LIGHTING.neutral;
+}
+
+/** Salle de spectacle plongée dans la pénombre : seuls les projecteurs de scène éclairent. */
+export function isDimmedHouse(lighting: Pick<ScenicLightSettings, 'stageLight' | 'keyIntensity'>): boolean {
+  return Boolean(lighting.stageLight) && lighting.keyIntensity < 1.5;
 }
 
 /**

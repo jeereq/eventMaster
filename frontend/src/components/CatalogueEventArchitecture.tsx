@@ -621,7 +621,8 @@ export function EventStage({
       ))}
       {/* Rideau / fond léger pour grande scène */}
       {isStage && !dressed && w > 3 && (
-        <group position={[0, height, -d * 0.47]}>
+        // Décollé du fond de scène : collé au mur, ses plis passaient au travers du parement.
+        <group position={[0, height, -d * 0.47 + Math.min(0.3, d * 0.15)]}>
           <PleatedDrape width={w * 0.85} height={2.4} color="#5b0f12" />
           {/* Tringle */}
           <mesh position={[0, 2.42, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>

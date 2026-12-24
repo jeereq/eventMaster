@@ -14,8 +14,17 @@ test('éclairage auto : salle simple et amphithéâtre ont leur propre profil', 
 });
 
 test('une ambiance choisie à la main ne dépend pas du type de salle', () => {
-  assert.deepEqual(resolveLightingPreset('conference', 'AMPHITHEATER'), resolveLightingPreset('conference', 'BANQUET'));
+  assert.deepEqual(resolveLightingPreset('conference', 'SIMPLE'), resolveLightingPreset('conference', 'BANQUET'));
   assert.deepEqual(resolveLightingPreset('neutral', 'SIMPLE'), resolveLightingPreset('neutral', 'TENT'));
+});
+
+test('en amphithéâtre, « Conférence » garde ses teintes et ajoute seulement de la lumière de salle', () => {
+  const base = resolveLightingPreset('conference', 'BANQUET');
+  const amphi = resolveLightingPreset('conference', 'AMPHITHEATER');
+  for (const key of ['preset', 'keyIntensity', 'keyColor', 'fillColor', 'hemiSky', 'sunPosition', 'background'] as const) {
+    assert.deepEqual(amphi[key], base[key], key);
+  }
+  assert.ok(amphi.hemiIntensity > base.hemiIntensity && amphi.bounceIntensity > base.bounceIntensity);
 });
 
 test('plafond selon le type de salle', () => {
