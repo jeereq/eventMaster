@@ -219,6 +219,7 @@ import { WindowUnit } from '@/components/room/WindowMeshes';
 import { WindowViewContext } from '@/components/room/WindowView';
 import { opensOutdoors, resolveWindowView } from '@/lib/roomWindowView';
 import { clearEntrancePose } from '@/lib/roomEntranceClearance';
+import { NightSky, StringLightPowerContext } from '@/components/room/NightSky';
 
 type SurfaceDecor = Pick<
   RoomLayoutBlueprint['fixtures'][number],
@@ -256,6 +257,7 @@ import { mixHex, resolveEnvironmentSettings, resolveOutdoorSurroundings, type La
 import {
   applyEnvironmentLighting,
   ceilingFinishFromRoomType,
+  isDimmedHouse,
   resolveLightingPreset,
   resolveRenderQuality,
   type CeilingFinish,
@@ -566,6 +568,7 @@ function ScenicLights({
   lighting,
   shadowMapSize,
   hasSurroundings = false,
+  enclosed = false,
 }: {
   widthM: number;
   heightM: number;
@@ -573,6 +576,8 @@ function ScenicLights({
   shadowMapSize: number;
   /** Abords extérieurs actifs : leur terrain remplace le disque de sol uni. */
   hasSurroundings?: boolean;
+  /** Salle fermée : la nuit, les lampes de la salle remplacent le clair de lune. */
+  enclosed?: boolean;
 }) {
   const extent = Math.max(widthM, heightM);
   const [sx, sy, sz] = lighting.sunPosition;
@@ -585,6 +590,8 @@ function ScenicLights({
   // des texels deux fois plus fins qu'avec ±1,2 × la dimension, donc des ombres nettes et visibles.
   const shadowFrame = extent * 0.75 + 2;
   const isNight = lighting.preset === 'night';
+  const lampPower = enclosed ? 9 : 1;
+  const lampY = enclosed ? 2.7 : 3.2;
   const isDusk = lighting.preset === 'dusk';
   const isDay = lighting.preset === 'day';
   const isDayLike = lighting.showSky && (isDay || isDusk || lighting.preset === 'tent');
@@ -607,6 +614,8 @@ function ScenicLights({
           mieDirectionalG={isDusk ? 0.95 : 0.72}
         />
       ) : null}
+
+      {isNight && lighting.showSky ? <NightSky top={lighting.skyTop} horizon={lighting.skyHorizon} /> : null}
 
       {lighting.showStars ? (
         <Stars radius={100} depth={60} count={3200} factor={2.6} saturation={0} fade={false} speed={0} />
@@ -672,8 +681,8 @@ function ScenicLights({
           {lighting.warmPoint > 0 ? (
             // Lueur chaude diffuse (guirlandes, bougies, lustres) au-dessus des convives.
             <>
-              <pointLight position={[widthM * 0.22, 3.2, heightM * 0.18]} intensity={lighting.warmPoint * lighting.interiorBoost * 4} color="#ffc978" distance={extent * 1.1} decay={1.6} />
-              <pointLight position={[-widthM * 0.22, 3.2, -heightM * 0.14]} intensity={lighting.warmPoint * lighting.interiorBoost * 3.2} color="#ffd9a0" distance={extent * 1.1} decay={1.6} />
+              <pointLight position={[widthM * 0.22, lampY, heightM * 0.18]} intensity={lighting.warmPoint * lighting.interiorBoost * 4 * lampPower} color="#ffc978" distance={extent * 1.1} decay={1.6} />
+              <pointLight position={[-widthM * 0.22, lampY, -heightM * 0.14]} intensity={lighting.warmPoint * lighting.interiorBoost * 3.2 * lampPower} color="#ffd9a0" distance={extent * 1.1} decay={1.6} />
             </>
           ) : null}
         </>
@@ -788,7 +797,7 @@ function NightLedStrip({
 
   return (
     <group>
-      <ambientLight intensity={ambient} color="#0b1224" />
+      <ambientLight intensity={ambient} color="#5a6f9f" />
       <hemisphereLight args={['#020617', '#000000', hemiIntensity]} />
 
       <group position={[0, ledY, ledZ]}>
@@ -4644,6 +4653,7 @@ function SceneContent({
 
   return (
     <WindowViewContext.Provider value={windowView}>
+    <StringLightPowerContext.Provider value={lighting.preset === 'night' ? 40 : lighting.preset === 'dusk' ? 5 : 1}>
     <ChairDetailContext.Provider value={fineChairs}>
     <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
@@ -4654,6 +4664,7 @@ function SceneContent({
         lighting={lighting}
         shadowMapSize={qualitySettings.shadowMapSize}
         hasSurroundings={outdoorSurroundings !== 'none'}
+        enclosed={walls.length > 0 && isBlueprintWallsVisible(blueprint.metadata)}
       />
       {lighting.stageLight && stageSpot ? <StageFrontLight {...stageSpot} intensity={lighting.stageLight} /> : null}
       {/* Lumières de la salle : baissées en fondu pendant une vidéo à l'écran. */}
@@ -4811,7 +4822,7 @@ function SceneContent({
           y={(stories[0]?.elevationM ?? 0) + wallHeightM - 0.01}
           outline={blueprint.roomOutline}
           finish={ceilingFinishFromRoomType(blueprint.roomType)}
-          bounce={lighting.preset === 'night' ? 0.03 : lighting.preset === 'dusk' ? 0.1 : lighting.stageLight ? 0.12 : 0.36}
+          bounce={lighting.preset === 'night' ? 0.1 : lighting.preset === 'dusk' ? 0.1 : isDimmedHouse(lighting) ? 0.12 : 0.36}
           color={/^#[0-9a-f]{6}$/i.test(blueprint.metadata.wallPaintColor ?? '') ? mixHex(blueprint.metadata.wallPaintColor as string, '#ffffff', 0.7) : '#f3efe8'}
         />
       ) : null}
@@ -5355,6 +5366,7 @@ function SceneContent({
       ) : null}
     </FoliageDetailContext.Provider>
     </ChairDetailContext.Provider>
+    </StringLightPowerContext.Provider>
     </WindowViewContext.Provider>
   );
 }
@@ -5502,7 +5514,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     // Gradins : en haut des rangs (« Gradins ») ou assis au milieu (« Scène ») ; le sol de la salle
     // est sous les rangs surélevés, une caméra posée à 2 m y serait enterrée.
     if (key === 'audience' || (key === 'stage' && tieredRoom)) {
-      const roofed = blueprint.metadata.showRoof === true && blueprintWalls.length > 0;
+      // Toiture ou plafond intérieur : dans les deux cas la caméra doit rester dessous.
+      const roofed = blueprintWalls.length > 0 && (blueprint.metadata.showRoof === true || isBlueprintWallsVisible(blueprint.metadata));
       const pose = audienceViewPose(blueprint, key === 'audience' ? 'top' : 'middle', {
         ceilingM: roofed ? blueprintWalls[0]?.heightM ?? null : null,
       });
@@ -5545,7 +5558,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         pos = door?.pos ?? [0, 1.7, Math.max(heightM * 0.48, 5.2)];
         target = door?.target ?? [0, 1.4, 0];
         // Porte derrière ou sous les gradins : on entre par l'allée haute, au-dessus des rangs.
-        const roofed = blueprint.metadata.showRoof === true && blueprintWalls.length > 0;
+        // Toiture ou plafond intérieur : dans les deux cas la caméra doit rester dessous.
+      const roofed = blueprintWalls.length > 0 && (blueprint.metadata.showRoof === true || isBlueprintWallsVisible(blueprint.metadata));
         const cleared = clearOfRisers(blueprint, { pos, target }, { ceilingM: roofed ? blueprintWalls[0]?.heightM ?? null : null });
         // Porte juste derrière un comptoir ou une vitrine : on se décale jusqu'à voir la salle.
         const open = clearEntrancePose(blueprint, cleared);

@@ -8,13 +8,13 @@ export type WindowViewMood = 'day' | 'golden' | 'dim';
 
 /** `null` : le dehors réel est déjà affiché (parc, crépuscule, nuit étoilée), rien à simuler. */
 export function resolveWindowView(
-  lighting: { showSky: boolean; preset: string; stageLight?: number },
+  lighting: { showSky: boolean; preset: string; stageLight?: number; keyIntensity?: number },
   hasSurroundings: boolean,
 ): WindowViewMood | null {
   // De jour sans abords, il n'y a que le ciel nu : le paysage peint reste préférable.
   if (lighting.showSky) return lighting.preset === 'day' && !hasSurroundings ? 'day' : null;
   // Gradins dans la pénombre : stores baissés, un simple reste de jour.
-  if (lighting.stageLight) return 'dim';
+  if (lighting.stageLight && (lighting.keyIntensity ?? 0) < 1.5) return 'dim';
   return lighting.preset === 'banquet' ? 'golden' : 'day';
 }
 

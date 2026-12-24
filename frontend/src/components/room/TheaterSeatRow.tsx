@@ -136,12 +136,12 @@ export function TheaterSeatRow({
     });
     const cinema = variant === 'cinema';
     const shell = new THREE.MeshStandardMaterial({
-      color: variant === 'theater' ? '#1c1917' : cinema ? '#141215' : frameColor,
+      color: variant === 'theater' ? '#3d342d' : cinema ? '#4a444b' : frameColor,
       roughness: variant === 'theater' ? 0.45 : cinema ? 0.75 : 0.6,
       metalness: 0.05,
     });
     const standard = new THREE.MeshStandardMaterial({
-      color: variant === 'theater' ? '#23201d' : cinema ? '#1b181c' : frameColor,
+      color: variant === 'theater' ? '#46403a' : cinema ? '#544e55' : frameColor,
       roughness: cinema ? 0.85 : 0.5,
       metalness: variant === 'theater' ? 0.35 : 0.05,
     });

@@ -3157,7 +3157,32 @@ export function wallsFromRoomOutline(
 export function resolveBlueprintWalls(blueprint: RoomLayoutBlueprint): RoomWallSegment[] {
   if (Array.isArray(blueprint.walls) && blueprint.walls.length > 0) return blueprint.walls;
   const outline = blueprint.roomOutline ?? defaultRoomOutline('rectangle');
-  return wallsFromRoomOutline(outline, { withEntrance: true });
+  const heightM = tieredWallHeightM(blueprint);
+  const walls = wallsFromRoomOutline(outline, { withEntrance: true, ...(heightM ? { heightM } : null) });
+  return withoutWindowsBehindStage(walls, blueprint);
+}
+
+/** Pas de fenêtre posée d'office derrière une grande scène : ses montants traversaient le rideau de fond. */
+function withoutWindowsBehindStage(walls: RoomWallSegment[], blueprint: RoomLayoutBlueprint): RoomWallSegment[] {
+  const { widthM = 20, heightM: depthM = 16 } = blueprint.canvas ?? {};
+  const stages = (blueprint.fixtures ?? []).filter((f) => f.kind === 'stage' && (f.w / 100) * widthM > 3);
+  if (!stages.length) return walls;
+  const hidden = (wall: RoomWallSegment, t: number) => {
+    const x = ((wall.start.x + (wall.end.x - wall.start.x) * t) / 100) * widthM;
+    const z = ((wall.start.y + (wall.end.y - wall.start.y) * t) / 100) * depthM;
+    return stages.some((s) => {
+      const outX = Math.max((s.x / 100) * widthM - x, x - ((s.x + s.w) / 100) * widthM, 0);
+      const outZ = Math.max((s.y / 100) * depthM - z, z - ((s.y + s.h) / 100) * depthM, 0);
+      return Math.hypot(outX, outZ) < 1.2;
+    });
+  };
+  return walls.map((wall) => ({ ...wall, openings: (wall.openings ?? []).filter((o) => o.kind !== 'window' || !hidden(wall, o.t)) }));
+}
+
+/** Gradins : sans murs dessinés, le plafond laisse 2,8 m au-dessus du dernier rang (3 m par défaut sinon). */
+function tieredWallHeightM(blueprint: RoomLayoutBlueprint): number | null {
+  const top = (blueprint.furniture ?? []).reduce((max, f) => (f.kind === 'row' ? Math.max(max, f.elevationM ?? 0) : max), 0);
+  return top > 0.45 ? Math.max(3, Math.ceil((top + 2.8) * 2) / 2) : null;
 }
 
 export function wallLengthPct(wall: RoomWallSegment): number {
@@ -3216,7 +3241,7 @@ export function ensureBlueprintDefaults(blueprint: RoomLayoutBlueprint): RoomLay
     furniture: Array.isArray(blueprint.furniture) ? blueprint.furniture : [],
     walls: Array.isArray(blueprint.walls)
       ? blueprint.walls
-      : wallsFromRoomOutline(outline, { withEntrance: true }),
+      : resolveBlueprintWalls({ ...blueprint, roomOutline: outline, walls: [] }),
     metadata: {
       ...metadata,
       totalSeats: metadata.totalSeats ?? 0,
@@ -3474,7 +3499,7 @@ const TEMPLATE_DRESSINGS: Record<string, (bp: RoomLayoutBlueprint) => TemplateDr
   }),
   'chairs-theater': () => ({
     walls: { texture: 'fluted', color: '#3f1d1d' },
-    metadata: { floorType: 'moquetteRouge', lightingPreset: 'night', wallPaintColor: '#3f1d1d' },
+    metadata: { floorType: 'moquetteRouge', lightingPreset: 'banquet', wallPaintColor: '#3f1d1d' },
   }),
   classroom: () => ({
     walls: { texture: 'boardConcrete' },
