@@ -2,7 +2,7 @@
 
 /**
  * Modèles 3D des styles de chaises ajoutés au catalogue (trône, paon, œuf, tulipe, paillée,
- * tonneau, coquillage, Acapulco, Parsons). Les matières (assise tapissée, structure) sont
+ * tonneau, coquillage, Parsons). Les matières (assise tapissée, structure) sont
  * fournies par la chaise catalogue pour garder tissus, photos importées et couleurs choisies.
  */
 
@@ -30,11 +30,9 @@ export const EXTRA_CHAIR_STYLES: ReadonlySet<ChairStyle> = new Set<ChairStyle>([
   'throne',
   'peacock',
   'egg',
-  'tulip',
   'ladderBack',
   'barrel',
   'shell',
-  'acapulco',
   'parsons',
 ]);
 
@@ -216,30 +214,6 @@ function Egg({ c }: { c: ExtraChairContext }) {
   );
 }
 
-function Tulip({ c }: { c: ExtraChairContext }) {
-  // Pied trompette d’un seul tenant et coque moulée en corolle.
-  const foot = useMemo(() => lathe([[0, 0], [0.24, 0], [0.24, 0.012], [0.1, 0.04], [0.035, 0.14], [0.03, c.seatH - 0.05], [0.07, c.seatH - 0.01], [0, c.seatH - 0.01]], 40), [c.seatH]);
-  const shell = useMemo(() => {
-    const g = new THREE.CylinderGeometry(0.29, 0.21, c.backH * 1.05, 40, 1, true, Math.PI * 0.6, Math.PI * 0.8);
-    return g;
-  }, [c.backH]);
-  return (
-    <group>
-      <mesh geometry={foot} castShadow receiveShadow>{c.frame({ roughness: 0.25, metalness: 0.1, clearcoat: 0.8 })}</mesh>
-      <mesh position={[0, c.seatH, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.235, 0.2, 0.04, 36]} />
-        {c.frame({ roughness: 0.25, metalness: 0.1, clearcoat: 0.8 })}
-      </mesh>
-      <mesh position={[0, c.seatH + c.backH * 0.5, -0.02]} rotation={[-0.12, 0, 0]} geometry={shell} castShadow>
-        {c.frame({ roughness: 0.25, metalness: 0.1, clearcoat: 0.8, side: THREE.DoubleSide })}
-      </mesh>
-      <mesh position={[0, c.seatH + 0.035, 0.015]} geometry={cushionGeometry(0.4, 0.045, 0.38, 0.6)} castShadow>
-        {c.seat()}
-      </mesh>
-    </group>
-  );
-}
-
 function LadderBack({ c }: { c: ExtraChairContext }) {
   // Chaise paillée champêtre : montants tournés, assise en paille tressée, barrettes cintrées.
   return (
@@ -338,57 +312,6 @@ function Shell({ c }: { c: ExtraChairContext }) {
   );
 }
 
-function Acapulco({ c }: { c: ExtraChairContext }) {
-  // Structure métal et cordage tressé en ovale, assise inclinée façon hamac.
-  const ringTop = 0.3;
-  const cords = 13;
-  return (
-    <group>
-      {/* Piètement tubulaire */}
-      {([-1, 1] as const).map((sx) => (
-        <React.Fragment key={sx}>
-          <mesh position={[sx * 0.26, 0.22, 0.12]} rotation={[0.25, 0, sx * 0.1]} castShadow>
-            <cylinderGeometry args={[0.009, 0.009, 0.46, 8]} />
-            {c.frame({ metalness: 0.8, roughness: 0.3 })}
-          </mesh>
-          <mesh position={[sx * 0.22, 0.28, -0.16]} rotation={[-0.35, 0, sx * 0.08]} castShadow>
-            <cylinderGeometry args={[0.009, 0.009, 0.58, 8]} />
-            {c.frame({ metalness: 0.8, roughness: 0.3 })}
-          </mesh>
-        </React.Fragment>
-      ))}
-      <group position={[0, c.seatH + 0.08, -0.04]} rotation={[-1.05, 0, 0]}>
-        {/* Anneaux ovales : assise (petit) et dossier (grand) */}
-        <mesh scale={[1, 1.3, 1]} castShadow>
-          <torusGeometry args={[ringTop, 0.01, 8, 48]} />
-          {c.frame({ metalness: 0.8, roughness: 0.3 })}
-        </mesh>
-        {/* Cordage tressé : cordes tendues d’un bord à l’autre */}
-        {Array.from({ length: cords }).map((_, i) => {
-          const t = (i / (cords - 1)) * 2 - 1;
-          const len = Math.sqrt(Math.max(0, 1 - t * t)) * ringTop * 2 * 1.3;
-          return (
-            <mesh key={i} position={[t * ringTop * 0.97, 0, -0.03 * (1 - t * t)]} castShadow>
-              <cylinderGeometry args={[0.005, 0.005, len, 5]} />
-              {c.seat({ roughness: 0.6 })}
-            </mesh>
-          );
-        })}
-        {Array.from({ length: cords }).map((_, i) => {
-          const t = (i / (cords - 1)) * 2 - 1;
-          const len = Math.sqrt(Math.max(0, 1 - t * t)) * ringTop * 2;
-          return (
-            <mesh key={`h${i}`} position={[0, t * ringTop * 1.26, -0.03 * (1 - t * t)]} rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.005, 0.005, len, 5]} />
-              {c.seat({ roughness: 0.6 })}
-            </mesh>
-          );
-        })}
-      </group>
-    </group>
-  );
-}
-
 function Parsons({ c }: { c: ExtraChairContext }) {
   // Chaise Parsons : entièrement tapissée, dossier haut droit, pieds bois apparents.
   const legH = c.seatH - 0.08;
@@ -425,16 +348,12 @@ export function ExtraChairStyleMesh({ style, c }: { style: ChairStyle; c: ExtraC
       return <Peacock c={c} />;
     case 'egg':
       return <Egg c={c} />;
-    case 'tulip':
-      return <Tulip c={c} />;
     case 'ladderBack':
       return <LadderBack c={c} />;
     case 'barrel':
       return <Barrel c={c} />;
     case 'shell':
       return <Shell c={c} />;
-    case 'acapulco':
-      return <Acapulco c={c} />;
     case 'parsons':
       return <Parsons c={c} />;
     default:

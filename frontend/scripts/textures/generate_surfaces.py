@@ -871,7 +871,8 @@ def veined_marble():
 
 # ───────────────────────── catalogue ─────────────────────────
 
-LAWN = ['#3d7a2c', '#4a8a33', '#356b27', '#5a9a3c', '#2e5f22', '#6aa446']
+# Herbe réelle : vert jaune peu saturé (un vert vif devient fluo au soleil de la scène).
+LAWN = ['#566f35', '#637e3e', '#4b622f', '#738d49', '#425629', '#849b57']
 
 # ───────────────────────── toitures, toile, mosaïque ─────────────────────────
 
@@ -1084,8 +1085,8 @@ def soften(pair, k: float):
 JOBS = {
     # Gazons & végétal
     'grass-lawn': lambda: (grass(501, LAWN, '#2a2a16', 170000, dry=0.12), 7),
-    'grass-fine': lambda: (grass(511, ['#4f9a38', '#5aa640', '#448a31', '#66b04a', '#3c7d2b'], '#243016', 220000, (7, 15), (1, 2), dry=0.05), 6),
-    'grass-striped': lambda: (grass(521, ['#4b9535', '#56a13d', '#428630', '#5fab45'], '#233016', 220000, (7, 15), (1, 2), stripes=0.16), 6),
+    'grass-fine': lambda: (grass(511, ['#617f3d', '#6d8c47', '#567236', '#7b9852', '#4b6530'], '#2a2f1a', 220000, (7, 15), (1, 2), dry=0.05), 6),
+    'grass-striped': lambda: (grass(521, ['#5d7b3b', '#698844', '#526e34', '#76934e'], '#2a2f1a', 220000, (7, 15), (1, 2), stripes=0.16), 6),
     'turf-synthetic': lambda: (turf_synthetic(), 5),
     'meadow': lambda: (grass(531, ['#6c8f3a', '#7f9c45', '#5b7d31', '#8ea552', '#4d6e2a', '#a3a55a'], '#3b3520', 110000, (16, 38), (1, 3), dry=0.35, flowers=160, flower_cols=('#f5f1e6', '#f2c230', '#b58fd6', '#e46a6a'), clover=120), 8),
     'lawn-flowers': lambda: (grass(541, LAWN, '#2a2a16', 170000, dry=0.06, flowers=420, flower_cols=('#fbfaf5', '#fbfaf5', '#fbfaf5', '#f7d23e', '#f2a7c2'), clover=260), 7),

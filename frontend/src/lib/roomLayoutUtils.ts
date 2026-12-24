@@ -2279,12 +2279,12 @@ export const SEAT_MATERIAL_COLORS: Record<SeatMaterial, { seat: string; frame: s
   leather: { seat: '#7c2d12', frame: '#292524' },
   linen: { seat: '#e7e5e4', frame: '#a8a29e' },
   fabric: { seat: '#1e3a5f', frame: '#78716c' },
-  wood: { seat: '#92400e', frame: '#78350f' },
+  wood: { seat: '#8f623c', frame: '#6f4a2c' },
   plastic: { seat: '#64748b', frame: '#94a3b8' },
   boucle: { seat: '#d6d3d1', frame: '#78716c' },
   suede: { seat: '#a16207', frame: '#44403c' },
   mesh: { seat: '#334155', frame: '#1e293b' },
-  rattan: { seat: '#ca8a04', frame: '#92400e' },
+  rattan: { seat: '#c9a368', frame: '#8f623c' },
 };
 
 export const zoneKindLabels: Record<ZoneKind, string> = {

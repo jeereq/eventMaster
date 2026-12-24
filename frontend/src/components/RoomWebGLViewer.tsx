@@ -4595,9 +4595,9 @@ function SceneContent({
     }
     return map;
   }, [blockedSeats]);
-  // Au-delà de 200 places, les coutures ne se voient plus et coûteraient trop de triangles.
+  // Au-delà de 200 places (40 sur téléphone), les coutures ne se voient plus et coûteraient trop de triangles.
   const seats = useMemo(() => calculateBlueprintCapacity(blueprint), [blueprint]);
-  const fineChairs = qualitySettings.quality !== 'draft' && seats <= 200;
+  const fineChairs = qualitySettings.quality !== 'draft' && seats <= (touchScreen || isSmallScreen ? 40 : 200);
   const [tooSlow, setTooSlow] = useState(false);
   const effects = resolveLightingEffects({
     quality: qualitySettings.quality,

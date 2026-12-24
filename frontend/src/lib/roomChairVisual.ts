@@ -74,7 +74,7 @@ export const CHAIR_VISUALS: Record<ChairType, ChairVisual> = {
   },
   CROSSBACK: {
     seatColor: '#f5f0e8',
-    frameColor: '#92400e',
+    frameColor: '#7d5433',
     backHeight: 0.58,
     seatSize: [0.4, 0.05, 0.38],
     hasArms: false,
@@ -227,7 +227,7 @@ export function resolveChairVisual(
     base.cushion = false;
   }
   if (style === 'wishbone' && !material) {
-    base.frameColor = '#92400e';
+    base.frameColor = '#a9794c';
     base.seatColor = '#e7e5e4';
     base.cushion = false;
   }
