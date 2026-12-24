@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadTiledTexture } from '@/lib/roomWebGLMaterials';
@@ -10,7 +10,8 @@ import { useScreenImageTexture } from '@/components/room/useScreenImage';
 import type { ImageCropRect, ScreenRatio } from '@/lib/roomLayoutUtils';
 import { screenRatioAspect } from '@/lib/roomLayoutUtils';
 import { useDefaultScreenPicture } from '@/components/room/screenPictures';
-import { BloomDome, FlowerGarland } from '@/components/room/BotanyMeshes';
+import { BloomDome, FlowerGarland, FoliageDetailContext, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
+import { leafGeometry, plantRand, roseGeometry } from '@/components/room/botanyGeometry';
 
 const GOLD = '#c9a227';
 const CREAM = '#f5f0e8';
@@ -552,21 +553,45 @@ export function GreeneryRunnerMesh({
   selected?: boolean;
 }) {
   const n = Math.max(4, Math.round(length / 0.28));
+  const detail = useContext(FoliageDetailContext);
+  const { leaves, buds } = useMemo(() => {
+    const count = Math.round(length * 110 * detail);
+    const greens = ['#6f8f78', '#87a58c', '#55775c', '#9bb39a'];
+    const leafItems: Sprig[] = Array.from({ length: count }, (_, i) => {
+      const t = (i + plantRand(i, 1)) / count;
+      const side = plantRand(i, 2) * 2 - 1;
+      // Le chemin s'affine et se disperse aux deux bouts.
+      const spread = 0.075 * Math.min(1, Math.sin(Math.PI * Math.min(1, Math.max(0, t))) * 2.2 + 0.25);
+      const run = plantRand(i, 3) > 0.5 ? 1 : -1;
+      return {
+        at: [(t - 0.5) * length, 0.012 + plantRand(i, 4) * 0.035, side * spread],
+        dir: [run * 0.8, 0.25 + plantRand(i, 5) * 0.55, side * 0.9],
+        size: (0.06 + plantRand(i, 6) * 0.045) / Math.sqrt(detail),
+        spin: plantRand(i, 7) * 6.28,
+        color: selected ? '#86efac' : varyColor(greens[i % greens.length], i, 0.06),
+      };
+    });
+    const budCount = Math.max(3, Math.round(length * 5));
+    const budItems: Sprig[] = Array.from({ length: budCount }, (_, i) => ({
+      at: [((i + 0.5) / budCount - 0.5) * length * 0.94, 0.045, (i % 2 ? 0.05 : -0.05) + (plantRand(i, 8) - 0.5) * 0.03],
+      dir: [plantRand(i, 9) - 0.5, 1, i % 2 ? 0.6 : -0.6],
+      size: 0.028 + plantRand(i, 10) * 0.012,
+      spin: i,
+      color: i % 3 === 0 ? ROSE : '#fffaf2',
+    }));
+    return { leaves: leafItems, buds: budItems };
+  }, [length, selected, detail]);
   return (
     <group>
-      {Array.from({ length: n }).map((_, i) => {
-        const t = n === 1 ? 0 : i / (n - 1);
-        const x = (t - 0.5) * length;
-        return (
-          <group key={i} position={[x, 0.04, (i % 2 === 0 ? 0.04 : -0.03)]}>
-            <mesh rotation={[0.2, t * 1.4, 0.15]} castShadow>
-              <sphereGeometry args={[0.07, 8, 8]} />
-              <meshStandardMaterial color={selected ? '#86efac' : LEAF} roughness={0.92} />
-            </mesh>
-            {i % 2 === 0 ? <CandleGlow height={0.16 + (i % 3) * 0.04} selected={selected} /> : null}
+      <Sprigs geometry={leafGeometry(0.3, 0.25)} items={leaves} roughness={0.7} castShadow={false} />
+      <Sprigs geometry={roseGeometry(true)} items={buds} castShadow={false} />
+      {Array.from({ length: n }).map((_, i) =>
+        i % 2 === 0 ? (
+          <group key={i} position={[(i / (n - 1) - 0.5) * length * 0.92, 0.03, 0]}>
+            <CandleGlow height={0.16 + (i % 3) * 0.04} selected={selected} />
           </group>
-        );
-      })}
+        ) : null,
+      )}
     </group>
   );
 }

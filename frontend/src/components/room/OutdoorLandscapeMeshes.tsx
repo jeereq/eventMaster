@@ -9,10 +9,13 @@
  * - Aucune lumière par élément, sauf le brasero : un décor chargé reste fluide sur mobile.
  */
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useContext, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { FoliageDetailContext, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
+import { GOLDEN_ANGLE, coconutFrondGeometry, daisyGeometry, leafGeometry, leafSprigGeometry, plantRand, roseGeometry, type SprigKind } from '@/components/room/botanyGeometry';
 import { generatedDetailMaps, loadTiledTexture, roughnessWithMap } from '@/lib/roomWebGLMaterials';
 import {
   LANDSCAPE_STYLE_META,
@@ -63,8 +66,8 @@ function texturedMat(
 
 const foliageMat = (tint = '#ffffff', repeat: number | [number, number] = 2) =>
   texturedMat('foliage', '/floors/gen/foliage.jpg', repeat, { color: tint, roughness: 0.82, normalScale: 1.2 });
-const barkMat = (tint = '#8d7a66') =>
-  texturedMat('bark', '/floors/gen/wood-rustic.jpg', 1, { color: tint, roughness: 0.95, normalScale: 1.4 });
+const barkMat = (tint = '#8f7d69') =>
+  texturedMat('bark', '/floors/gen/concrete.jpg', [2, 3], { color: tint, roughness: 0.96, normalScale: 2.2 });
 const stoneMat = (tint = '#ffffff', repeat = 1) =>
   texturedMat('stone', '/floors/gen/limestone-slabs.jpg', repeat, { color: tint, roughness: 0.88, normalScale: 1 });
 const rockMat = (tint = '#a39d93') =>
@@ -81,7 +84,12 @@ function blobGeometry(seed: number, detail = 3, roughness = 0.22): THREE.BufferG
   const key = `blob:${seed}:${detail}:${roughness}`;
   const cached = geoCache.get(key);
   if (cached) return cached;
-  const g = new THREE.IcosahedronGeometry(1, detail);
+  // Sommets soudés : sinon chaque facette garde sa normale et la masse paraît taillée au couteau.
+  const facets = new THREE.IcosahedronGeometry(1, detail);
+  facets.deleteAttribute('normal');
+  facets.deleteAttribute('uv');
+  const g = mergeVertices(facets, 1e-4);
+  facets.dispose();
   const rand = seededRandom(seed);
   const waves = Array.from({ length: 6 }, () => ({
     d: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize(),
@@ -99,39 +107,12 @@ function blobGeometry(seed: number, detail = 3, roughness = 0.22): THREE.BufferG
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeVertexNormals();
-  geoCache.set(key, g);
-  return g;
-}
-
-/** Palme : ruban effilé et retombant, folioles suggérées par une largeur en dents de scie. */
-function frondGeometry(length: number): THREE.BufferGeometry {
-  const key = `frond:${length.toFixed(2)}`;
-  const cached = geoCache.get(key);
-  if (cached) return cached;
-  const segs = 18;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  for (let i = 0; i <= segs; i += 1) {
-    const t = i / segs;
-    const x = t * length;
-    const y = -t * t * length * 0.55 + t * length * 0.18;
-    const saw = i % 2 === 0 ? 1 : 0.55;
-    const half = length * 0.2 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.1)), 0.8) * saw + 0.01;
-    // Pli central : les folioles remontent en V.
-    positions.push(x, y + half * 0.25, -half, x, y, 0, x, y + half * 0.25, half);
-    uvs.push(t, 0, t, 0.5, t, 1);
+  const uv: number[] = [];
+  for (let i = 0; i < pos.count; i += 1) {
+    v.fromBufferAttribute(pos, i);
+    uv.push(v.x + v.z * 0.6, v.y + v.z * 0.4);
   }
-  for (let i = 0; i < segs; i += 1) {
-    const a = i * 3;
-    const b = (i + 1) * 3;
-    indices.push(a, b, a + 1, b, b + 1, a + 1, a + 1, b + 1, a + 2, b + 1, b + 2, a + 2);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(indices);
-  g.computeVertexNormals();
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geoCache.set(key, g);
   return g;
 }
@@ -148,152 +129,226 @@ function SelectionRing({ w, d }: { w: number; d: number }) {
 
 // ───────────────────────── végétation ─────────────────────────
 
-function DeciduousTree({ w, d, h, seed, tint = '#ffffff' }: { w: number; d: number; h: number; seed: number; tint?: string }) {
-  const rand = useMemo(() => seededRandom(seed), [seed]);
+type Clump = { p: [number, number, number]; s: [number, number, number]; seed: number };
+
+/** Nuances d'un feuillage : [ombre du bas, teinte moyenne, sommet au soleil]. */
+type FoliageTones = [string, string, string];
+/** L'olivier est gris-vert : on retient le vert de la texture du cœur. */
+const OLIVE_CORE = '#b9a0a6';
+const OAK_TONES: FoliageTones = ['#3d5a2a', '#567a35', '#7d9a48'];
+const OLIVE_TONES: FoliageTones = ['#5f6b4b', '#7e8b66', '#a3ad8a'];
+const CYPRESS_TONES: FoliageTones = ['#28402a', '#345232', '#48683d'];
+const FIR_TONES: FoliageTones = ['#263f2c', '#34543a', '#4a6b4a'];
+const HEDGE_TONES: FoliageTones = ['#38562a', '#4d7236', '#6c8f48'];
+
+/** Teinte du cœur : la texture de feuillage est déjà verte, on ne fait que la nuancer. */
+function coreTint(tones: FoliageTones): string {
+  return `#${new THREE.Color(tones[1]).lerp(new THREE.Color('#ffffff'), 0.72).getHexString()}`;
+}
+
+/** Du bas de la couronne à la cime : `t` de 0 (bas) à 1 (haut), avec une variation par touffe. */
+function foliageColor(tones: FoliageTones, t: number, jitter: number): string {
+  const c = new THREE.Color(tones[0]).lerp(new THREE.Color(tones[1]), Math.min(1, t * 1.6));
+  if (t > 0.5) c.lerp(new THREE.Color(tones[2]), (t - 0.5) * 1.5);
+  c.offsetHSL((jitter - 0.5) * 0.03, 0, (jitter - 0.5) * 0.06);
+  return `#${c.getHexString()}`;
+}
+
+/**
+ * Couronne feuillue : masses sombres au cœur, touffes de feuilles semées à leur surface.
+ * `detail` règle le nombre de touffes (1 = arbre posé dans le plan, moins pour le décor lointain) ;
+ * les touffes grandissent un peu en échange, le cœur de même teinte remplit le reste.
+ */
+function Foliage({ clumps, kind, tones, sprig, detail = 1, up = 0, core = coreTint(tones) }: { core?: string; clumps: Clump[]; kind: SprigKind; tones: FoliageTones; sprig: number; detail?: number; /** Redresse les touffes vers le ciel (conifères). */ up?: number }) {
+  const items = useMemo<Sprig[]>(() => {
+    // Moins de touffes, un peu plus grandes : au-delà de ×1,7 on verrait des feuilles géantes.
+    const size = sprig * Math.min(1.7, 1 / Math.sqrt(detail));
+    const tops = clumps.map((c) => c.p[1] + c.s[1]);
+    const bottoms = clumps.map((c) => c.p[1] - c.s[1]);
+    const yMax = Math.max(...tops);
+    const yMin = Math.min(...bottoms);
+    const out: Sprig[] = [];
+    clumps.forEach((c, ci) => {
+      const [sx, sy, sz] = c.s;
+      // Aire approchée de l'ellipsoïde (formule de Knud Thomsen).
+      const area = 4 * Math.PI * (((sx * sy) ** 1.6 + (sx * sz) ** 1.6 + (sy * sz) ** 1.6) / 3) ** (1 / 1.6);
+      const n = Math.min(900, Math.round((area / (sprig * sprig)) * 1.15 * detail));
+      for (let i = 0; i < n; i += 1) {
+        const y = 1 - ((i + 0.5) / n) * 2;
+        const r = Math.sqrt(1 - y * y);
+        const a = i * GOLDEN_ANGLE + c.seed;
+        const j = plantRand(i + c.seed, 11);
+        const reach = 0.86 + 0.16 * j;
+        const at: [number, number, number] = [c.p[0] + Math.cos(a) * r * sx * reach, c.p[1] + y * sy * reach, c.p[2] + Math.sin(a) * r * sz * reach];
+        // Touffe noyée dans une masse voisine : invisible, on ne la dessine pas.
+        const hidden = clumps.some((o, oi) => oi !== ci && ((at[0] - o.p[0]) / o.s[0]) ** 2 + ((at[1] - o.p[1]) / o.s[1]) ** 2 + ((at[2] - o.p[2]) / o.s[2]) ** 2 < 0.62);
+        if (hidden || at[1] < 0.02) continue;
+        out.push({
+          at,
+          dir: [(Math.cos(a) * r) / sx, y / sy + up / Math.max(sx, sz), (Math.sin(a) * r) / sz],
+          size: size * (0.8 + 0.5 * plantRand(i, 12)),
+          spin: j * 6.28,
+          color: foliageColor(tones, (at[1] - yMin) / (yMax - yMin), plantRand(i + c.seed, 13)),
+        });
+      }
+    });
+    return out;
+  }, [clumps, sprig, detail, up, tones]);
+  return (
+    <group>
+      {clumps.map((c, i) => (
+        <mesh key={i} position={c.p} scale={[c.s[0] * 0.86, c.s[1] * 0.86, c.s[2] * 0.86]} geometry={blobGeometry(c.seed, 2, 0.1)} material={foliageMat(core, 2)} castShadow />
+      ))}
+      <Sprigs geometry={leafSprigGeometry(kind)} items={items} roughness={0.72} castShadow={detail >= 1} evenLit />
+    </group>
+  );
+}
+
+/** Tronc : fût évasé au pied, légèrement irrégulier, branches maîtresses comprises. */
+function Trunk({ height, top, bottom, tint, limbs = [], bend = 0, turn = 0 }: { height: number; top: number; bottom: number; tint?: string; limbs?: Array<{ a: number; lean: number; len: number; from: number }>; bend?: number; turn?: number }) {
+  const g = useMemo(() => {
+    const geo = new THREE.CylinderGeometry(1, 1, height, 14, 12, true);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 1) {
+      const t = Math.max(0, pos.getY(i) / height + 0.5);
+      const a = Math.atan2(pos.getZ(i), pos.getX(i));
+      // Empattement au sol et nervures qui s'effacent en montant.
+      const flare = 1 + 0.55 * Math.max(0, 1 - t * 7) ** 2 * (1 + 0.35 * Math.sin(a * 5 + turn));
+      const r = (bottom + (top - bottom) * t ** 0.8) * flare * (1 + 0.06 * Math.sin(a * 6 + t * 5 + turn));
+      pos.setXYZ(i, Math.cos(a) * r + bend * t * t, t * height, Math.sin(a) * r);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }, [height, top, bottom, bend, turn]);
+  useEffect(() => () => g.dispose(), [g]);
+  return (
+    <group rotation={[0, turn, 0]}>
+      <mesh geometry={g} castShadow receiveShadow material={barkMat(tint)} />
+      {limbs.map((l, i) => (
+        <group key={i} position={[bend * l.from * l.from, height * l.from, 0]} rotation={[0, l.a, 0]}>
+          <mesh position={[(Math.sin(l.lean) * l.len) / 2, (Math.cos(l.lean) * l.len) / 2, 0]} rotation={[0, 0, -l.lean]} castShadow material={barkMat(tint)}>
+            <cylinderGeometry args={[top * 0.35, top * 0.75, l.len, 8]} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function DeciduousTree({ w, d, h, seed, detail = 1 }: { w: number; d: number; h: number; seed: number; detail?: number }) {
   const R = Math.max(0.8, Math.min(w, d) / 2);
-  const trunkH = h * 0.42;
-  const clumps = useMemo(() => {
-    const list: Array<{ p: [number, number, number]; s: [number, number, number]; seed: number; shade: string }> = [
-      { p: [0, h * 0.66, 0], s: [R * 0.85, h * 0.27, R * 0.85], seed: seed * 7 + 1, shade: tint },
-    ];
-    const n = 6;
+  const trunkH = h * 0.46;
+  const clumps = useMemo<Clump[]>(() => {
+    const rand = seededRandom(seed);
+    const list: Clump[] = [{ p: [0, h * 0.72, 0], s: [R * 0.66, h * 0.24, R * 0.66], seed: seed * 7 + 1 }];
+    const n = 7;
     for (let i = 0; i < n; i += 1) {
       const a = (i / n) * Math.PI * 2 + rand() * 0.6;
-      const rr = R * (0.45 + rand() * 0.2);
-      list.push({
-        p: [Math.cos(a) * rr, h * (0.55 + rand() * 0.25), Math.sin(a) * rr],
-        s: [R * (0.45 + rand() * 0.15), h * (0.16 + rand() * 0.06), R * (0.45 + rand() * 0.15)],
-        seed: seed * 7 + 2 + i,
-        // Couronne plus claire en haut, plus sombre dessous : lecture du volume sans lumière dédiée.
-        shade: i % 2 === 0 ? tint : '#d7e3c8',
-      });
+      const rr = R * (0.5 + rand() * 0.16);
+      const s = R * (0.36 + rand() * 0.14);
+      list.push({ p: [Math.cos(a) * rr, h * (0.52 + (i % 2) * 0.14 + rand() * 0.08), Math.sin(a) * rr], s: [s, h * (0.12 + rand() * 0.05), s], seed: seed * 7 + 2 + i });
     }
     return list;
-  }, [R, h, rand, seed, tint]);
+  }, [R, h, seed]);
   return (
     <group>
-      <mesh position={[0, trunkH / 2, 0]} castShadow receiveShadow material={barkMat()}>
-        <cylinderGeometry args={[R * 0.07, R * 0.12, trunkH, 10]} />
-      </mesh>
-      {[0, 2.1, 4.2].map((a, i) => (
-        <mesh
-          key={i}
-          position={[Math.cos(a) * R * 0.18, trunkH * 0.95, Math.sin(a) * R * 0.18]}
-          rotation={[Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7]}
-          castShadow
-          material={barkMat()}
-        >
-          <cylinderGeometry args={[R * 0.03, R * 0.06, h * 0.25, 7]} />
-        </mesh>
-      ))}
-      {clumps.map((c, i) => (
-        <mesh key={i} position={c.p} scale={c.s} geometry={blobGeometry(c.seed, 3, 0.2)} material={foliageMat(c.shade, 2)} castShadow receiveShadow />
-      ))}
+      <Trunk height={trunkH} top={R * 0.07} bottom={R * 0.1} turn={seed} limbs={[0, 1.6, 3.1, 4.7].map((a, i) => ({ a, lean: 0.6 + (i % 2) * 0.2, len: h * 0.26, from: 0.82 + i * 0.05 }))} />
+      <Foliage clumps={clumps} kind="broad" tones={OAK_TONES} sprig={Math.min(0.34, R * 0.15)} detail={detail} />
     </group>
   );
 }
 
-function OliveTree({ w, d, h, seed }: { w: number; d: number; h: number; seed: number }) {
+function OliveTree({ w, d, h, seed, detail = 1 }: { w: number; d: number; h: number; seed: number; detail?: number }) {
   const R = Math.max(0.8, Math.min(w, d) / 2);
-  const rand = useMemo(() => seededRandom(seed), [seed]);
-  const clumps = useMemo(
-    () =>
-      Array.from({ length: 7 }, (_, i) => {
-        const a = (i / 7) * Math.PI * 2 + rand();
-        const rr = i === 0 ? 0 : R * (0.35 + rand() * 0.3);
-        return {
-          p: [Math.cos(a) * rr, h * (0.68 + rand() * 0.15), Math.sin(a) * rr] as [number, number, number],
-          s: [R * (0.42 + rand() * 0.15), h * 0.14, R * (0.42 + rand() * 0.15)] as [number, number, number],
-          seed: seed * 11 + i,
-        };
-      }),
-    [R, h, rand, seed],
-  );
+  const clumps = useMemo<Clump[]>(() => {
+    const rand = seededRandom(seed);
+    return Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 7) * Math.PI * 2 + rand() * 0.7;
+      const rr = i === 0 ? 0 : R * (0.4 + rand() * 0.24);
+      // Masse centrale plus large : elle couvre le départ des branches.
+      const s = i === 0 ? R * 0.62 : R * (0.34 + rand() * 0.14);
+      return { p: [Math.cos(a) * rr, h * (i === 0 ? 0.72 : 0.64 + rand() * 0.2), Math.sin(a) * rr], s: [s, h * (i === 0 ? 0.16 : 0.11 + rand() * 0.04), s], seed: seed * 11 + i };
+    });
+  }, [R, h, seed]);
   return (
     <group>
-      {/* Tronc noueux : deux fûts torsadés qui divergent. */}
-      {[-0.35, 0.4].map((lean, i) => (
-        <mesh key={i} position={[lean * R * 0.3, h * 0.3, 0]} rotation={[0.15 * (i ? -1 : 1), i * 0.8, lean * 0.45]} castShadow material={barkMat('#9a9186')}>
-          <cylinderGeometry args={[R * 0.06, R * 0.12, h * 0.62, 8]} />
-        </mesh>
-      ))}
-      {clumps.map((c, i) => (
-        <mesh key={i} position={c.p} scale={c.s} geometry={blobGeometry(c.seed, 2, 0.28)} material={foliageMat('#c9d1b4', 2)} castShadow />
-      ))}
+      {/* Tronc noueux : deux fûts qui divergent. */}
+      <Trunk height={h * 0.6} top={R * 0.055} bottom={R * 0.11} bend={R * 0.28} turn={seed} tint="#a39a8d" limbs={[0.4, 2.6, 4.4].map((a) => ({ a, lean: 0.5, len: h * 0.14, from: 0.88 }))} />
+      <Trunk height={h * 0.58} top={R * 0.05} bottom={R * 0.1} bend={R * 0.32} turn={seed + 2.9} tint="#a39a8d" limbs={[1.2, 3.6].map((a) => ({ a, lean: 0.45, len: h * 0.13, from: 0.9 }))} />
+      <Foliage clumps={clumps} kind="olive" tones={OLIVE_TONES} core={OLIVE_CORE} sprig={Math.min(0.26, R * 0.16)} detail={detail} />
     </group>
   );
 }
 
-function Cypress({ w, d, h, seed, conifer = false }: { w: number; d: number; h: number; seed: number; conifer?: boolean }) {
+function Cypress({ w, d, h, seed, conifer = false, detail = 1 }: { w: number; d: number; h: number; seed: number; conifer?: boolean; detail?: number }) {
   const R = Math.max(0.35, Math.min(w, d) / 2);
-  if (conifer) {
-    // Sapin : étages de cônes feuillus décroissants.
-    const tiers = 5;
-    return (
-      <group>
-        <mesh position={[0, h * 0.12, 0]} castShadow material={barkMat('#6f5d4c')}>
-          <cylinderGeometry args={[R * 0.06, R * 0.1, h * 0.25, 8]} />
-        </mesh>
-        {Array.from({ length: tiers }, (_, i) => {
-          const t = i / tiers;
-          const r = R * (1 - t * 0.75);
-          return (
-            <mesh key={i} position={[0, h * (0.2 + t * 0.62) + h * 0.1, 0]} castShadow material={foliageMat('#9fb39a', 1.5)}>
-              <coneGeometry args={[r, h * 0.3, 12, 1]} />
-            </mesh>
-          );
-        })}
-      </group>
-    );
-  }
+  const clumps = useMemo<Clump[]>(() => {
+    if (conifer) {
+      // Sapin : étages qui s'amincissent, chacun déborde un peu sur le suivant.
+      const tiers = 7;
+      return Array.from({ length: tiers }, (_, i) => {
+        const t = i / (tiers - 1);
+        const r = R * (1 - t * 0.86);
+        return { p: [0, h * (0.2 + t * 0.7), 0], s: [r, h * 0.095, r], seed: seed * 5 + i };
+      });
+    }
+    return [
+      { p: [0, h * 0.36, 0], s: [R * 0.92, h * 0.31, R * 0.92], seed },
+      { p: [0, h * 0.6, 0], s: [R * 0.74, h * 0.28, R * 0.74], seed: seed + 1 },
+      { p: [0, h * 0.82, 0], s: [R * 0.4, h * 0.18, R * 0.4], seed: seed + 2 },
+    ];
+  }, [R, h, seed, conifer]);
   return (
     <group>
-      <mesh position={[0, h * 0.06, 0]} material={barkMat()}>
-        <cylinderGeometry args={[R * 0.12, R * 0.16, h * 0.12, 8]} />
-      </mesh>
-      <mesh position={[0, h * 0.5, 0]} scale={[R, h * 0.46, R]} geometry={blobGeometry(seed, 3, 0.12)} material={foliageMat('#b6c7a8', 3)} castShadow />
-      <mesh position={[0, h * 0.86, 0]} scale={[R * 0.55, h * 0.16, R * 0.55]} geometry={blobGeometry(seed + 1, 2, 0.1)} material={foliageMat('#b6c7a8', 2)} castShadow />
+      <Trunk height={h * (conifer ? 0.9 : 0.4)} top={R * (conifer ? 0.03 : 0.1)} bottom={R * (conifer ? 0.09 : 0.15)} turn={seed} tint="#7d6a57" />
+      <Foliage clumps={clumps} kind="conifer" tones={conifer ? FIR_TONES : CYPRESS_TONES} sprig={conifer ? Math.min(0.5, R * 0.26) : Math.min(0.24, R * 0.32)} detail={detail} up={conifer ? -0.15 : 1.4} />
     </group>
   );
 }
 
 function PalmTree({ h, seed }: { h: number; seed: number }) {
-  const rand = useMemo(() => seededRandom(seed), [seed]);
-  const lean = useMemo(() => ({ a: rand() * Math.PI * 2, k: 0.12 + rand() * 0.12 }), [rand]);
-  const segs = 12;
-  const trunk = useMemo(
-    () =>
-      Array.from({ length: segs }, (_, i) => {
-        const t = (i + 0.5) / segs;
-        const off = t * t * h * lean.k;
-        return { p: [Math.cos(lean.a) * off, t * h * 0.92, Math.sin(lean.a) * off] as [number, number, number], r: 0.17 - t * 0.05 };
-      }),
-    [h, lean],
-  );
-  const top = trunk[segs - 1].p;
-  const fronds = 11;
+  const { trunk, top, fronds } = useMemo(() => {
+    const rand = seededRandom(seed);
+    const bend = h * (0.1 + rand() * 0.1);
+    const len = h * 0.9;
+    // Stipe : anneaux serrés (cicatrices des palmes tombées) et pied renflé.
+    const rings = 26;
+    const profile: THREE.Vector2[] = [];
+    for (let i = 0; i < rings; i += 1) {
+      const t = i / rings;
+      const r = 0.125 - t * 0.035 + 0.09 * Math.max(0, 1 - t * 9) ** 2;
+      profile.push(new THREE.Vector2(r, t * len), new THREE.Vector2(r * 1.09, (t + 0.75 / rings) * len));
+    }
+    profile.push(new THREE.Vector2(0.09, len));
+    const g = new THREE.LatheGeometry(profile, 12);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 1) pos.setX(i, pos.getX(i) + bend * (pos.getY(i) / len) ** 2);
+    g.computeVertexNormals();
+    const n = 18;
+    const items: Sprig[] = Array.from({ length: n }, (_, i) => {
+      const a = i * GOLDEN_ANGLE + rand() * 0.2;
+      // Palmes hautes dressées, palmes basses tombantes et plus sèches.
+      const lift = 1.05 - (i / n) * 1.45;
+      return {
+        at: [0, 0, 0],
+        dir: [-Math.sin(a) * lift, 1, -Math.cos(a) * lift],
+        size: h * 0.36 * (0.88 + rand() * 0.24),
+        spin: a,
+        color: i > n - 4 ? '#8b8a4a' : varyColor('#5c8238', i + seed, 0.1),
+      };
+    });
+    return { trunk: g, top: [bend, len, 0] as [number, number, number], fronds: items };
+  }, [h, seed]);
+  useEffect(() => () => trunk.dispose(), [trunk]);
   return (
-    <group>
-      {trunk.map((s, i) => (
-        <mesh key={i} position={s.p} rotation={[Math.sin(lean.a) * lean.k * 1.5, 0, -Math.cos(lean.a) * lean.k * 1.5]} castShadow material={barkMat('#b3a58f')}>
-          {/* Anneaux du stipe : segments légèrement évasés vers le haut. */}
-          <cylinderGeometry args={[s.r * 1.08, s.r, (h * 0.92) / segs, 9]} />
-        </mesh>
-      ))}
-      <group position={[top[0], top[1] + 0.1, top[2]]}>
-        {Array.from({ length: fronds }, (_, i) => {
-          const a = (i / fronds) * Math.PI * 2 + rand() * 0.3;
-          const up = -0.25 + rand() * 0.6;
-          return (
-            <mesh key={i} rotation={[0, a, up]} geometry={frondGeometry(h * 0.42 * (0.85 + rand() * 0.3))} castShadow>
-              <meshStandardMaterial color="#5b8a36" roughness={0.7} side={THREE.DoubleSide} />
-            </mesh>
-          );
-        })}
-        {[0, 2.1, 4.2].map((a, i) => (
-          <mesh key={`c${i}`} position={[Math.cos(a) * 0.18, -0.2, Math.sin(a) * 0.18]}>
-            <sphereGeometry args={[0.11, 10, 10]} />
-            <meshStandardMaterial color="#6b4a26" roughness={0.6} />
+    <group rotation={[0, seed, 0]}>
+      <mesh geometry={trunk} castShadow receiveShadow material={barkMat('#a99a85')} />
+      <group position={top}>
+        <Sprigs geometry={coconutFrondGeometry()} items={fronds} roughness={0.55} />
+        {[0, 1.5, 3, 4.4].map((a, i) => (
+          <mesh key={i} position={[Math.cos(a) * 0.15, -0.14, Math.sin(a) * 0.15]} scale={[1, 1.18, 1]} castShadow>
+            <sphereGeometry args={[0.1, 14, 12]} />
+            <meshStandardMaterial color={i % 2 ? '#7a8a3c' : '#6b4a26'} roughness={0.55} />
           </mesh>
         ))}
       </group>
@@ -301,89 +356,134 @@ function PalmTree({ h, seed }: { h: number; seed: number }) {
   );
 }
 
-function Hedge({ w, d, h, tint = '#ffffff' }: { w: number; d: number; h: number; tint?: string }) {
-  const len = Math.max(w, d);
-  const thick = Math.max(0.4, Math.min(w, d));
-  const alongX = w >= d;
-  // Toujours modélisée le long de X puis tournée : la répétition (feuilles ≈ 1,2 m par tuile) reste juste sur les faces longues.
+/** Touffes de buis semées sur les faces visibles d'une haie taillée (repère : base à y = 0, long de X). */
+function hedgeSprigs(len: number, h: number, thick: number, detail: number): Sprig[] {
+  const faces: Array<{ area: number; put: (u: number, v: number) => { at: [number, number, number]; dir: [number, number, number] } }> = [
+    { area: len * h, put: (u, v) => ({ at: [(u - 0.5) * len, v * h, thick / 2], dir: [0, 0.35, 1] }) },
+    { area: len * h, put: (u, v) => ({ at: [(u - 0.5) * len, v * h, -thick / 2], dir: [0, 0.35, -1] }) },
+    { area: len * thick, put: (u, v) => ({ at: [(u - 0.5) * len, h, (v - 0.5) * thick], dir: [0, 1, 0] }) },
+    { area: thick * h, put: (u, v) => ({ at: [len / 2, v * h, (u - 0.5) * thick], dir: [1, 0.35, 0] }) },
+    { area: thick * h, put: (u, v) => ({ at: [-len / 2, v * h, (u - 0.5) * thick], dir: [-1, 0.35, 0] }) },
+  ];
+  const total = faces.reduce((sum, f) => sum + f.area, 0);
+  const budget = Math.min(2400, total * 90) * detail;
+  // Haie longue ou lointaine : moins de touffes, mais jamais des feuilles géantes.
+  const size = Math.min(0.2, Math.sqrt(total / budget) * 1.3);
+  return faces.flatMap((f, fi) =>
+    Array.from({ length: Math.round((f.area / total) * budget) }, (_, i) => {
+      const k = i + fi * 1000;
+      const { at, dir } = f.put(plantRand(k, 1), plantRand(k, 2));
+      const wob = 0.5;
+      return {
+        // Rentrées d'un tiers : seules les pointes dépassent, la taille reste nette.
+        at: [at[0] - dir[0] * size * 0.35, Math.max(0.03, at[1] - (fi === 2 ? size * 0.35 : 0)), at[2] - dir[2] * size * 0.35] as [number, number, number],
+        dir: [dir[0] + (plantRand(k, 3) - 0.5) * wob, dir[1] + (plantRand(k, 4) - 0.5) * wob, dir[2] + (plantRand(k, 5) - 0.5) * wob] as [number, number, number],
+        size: size * (0.8 + 0.4 * plantRand(k, 6)),
+        spin: plantRand(k, 7) * 6.28,
+        color: foliageColor(HEDGE_TONES, 0.2 + (at[1] / h) * 0.45, plantRand(k, 8)),
+      };
+    }),
+  );
+}
+
+function HedgeBody({ len, h, thick, detail = 1 }: { len: number; h: number; thick: number; detail?: number }) {
+  const items = useMemo(() => hedgeSprigs(len, h, thick, detail), [len, h, thick, detail]);
   return (
-    <group rotation={[0, alongX ? 0 : Math.PI / 2, 0]}>
+    <group>
       <RoundedBox
-        args={[len, h, thick]}
-        radius={Math.min(0.18, thick * 0.3)}
-        smoothness={3}
-        position={[0, h / 2, 0]}
+        args={[len - 0.06, h - 0.03, Math.max(0.05, thick - 0.06)]}
+        radius={Math.min(0.1, thick * 0.25)}
+        smoothness={2}
+        position={[0, (h - 0.03) / 2, 0]}
         castShadow
         receiveShadow
-        material={foliageMat(tint, [Math.max(1, Math.round(len / 1.2)), Math.max(1, Math.round(h / 1.2))])}
+        material={foliageMat('#dfe8c8', [Math.max(1, Math.round(len / 1.2)), Math.max(1, Math.round(h / 1.2))])}
       />
+      <Sprigs geometry={leafSprigGeometry('boxwood')} items={items} roughness={0.7} castShadow={false} evenLit />
     </group>
   );
 }
 
-function Shrubs({ w, d, h, seed }: { w: number; d: number; h: number; seed: number }) {
-  const rand = useMemo(() => seededRandom(seed), [seed]);
-  const bushes = useMemo(() => {
-    const n = Math.max(3, Math.round((w * d) / 0.9));
-    return Array.from({ length: Math.min(9, n) }, (_, i) => ({
-      p: [(rand() - 0.5) * w * 0.7, 0, (rand() - 0.5) * d * 0.7] as [number, number, number],
-      r: 0.35 + rand() * 0.3,
-      seed: seed * 13 + i,
-    }));
-  }, [w, d, rand, seed]);
-  const flowers = useMemo(() => {
-    const cols = ['#f9a8d4', '#fdfcf7', '#f472b6', '#fde047', '#c4b5fd'];
-    return bushes.flatMap((b, bi) =>
-      Array.from({ length: 12 }, (_, k) => {
-        const th = rand() * Math.PI * 2;
-        const ph = rand() * Math.PI * 0.45;
+function Hedge({ w, d, h, detail }: { w: number; d: number; h: number; detail?: number }) {
+  // Toujours modélisée le long de X puis tournée.
+  return (
+    <group rotation={[0, w >= d ? 0 : Math.PI / 2, 0]}>
+      <HedgeBody len={Math.max(w, d)} h={h} thick={Math.max(0.4, Math.min(w, d))} detail={detail} />
+    </group>
+  );
+}
+
+function Shrubs({ w, d, h, seed, detail = 1 }: { w: number; d: number; h: number; seed: number; detail?: number }) {
+  const { clumps, flowers } = useMemo(() => {
+    const rand = seededRandom(seed);
+    const n = Math.min(9, Math.max(3, Math.round((w * d) / 0.9)));
+    const list: Clump[] = Array.from({ length: n }, (_, i) => {
+      const r = 0.35 + rand() * 0.3;
+      return { p: [(rand() - 0.5) * w * 0.7, r * h * 0.55, (rand() - 0.5) * d * 0.7], s: [r, r * h, r], seed: seed * 13 + i };
+    });
+    const cols = ['#f9a8d4', '#fdfcf7', '#f472b6', '#fbd34d', '#c4b5fd'];
+    const blooms: Sprig[] = list.flatMap((c, ci) =>
+      Array.from({ length: Math.round(16 * detail) }, (_, k) => {
+        const a = k * GOLDEN_ANGLE + ci;
+        const y = 0.25 + 0.75 * rand();
+        const r = Math.sqrt(1 - y * y);
+        const dir: [number, number, number] = [Math.cos(a) * r, y, Math.sin(a) * r];
         return {
-          p: [b.p[0] + Math.cos(th) * Math.sin(ph) * b.r, h * b.r * 1.2 * Math.cos(ph) * 0.9 + 0.05, b.p[2] + Math.sin(th) * Math.sin(ph) * b.r] as [number, number, number],
-          c: cols[(bi + k) % cols.length],
+          at: [c.p[0] + dir[0] * c.s[0] * 1.06, c.p[1] + dir[1] * c.s[1] * 1.06, c.p[2] + dir[2] * c.s[2] * 1.06] as [number, number, number],
+          dir,
+          size: 0.045 + rand() * 0.02,
+          spin: a,
+          color: varyColor(cols[ci % cols.length], k, 0.08),
         };
       }),
     );
-  }, [bushes, h, rand]);
+    return { clumps: list, flowers: blooms };
+  }, [w, d, h, seed, detail]);
   return (
     <group>
-      {bushes.map((b, i) => (
-        <mesh key={i} position={[b.p[0], b.r * h * 0.55, b.p[2]]} scale={[b.r, b.r * h * 1.1, b.r]} geometry={blobGeometry(b.seed, 2, 0.25)} material={foliageMat('#e8f0dc', 1)} castShadow receiveShadow />
-      ))}
-      {flowers.map((f, i) => (
-        <mesh key={`f${i}`} position={f.p}>
-          <icosahedronGeometry args={[0.045, 0]} />
-          <meshStandardMaterial color={f.c} roughness={0.6} />
-        </mesh>
-      ))}
+      <Foliage clumps={clumps} kind="boxwood" tones={HEDGE_TONES} sprig={0.14} detail={detail} />
+      <Sprigs geometry={roseGeometry(true)} items={flowers} castShadow={false} />
     </group>
   );
 }
 
 function Planter({ w, d, h }: { w: number; d: number; h: number }) {
   const boxH = h * 0.5;
-  const tufts = Math.max(3, Math.round(w / 0.25));
+  const blades = useMemo<Sprig[]>(() => {
+    const tufts = Math.max(3, Math.round(w / 0.22));
+    return Array.from({ length: tufts }, (_, t) =>
+      Array.from({ length: 16 }, (__, k) => {
+        const a = k * GOLDEN_ANGLE + t;
+        const open = 0.1 + 0.4 * (k / 16);
+        return {
+          at: [-w * 0.42 + (t / Math.max(1, tufts - 1)) * w * 0.84 + Math.cos(a) * 0.03, boxH - 0.01, Math.sin(a) * Math.min(0.08, d * 0.2)] as [number, number, number],
+          dir: [Math.cos(a) * open, 1, Math.sin(a) * open] as [number, number, number],
+          size: h * 0.62 * (0.7 + 0.45 * plantRand(k + t * 16, 2)),
+          spin: Math.PI / 2 - a,
+          color: varyColor(k % 4 === 0 ? '#b0a868' : '#7f9650', k + t * 16, 0.1),
+        };
+      }),
+    ).flat();
+  }, [w, d, h, boxH]);
+  const planks = 4;
   return (
     <group>
-      <mesh position={[0, boxH / 2, 0]} castShadow receiveShadow material={woodMat(1)}>
-        <boxGeometry args={[w, boxH, d]} />
-      </mesh>
-      <mesh position={[0, boxH + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[w * 0.9, d * 0.8]} />
+      {/* Bac en lames horizontales, montants d'angle et couvre-joint */}
+      {Array.from({ length: planks }, (_, i) => (
+        <mesh key={i} position={[0, ((i + 0.5) * boxH) / planks, 0]} castShadow receiveShadow material={woodMat(1)}>
+          <boxGeometry args={[w - 0.02, boxH / planks - 0.008, d - 0.02]} />
+        </mesh>
+      ))}
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.02), boxH / 2 + 0.005, sz * (d / 2 - 0.02)]} castShadow material={woodMat(1)}>
+          <boxGeometry args={[0.06, boxH + 0.01, 0.06]} />
+        </mesh>
+      )))}
+      <mesh position={[0, boxH + 0.003, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[w * 0.94, d * 0.86]} />
         <meshStandardMaterial color="#3b2a1d" roughness={1} />
       </mesh>
-      {Array.from({ length: tufts }, (_, i) => {
-        const x = -w * 0.4 + (i / Math.max(1, tufts - 1)) * w * 0.8;
-        return (
-          <group key={i} position={[x, boxH, 0]}>
-            {[-0.35, 0, 0.35].map((tilt, k) => (
-              <mesh key={k} position={[0, h * 0.28, 0]} rotation={[tilt * 0.4, k, tilt]} castShadow>
-                <coneGeometry args={[0.05, h * 0.6, 4, 1, true]} />
-                <meshStandardMaterial color={k === 1 ? '#8aa35a' : '#a8b86e'} roughness={0.8} side={THREE.DoubleSide} />
-              </mesh>
-            ))}
-          </group>
-        );
-      })}
+      <Sprigs geometry={leafGeometry(0.018, 0.55)} items={blades} roughness={0.7} />
     </group>
   );
 }
@@ -692,7 +792,6 @@ function Instances({ geometry, items, roughness = 0.8, castShadow = false, doubl
   );
 }
 
-const FLOWER_HEAD = new THREE.IcosahedronGeometry(1, 1);
 const FLOWER_STEM = new THREE.CylinderGeometry(0.5, 0.5, 1, 4, 1);
 FLOWER_STEM.translate(0, 0.5, 0);
 
@@ -709,6 +808,7 @@ function Garden({ w, d, seed, options }: { w: number; d: number; seed: number; o
   const lawnD = Math.max(0.2, d - (opts.border === 'flowers' ? 0 : bw * 2));
   const lawnMat = texturedMat('garden-lawn', surface.url, [Math.max(1, lawnW / 2), Math.max(1, lawnD / 2)], { color: surface.tint, roughness: opts.lawn === 'synthetic' ? 0.7 : 0.95, normalScale: 1.1 });
   const meadow = opts.lawn === 'meadow';
+  const shrubClumps = useMemo<Clump[]>(() => layout.shrubs.map((b) => ({ p: [b.x, b.s * 0.5, b.z], s: [b.s, b.s * 0.8, b.s], seed: b.k })), [layout.shrubs]);
 
   const tufts = useMemo<Instance[]>(
     () => layout.tufts.map((t) => ({
@@ -723,11 +823,12 @@ function Garden({ w, d, seed, options }: { w: number; d: number; seed: number; o
     () => layout.flowers.map((f) => ({ p: [f.x, 0.01, f.z], s: [0.006, (meadow ? 0.26 : 0.12) * f.s, 0.006], rot: 0, color: '#4d7a2c' })),
     [layout.flowers, meadow],
   );
-  const heads = useMemo<Instance[]>(
+  const heads = useMemo<Sprig[]>(
     () => layout.flowers.map((f) => ({
-      p: [f.x, 0.01 + (meadow ? 0.26 : 0.12) * f.s, f.z],
-      s: [0.03 * f.s, 0.018 * f.s, 0.03 * f.s],
-      rot: f.rot,
+      at: [f.x, 0.01 + (meadow ? 0.26 : 0.12) * f.s, f.z],
+      dir: [Math.cos(f.rot) * 0.35, 1, Math.sin(f.rot) * 0.35],
+      size: 0.04 * f.s,
+      spin: f.rot,
       color: opts.flowerColors[f.k % opts.flowerColors.length],
     })),
     [layout.flowers, meadow, opts.flowerColors],
@@ -751,7 +852,7 @@ function Garden({ w, d, seed, options }: { w: number; d: number; seed: number; o
       {opts.border !== 'none' && edges.map((e, i) => (
         <group key={i} position={e.p} rotation={[0, e.rot, 0]}>
           {opts.border === 'hedge' && (
-            <RoundedBox args={[e.len, 0.5, bw]} radius={0.1} smoothness={3} position={[0, 0.25, 0]} castShadow receiveShadow material={foliageMat('#dfe9d2', [Math.max(1, Math.round(e.len / 1.2)), 1])} />
+            <HedgeBody len={e.len} h={0.5} thick={bw} detail={0.7} />
           )}
           {opts.border === 'stone' && (
             <mesh position={[0, 0.05, 0]} castShadow receiveShadow material={stoneMat('#e7e1d6', Math.max(1, Math.round(e.len / 1.5)))}>
@@ -782,16 +883,14 @@ function Garden({ w, d, seed, options }: { w: number; d: number; seed: number; o
       ))}
 
       <Instances geometry={FLOWER_STEM} items={stems} roughness={0.8} />
-      <Instances geometry={FLOWER_HEAD} items={heads} roughness={0.55} />
+      <Sprigs geometry={daisyGeometry()} items={heads} roughness={0.55} castShadow={false} />
 
-      {layout.shrubs.map((b, i) => (
-        <mesh key={`b${i}`} position={[b.x, b.s * 0.5, b.z]} scale={[b.s, b.s * 0.85, b.s]} geometry={blobGeometry(b.k, 2, 0.25)} material={foliageMat('#e8f0dc', 1)} castShadow receiveShadow />
-      ))}
+      {shrubClumps.length ? <Foliage clumps={shrubClumps} kind="boxwood" tones={HEDGE_TONES} sprig={0.15} /> : null}
       {layout.trees.map((t, i) => (
         <group key={`t${i}`} position={[t.x, 0, t.z]} rotation={[0, t.rot, 0]}>
           {t.k % 2 === 0
-            ? <DeciduousTree w={2.6 * t.s} d={2.6 * t.s} h={3.6 * t.s} seed={t.k} />
-            : <OliveTree w={2.4 * t.s} d={2.4 * t.s} h={3 * t.s} seed={t.k} />}
+            ? <DeciduousTree w={2.6 * t.s} d={2.6 * t.s} h={3.6 * t.s} seed={t.k} detail={0.8} />
+            : <OliveTree w={2.4 * t.s} d={2.4 * t.s} h={3 * t.s} seed={t.k} detail={0.8} />}
         </group>
       ))}
     </group>
@@ -811,8 +910,11 @@ export function LandscapeMesh({
   pool,
   poolSunken = true,
   garden,
+  detail: askedDetail,
 }: {
   style: LandscapeStyle;
+  /** Densité du feuillage : 1 près du visiteur, moins pour le décor lointain. */
+  detail?: number;
   /** Piscine : type, eau, revêtement, margelles, accès, éclairage… */
   pool?: Partial<PoolOptions>;
   /** Piscine : le sol est percé sous le bassin (sinon il est posé sur le sol). */
@@ -827,15 +929,18 @@ export function LandscapeMesh({
   seed?: number;
   selected?: boolean;
 }) {
+  // Sur téléphone : feuillage moins dense, sans ombre feuille à feuille.
+  const roomDetail = useContext(FoliageDetailContext);
+  const detail = askedDetail ?? roomDetail;
   const h = heightM ?? LANDSCAPE_STYLE_META[style].heightM;
   let body: React.ReactNode;
   switch (style) {
-    case 'oak': body = <DeciduousTree w={w} d={d} h={h} seed={seed} />; break;
-    case 'olive': body = <OliveTree w={w} d={d} h={h} seed={seed} />; break;
-    case 'cypress': body = <Cypress w={w} d={d} h={h} seed={seed} />; break;
+    case 'oak': body = <DeciduousTree w={w} d={d} h={h} seed={seed} detail={detail} />; break;
+    case 'olive': body = <OliveTree w={w} d={d} h={h} seed={seed} detail={detail} />; break;
+    case 'cypress': body = <Cypress w={w} d={d} h={h} seed={seed} detail={detail} />; break;
     case 'palm': body = <PalmTree h={h} seed={seed} />; break;
-    case 'hedge': body = <Hedge w={w} d={d} h={h} />; break;
-    case 'shrub': body = <Shrubs w={w} d={d} h={h} seed={seed} />; break;
+    case 'hedge': body = <Hedge w={w} d={d} h={h} detail={detail} />; break;
+    case 'shrub': body = <Shrubs w={w} d={d} h={h} seed={seed} detail={detail} />; break;
     case 'planter': body = <Planter w={w} d={d} h={h} />; break;
     case 'pool': body = <PoolMesh w={w} d={d} shape={poolShape} pool={pool} depthM={heightM} sunken={poolSunken} seed={seed} />; break;
     case 'pond': body = <Pond w={w} d={d} seed={seed} />; break;
@@ -1016,11 +1121,13 @@ function buildSurroundings(
   });
 }
 
-function Vines({ d, h, seed }: { d: number; h: number; seed: number }) {
+function Vines({ d, h, detail }: { d: number; h: number; detail: number }) {
   const stakes = Math.max(2, Math.round(d / 5));
   return (
     <group>
-      <mesh position={[0, h * 0.6, 0]} scale={[0.35, h * 0.45, d / 2]} geometry={blobGeometry(seed, 2, 0.08)} material={foliageMat('#d6e0b8', 3)} castShadow />
+      <group position={[0, h * 0.3, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <HedgeBody len={d} h={h * 0.75} thick={0.5} detail={detail} />
+      </group>
       {Array.from({ length: stakes }, (_, i) => (
         <mesh key={i} position={[0, h * 0.5, -d / 2 + (i / (stakes - 1)) * d]} material={barkMat('#9c8c78')}>
           <boxGeometry args={[0.06, h, 0.06]} />
@@ -1107,6 +1214,7 @@ export function OutdoorSurroundingsScene({
   depthM: number;
   lite?: boolean;
 }) {
+  const roomDetail = useContext(FoliageDetailContext);
   const meta = kind === 'none' ? null : OUTDOOR_SURROUNDINGS_META[kind];
   const env = useMemo(() => resolveEnvironmentSettings(settings), [settings]);
   const radius = Math.max(70, Math.max(widthM, depthM) * 4 * Math.max(1, env.spread ?? 1));
@@ -1138,6 +1246,7 @@ export function OutdoorSurroundingsScene({
   useEffect(() => () => groundGeo?.dispose(), [groundGeo]);
   if (!meta || !groundMat) return null;
   const scale = env.vegetationScale ?? 1;
+  const farDetail = (lite ? 0.12 : 0.22) * roomDetail;
   const showRelief = !env.hiddenFeatures?.includes('relief');
   const showWater = !env.hiddenFeatures?.includes('water');
   return (
@@ -1155,13 +1264,14 @@ export function OutdoorSurroundingsScene({
         return (
           <group key={i} position={[p.x, 0, p.z]} rotation={[0, p.style === 'hedge' || p.style === 'wall' || p.style === 'vines' ? 0 : p.rot ?? 0, 0]}>
             {p.style === 'fir' ? (
-              <Cypress w={w} d={d} h={h} seed={p.seed} conifer />
+              <Cypress w={w} d={d} h={h} seed={p.seed} conifer detail={farDetail} />
             ) : p.style === 'vines' ? (
-              <Vines d={p.d} h={h} seed={p.seed} />
+              // Seuls les premiers rangs se voient de près.
+              <Vines d={p.d} h={h} detail={Math.abs(p.x) < widthM / 2 + 8 ? 0.6 * roomDetail : farDetail * 0.4} />
             ) : p.style === 'wall' ? (
               <LowStoneWall w={p.w} d={p.d} h={p.h} />
             ) : (
-              <LandscapeMesh style={p.style} w={p.style === 'hedge' ? p.w : w} d={d} heightM={h} seed={p.seed + 500} />
+              <LandscapeMesh style={p.style} w={p.style === 'hedge' ? p.w : w} d={d} heightM={h} seed={p.seed + 500} detail={farDetail} />
             )}
           </group>
         );

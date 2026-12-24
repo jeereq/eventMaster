@@ -2,8 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  coconutFrondGeometry,
+  daisyGeometry,
   lavenderGeometry,
   leafGeometry,
+  leafSprigGeometry,
   orchidGeometry,
   palmFrondGeometry,
   rayFlowerGeometry,
@@ -74,4 +77,19 @@ test('juponnage de buffet : plissé jusqu’au sol, sans déborder', () => {
   const box = bounds(g);
   assert.ok(Math.abs(box.min.y + 0.88) < 1e-6);
   assert.ok(box.max.x < 1.58);
+});
+
+test('feuillages d’extérieur : semés par centaines, ils restent très légers', () => {
+  for (const kind of ['broad', 'olive', 'conifer', 'boxwood'] as const) {
+    const g = leafSprigGeometry(kind);
+    assertClean(kind, g);
+    assert.ok(triangles(g) <= 20, `${kind} : ${triangles(g)} triangles`);
+    // Normales vers l'extérieur de la couronne (+Y) : sinon la moitié des feuilles paraît noire.
+    const normals = g.attributes.normal;
+    for (let i = 0; i < normals.count; i += 1) assert.ok(normals.getY(i) > 0.5, `${kind} : normale tournée vers l’intérieur`);
+  }
+  assertClean('fleur des champs', daisyGeometry());
+  assert.ok(triangles(daisyGeometry()) <= 40);
+  assertClean('palme de cocotier', coconutFrondGeometry());
+  assert.ok(triangles(coconutFrondGeometry()) <= 350, `palme : ${triangles(coconutFrondGeometry())} triangles`);
 });

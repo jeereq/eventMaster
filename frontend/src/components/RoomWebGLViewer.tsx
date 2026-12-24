@@ -208,6 +208,7 @@ import RoomShowcasePostProcessing from '@/components/RoomShowcasePostProcessing'
 import { LocalRoomEnvironment } from '@/components/room/LocalRoomEnvironment';
 import { PlotMarking } from '@/components/room/PlotMarkingMeshes';
 import { useCoarsePointer } from '@/hooks/useIsMobile';
+import { FoliageDetailContext } from '@/components/room/BotanyMeshes';
 import { LandscapeMesh, OutdoorSurroundingsScene, seedFromId } from '@/components/room/OutdoorLandscapeMeshes';
 import { CorridorMesh } from '@/components/room/CorridorMesh';
 import { AtelierGlazing, CassettePanels, DoorHandles, Hinges, handleY } from '@/components/room/DoorHardware';
@@ -4611,6 +4612,7 @@ function SceneContent({
 
   return (
     <ChairDetailContext.Provider value={fineChairs}>
+    <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
       {watchFluidity ? <FluidityWatch onSlow={() => setTooSlow(true)} /> : null}
       <ScenicLights
@@ -5318,6 +5320,7 @@ function SceneContent({
           <RoomShowcasePostProcessing lighting={lighting} variant="standard" glow={effects.glow} />
         </Room3DSubErrorBoundary>
       ) : null}
+    </FoliageDetailContext.Provider>
     </ChairDetailContext.Provider>
   );
 }
