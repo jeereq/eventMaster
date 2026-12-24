@@ -14,6 +14,8 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { MetalMat } from '@/components/room/BathroomMeshes';
+import { WindowViewPanel } from '@/components/room/WindowView';
+import type { WindowViewMood } from '@/lib/roomWindowView';
 import type { HomeMetalFinish } from '@/lib/roomHomeFurniture';
 
 export type WindowUnitStyle = 'rectangular' | 'french' | 'arched' | 'bay';
@@ -228,6 +230,7 @@ export function WindowUnit({
   headroom,
   curtains,
   curtainColor,
+  outside = null,
 }: {
   w: number;
   h: number;
@@ -243,6 +246,8 @@ export function WindowUnit({
   headroom: number;
   curtains?: boolean;
   curtainColor?: string;
+  /** Paysage simulé derrière la vitre ; `null` = on voit la scène réelle. */
+  outside?: WindowViewMood | null;
 }) {
   const t = wallThickness;
   // Fenêtre posée en tableau, à 4 cm du nu intérieur : profondeur d’ébrasement visible dehors.
@@ -282,10 +287,20 @@ export function WindowUnit({
       <group>
         <group position={[0, 0, z0 + out * depth]}>
           <Sash w={front} h={h} cols={1} rows={1} color={frameColor} tint={glassTint} />
+          {outside ? (
+            <group position={[0, 0, out * 0.035]} rotation={[0, inSide > 0 ? 0 : Math.PI, 0]}>
+              <WindowViewPanel mood={outside} w={front} h={h} />
+            </group>
+          ) : null}
         </group>
         {([-1, 1] as const).map((s) => (
           <group key={s} position={[s * (front / 2 + (w - front) / 4), 0, z0 + out * depth / 2]} rotation={[0, s * out * sideAng, 0]}>
             <Sash w={sideLen} h={h} color={frameColor} tint={glassTint} />
+            {outside ? (
+              <group position={[0, 0, out * 0.035]} rotation={[0, inSide > 0 ? 0 : Math.PI, 0]}>
+                <WindowViewPanel mood={outside} w={sideLen} h={h} />
+              </group>
+            ) : null}
           </group>
         ))}
         {/* Toit et fond de l’avancée */}
@@ -307,6 +322,11 @@ export function WindowUnit({
 
   return (
     <group>
+      {outside ? (
+        <group position={[0, 0, frameZ - inSide * (FRAME_D / 2 + 0.002)]} rotation={[0, inSide > 0 ? 0 : Math.PI, 0]}>
+          <WindowViewPanel mood={outside} w={w - 0.01} h={h - 0.01} />
+        </group>
+      ) : null}
       <group position={[0, 0, frameZ]}>
         <OuterFrame w={w} h={h} color={frameColor} />
       </group>
