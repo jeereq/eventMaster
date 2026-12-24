@@ -35,6 +35,9 @@ type MatProps = {
   ior?: number;
   finish?: SurfaceFinish;
   side?: THREE.Side;
+  /** Lustre textile (assises en tissu, velours…). */
+  sheen?: number;
+  sheenRoughness?: number;
 };
 
 /** Teintes « bois » (brun orangé, pas trop clair) : les montants reçoivent alors un vrai veinage. */
@@ -76,6 +79,8 @@ function Mat({
   transmission,
   finish,
   side,
+  sheen,
+  sheenRoughness,
 }: MatProps) {
   const gold = color === '#c9a227' || color === '#d4af37' || color === '#d97706';
   const hasTransmission = typeof transmission === 'number' && transmission > 0;
@@ -107,6 +112,8 @@ function Mat({
       transparent={transparent}
       opacity={opacity}
       side={side}
+      sheen={sheen}
+      sheenRoughness={sheenRoughness}
     />
   );
 }
@@ -252,7 +259,7 @@ function CatalogueChairMesh({
           color={seatTint}
           map={map}
           normalMap={seatNormal}
-          normalScale={fabric.normalScale}
+          normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness}
           roughness={o.roughness ?? fabric.roughness}
           metalness={o.metalness ?? fabric.metalness}
           side={o.side}
@@ -290,7 +297,7 @@ function CatalogueChairMesh({
         </mesh>
         <mesh position={[0, seatH + 0.02, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[sw * 0.48, sw * 0.5, sh * 1.2, 28]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
         </mesh>
       </group>
     );
@@ -312,10 +319,10 @@ function CatalogueChairMesh({
           </React.Fragment>
         ))}
         <mesh position={[0, seatH, 0]} geometry={softBoxGeometry(sw * 0.95, 0.03, sd * 0.9, 0.012)} castShadow receiveShadow>
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.45} metalness={0.08} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.45} metalness={0.08} />
         </mesh>
         <mesh position={[0, seatH + backH * 0.45, -sd * 0.4]} geometry={softBoxGeometry(sw * 0.9, backH, 0.025, 0.01)} castShadow>
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.5} metalness={0.08} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.5} metalness={0.08} />
         </mesh>
         <mesh position={[0, seatH + backH * 0.7, -sd * 0.38]} castShadow>
           <boxGeometry args={[sw * 0.75, 0.04, 0.03]} />
@@ -350,12 +357,12 @@ function CatalogueChairMesh({
         {/* Coussin d'assise rembourré ergonomique */}
         <mesh position={[0, seatH + 0.04, 0.02]} rotation={[-0.1, 0, 0]} castShadow receiveShadow>
           <boxGeometry args={[sw * 0.92, sh * 1.35, sd * 0.85]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.88} metalness={0.04} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.88} metalness={0.04} />
         </mesh>
         {/* Dossier rembourré face avant */}
         <mesh position={[0, seatH + backH * 0.5, -sd * 0.37]} rotation={[0.06, 0, 0]} castShadow>
           <boxGeometry args={[sw * 0.94, backH * 0.98, 0.08]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.9} metalness={0.03} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.9} metalness={0.03} />
         </mesh>
         {/* Coque arrière rigide de protection acoustique */}
         <mesh position={[0, seatH + backH * 0.5, -sd * 0.42]} rotation={[0.06, 0, 0]} castShadow>
@@ -378,7 +385,7 @@ function CatalogueChairMesh({
             {/* Coussin d'accoudoir */}
             <mesh position={[side * sw * 0.48, seatH + 0.18, -sd * 0.05]} castShadow>
               <boxGeometry args={[0.065, 0.04, sd * 0.65]} />
-              <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.82} />
+              <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.82} />
             </mesh>
             {/* Porte-gobelet avant */}
             <mesh position={[side * sw * 0.48, seatH + 0.17, sd * 0.24]} castShadow>
@@ -396,11 +403,11 @@ function CatalogueChairMesh({
       <group position={position} rotation={[0, rotationY, 0]}>
         <mesh position={[0, seatH, 0]} castShadow receiveShadow>
           <boxGeometry args={[sw, sh, sd]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
         </mesh>
         <mesh position={[0, seatH + backH * 0.45, -sd * 0.4]} castShadow>
           <boxGeometry args={[sw * 0.9, backH, 0.05]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} />
         </mesh>
         {([-1, 1] as const).map((side) => (
           <mesh key={side} position={[side * sw * 0.45, seatH + 0.14, 0]} castShadow>
@@ -449,10 +456,10 @@ function CatalogueChairMesh({
           )),
         )}
         <mesh position={[0, seatH, 0]} geometry={cushionGeometry(sw, sh * 1.1, sd, 0.3)} castShadow receiveShadow>
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
         </mesh>
         <mesh position={[0, seatH + backH * 0.45, -sd * 0.38]} geometry={softBoxGeometry(sw * 0.88, backH, 0.04, 0.012)} castShadow>
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} />
         </mesh>
         {/* Cross-back en X */}
         <mesh position={[0, seatH + backH * 0.55, -sd * 0.4]} rotation={[0.15, 0, 0.55]} castShadow>
@@ -684,12 +691,12 @@ function CatalogueChairMesh({
         </mesh>
         <mesh position={[0, seatH + 0.02, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[sw * 0.48, sw * 0.5, sh * 1.4, 24]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
         </mesh>
         {backH > 0.1 && (
           <mesh position={[0, seatH + backH * 0.45, -sd * 0.28]} castShadow>
             <boxGeometry args={[sw * 0.75, backH, 0.04]} />
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} />
+            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} />
           </mesh>
         )}
       </group>
@@ -726,7 +733,7 @@ function CatalogueChairMesh({
           )),
         )}
         <mesh position={[0, seatH, 0]} geometry={moldedDiscGeometry(sw * 0.49, 0.04, 28)} castShadow receiveShadow>
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.7} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.7} />
         </mesh>
         <mesh position={[0, seatH + backH * 0.55, -sd * 0.34]} rotation={[0.12, 0, 0.45]} castShadow>
           <cylinderGeometry args={[0.012, 0.012, backH, 8]} />
@@ -749,11 +756,11 @@ function CatalogueChairMesh({
       <group position={position} rotation={[0, rotationY, 0]}>
         <mesh position={[0, sh * 0.55, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[sw * 0.5, sw * 0.52, sh * 1.1, 28]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.92} metalness={0.02} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.92} metalness={0.02} />
         </mesh>
         <mesh position={[0, sh * 1.05, 0]} castShadow>
           <cylinderGeometry args={[sw * 0.48, sw * 0.5, 0.04, 28]} />
-          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.95} metalness={0.02} />
+          <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.95} metalness={0.02} />
         </mesh>
       </group>
     );
@@ -794,7 +801,7 @@ function CatalogueChairMesh({
             <Mat finish={frameFinish} color={visual.frameColor} roughness={0.45} metalness={0.15} />
           </mesh>
           <mesh position={[0, seatH + 0.045, 0.004]} geometry={cushionGeometry(sw * 0.94, 0.045, sd * 0.9, 0.45)} castShadow receiveShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.7} />
+            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.7} />
           </mesh>
           {/* Dossier médaillon : cadre ovale mouluré + garniture capitonnée plate (pas de boule) */}
           {(() => {
@@ -815,7 +822,7 @@ function CatalogueChairMesh({
                 </mesh>
                 <mesh scale={[1, ovalScaleY, 1]} rotation={[Math.PI / 2, 0, 0]} castShadow>
                   <cylinderGeometry args={[ovalR * 0.96, ovalR * 0.96, 0.045, 36]} />
-                  <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.65} />
+                  <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.65} />
                 </mesh>
                 {style === 'phoenix' ? (
                   <mesh position={[0, ovalR * ovalScaleY + 0.03, 0]} rotation={[0, 0, Math.PI / 4]} castShadow>
@@ -830,7 +837,7 @@ function CatalogueChairMesh({
       ) : isChiavari ? (
         <>
           <mesh position={[0, seatH, 0]} geometry={softBoxGeometry(sw, 0.04, sd, 0.012)} castShadow receiveShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={0.55} metalness={0.1} />
+            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={0.55} metalness={0.1} />
           </mesh>
           {/* Dossier ajouré chiavari : montants bambou, traverses en échelle */}
           {([-1, 1] as const).map((side) => (
@@ -888,13 +895,13 @@ function CatalogueChairMesh({
             <Mat finish={frameFinish} color={visual.frameColor} metalness={0.15} roughness={0.55} />
           </mesh>
           <mesh position={[0, seatH + sh * 0.5, 0.02]} geometry={cushionGeometry(sw, sh * 1.35, sd * 0.92, 0.22)} castShadow receiveShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
           </mesh>
           {style === 'club' ? (
             // Club : dossier bas enveloppant, arrondi (demi-tonneau).
             <mesh position={[0, seatH + backH * 0.34, -sd * 0.08]} rotation={[0, Math.PI, 0]} castShadow>
               <cylinderGeometry args={[sw * 0.58, sw * 0.58, backH * 0.72, 24, 1, true, -Math.PI / 2, Math.PI]} />
-              <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} side={THREE.DoubleSide} />
+              <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} side={THREE.DoubleSide} />
             </mesh>
           ) : (
             <mesh
@@ -903,7 +910,7 @@ function CatalogueChairMesh({
               geometry={softBoxGeometry(sw * 1.05, style === 'lounge' ? backH * 0.9 : backH, style === 'modern' ? 0.08 : 0.14, style === 'modern' ? 0.025 : 0.05)}
               castShadow
             >
-              <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+              <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
             </mesh>
           )}
           {style === 'classic' && (
@@ -926,7 +933,7 @@ function CatalogueChairMesh({
           {([-1, 1] as const).map((side) => (
             <group key={side} position={[side * sw * (style === 'club' ? 0.56 : 0.52), seatH + (style === 'club' ? 0.1 : 0.14), -0.02]}>
               <mesh geometry={softBoxGeometry(style === 'club' ? 0.17 : style === 'modern' ? 0.05 : 0.11, (style === 'club' ? 0.26 : 0.14) * visual.scale, sd * 0.82, style === 'modern' ? 0.015 : 0.035)} castShadow>
-                <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+                <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
               </mesh>
               <mesh position={[0, -0.12, sd * 0.2]} castShadow>
                 <cylinderGeometry args={[0.022, 0.025, 0.26 * visual.scale, 10]} />
@@ -937,21 +944,17 @@ function CatalogueChairMesh({
         </>
       ) : (
         <>
-          {/* Banquet classique — assise ronde, dossier légèrement cambré */}
-          <mesh position={[0, seatH * 0.12, 0]} castShadow>
-            <cylinderGeometry args={[0.018, 0.022, 0.04, 10]} />
-            <Mat finish={frameFinish} color={visual.frameColor} metalness={0.55} roughness={0.35} />
-          </mesh>
+          {/* Banquet classique — assise ronde, dossier légèrement cambré (sur ses quatre pieds) */}
           <mesh position={[0, seatH - sh * 0.08, 0]} castShadow>
             <cylinderGeometry args={[sw * 0.5, sw * 0.52, sh * 0.45, 24]} />
             <Mat finish={frameFinish} color={visual.frameColor} metalness={isBanquet ? 0.55 : 0.25} roughness={0.4} />
           </mesh>
           <mesh position={[0, seatH + sh * 0.38, 0.01]} rotation={[-0.06, 0, 0]} castShadow receiveShadow>
             <cylinderGeometry args={[sw * 0.46, sw * 0.48, sh * (visual.cushion ? 1.05 : 0.65), 28]} />
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
           </mesh>
           <mesh position={[0, seatH + backH * 0.48, -sd * 0.4]} rotation={[0.08, 0, 0]} geometry={cushionGeometry(sw * 0.9, backH, 0.055, 0)} castShadow>
-            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} roughness={fabric.roughness} metalness={fabric.metalness} />
+            <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />
           </mesh>
           <mesh position={[0, seatH + backH * 0.5, -sd * 0.43]} rotation={[0.08, 0, 0]} geometry={softBoxGeometry(sw * 0.94, backH * 1.02, 0.02, 0.008)} castShadow>
             <Mat finish={frameFinish} color={visual.frameColor} metalness={0.45} roughness={0.4} />
@@ -1181,6 +1184,8 @@ export function CatalogueTableStructure({
               roughness={0.92}
               metalness={0}
               finish="plain"
+              sheen={0.45}
+              sheenRoughness={0.6}
               side={THREE.DoubleSide}
             />
           </mesh>
@@ -1225,6 +1230,8 @@ export function CatalogueTableStructure({
               roughness={0.92}
               metalness={0}
               finish="plain"
+              sheen={0.45}
+              sheenRoughness={0.6}
               side={THREE.DoubleSide}
             />
           </mesh>

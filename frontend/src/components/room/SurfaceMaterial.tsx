@@ -89,8 +89,23 @@ export type SurfaceMatProps = {
   envMapIntensity?: number;
   clearcoat?: number;
   clearcoatRoughness?: number;
+  /**
+   * Lustre des textiles (reflet rasant des fibres). Par défaut : velours très lustré,
+   * tissus, lin, bouclette et suède légèrement ; 0 pour le couper.
+   */
+  sheen?: number;
+  sheenRoughness?: number;
   side?: THREE.Side;
   depthWrite?: boolean;
+};
+
+/** Lustre par défaut des textiles : [intensité, rugosité du lustre]. */
+const TEXTILE_SHEEN: Partial<Record<SurfaceFinish, [number, number]>> = {
+  velvet: [1, 0.32],
+  suede: [0.5, 0.55],
+  fabric: [0.35, 0.65],
+  linen: [0.3, 0.7],
+  boucle: [0.4, 0.75],
 };
 
 export function SurfaceMat({
@@ -113,6 +128,8 @@ export function SurfaceMat({
   envMapIntensity,
   clearcoat,
   clearcoatRoughness,
+  sheen,
+  sheenRoughness,
   side,
   depthWrite,
 }: SurfaceMatProps) {
@@ -182,6 +199,36 @@ export function SurfaceMat({
         emissiveIntensity={emissiveIntensity}
         depthWrite={depthWrite ?? false}
         side={side}
+      />
+    );
+  }
+
+  const sheenDefaults = TEXTILE_SHEEN[resolved];
+  const sheenValue = sheen ?? sheenDefaults?.[0] ?? 0;
+  if (sheenValue > 0 && (clearcoat ?? 0) <= 0) {
+    // Textiles : le lustre (sheen) donne le reflet rasant du velours et la douceur des tissus,
+    // que la seule rugosité d'un matériau standard ne restitue pas (rendu « plastique mat »).
+    return (
+      <meshPhysicalMaterial
+        color={color}
+        map={colorMap ?? undefined}
+        normalMap={nMap ?? undefined}
+        normalScale={nMap ? normalScaleVec : undefined}
+        roughnessMap={rMap ?? undefined}
+        bumpMap={bumpMap ?? undefined}
+        bumpScale={bumpScale}
+        roughness={roughness ?? 0.85}
+        metalness={0}
+        sheen={sheenValue}
+        sheenRoughness={sheenRoughness ?? sheenDefaults?.[1] ?? 0.6}
+        sheenColor={color}
+        envMapIntensity={envMapIntensity ?? 0.9}
+        transparent={transparent}
+        opacity={opacity}
+        emissive={emissive}
+        emissiveIntensity={emissiveIntensity}
+        side={side}
+        depthWrite={depthWrite}
       />
     );
   }

@@ -241,7 +241,7 @@ import type { CustomElementDefinition } from '@/lib/roomCustomElements';
 import { VenueEquipmentMesh, isVenueEquipmentKind, venueEquipmentHeight } from '@/components/room/VenueEquipmentMeshes';
 import { HomeFurnitureMesh } from '@/components/room/HomeFurnitureMeshes';
 import { HOME_FURNITURE_META, type HomeFurnitureStyle, type HomeMetalFinish } from '@/lib/roomHomeFurniture';
-import { resolveEnvironmentSettings, resolveOutdoorSurroundings, type LandscapeStyle } from '@/lib/roomOutdoorUtils';
+import { mixHex, resolveEnvironmentSettings, resolveOutdoorSurroundings, type LandscapeStyle } from '@/lib/roomOutdoorUtils';
 import {
   applyEnvironmentLighting,
   resolveLightingPreset,
@@ -388,16 +388,57 @@ function worldToPct(x: number, z: number, widthM: number, heightM: number): { x:
 }
 
 
-/** Midi = ombres dures (Basic) ; crépuscule/nuit = douces si qualité soft. */
-function ShadowHardness({ hard, softPreferred }: { hard: boolean; softPreferred: boolean }) {
-  const { gl } = useThree();
-  const type = hard || !softPreferred ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
-  useEffect(() => {
-    if (gl.shadowMap.type === type) return;
-    gl.shadowMap.type = type;
-    gl.shadowMap.needsUpdate = true;
-  }, [gl, type]);
-  return null;
+/**
+ * Plafond intérieur des salles sans toiture affichée. Face tournée vers le bas uniquement :
+ * vu d'en haut (vue d'ensemble, survol), il est éliminé par le back-face culling et la salle
+ * reste ouverte comme une maquette ; à hauteur d'œil, il remplace le vide noir au-dessus des murs.
+ * Il ne projette ni ne reçoit d'ombre pour ne pas éteindre la lumière principale venue d'en haut.
+ */
+function InteriorCeiling({
+  widthM,
+  heightM,
+  y,
+  outline,
+  color,
+  bounce,
+}: {
+  widthM: number;
+  heightM: number;
+  y: number;
+  outline?: RoomLayoutBlueprint['roomOutline'];
+  color: string;
+  /** Part d'auto-éclairage simulant la lumière renvoyée (faible la nuit). */
+  bounce: number;
+}) {
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape();
+    const pts = outline && outline.shape !== 'rectangle' ? outlinePolygonPoints(outline) : [];
+    if (pts.length >= 3) {
+      pts.forEach((p, i) => {
+        const [wx, wz] = pctToWorld(p.x, p.y, widthM, heightM);
+        if (i === 0) shape.moveTo(wx, wz);
+        else shape.lineTo(wx, wz);
+      });
+    } else {
+      const hw = widthM / 2;
+      const hh = heightM / 2;
+      shape.moveTo(-hw, -hh);
+      shape.lineTo(hw, -hh);
+      shape.lineTo(hw, hh);
+      shape.lineTo(-hw, hh);
+    }
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape);
+  }, [outline, widthM, heightM]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  return (
+    // Rotation +π/2 sur X : la normale +Z de la forme pointe vers le bas (−Y), (x, z) restent alignés.
+    <mesh geometry={geometry} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={-1}>
+      {/* Lumière renvoyée par le sol et les murs (non simulée) : un léger auto-éclairage garde le plafond clair. */}
+      <meshStandardMaterial color={color} roughness={0.95} metalness={0} side={THREE.FrontSide} envMapIntensity={0.6} emissive={color} emissiveIntensity={bounce} />
+    </mesh>
+  );
 }
 
 /**
@@ -450,6 +491,14 @@ function ScenicLights({
 }) {
   const extent = Math.max(widthM, heightM);
   const [sx, sy, sz] = lighting.sunPosition;
+  // Pénombre PCF : `shadow-radius` est exprimé en texels ; on le ramène à une largeur constante
+  // au sol quelle que soit la définition de la carte (1024 en standard, 2048 en vitrine).
+  // Au-delà d'environ 8 cm de flou, l'ombre d'un pied de chaise ou d'une assise s'efface.
+  const shadowSoftness = (texelsAt1024: number) => texelsAt1024 * (shadowMapSize / 1024);
+  // Cadre d'ombre resserré sur la salle (demi-diagonale ≤ 0,71 × la plus grande dimension, plus
+  // la marge des murs vus de biais) :
+  // des texels deux fois plus fins qu'avec ±1,2 × la dimension, donc des ombres nettes et visibles.
+  const shadowFrame = extent * 0.75 + 2;
   const isNight = lighting.preset === 'night';
   const isDusk = lighting.preset === 'dusk';
   const isDay = lighting.preset === 'day';
@@ -527,11 +576,12 @@ function ScenicLights({
             shadow-mapSize-height={shadowMapSize}
             shadow-bias={-0.00018}
             shadow-normalBias={0.04}
+            shadow-radius={shadowSoftness(1.5)}
             shadow-camera-far={140}
-            shadow-camera-left={-extent * 1.2}
-            shadow-camera-right={extent * 1.2}
-            shadow-camera-top={extent * 1.2}
-            shadow-camera-bottom={-extent * 1.2}
+            shadow-camera-left={-shadowFrame}
+            shadow-camera-right={shadowFrame}
+            shadow-camera-top={shadowFrame}
+            shadow-camera-bottom={-shadowFrame}
           />
           <hemisphereLight args={[lighting.hemiSky, lighting.hemiGround, lighting.hemiIntensity]} />
           {lighting.warmPoint > 0 ? (
@@ -553,12 +603,14 @@ function ScenicLights({
             shadow-mapSize-height={shadowMapSize}
             shadow-bias={isDay ? -0.00008 : -0.00018}
             shadow-normalBias={isDay ? 0.018 : 0.04}
+            // Pénombre : franche sous le soleil de midi, large sous une lumière intérieure diffuse.
+            shadow-radius={shadowSoftness(isDay ? 0.9 : 1.2)}
             shadow-camera-far={140}
             shadow-camera-near={0.5}
-            shadow-camera-left={-extent * (isDay ? 1.05 : 1.2)}
-            shadow-camera-right={extent * (isDay ? 1.05 : 1.2)}
-            shadow-camera-top={extent * (isDay ? 1.05 : 1.2)}
-            shadow-camera-bottom={-extent * (isDay ? 1.05 : 1.2)}
+            shadow-camera-left={-shadowFrame}
+            shadow-camera-right={shadowFrame}
+            shadow-camera-top={shadowFrame}
+            shadow-camera-bottom={-shadowFrame}
             color={lighting.keyColor}
           />
           <directionalLight
@@ -687,6 +739,7 @@ function NightLedStrip({
         shadow-mapSize-height={shadowMapSize}
         shadow-bias={-0.0002}
         shadow-normalBias={0.03}
+        shadow-radius={1.5 * (shadowMapSize / 1024)}
         distance={heightM * 1.4}
         decay={1.75}
       />
@@ -4008,6 +4061,7 @@ function SceneContent({
   danceTimeRef?: React.RefObject<number>;
 }) {
   const blueprint = useMemo(() => ensureBlueprintDefaults(rawBlueprint), [rawBlueprint]);
+  const isSmallScreen = useThree((state) => state.size.width < 768);
   const pendingIntroRef = useRef<IntroPath | null>(null);
   const [introRunning, setIntroRunning] = useState(false);
   const introPlayedRef = useRef(false);
@@ -4439,7 +4493,6 @@ function SceneContent({
       />
       {/* Lumières de la salle : baissées en fondu pendant une vidéo à l'écran. */}
       <HouseLightsExposure exposure={lighting.exposure * (qualitySettings.exposure / 1.16)} />
-      <ShadowHardness hard={lighting.preset === 'day'} softPreferred={qualitySettings.softShadows} />
 
       {lighting.fogStrength !== undefined ? (
         lighting.fogStrength > 0.01 ? (
@@ -4583,6 +4636,17 @@ function SceneContent({
           </mesh>
         );
       })()}
+
+      {!dollhouse && !stackView && stories.length <= 1 && walls.length > 0 && isBlueprintWallsVisible(blueprint.metadata) && !isBlueprintRoofVisible(blueprint.metadata) ? (
+        <InteriorCeiling
+          widthM={widthM}
+          heightM={heightM}
+          y={(stories[0]?.elevationM ?? 0) + wallHeightM - 0.01}
+          outline={blueprint.roomOutline}
+          bounce={lighting.preset === 'night' ? 0.03 : lighting.preset === 'dusk' ? 0.1 : 0.18}
+          color={/^#[0-9a-f]{6}$/i.test(blueprint.metadata.wallPaintColor ?? '') ? mixHex(blueprint.metadata.wallPaintColor as string, '#ffffff', 0.7) : '#f3efe8'}
+        />
+      ) : null}
 
       {!dollhouse && isBlueprintRoofVisible(blueprint.metadata) && (
         <RoofMesh
@@ -5111,6 +5175,12 @@ function SceneContent({
       {qualitySettings.quality === 'showcase' && !reduceMotion ? (
         <Room3DSubErrorBoundary name="PostProcessing">
           <RoomShowcasePostProcessing lighting={lighting} />
+        </Room3DSubErrorBoundary>
+      ) : qualitySettings.quality === 'standard' && !reduceMotion && !isSmallScreen ? (
+        // Standard sur grand écran : occlusion ambiante légère (pieds de chaises, dessous des
+        // tables, coins), sans laquelle la scène paraît plate. Les téléphones en sont dispensés.
+        <Room3DSubErrorBoundary name="PostProcessing">
+          <RoomShowcasePostProcessing lighting={lighting} variant="standard" />
         </Room3DSubErrorBoundary>
       ) : null}
     </>
@@ -6132,7 +6202,11 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
 
       <ScreenTrailerContext.Provider value={screenVideo}>
       <Canvas
-        shadows
+        // Type d'ombre explicite : avec `shadows` seul, R3F impose PCFSoftShadowMap à chaque
+        // reconfiguration ; three (r180+) le remplace par PCF au rendu, mais les matériaux compilés
+        // entre-temps lisaient la carte d'ombre comme une carte « basique » et n'affichaient aucune
+        // ombre portée. PCF filtre la pénombre (douceur réglée par lumière via `shadow-radius`).
+        shadows={qualitySettings.softShadows ? 'percentage' : 'basic'}
         style={{ touchAction: 'none' }}
         frameloop={freezeFrames ? 'never' : 'always'}
         dpr={typeof window !== 'undefined' && window.innerWidth < 768 ? [1, 1.5] : qualitySettings.dpr}
@@ -6142,7 +6216,9 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           alpha: false,
           powerPreference: 'high-performance',
           preserveDrawingBuffer: true,
-          toneMapping: THREE.ACESFilmicToneMapping,
+          // Tonalité Khronos PBR Neutral : restitue fidèlement les teintes choisies (nappes, tissus,
+          // bois), là où ACES désaturait et jaunissait les blancs ; les hautes lumières restent douces.
+          toneMapping: THREE.NeutralToneMapping,
           toneMappingExposure: qualitySettings.exposure,
         }}
         camera={{ position: [0, 18, 12], fov: qualitySettings.fov, near: 0.1, far: 200 }}
@@ -6155,9 +6231,6 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             onContextLostRef.current?.();
           };
           dom.addEventListener('webglcontextlost', handleContextLost, false);
-          gl.shadowMap.type = qualitySettings.softShadows
-            ? THREE.PCFSoftShadowMap
-            : THREE.BasicShadowMap;
           gl.outputColorSpace = THREE.SRGBColorSpace;
         }}
       >

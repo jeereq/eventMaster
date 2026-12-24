@@ -5,13 +5,18 @@ import type { ScenicLightSettings } from '@/lib/roomRenderQuality';
 
 type RoomShowcasePostProcessingProps = {
   lighting: ScenicLightSettings;
+  /**
+   * `standard` : occlusion ambiante seule (demi-résolution, qualité « performance ») + SMAA,
+   * pour donner du volume sans le coût du bloom. `showcase` : chaîne complète.
+   */
+  variant?: 'standard' | 'showcase';
 };
 
 /**
- * Rendu vitrine (showcase uniquement) : occlusion ambiante, bloom et vignette légers
+ * Rendu vitrine : occlusion ambiante, bloom et vignette légers
  * calibrés selon l’ambiance, puis anti-crénelage (le composeur coupe le MSAA).
  */
-export default function RoomShowcasePostProcessing({ lighting }: RoomShowcasePostProcessingProps) {
+export default function RoomShowcasePostProcessing({ lighting, variant = 'showcase' }: RoomShowcasePostProcessingProps) {
   const bloomIntensity =
     lighting.preset === 'night' ? 0.9
       : lighting.preset === 'dusk' ? 0.58
@@ -33,6 +38,15 @@ export default function RoomShowcasePostProcessing({ lighting }: RoomShowcasePos
   // Occlusion ambiante : assombrit les coins, le dessous des tables et le pied des
   // chaises, là où la lumière indirecte n’arrive pas. Rayon en mètres (échelle d’une salle).
   const aoIntensity = lighting.preset === 'night' ? 3 : lighting.preset === 'day' ? 4 : 3.5;
+
+  if (variant === 'standard') {
+    return (
+      <EffectComposer multisampling={0}>
+        <N8AO aoRadius={0.45} distanceFalloff={1} intensity={aoIntensity * 0.85} quality="performance" halfRes depthAwareUpsampling />
+        <SMAA />
+      </EffectComposer>
+    );
+  }
 
   return (
     <EffectComposer multisampling={0}>
