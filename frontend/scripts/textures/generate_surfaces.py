@@ -25,12 +25,15 @@ from scipy.spatial import cKDTree
 from scipy.ndimage import gaussian_filter
 
 from generate_textures import (
+    PX,
     SIZE,
     band_noise,
     colorize,
     grain_field,
     herringbone,
     marble,
+    pick_offset,
+    pixel_random,
     rgb,
     save,
     smoothstep,
@@ -44,6 +47,7 @@ from generate_textures import (
 
 def blur(img: np.ndarray, sigma: float) -> np.ndarray:
     """Flou gaussien périodique (mode wrap) : ne casse pas le raccord."""
+    sigma = sigma * PX
     if img.ndim == 3:
         return np.stack([gaussian_filter(img[..., c], sigma, mode='wrap') for c in range(img.shape[2])], axis=-1)
     return gaussian_filter(img, sigma, mode='wrap')
@@ -108,7 +112,7 @@ def grass(seed: int, palette: list[str], soil: str, density: int, length=(10, 26
         cx, cy = int(x / 2) % SIZE, int(y / 2) % SIZE
         if rng.random() > 0.35 + 0.65 * clump[cy, cx] * (1 - uniform) + uniform * 0.65:
             continue
-        L = rng.uniform(*length) * 2
+        L = rng.uniform(*length) * 2 * PX
         ang = rng.uniform(0, 2 * np.pi) if uniform < 0.5 else rng.normal(np.pi / 2, 0.5)
         dx, dy = np.cos(ang) * L, np.sin(ang) * L
         c = cols[int(rng.integers(0, len(cols)))] * rng.uniform(0.8, 1.15)
@@ -122,7 +126,7 @@ def grass(seed: int, palette: list[str], soil: str, density: int, length=(10, 26
             c = c * (1 + stripes * (band - 0.5))
         col = tuple(int(v) for v in np.clip(c * 255, 0, 255))
         # Pied du brin plus sombre, pointe plus claire : lecture du volume.
-        wpx = int(rng.integers(width[0], width[1] + 1)) * 2
+        wpx = int(rng.integers(width[0], width[1] + 1)) * 2 * PX
         tip = tuple(int(v) for v in np.clip(c * 1.25 * 255, 0, 255))
         root = tuple(int(v) for v in np.clip(c * 0.55 * 255, 0, 255))
         h = int(90 + 165 * rng.random())
@@ -134,17 +138,17 @@ def grass(seed: int, palette: list[str], soil: str, density: int, length=(10, 26
     # Trèfles : petites grappes de trois folioles rondes.
     for _ in range(clover):
         x, y = rng.uniform(0, big, 2)
-        r = rng.uniform(5, 8)
+        r = rng.uniform(5, 8) * PX
         c = tuple(int(v) for v in rgb('#3f7a2e') * rng.uniform(0.85, 1.1) * 255)
         for a in (0, 2.1, 4.2):
-            ox, oy = np.cos(a + x) * r, np.sin(a + x) * r
+            ox, oy = np.cos(a + x / PX) * r, np.sin(a + x / PX) * r
             for (px, py) in wrap_positions(x + ox, y + oy, big, r * 2):
                 draw.ellipse([px - r, py - r, px + r, py + r], fill=c)
                 hdraw.ellipse([px - r, py - r, px + r, py + r], fill=235)
     # Fleurs (pâquerettes, boutons d'or…) : pétales + cœur, par-dessus l'herbe.
     for _ in range(flowers):
         x, y = rng.uniform(0, big, 2)
-        r = rng.uniform(5, 9)
+        r = rng.uniform(5, 9) * PX
         fc = rgb(flower_cols[int(rng.integers(0, len(flower_cols)))])
         petal = tuple(int(v) for v in np.clip(fc * rng.uniform(0.9, 1.05) * 255, 0, 255))
         for (px, py) in wrap_positions(x, y, big, r * 2.5):
@@ -201,7 +205,7 @@ def sand(seed: int = 311, base_cols=('#d6c29a', '#e2d1ad', '#cbb58a', '#ecdfc2')
     height = 0.5 + 0.18 * rip + 0.2 * large
     albedo = colorize(large, [(0, base_cols[2]), (0.45, base_cols[0]), (0.8, base_cols[1]), (1, base_cols[3])])
     # Grains au pixel : quartz clair, feldspath rosé, minéraux sombres, coquillages.
-    r = rng.random((size, size))
+    r = pixel_random(rng, size)
     grain_col = np.select(
         [(r < 0.05)[..., None], (r < 0.09)[..., None], (r < 0.12)[..., None], (r < 0.14)[..., None]],
         [rgb('#6b5f4d')[None, None, :] * np.ones((size, size, 3)), rgb('#f8f3e6') * np.ones((size, size, 3)),
@@ -209,7 +213,7 @@ def sand(seed: int = 311, base_cols=('#d6c29a', '#e2d1ad', '#cbb58a', '#ecdfc2')
         default=albedo,
     )
     albedo = 0.55 * albedo + 0.45 * grain_col
-    albedo *= (0.9 + 0.2 * rng.random((size, size)))[..., None]
+    albedo *= (0.9 + 0.2 * pixel_random(rng, size))[..., None]
     albedo = blur(albedo, 0.5)
     albedo *= np.clip(slope_shade(blur(height, 1.0), 0.12), 0.85, 1.12)[..., None]
     wet = smoothstep(0.7, 0.95, spectral_noise(size, seed + 7, beta=3.6))
@@ -260,7 +264,7 @@ def pebbles(seed: int, n: int, palette: list[str], matrix: str, round_: float = 
     top = (b[2] > a[2])
     col, lam, height, inside, de, dome, veined = [np.where(top[..., None] if x.ndim == 3 else top, y, x) for x, y in zip(a, b)]
     speck = spectral_noise(size, seed + 3, beta=1.2)
-    grain = rng.random((size, size))
+    grain = pixel_random(rng, size)
     albedo = col * (0.84 + 0.22 * speck + 0.1 * grain)[..., None]
     veins = np.power(1 - np.abs(np.sin(np.pi * (spectral_noise(size, seed + 4, beta=2.6) * 9))), 30)
     albedo = mix(albedo, np.clip(albedo * 1.4, 0, 1), veins * 0.4 * veined)
@@ -288,7 +292,7 @@ def dirt(seed: int = 331):
     # Craquelures : bords de cellules Voronoï fins.
     rng = np.random.default_rng(seed + 2)
     idx, d1, d2, _, _ = voronoi(size, rng.uniform(0, size, (70, 2)))
-    crack = (1 - smoothstep(0.5, 2.2, d2 - d1)) * smoothstep(0.45, 0.7, spectral_noise(size, seed + 3, beta=2.8))
+    crack = (1 - smoothstep(0.5, 2.2, (d2 - d1) / PX)) * smoothstep(0.45, 0.7, spectral_noise(size, seed + 3, beta=2.8))
     stones_a, stones_h = pebbles(seed + 4, 420, ['#8b8378', '#a39a8c', '#6d665c', '#b8ad9c'], '#735840', size_var=0.7, dust=0.6)
     stone_mask = smoothstep(0.55, 0.75, stones_h) * smoothstep(0.55, 0.75, spectral_noise(size, seed + 5, beta=2.2))
     albedo = mix(albedo, stones_a, stone_mask)
@@ -324,7 +328,7 @@ def concrete(seed: int, tone=('#8e8d88', '#a3a29c', '#b6b4ad'), polished: bool =
     joint = np.zeros((size, size))
     if joints:
         step = size // joints
-        joint = (((xx % step) < 3) | ((yy % step) < 3)).astype(float)
+        joint = (((xx % step) < 3 * PX) | ((yy % step) < 3 * PX)).astype(float)
         joint = blur(joint, 0.7)
     albedo *= (1 - 0.5 * joint)[..., None]
     height = 0.8 + 0.05 * cloud + 0.03 * fine - 0.4 * pores - 0.15 * micro - 0.5 * joint
@@ -343,7 +347,7 @@ def terrazzo(seed: int, n: int, chip_cols: list[str], base_cols=('#e6e1d8', '#ef
     cols = [rgb(c) for c in chip_cols]
     for _ in range(n):
         x, y = rng.uniform(0, big, 2)
-        r = rng.uniform(*chip_size) * 2 * (1 if rng.random() > 0.08 else 2.2)
+        r = rng.uniform(*chip_size) * 2 * PX * (1 if rng.random() > 0.08 else 2.2)
         k = int(rng.integers(4, 8))
         angs = np.sort(rng.uniform(0, 2 * np.pi, k))
         rad = r * rng.uniform(0.55, 1.0, k)
@@ -368,6 +372,7 @@ def tile_grid(seed: int, nx: int, ny: int, body_fn, grout: str, grout_px: float 
               tone_var: float = 0.06, offset_rows: bool = False):
     """Calepinage régulier : chaque carreau reçoit sa matière décalée, joint creux + chanfrein."""
     size = SIZE
+    grout_px, bevel = grout_px * PX, bevel * PX
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float64)
     th, tw = size / ny, size / nx
@@ -379,7 +384,7 @@ def tile_grid(seed: int, nx: int, ny: int, body_fn, grout: str, grout_px: float 
     edge = np.minimum.reduce([u, tw - u, v, th - v])
     tid = (row * nx + col).astype(int)
     body = body_fn()
-    shifts = rng.integers(0, size, (nx * ny, 2))
+    shifts = pick_offset(rng, size, (nx * ny, 2))
     out = np.zeros_like(body)
     tones = rng.uniform(1 - tone_var, 1 + tone_var, nx * ny)
     for t in range(nx * ny):
@@ -419,7 +424,7 @@ def tomettes(seed: int = 351):
             pts.append(((i + (0.5 if j % 2 else 0)) * size / nx, j * ry))
     pts = np.array(pts)
     idx, d1, d2, _, _ = voronoi(size, pts)
-    border = d2 - d1
+    border = (d2 - d1) / PX
     rng = np.random.default_rng(seed)
     n = len(pts)
     palette = np.array([rgb(c) for c in ('#b5532f', '#a4462a', '#c46a3d', '#9a3f27', '#bb5d34', '#8e3a24', '#c8764a')])
@@ -474,7 +479,7 @@ def fan_pavers(seed: int = 361):
     seg_i = np.floor(seg)
     su = (seg - seg_i) * (np.pi * (ring + 0.5) * ring_w / circ)
     sw = np.pi * (ring + 0.5) * ring_w / circ
-    edge = np.minimum.reduce([rr_in, ring_w - rr_in, su, sw - su])
+    edge = np.minimum.reduce([rr_in, ring_w - rr_in, su, sw - su]) / PX
     stone_id = (best_id * 1000 + ring * 50 + seg_i).astype(np.int64)
     rng = np.random.default_rng(seed)
     uniq, inv = np.unique(stone_id, return_inverse=True)
@@ -504,7 +509,7 @@ def checker_marble(seed: int = 371):
     albedo = mix(white, black, chk)
     u = xx % step
     v = yy % step
-    edge = np.minimum.reduce([u, step - u, v, step - v]).astype(float)
+    edge = np.minimum.reduce([u, step - u, v, step - v]).astype(float) / PX
     g = 1 - smoothstep(0.8, 2.2, edge)
     albedo = mix(albedo, rgb('#8d8a84'), g)
     height = 0.9 - 0.4 * g + 0.3 * (vw * (1 - chk) + vb * chk) - 0.27
@@ -526,7 +531,7 @@ def brick_floor(seed: int = 381):
     vv = v + cell * w
     row = np.floor(vv / w)
     ww = vv - row * w
-    edge = np.minimum.reduce([uu, L - uu, ww, w - ww])
+    edge = np.minimum.reduce([uu, L - uu, ww, w - ww]) / PX
     bid = (cell * 97 + row * 13).astype(np.int64)
     uniq, inv = np.unique(bid, return_inverse=True)
     inv = inv.reshape(size, size)
@@ -556,7 +561,7 @@ def carpet(seed: int, cols: list[str], loop: bool = False):
     albedo *= (0.88 + 0.12 * sweep)[..., None]
     # Touffes de velours au pixel : chaque fibre capte la lumière différemment.
     rng = np.random.default_rng(seed + 4)
-    tuft = blur(rng.random((size, size)), 0.7)
+    tuft = blur(pixel_random(rng, size), 0.7 / PX)
     tuft = (tuft - tuft.mean()) / (tuft.std() + 1e-9)
     albedo *= np.clip(1 + 0.09 * tuft, 0.7, 1.3)[..., None]
     if loop:
@@ -572,6 +577,7 @@ def brick_wall(seed: int, palette: list[str], mortar: str, painted: str | None =
                mortar_px: float = 9, recess: float = 0.55, wear: float = 0.4):
     """Mur de briques en appareil panneresse : briques bombées, arêtes émoussées, joints creux, efflorescences."""
     size = SIZE
+    mortar_px = mortar_px * PX
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float64)
     bh = size / courses
@@ -580,8 +586,8 @@ def brick_wall(seed: int, palette: list[str], mortar: str, painted: str | None =
     xs = (xx + np.where(row % 2 == 1, bw / 2, 0)) % size
     col = np.floor(xs / bw)
     # Bords irréguliers : distorsion douce de la frontière des briques.
-    jit_x = (spectral_noise(size, seed + 1, beta=2.4) - 0.5) * 5
-    jit_y = (spectral_noise(size, seed + 2, beta=2.4) - 0.5) * 4
+    jit_x = (spectral_noise(size, seed + 1, beta=2.4) - 0.5) * 5 * PX
+    jit_y = (spectral_noise(size, seed + 2, beta=2.4) - 0.5) * 4 * PX
     u = (xs % bw) + jit_x
     v = (yy % bh) + jit_y
     edge = np.minimum.reduce([u, bw - u, v, bh - v])
@@ -592,7 +598,7 @@ def brick_wall(seed: int, palette: list[str], mortar: str, painted: str | None =
     albedo = bcol[bid]
     clay = spectral_noise(size, seed + 3, beta=1.4)
     sand_ = band_noise(size, seed + 4, 200, 512)
-    grain = np.random.default_rng(seed + 9).random((size, size))
+    grain = pixel_random(np.random.default_rng(seed + 9), size)
     albedo *= (0.8 + 0.22 * clay + 0.1 * sand_ + 0.12 * grain)[..., None]
     dark_specks = (grain > 0.985).astype(float)
     albedo *= (1 - 0.35 * dark_specks)[..., None]
@@ -600,7 +606,7 @@ def brick_wall(seed: int, palette: list[str], mortar: str, painted: str | None =
     flame = (rng.random(n) < 0.35)[bid] * smoothstep(bw * 0.55, bw, np.where(rng.random(n)[bid] < 0.5, u, bw - u))
     albedo *= (1 - 0.18 * flame)[..., None]
     chips = smoothstep(0.82, 0.92, band_noise(size, seed + 5, 90, 260)) * smoothstep(mortar_px * 2.5, mortar_px, edge)
-    m = 1 - smoothstep(mortar_px * 0.45, mortar_px * 0.75, edge + chips * 4)
+    m = 1 - smoothstep(mortar_px * 0.45, mortar_px * 0.75, edge + chips * 4 * PX)
     bevel = smoothstep(mortar_px * 0.6, mortar_px * 1.8, edge)
     mortar_c = rgb(mortar) * (0.82 + 0.3 * band_noise(size, seed + 6, 150, 450))[..., None]
     albedo = mix(albedo, mortar_c, m)
@@ -622,6 +628,7 @@ def ashlar_wall(seed: int, palette: list[str], joint: str, courses: int = 5, min
                 chisel: float = 1.0):
     """Pierre de taille / moellons en assises réglées : blocs de longueurs variées, faces bouchardées, joints creux."""
     size = SIZE
+    joint_px = joint_px * PX
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float64)
     heights = rng.uniform(0.7, 1.3, courses)
@@ -660,7 +667,7 @@ def ashlar_wall(seed: int, palette: list[str], joint: str, courses: int = 5, min
             color_of.append(cols[int(rng.integers(0, len(cols)))] * rng.uniform(0.88, 1.1))
         block += len(widths)
     color_of = np.array(color_of)
-    jx = (spectral_noise(size, seed + 1, beta=2.2) - 0.5) * 6
+    jx = (spectral_noise(size, seed + 1, beta=2.2) - 0.5) * 6 * PX
     edge = edge + jx
     albedo = color_of[bid]
     tex = spectral_noise(size, seed + 2, beta=1.6)
@@ -689,14 +696,14 @@ def ledgestone(seed: int = 411):
     y = 0.0
     palette = np.array([rgb(c) for c in ('#3b3d42', '#4a4c51', '#56534e', '#2f3135', '#5f5b55', '#45474d', '#6b6258')])
     while y < size:
-        h = rng.uniform(10, 34)
-        if size - y - h < 10:
+        h = rng.uniform(10, 34) * PX
+        if size - y - h < 10 * PX:
             h = size - y
         x = rng.uniform(0, size)
         end = x + size
         while x < end - 1:
-            w = rng.uniform(70, 260)
-            if end - x - w < 50:
+            w = rng.uniform(70, 260) * PX
+            if end - x - w < 50 * PX:
                 w = end - x
             depth = rng.uniform(0.35, 1.0)
             c = palette[int(rng.integers(0, len(palette)))] * rng.uniform(0.85, 1.15)
@@ -706,7 +713,7 @@ def ledgestone(seed: int = 411):
             lv = (sub_y - y) / max(1, h)
             lu = (np.arange(len(xs_)) / max(1, len(xs_)))[None, :]
             e = np.minimum.reduce(np.broadcast_arrays(lv * h, (1 - lv) * h, lu * w, (1 - lu) * w))
-            face = smoothstep(0, 3, e)
+            face = smoothstep(0, 3 * PX, e)
             albedo[sub_y, sub_x] = c * (0.55 + 0.45 * face)[..., None]
             height[sub_y, sub_x] = depth * face
             x += w
@@ -733,10 +740,10 @@ def architectural_concrete(seed: int = 421, boards: int = 0):
         for r in range(boards):
             g = grain_field(size, seed + 10 + r, 5, 'x')
             m = row == r
-            grain[m] = np.roll(g, int(rng.integers(0, size)), axis=1)[m]
+            grain[m] = np.roll(g, int(pick_offset(rng, size)), axis=1)[m]
         tone = rng.uniform(0.92, 1.08, boards)[row.astype(int)]
         v = yy % ph
-        seam = 1 - smoothstep(0.5, 2.5, np.minimum(v, ph - v))
+        seam = 1 - smoothstep(0.5, 2.5, np.minimum(v, ph - v) / PX)
         a = a * (0.86 + 0.2 * grain)[..., None] * tone[..., None]
         a *= (1 - 0.3 * seam)[..., None]
         h = h + 0.12 * grain - 0.4 * seam
@@ -745,13 +752,13 @@ def architectural_concrete(seed: int = 421, boards: int = 0):
         pw, ph = size / 2, size / 2
         u = xx % pw
         v = yy % ph
-        seam = 1 - smoothstep(0.5, 2.0, np.minimum.reduce([u, pw - u, v, ph - v]))
+        seam = 1 - smoothstep(0.5, 2.0, np.minimum.reduce([u, pw - u, v, ph - v]) / PX)
         hx = np.stack([(u - pw * f) for f in (0.2, 0.5, 0.8)])
         hy = np.stack([(v - ph * f) for f in (0.25, 0.75)])
         dmin = np.full((size, size), np.inf)
         for dx in hx:
             for dy in hy:
-                dmin = np.minimum(dmin, np.sqrt(dx * dx + dy * dy))
+                dmin = np.minimum(dmin, np.sqrt(dx * dx + dy * dy) / PX)
         hole = 1 - smoothstep(9, 12, dmin)
         ring = smoothstep(9, 12, dmin) * (1 - smoothstep(12, 22, dmin))
         a *= (1 - 0.25 * seam - 0.55 * hole + 0.05 * ring)[..., None]
@@ -768,7 +775,7 @@ def plaster(seed: int, cols=('#e9e6e0', '#f1eee9', '#f8f6f2'), trowel: float = 0
     # Passes de taloche : arcs larges superposés, bords légèrement plus marqués.
     for _ in range(26):
         cx, cy = rng.uniform(0, size, 2)
-        r = rng.uniform(140, 320)
+        r = rng.uniform(140, 320) * PX
         ang = rng.uniform(0, np.pi)
         dx = (xx - cx + size / 2) % size - size / 2
         dy = (yy - cy + size / 2) % size - size / 2
@@ -1016,7 +1023,7 @@ def tadelakt(seed: int = 771, cols=('#ddd6ca', '#e8e2d8', '#f3efe8')):
     u = xx * np.cos(ang) + yy * np.sin(ang)
     burnish = 0.5 + 0.5 * np.sin(2 * np.pi * (u * 22 + (mid - 0.5) * 3))
     rng = np.random.default_rng(seed + 3)
-    pores = blur((rng.random((size, size)) > 0.9985).astype(float), 0.8)
+    pores = blur(np.kron(rng.random((size // PX, size // PX)) > 0.9985, np.ones((PX, PX))), 0.8)
     pores = pores / max(1e-6, pores.max())
     t = np.clip(0.5 + 0.55 * (cloud - 0.5) + 0.15 * (mid - 0.5) + 0.06 * (burnish - 0.5), 0, 1)
     albedo = colorize(t, [(0, cols[0]), (0.5, cols[1]), (1, cols[2])])
