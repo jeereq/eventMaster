@@ -852,7 +852,7 @@ export function CatalogueDoor({
 export function CatalogueChandelierFixture({
   style = 'crystalCascade',
   lightWarmth = 'warm',
-  lightIntensity = 1.6,
+  lightIntensity = 85,
   lightRadius = 8,
   selected = false,
   ceilingM = 3.4,
@@ -867,9 +867,9 @@ export function CatalogueChandelierFixture({
 }) {
   const lightColor =
     lightWarmth === 'candle'
-      ? '#f59e0b'
+      ? '#ffb765'
       : lightWarmth === 'gold' || lightWarmth === 'golden'
-        ? '#fbbf24'
+        ? '#ffcb7d'
         : lightWarmth === 'rose'
           ? '#fda4af'
           : lightWarmth === 'night' || lightWarmth === 'cool'
@@ -885,7 +885,8 @@ export function CatalogueChandelierFixture({
       {/* Source de lumière ponctuelle scénique */}
       <pointLight
         position={[0, chandelierLightY(hangStyle, ceilingM), 0]}
-        intensity={lightIntensity * 0.6}
+        // Réglage en pourcentage : 100 % ≈ 12 candelas, comme les lustres automatiques.
+        intensity={lightIntensity * 0.12}
         color={lightColor}
         distance={lightRadius}
         decay={2}

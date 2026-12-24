@@ -216,6 +216,9 @@ import { MetalMat } from '@/components/room/BathroomMeshes';
 import { Architrave, Cornice, Plinth, WallDecorTrim, ARCHITRAVE_W, TRIM_DEFAULT_COLOR } from '@/components/room/WallTrimMeshes';
 import { wallTrimHasBaseAndCornice, wallTrimLayout } from '@/lib/roomWallTrim';
 import { WindowUnit } from '@/components/room/WindowMeshes';
+import { WindowViewContext } from '@/components/room/WindowView';
+import { opensOutdoors, resolveWindowView } from '@/lib/roomWindowView';
+import { clearEntrancePose } from '@/lib/roomEntranceClearance';
 
 type SurfaceDecor = Pick<
   RoomLayoutBlueprint['fixtures'][number],
@@ -1676,6 +1679,8 @@ function OpeningMesh({
   wallHeightM,
   wallThicknessM,
   inSide = 1,
+  wallOrigin,
+  wallAngle = 0,
 }: {
   opening: RoomWallOpening;
   wallLengthM: number;
@@ -1683,8 +1688,19 @@ function OpeningMesh({
   wallThicknessM: number;
   /** Face du mur côté pièce (+1 / −1, repère local du mur). */
   inSide?: 1 | -1;
+  /** Milieu du mur au sol [x, z] et direction : savoir si la fenêtre donne dehors. */
+  wallOrigin: [number, number];
+  wallAngle?: number;
 }) {
+  const windowView = React.useContext(WindowViewContext);
   const localX = (opening.t - 0.5) * wallLengthM;
+  const outside = windowView && opening.kind !== 'door' && opensOutdoors(
+    wallOrigin[0] + Math.cos(wallAngle) * localX,
+    wallOrigin[1] + Math.sin(wallAngle) * localX,
+    Math.sin(wallAngle) * inSide,
+    -Math.cos(wallAngle) * inSide,
+    windowView.walls,
+  ) ? windowView.mood : null;
   const sill = opening.sillM ?? (opening.kind === 'door' ? 0 : 0.9);
   const h = Math.min(opening.heightM, Math.max(0.3, wallHeightM - sill - 0.05));
   const w = Math.min(opening.widthM, wallLengthM * 0.85);
@@ -1823,6 +1839,7 @@ function OpeningMesh({
             headroom={wallHeightM - sill - h}
             curtains={opening.hasCurtains}
             curtainColor={opening.curtainColor}
+            outside={outside}
           />
         </>
       )}
@@ -2187,6 +2204,8 @@ function WallMesh({
           wallHeightM={wallH}
           wallThicknessM={thick}
           inSide={inSide}
+          wallOrigin={[midX, midZ]}
+          wallAngle={angle}
         />
       ))}
       {/* Images et graffitis ; en vue maquette, seulement ceux qui tiennent sous la coupe. */}
@@ -3615,7 +3634,7 @@ function FixtureMesh({
           style={chandelierStyle ?? 'crystalCascade'}
           ceilingM={ceilingM}
           lightWarmth={lightWarmth ?? 'warm'}
-          lightIntensity={lightIntensity ?? 1.5}
+          lightIntensity={lightIntensity ?? 85}
           lightRadius={lightRadius ?? 8}
           selected={selected}
         />
@@ -4610,7 +4629,21 @@ function SceneContent({
   const surfacePickable = !lockOrbit && !dragSession;
   const outdoorSurroundings = resolveOutdoorSurroundings(blueprint.metadata.outdoorSurroundings);
 
+  const windowMood = resolveWindowView(lighting, outdoorSurroundings !== 'none');
+  const windowView = useMemo(() => {
+    if (!windowMood) return null;
+    return {
+      mood: windowMood,
+      walls: walls.map((wall) => {
+        const [x0, z0] = pctToWorld(wall.start.x, wall.start.y, widthM, heightM);
+        const [x1, z1] = pctToWorld(wall.end.x, wall.end.y, widthM, heightM);
+        return { x0, z0, x1, z1 };
+      }),
+    };
+  }, [windowMood, walls, widthM, heightM]);
+
   return (
+    <WindowViewContext.Provider value={windowView}>
     <ChairDetailContext.Provider value={fineChairs}>
     <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
@@ -4778,7 +4811,7 @@ function SceneContent({
           y={(stories[0]?.elevationM ?? 0) + wallHeightM - 0.01}
           outline={blueprint.roomOutline}
           finish={ceilingFinishFromRoomType(blueprint.roomType)}
-          bounce={lighting.preset === 'night' ? 0.03 : lighting.preset === 'dusk' ? 0.1 : 0.18}
+          bounce={lighting.preset === 'night' ? 0.03 : lighting.preset === 'dusk' ? 0.1 : lighting.stageLight ? 0.12 : 0.36}
           color={/^#[0-9a-f]{6}$/i.test(blueprint.metadata.wallPaintColor ?? '') ? mixHex(blueprint.metadata.wallPaintColor as string, '#ffffff', 0.7) : '#f3efe8'}
         />
       ) : null}
@@ -5322,6 +5355,7 @@ function SceneContent({
       ) : null}
     </FoliageDetailContext.Provider>
     </ChairDetailContext.Provider>
+    </WindowViewContext.Provider>
   );
 }
 
@@ -5389,16 +5423,21 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   );
   const tentVenue = isTentVenue(blueprint);
   const openAirAmphi = blueprint.roomType === 'AMPHITHEATER' && !isBlueprintWallsVisible(blueprint.metadata);
+  // Plein air avec des abords (parc, plage…) : « Auto » veut dire le jour, pas un ciel noir de salle fermée.
+  const openAirGrounds = !tentVenue
+    && !isBlueprintWallsVisible(blueprint.metadata)
+    && resolveOutdoorSurroundings(blueprint.metadata.outdoorSurroundings) !== 'none';
+  const chosenLighting = lightingPresetProp ?? blueprint.metadata.lightingPreset;
   const lighting = useMemo(
     () => applyEnvironmentLighting(
       resolveLightingPreset(
-        lightingPresetProp ?? blueprint.metadata.lightingPreset,
+        openAirGrounds && (!chosenLighting || chosenLighting === 'auto') ? 'day' : chosenLighting,
         // Amphithéâtre sans murs, donc en plein air : pas de pénombre de salle de spectacle.
         tentVenue ? 'TENT' : openAirAmphi ? 'CONFERENCE' : blueprint.roomType,
       ),
       resolveEnvironmentSettings(blueprint.metadata.environment),
     ),
-    [lightingPresetProp, blueprint.metadata.lightingPreset, blueprint.roomType, tentVenue, openAirAmphi, blueprint.metadata.environment],
+    [chosenLighting, openAirGrounds, blueprint.roomType, tentVenue, openAirAmphi, blueprint.metadata.environment],
   );
   const captureApiRef = useRef<RoomWebGLCaptureApi | null>(null);
   const viewerRootRef = useRef<HTMLDivElement | null>(null);
@@ -5508,8 +5547,10 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         // Porte derrière ou sous les gradins : on entre par l'allée haute, au-dessus des rangs.
         const roofed = blueprint.metadata.showRoof === true && blueprintWalls.length > 0;
         const cleared = clearOfRisers(blueprint, { pos, target }, { ceilingM: roofed ? blueprintWalls[0]?.heightM ?? null : null });
-        pos = cleared.pos;
-        target = cleared.target;
+        // Porte juste derrière un comptoir ou une vitrine : on se décale jusqu'à voir la salle.
+        const open = clearEntrancePose(blueprint, cleared);
+        pos = open.pos;
+        target = open.target;
         break;
       }
     }
