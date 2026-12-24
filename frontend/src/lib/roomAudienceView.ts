@@ -132,3 +132,45 @@ export function audienceViewPose(
   const pitch = Math.min(base + (6 * Math.PI) / 180, (16 * Math.PI) / 180);
   return { pos: [px, py, pz], target: [focus.x, py - Math.tan(pitch) * dist, focus.z] };
 }
+
+/**
+ * Une porte peut donner sur l'arrière ou le dessous des gradins : à hauteur d'yeux, la caméra n'y
+ * voit que du bois. Dans ce cas on la remonte sur le gradin qui bouche la vue, tournée vers la scène.
+ */
+export function clearOfRisers(
+  bp: RoomLayoutBlueprint,
+  pose: AudienceViewPose,
+  opts: { ceilingM?: number | null } = {},
+): AudienceViewPose {
+  if (!isTieredRoom(bp)) return pose;
+  const { w, d } = roomSize(bp);
+  const [px, py, pz] = pose.pos;
+  const len = Math.hypot(pose.target[0] - px, pose.target[2] - pz) || 1;
+  const ux = (pose.target[0] - px) / len;
+  const uz = (pose.target[2] - pz) / len;
+  let blocking = 0;
+  for (const row of (bp.furniture ?? []) as unknown as Array<RowLike & { seatCount?: number; rotation?: number }>) {
+    if (row.kind !== 'row') continue;
+    const elev = row.elevationM ?? 0;
+    // Un gradin bas (scène côté porte) se regarde par-dessus : la vue d'origine est la bonne.
+    if (elev < py - 0.6) continue;
+    const dx = (row.x / 100 - 0.5) * w - px;
+    const dz = (row.y / 100 - 0.5) * d - pz;
+    const rot = ((row.rotation ?? 0) * Math.PI) / 180;
+    const half = ((row.seatCount ?? 10) * 0.55) / 2 + 1;
+    // Écart au rang, le long du rang et en profondeur, pour la caméra puis 3 m devant elle.
+    const near = [0, 1, 2, 3].some((step) => {
+      const ex = dx - ux * step;
+      const ez = dz - uz * step;
+      const along = ex * Math.cos(rot) - ez * Math.sin(rot);
+      const across = ex * Math.sin(rot) + ez * Math.cos(rot);
+      return Math.abs(along) < half && Math.abs(across) < 1.2;
+    });
+    if (near) blocking = Math.max(blocking, elev);
+  }
+  if (blocking === 0) return pose;
+  const ceiling = opts.ceilingM != null && opts.ceilingM > 0 ? opts.ceilingM - 0.35 : Infinity;
+  const y = Math.max(blocking + 1.1, Math.min(blocking + 1.65, ceiling));
+  const focus = audienceFocus(bp);
+  return { pos: [px, y, pz], target: focus ? [focus.x, focus.y, focus.z] : pose.target };
+}

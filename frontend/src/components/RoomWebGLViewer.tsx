@@ -41,6 +41,7 @@ import { ActiveScreenTrailerContext, HouseLightsExposure, ScreenTrailerContext, 
 import { pickVideoScreens } from '@/lib/screenTrailer';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import {
+  calculateBlueprintCapacity,
   RoomLayoutBlueprint,
   RoomWallSegment,
   RoomWallOpening,
@@ -96,6 +97,7 @@ import {
   CatalogueColumn,
   CatalogueFlower,
   CatalogueTableStructure,
+  ChairDetailContext,
   FurnitureSelectionHalo,
 } from '@/components/CatalogueFurnitureMeshes';
 import { CatalogueInterstoryStairs } from '@/components/CatalogueStairs';
@@ -165,7 +167,7 @@ import { SpeakerMesh } from '@/components/room/SpeakerMeshes';
 import GestureFeedback from '@/components/room/GestureFeedback';
 import AvatarEyeCamera, { AVATAR_START_PITCH, type AvatarLook } from '@/components/room/AvatarEyeCamera';
 import AvatarSeatMap from '@/components/room/AvatarSeatMap';
-import { audienceViewPose, isTieredRoom } from '@/lib/roomAudienceView';
+import { audienceViewPose, clearOfRisers, isTieredRoom } from '@/lib/roomAudienceView';
 import {
   AVATAR_VIEW_FILTER_LABELS,
   SEAT_VIEW_GRADE_COLORS,
@@ -4571,11 +4573,16 @@ function SceneContent({
     }
     return map;
   }, [blockedSeats]);
+  // Au-delà de 200 places, les coutures ne se voient plus et coûteraient trop de triangles.
+  const fineChairs = useMemo(
+    () => qualitySettings.quality !== 'draft' && calculateBlueprintCapacity(blueprint) <= 200,
+    [qualitySettings.quality, blueprint],
+  );
   const surfacePickable = !lockOrbit && !dragSession;
   const outdoorSurroundings = resolveOutdoorSurroundings(blueprint.metadata.outdoorSurroundings);
 
   return (
-    <>
+    <ChairDetailContext.Provider value={fineChairs}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
       <ScenicLights
         widthM={widthM}
@@ -5278,7 +5285,7 @@ function SceneContent({
           <RoomShowcasePostProcessing lighting={lighting} variant="standard" />
         </Room3DSubErrorBoundary>
       ) : null}
-    </>
+    </ChairDetailContext.Provider>
   );
 }
 
@@ -5462,6 +5469,11 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         const door = entranceViewPose(blueprint);
         pos = door?.pos ?? [0, 1.7, Math.max(heightM * 0.48, 5.2)];
         target = door?.target ?? [0, 1.4, 0];
+        // Porte derrière ou sous les gradins : on entre par l'allée haute, au-dessus des rangs.
+        const roofed = blueprint.metadata.showRoof === true && blueprintWalls.length > 0;
+        const cleared = clearOfRisers(blueprint, { pos, target }, { ceilingM: roofed ? blueprintWalls[0]?.heightM ?? null : null });
+        pos = cleared.pos;
+        target = cleared.target;
         break;
       }
     }

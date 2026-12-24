@@ -29,6 +29,9 @@ function cached(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeom
   return g;
 }
 
+/** Accès au cache partagé pour les autres modules de formes (chaises fusionnées…). */
+export const cachedGeometry = cached;
+
 /**
  * Coussin rembourré : pavé aux arêtes arrondies dont le dessus se bombe au centre
  * (`crown` = part de l'épaisseur gagnée au milieu) et dont les flancs gonflent légèrement.
