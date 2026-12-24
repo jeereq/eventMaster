@@ -6,6 +6,7 @@ calepinages exacts) : aucune photo tierce, donc aucune question de licence.
 Chaque texture boucle parfaitement (bords gauche/droite et haut/bas identiques).
 
 Usage : python3 scripts/textures/generate_textures.py  (depuis frontend/)
+Versions 2048 px des sols et murs : generate_hd.py.
 Dépendances : numpy, pillow.
 """
 
@@ -16,39 +17,80 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'public', 'floors', 'gen')
-SIZE = 1024
-NORMAL_SIZE = 512
+# Échelle de sortie : 1 = 1024 px (toutes les textures), 2 = 2048 px (generate_hd.py, sols et murs vus de près).
+# Les cotes écrites en pixels dans les générateurs valent pour 1024 px : elles sont multipliées par PX.
+PX = int(os.environ.get('TEXTURE_SCALE', '1'))
+BASE = 1024
+HD_QUALITY = 82
+# Relief : qualité plus haute, un bloc de compression se verrait dans les reflets des sols vernis.
+HD_NORMAL_QUALITY = 90
+SIZE = BASE * PX
+NORMAL_SIZE = 512 * PX
 
 
 # ───────────────────────── bruit périodique ─────────────────────────
 
+def filtered_noise(size: int, seed: int, amp: np.ndarray) -> np.ndarray:
+    """Bruit blanc filtré par `amp`, ramené dans [0, 1].
+
+    Au-delà de 1024 px, les basses fréquences reprennent exactement le tirage 1024 px (même dessin,
+    mêmes teintes) ; seules les fréquences que 1024 px ne pouvait pas porter sont nouvelles.
+    """
+    white = np.random.default_rng(seed).standard_normal((min(size, BASE), min(size, BASE)))
+    if size <= BASE:
+        out = np.real(np.fft.ifft2(np.fft.fft2(white) * amp))
+        out -= out.min()
+        out /= max(1e-9, out.max())
+        return out
+    k = size // BASE
+    extra = np.random.default_rng([seed, k]).standard_normal((size, size))
+    spec = np.fft.fftshift(np.fft.fft2(extra)) * k
+    a = (size - BASE) // 2
+    spec[a:a + BASE, a:a + BASE] = 0
+    high = np.real(np.fft.ifft2(np.fft.ifftshift(spec) * amp))
+    low_spec = np.zeros((size, size), dtype=complex)
+    low_spec[a:a + BASE, a:a + BASE] = np.fft.fftshift(np.fft.fft2(white)) * k * k
+    low = np.real(np.fft.ifft2(np.fft.ifftshift(low_spec) * amp))
+    # Normalisation prise sur les points du tirage 1024 px : les seuils des générateurs restent justes.
+    ref = low[::k, ::k]
+    return np.clip((low + high - ref.min()) / max(1e-9, ref.max() - ref.min()), 0, 1)
+
+
+def pick_offset(rng, size: int, shape=None):
+    """Décalage aléatoire en pixels, identique (à l’échelle près) à toutes les résolutions."""
+    if size <= BASE:
+        return rng.integers(0, size, shape)
+    return rng.integers(0, BASE, shape) * (size // BASE)
+
+
+def pixel_random(rng, size: int) -> np.ndarray:
+    """Grain au pixel. Consomme toujours le même tirage, pour ne pas décaler les suivants."""
+    base = rng.random((min(size, BASE), min(size, BASE)))
+    if size <= BASE:
+        return base
+    return np.random.default_rng(int(base[0, 0] * 2 ** 32)).random((size, size))
+
+
 def spectral_noise(size: int, seed: int, beta: float = 2.0, sx: float = 1.0, sy: float = 1.0, low_cut: float = 1.0) -> np.ndarray:
     """Bruit fractal par filtrage fréquentiel : périodique par construction. Retour dans [0, 1]."""
-    rng = np.random.default_rng(seed)
-    white = rng.standard_normal((size, size))
     fy = np.fft.fftfreq(size)[:, None] * size
     fx = np.fft.fftfreq(size)[None, :] * size
     f = np.sqrt((fx * sx) ** 2 + (fy * sy) ** 2)
     f[0, 0] = 1.0
     amp = 1.0 / np.power(np.maximum(f, low_cut), beta / 2.0)
     amp[0, 0] = 0.0
-    out = np.real(np.fft.ifft2(np.fft.fft2(white) * amp))
-    out -= out.min()
-    out /= max(1e-9, out.max())
-    return out
+    return filtered_noise(size, seed, amp)
 
 
 def band_noise(size: int, seed: int, fmin: float, fmax: float, sx: float = 1.0, sy: float = 1.0) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    white = rng.standard_normal((size, size))
     fy = np.fft.fftfreq(size)[:, None] * size
     fx = np.fft.fftfreq(size)[None, :] * size
     f = np.sqrt((fx * sx) ** 2 + (fy * sy) ** 2)
     mask = ((f >= fmin) & (f <= fmax)).astype(float)
-    out = np.real(np.fft.ifft2(np.fft.fft2(white) * mask))
-    out -= out.min()
-    out /= max(1e-9, out.max())
-    return out
+    if PX > 1 and size > BASE and fmax >= 450:
+        # Bande qui montait jusqu’au pixel : on la prolonge en l’atténuant, c’est le détail fin gagné.
+        mask = np.where((f > fmax) & (f <= fmax * PX), (fmax / np.maximum(f, 1.0)) ** 1.5, mask)
+    return filtered_noise(size, seed, mask)
 
 
 def warp(img: np.ndarray, dx: np.ndarray, dy: np.ndarray) -> np.ndarray:
@@ -108,11 +150,19 @@ def normal_from_height(h: np.ndarray, strength: float) -> np.ndarray:
 def save(name: str, albedo: np.ndarray, height: np.ndarray | None = None, strength: float = 6.0, quality: int = 86):
     os.makedirs(OUT, exist_ok=True)
     img = Image.fromarray((np.clip(albedo, 0, 1) * 255).astype(np.uint8), 'RGB')
-    img.save(os.path.join(OUT, f'{name}.jpg'), quality=quality, optimize=True, progressive=True)
+    if PX == 1:
+        img.save(os.path.join(OUT, f'{name}.jpg'), quality=quality, optimize=True, progressive=True)
+    else:
+        # WebP : un parquet 2048 px pèse autant que le JPEG 1024 px.
+        img.save(os.path.join(OUT, f'{name}-{PX}k.webp'), quality=HD_QUALITY, method=6)
     if height is not None:
         h = np.asarray(Image.fromarray((np.clip(height, 0, 1) * 65535).astype(np.uint16)).resize((NORMAL_SIZE, NORMAL_SIZE), Image.BILINEAR), dtype=np.float64) / 65535.0
         n = normal_from_height(h, strength * NORMAL_SIZE / 512)
-        Image.fromarray((n * 255).astype(np.uint8), 'RGB').save(os.path.join(OUT, f'{name}-normal.jpg'), quality=90, optimize=True)
+        nrm = Image.fromarray((n * 255).astype(np.uint8), 'RGB')
+        if PX == 1:
+            nrm.save(os.path.join(OUT, f'{name}-normal.jpg'), quality=90, optimize=True)
+        else:
+            nrm.save(os.path.join(OUT, f'{name}-{PX}k-normal.webp'), quality=HD_NORMAL_QUALITY, method=6)
     print('✓', name)
 
 
@@ -134,6 +184,7 @@ def grain_field(size: int, seed: int, rings: float, along: str = 'x') -> np.ndar
 def plank_layout(size: int, plank_w: int, lengths_px: list[int], seed: int):
     """Lames à joints décalés ; chaque rangée boucle exactement sur `size`."""
     rng = np.random.default_rng(seed)
+    joint = 2 * PX
     ids = np.zeros((size, size), dtype=np.int32)
     local_u = np.zeros((size, size))
     gap = np.zeros((size, size))
@@ -149,7 +200,7 @@ def plank_layout(size: int, plank_w: int, lengths_px: list[int], seed: int):
                 L = remaining
             segs.append(L)
             remaining -= L
-        offset = int(rng.integers(0, size))
+        offset = int(pick_offset(rng, size))
         x = offset
         for L in segs:
             xs = (np.arange(x, x + L)) % size
@@ -157,16 +208,16 @@ def plank_layout(size: int, plank_w: int, lengths_px: list[int], seed: int):
             ids[y0:y1, xs] = pid
             local_u[y0:y1, xs] = np.arange(L)[None, :] / L
             # Joints de bout.
-            gap[y0:y1, xs[:2]] = 1
+            gap[y0:y1, xs[:joint]] = 1
             pid += 1
             x += L
-        gap[r * plank_w:r * plank_w + 2, :] = 1
+        gap[r * plank_w:r * plank_w + joint, :] = 1
     return ids, local_u, gap, pid
 
 
 def wood_planks(name: str, palette: list[tuple[float, str]], seed: int, plank_w: int = 128, lengths=(512, 768, 1024, 384), rings: float = 9.0, tone_var: float = 0.18, knots: int = 0, gap_dark: float = 0.45, saw_marks: bool = False):
     size = SIZE
-    ids, local_u, gap, count = plank_layout(size, plank_w, list(lengths), seed)
+    ids, local_u, gap, count = plank_layout(size, plank_w * PX, [length * PX for length in lengths], seed)
     rng = np.random.default_rng(seed + 7)
     grains = [grain_field(size, seed + 11 * k, rings) for k in range(3)]
     t = np.zeros((size, size))
@@ -174,20 +225,20 @@ def wood_planks(name: str, palette: list[tuple[float, str]], seed: int, plank_w:
     for p in range(count):
         m = ids == p
         g = grains[p % 3]
-        dy = int(rng.integers(0, size))
-        dx = int(rng.integers(0, size))
+        dy = int(pick_offset(rng, size))
+        dx = int(pick_offset(rng, size))
         t[m] = np.roll(np.roll(g, dy, axis=0), dx, axis=1)[m]
         tone[m] = rng.uniform(-tone_var, tone_var)
     if knots:
         yy, xx = np.mgrid[0:size, 0:size].astype(np.float64)
         for _ in range(knots):
             cx, cy = rng.uniform(0, size, 2)
-            r = rng.uniform(10, 22)
+            r = rng.uniform(10, 22) * PX
             ddx = (xx - cx + size / 2) % size - size / 2
             ddy = (yy - cy + size / 2) % size - size / 2
             d = np.sqrt((ddx / 2.2) ** 2 + ddy ** 2)
             k = np.exp(-(d / r) ** 2)
-            ringk = 0.5 + 0.5 * np.sin(d * 0.9)
+            ringk = 0.5 + 0.5 * np.sin(d / PX * 0.9)
             t = t * (1 - k) + (0.1 + 0.25 * ringk) * k
     base = colorize(np.clip(t, 0, 1), palette)
     base *= (1 + tone)[..., None]
@@ -206,6 +257,7 @@ def wood_planks(name: str, palette: list[tuple[float, str]], seed: int, plank_w:
 
 def herringbone(name: str, colors: list[str], seed: int, w: int = 64, ratio: int = 4, grain_strength: float = 0.2, rings: float = 7, joint_dark: float = 0.45, tone_jitter: tuple[float, float] = (0.92, 1.06), figure: float = 0.0, figure_rings: tuple[float, float] = (1.1, 1.9), bevel: float = 0.0):
     size = SIZE
+    w = w * PX
     L = w * ratio
     # Réseau : H_k en (k*w, k*w), V_k en (L + k*w, w - L + k*w) ; translation t2 trouvée par recherche.
     def cover(t2):
@@ -252,7 +304,7 @@ def herringbone(name: str, colors: list[str], seed: int, w: int = 64, ratio: int
     for p in uniq:
         m = idm == p
         g = gh if orient[m][0] == 0 else gv
-        dy, dx = rng.integers(0, size, 2)
+        dy, dx = pick_offset(rng, size, 2)
         t[m] = np.roll(np.roll(g, dy, axis=0), dx, axis=1)[m]
         if figure > 0:
             # Dosse : cernes en ogives (« cathédrale ») centrées au hasard sur la lame,
@@ -272,9 +324,11 @@ def herringbone(name: str, colors: list[str], seed: int, w: int = 64, ratio: int
     # Joints : frontière entre identifiants différents.
     edge = np.zeros((size, size))
     for ax in (0, 1):
-        edge = np.maximum(edge, (idm != np.roll(idm, 1, axis=ax)).astype(float))
-    edge = np.maximum(edge, np.roll(edge, 1, axis=0) * 0.6)
-    edge = np.maximum(edge, np.roll(edge, 1, axis=1) * 0.6)
+        for d in range(1, PX + 1):
+            edge = np.maximum(edge, (idm != np.roll(idm, d, axis=ax)).astype(float))
+    for ax in (0, 1):
+        for _ in range(PX):
+            edge = np.maximum(edge, np.roll(edge, 1, axis=ax) * 0.6 ** (1 / PX))
     albedo = col * (1 - grain_strength + grain_strength * 2 * t)[..., None]
     albedo *= (0.95 + 0.1 * spectral_noise(size, seed + 8, beta=1.2))[..., None]
     albedo *= (1 - joint_dark * edge)[..., None]
@@ -283,7 +337,7 @@ def herringbone(name: str, colors: list[str], seed: int, w: int = 64, ratio: int
         # Chanfrein (micro-biseau) le long des joints : un léger creux en V qui accroche
         # la lumière rasante et détache chaque lame, sans assombrir tout le bord.
         soft = edge.copy()
-        for _ in range(3):
+        for _ in range(3 * PX * PX):
             soft = (soft + np.roll(soft, 1, 0) + np.roll(soft, -1, 0) + np.roll(soft, 1, 1) + np.roll(soft, -1, 1)) / 5
         soft = np.clip(soft * 2.2, 0, 1)
         height -= bevel * soft
@@ -349,7 +403,7 @@ def marble_gold_shard():
     diag = np.where(cid == 0, np.abs(u - w), np.abs(u + w - 1)) / np.sqrt(2)
     edge = np.minimum.reduce([u, 1 - u, w, 1 - w])
     line = np.minimum(edge * step, diag * step)
-    inlay = 1 - smoothstep(1.2, 3.2, line)
+    inlay = 1 - smoothstep(1.2, 3.2, line / PX)
     tri = np.where(cid == 0, (u > w).astype(float), (u + w > 1).astype(float))
     tone = (0.97 + 0.05 * tri)
     albedo = body * tone[..., None]
@@ -364,7 +418,7 @@ def epoxy_mint_gold():
     n1 = spectral_noise(size, 61, beta=3.2)
     n2 = spectral_noise(size, 62, beta=3.2)
     field = spectral_noise(size, 63, beta=2.6)
-    swirl = warp(field, (n1 - 0.5) * 220, (n2 - 0.5) * 220)
+    swirl = warp(field, (n1 - 0.5) * 220 * PX, (n2 - 0.5) * 220 * PX)
     base = colorize(swirl, [(0, '#8fc4ae'), (0.35, '#b6dccb'), (0.6, '#d9eee4'), (1, '#f4faf6')])
     bands = np.abs(np.sin(np.pi * (swirl * 7)))
     gold = np.power(1 - bands, 9) * smoothstep(0.35, 0.55, spectral_noise(size, 64, beta=3.0))
@@ -400,10 +454,10 @@ def periodic_voronoi(size: int, n: int, seed: int, jitter=None):
 
 def flagstone():
     size = SIZE
-    jx = (spectral_noise(size, 71, beta=3.0) - 0.5) * 60
-    jy = (spectral_noise(size, 72, beta=3.0) - 0.5) * 60
+    jx = (spectral_noise(size, 71, beta=3.0) - 0.5) * 60 * PX
+    jy = (spectral_noise(size, 72, beta=3.0) - 0.5) * 60 * PX
     idx, d1, d2 = periodic_voronoi(size, 26, 73, (jx, jy))
-    border = d2 - d1
+    border = (d2 - d1) / PX
     grout = 1 - smoothstep(3, 9, border)
     rng = np.random.default_rng(74)
     palette = [rgb(c) for c in ('#6f6555', '#80755f', '#5b5347', '#8a7d69', '#6a5f52', '#756b5a', '#4f4a42')]
@@ -430,7 +484,7 @@ def travertine():
     albedo = albedo * (1 - pits * 0.35)[..., None]
     # Joints de dalles 2 × 2
     yy, xx = np.mgrid[0:size, 0:size]
-    joint = ((xx % (size // 2)) < 3) | ((yy % (size // 2)) < 3)
+    joint = ((xx % (size // 2)) < 3 * PX) | ((yy % (size // 2)) < 3 * PX)
     albedo[joint] *= 0.72
     height = 0.85 - 0.3 * pits - joint * 0.5
     return albedo, height
@@ -493,6 +547,24 @@ def square_photo(src_name: str, dst_name: str, blend: float = 0.0, size: int = 1
     save(dst_name, a, lum, 3)
 
 
+# Textures calculées : nom → (couleur, hauteur), force du relief.
+JOBS = {
+    'marble-calacatta': lambda: (marble_calacatta(), 3),
+    'marble-gold-shard': lambda: (marble_gold_shard(), 4),
+    'epoxy-mint-gold': lambda: (epoxy_mint_gold(), 1.5),
+    'flagstone': lambda: (flagstone(), 8),
+    'travertine': lambda: (travertine(), 5),
+    # Chêne gris cérusé : teintes resserrées et veinage marqué (l’ancienne palette, trop contrastée, lisait comme du métal brossé).
+    'herringbone-grey': lambda: (herringbone('herringbone-grey', ['#968f88', '#88827b', '#a29c94', '#8f8982', '#aba49c'], 111, grain_strength=0.22, rings=22, joint_dark=0.4, tone_jitter=(0.93, 1.05), figure=0.18, figure_rings=(2.4, 3.6), bevel=0.35), 6),
+    'parquet-oak-herringbone': lambda: (herringbone('parquet-oak-herringbone', ['#b98a55', '#a87a47', '#c49762', '#9c6f3f', '#b3854f'], 161, rings=20, figure=0.2, figure_rings=(2.4, 3.6), bevel=0.35), 6),
+    'oak-planks': lambda: (wood_planks('oak-planks', [(0, '#9b6d3e'), (0.4, '#b58450'), (0.75, '#c89a64'), (1, '#d6ad78')], 171, plank_w=128, rings=9, tone_var=0.1), 6),
+    'herringbone-greige': lambda: (herringbone('herringbone-greige', ['#c3b8a6', '#b3a794', '#cfc5b4', '#a99d8a'], 121, rings=20, figure=0.2, figure_rings=(2.4, 3.6), bevel=0.35), 6),
+    'wood-blonde': lambda: (wood_planks('wood-blonde', [(0, '#b89a72'), (0.4, '#cdb38e'), (0.75, '#dcc6a4'), (1, '#e8d8bb')], 131, plank_w=128, rings=8, tone_var=0.08), 6),
+    'wood-charcoal': lambda: (wood_planks('wood-charcoal', [(0, '#2e2c2a'), (0.45, '#434039'), (0.8, '#58544c'), (1, '#6a655b')], 141, plank_w=102, rings=10, tone_var=0.14), 6),
+    'wood-rustic': lambda: (wood_planks('wood-rustic', [(0, '#3d2412'), (0.35, '#5a3719'), (0.7, '#744a24'), (1, '#8d5e33')], 151, plank_w=170, lengths=(1024, 512, 768), rings=6, tone_var=0.2, knots=10, gap_dark=0.6, saw_marks=True), 8),
+}
+
+
 def main():
     square_photo('marble-burgundy.png', 'marble-burgundy', blend=0.18)
     square_photo('wood-amber.png', 'wood-amber', blend=0.12)
@@ -503,23 +575,9 @@ def main():
     square_photo('wood-marquetry.png', 'wood-marquetry')
     square_photo('wood-panel.png', 'wood-panel')
     square_photo('wood-petal.png', 'wood-petal')
-    a, h = marble_calacatta(); save('marble-calacatta', a, h, 3)
-    a, h = marble_gold_shard(); save('marble-gold-shard', a, h, 4)
-    a, h = epoxy_mint_gold(); save('epoxy-mint-gold', a, h, 1.5)
-    a, h = flagstone(); save('flagstone', a, h, 8)
-    a, h = travertine(); save('travertine', a, h, 5)
-    # Chêne gris cérusé : teintes resserrées et veinage marqué (l’ancienne palette, trop contrastée, lisait comme du métal brossé).
-    a, h = herringbone('herringbone-grey', ['#968f88', '#88827b', '#a29c94', '#8f8982', '#aba49c'], 111, grain_strength=0.22, rings=22, joint_dark=0.4, tone_jitter=(0.93, 1.05), figure=0.18, figure_rings=(2.4, 3.6), bevel=0.35); save('herringbone-grey', a, h, 6)
-    a, h = herringbone('parquet-oak-herringbone', ['#b98a55', '#a87a47', '#c49762', '#9c6f3f', '#b3854f'], 161, rings=20, figure=0.2, figure_rings=(2.4, 3.6), bevel=0.35); save('parquet-oak-herringbone', a, h, 6)
-    a, h = wood_planks('oak-planks', [(0, '#9b6d3e'), (0.4, '#b58450'), (0.75, '#c89a64'), (1, '#d6ad78')], 171, plank_w=128, rings=9, tone_var=0.1)
-    save('oak-planks', a, h, 6)
-    a, h = herringbone('herringbone-greige', ['#c3b8a6', '#b3a794', '#cfc5b4', '#a99d8a'], 121, rings=20, figure=0.2, figure_rings=(2.4, 3.6), bevel=0.35); save('herringbone-greige', a, h, 6)
-    a, h = wood_planks('wood-blonde', [(0, '#b89a72'), (0.4, '#cdb38e'), (0.75, '#dcc6a4'), (1, '#e8d8bb')], 131, plank_w=128, rings=8, tone_var=0.08)
-    save('wood-blonde', a, h, 6)
-    a, h = wood_planks('wood-charcoal', [(0, '#2e2c2a'), (0.45, '#434039'), (0.8, '#58544c'), (1, '#6a655b')], 141, plank_w=102, rings=10, tone_var=0.14)
-    save('wood-charcoal', a, h, 6)
-    a, h = wood_planks('wood-rustic', [(0, '#3d2412'), (0.35, '#5a3719'), (0.7, '#744a24'), (1, '#8d5e33')], 151, plank_w=170, lengths=(1024, 512, 768), rings=6, tone_var=0.2, knots=10, gap_dark=0.6, saw_marks=True)
-    save('wood-rustic', a, h, 8)
+    for name, job in JOBS.items():
+        (a, h), strength = job()
+        save(name, a, h, strength)
     for i, name in enumerate(TABLE_WOOD_PALETTES):
         a, h = table_wood(name, 91 + i * 10); save(name, a, h, 3)
     a, h = table_linen(); save('table-linen', a, h, 5)

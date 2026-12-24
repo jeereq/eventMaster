@@ -89,6 +89,8 @@ import {
   resolveTableMaterial,
   resolveZoneMaterialMap,
 } from '@/lib/roomWebGLMaterials';
+import { wantsHdTextures } from '@/lib/roomTextureDetail';
+import { wallPieceGeometry } from '@/lib/roomWallGeometry';
 import { cn } from '@/lib/cn';
 import { usePrefersReducedMotion } from '@/lib/prefersReducedMotion';
 import {
@@ -880,7 +882,10 @@ function FloorPlane({
   stairHoles = [],
   poolHoles = NO_POOL_HOLES,
   reflections = false,
+  hdTextures = false,
 }: {
+  /** Texture de sol 2048 px (ordinateur). */
+  hdTextures?: boolean;
   /** Bassins de piscine (contours x, z en mètres) : le sol est percé pour laisser voir le bassin creusé. */
   poolHoles?: Array<Array<[number, number]>>;
   /** Mode vitrine : vrais reflets de la salle sur les sols brillants (marbre, résine, béton ciré…). */
@@ -897,8 +902,8 @@ function FloorPlane({
   stairHoles?: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
 }) {
   const mat = useMemo(
-    () => resolveFloorMap(floorType, floorImageUrl, widthM, heightM, floorColor, floorImageFit, floorImageTileM),
-    [floorType, floorImageUrl, floorImageFit, floorColor, widthM, heightM, floorImageTileM],
+    () => resolveFloorMap(floorType, floorImageUrl, widthM, heightM, floorColor, floorImageFit, floorImageTileM, hdTextures),
+    [floorType, floorImageUrl, floorImageFit, floorColor, widthM, heightM, floorImageTileM, hdTextures],
   );
 
   const shapeGeo = useMemo(() => {
@@ -1977,7 +1982,10 @@ function WallMesh({
   paintColor,
   fabric = false,
   cutawayM,
+  hdTextures = false,
 }: {
+  /** Texture murale 2048 px (ordinateur). */
+  hdTextures?: boolean;
   wall: RoomWallSegment;
   widthM: number;
   heightM: number;
@@ -2009,14 +2017,19 @@ function WallMesh({
   }, [rawOpenings, cutaway, wallH]);
 
   const mat = useMemo(
-    () => wallTextureForSurface(wall.texture, length, wallH, wall.color ?? paintColor),
-    [wall.texture, wall.color, paintColor, length, wallH],
+    () => wallTextureForSurface(wall.texture, length, wallH, wall.color ?? paintColor, hdTextures),
+    [wall.texture, wall.color, paintColor, length, wallH, hdTextures],
   );
 
   const bricks = useMemo(
     () => wallBricksAroundOpenings(length, wallH, openings, cutaway),
     [length, wallH, openings, cutaway],
   );
+  const brickGeometries = useMemo(
+    () => bricks.map((brick) => wallPieceGeometry(brick, length, wallH, thick)),
+    [bricks, length, wallH, thick],
+  );
+  useEffect(() => () => brickGeometries.forEach((geo) => geo.dispose()), [brickGeometries]);
 
   /**
    * Face côté pièce : la normale locale +Z du mur pointe vers (−sin a, cos a) ; on garde
@@ -2103,13 +2116,10 @@ function WallMesh({
       }}
     >
       {bricks.map((brick, idx) => {
-        const bw = brick.x1 - brick.x0;
-        const bh = brick.y1 - brick.y0;
         const cx = (brick.x0 + brick.x1) / 2;
         const cy = (brick.y0 + brick.y1) / 2 - wallH / 2;
         return (
-          <mesh key={`brick-${idx}`} position={[cx, cy, 0]} castShadow receiveShadow>
-            <boxGeometry args={[bw, bh, thick]} />
+          <mesh key={`brick-${idx}`} geometry={brickGeometries[idx]} position={[cx, cy, 0]} castShadow receiveShadow>
             <meshStandardMaterial
               color={selected ? '#c7d2fe' : mat.color}
               map={mat.map}
@@ -4138,6 +4148,8 @@ function SceneContent({
 }) {
   const blueprint = useMemo(() => ensureBlueprintDefaults(rawBlueprint), [rawBlueprint]);
   const isSmallScreen = useThree((state) => state.size.width < 768);
+  const touchScreen = useCoarsePointer();
+  const hdTextures = wantsHdTextures({ quality: qualitySettings.quality, touchScreen, smallScreen: isSmallScreen });
   // Projecteur de face : 7 m devant la plus grande scène, sous le plafond, côté salle.
   const stageSpot = useMemo(() => {
     const stage = blueprint.fixtures
@@ -4685,6 +4697,7 @@ function SceneContent({
           stairHoles={activeStoryStairHoles}
           poolHoles={groundPoolHoles}
           reflections={qualitySettings.quality === 'showcase' && !reduceMotion}
+          hdTextures={hdTextures}
         />
       )}
 
@@ -4814,6 +4827,7 @@ function SceneContent({
             paintColor={blueprint.metadata.wallPaintColor}
             fabric={isTentVenue(blueprint)}
             cutawayM={dollhouse ? DOLLHOUSE_WALL_CUT_M : undefined}
+            hdTextures={hdTextures}
             selected={selected.some((s) => s.kind === 'wall' && s.id === wall.id)}
             onSelect={(e) => onSelect({ kind: 'wall', id: wall.id }, { additive: Boolean(e?.shiftKey || e?.metaKey || e?.ctrlKey) })}
           />

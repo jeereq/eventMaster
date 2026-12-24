@@ -11,6 +11,7 @@ import type { FloorType } from '@/lib/roomThemeUtils';
 import { getDetailSet, withRepeat, type DetailKind } from '@/lib/roomSurfaceFinish';
 import { loadImportedTexture, type ImportedTextureSet } from '@/lib/roomImportedTexture';
 import { tileRepeat } from '@/lib/roomImportedTextureMath';
+import { hdTextureUrl } from '@/lib/roomTextureDetail';
 
 const textureCache = new Map<string, THREE.Texture>();
 const canvasCache = new Map<string, THREE.CanvasTexture>();
@@ -48,13 +49,30 @@ function loadSvgAsCanvasTexture(url: string): THREE.Texture {
   return tex;
 }
 
-export function loadTiledTexture(url: string, repeatX: number, repeatY: number, colorData = false): THREE.Texture {
-  const key = `${url}|${repeatX.toFixed(2)}|${repeatY.toFixed(2)}|${colorData ? 'data' : 'srgb'}`;
+/** Charge la version 2048 px ; si elle manque ou échoue, reprend le fichier 1024 px dans la même texture. */
+function loadHdTexture(hdUrl: string, url: string): THREE.Texture {
+  const tex: THREE.Texture = new THREE.TextureLoader().load(hdUrl, undefined, undefined, () => {
+    new THREE.ImageLoader().load(url, (image) => {
+      tex.image = image;
+      tex.needsUpdate = true;
+    });
+  });
+  return tex;
+}
+
+/** `hd` : version 2048 px quand elle existe (sols et murs vus de près, sur ordinateur). */
+export function loadTiledTexture(url: string, repeatX: number, repeatY: number, colorData = false, hd = false): THREE.Texture {
+  const hdUrl = hd ? hdTextureUrl(url) : null;
+  const key = `${hdUrl ?? url}|${repeatX.toFixed(2)}|${repeatY.toFixed(2)}|${colorData ? 'data' : 'srgb'}`;
   const cached = textureCache.get(key);
   if (cached) return cached;
 
-  const tex = isSvgUrl(url) ? loadSvgAsCanvasTexture(url) : new THREE.TextureLoader().load(url);
+  const tex = isSvgUrl(url)
+    ? loadSvgAsCanvasTexture(url)
+    : hdUrl ? loadHdTexture(hdUrl, url) : new THREE.TextureLoader().load(url);
   configureMap(tex, repeatX, repeatY);
+  // Filtrage oblique maximal : le sol reste net au loin, là où il est vu presque à plat.
+  if (hdUrl) tex.anisotropy = 16;
   if (colorData) tex.colorSpace = THREE.NoColorSpace;
   textureCache.set(key, tex);
   return tex;
@@ -86,11 +104,11 @@ export function roughnessWithMap(roughness: number, roughnessMap: THREE.Texture 
 }
 
 /** Cartes de normales et de rugosité d’une texture générée, à la même répétition que sa couleur. */
-export function generatedDetailMaps(url: string, repeatX: number, repeatY: number): { normalMap: THREE.Texture | null; roughnessMap: THREE.Texture | null } {
+export function generatedDetailMaps(url: string, repeatX: number, repeatY: number, hd = false): { normalMap: THREE.Texture | null; roughnessMap: THREE.Texture | null } {
   const normalUrl = normalMapUrlFor(url);
   const roughUrl = roughnessMapUrlFor(url);
   return {
-    normalMap: normalUrl ? loadTiledTexture(normalUrl, repeatX, repeatY, true) : null,
+    normalMap: normalUrl ? loadTiledTexture(normalUrl, repeatX, repeatY, true, hd) : null,
     roughnessMap: roughUrl ? loadTiledTexture(roughUrl, repeatX, repeatY, true) : null,
   };
 }
@@ -121,6 +139,8 @@ export function resolveFloorMap(
   floorImageFit?: 'cover' | 'tile',
   /** Sol importé en mosaïque : taille réelle d’une répétition de l’image (m). */
   floorImageTileM?: number,
+  /** Texture 2048 px quand elle existe (ordinateur). */
+  hd = false,
 ): {
   map: THREE.Texture | null;
   color: string;
@@ -239,7 +259,7 @@ export function resolveFloorMap(
 
   const asset = getFloorAsset(type);
   const tileM = FLOOR_TEXTURE_REPEAT_M[type] ?? 2;
-  const map = loadTiledTexture(asset.url, widthM / tileM, heightM / tileM);
+  const map = loadTiledTexture(asset.url, widthM / tileM, heightM / tileM, false, hd);
 
   let roughness = 0.72;
   let metalness = 0.04;
@@ -323,7 +343,7 @@ export function resolveFloorMap(
     envMapIntensity = 0.7;
   }
 
-  const { normalMap, roughnessMap } = generatedDetailMaps(asset.url, widthM / tileM, heightM / tileM);
+  const { normalMap, roughnessMap } = generatedDetailMaps(asset.url, widthM / tileM, heightM / tileM, hd);
 
   const tint = floorColor && floorColor !== '#ffffff' ? floorColor : asset.fallback;
   const isWood =
@@ -602,9 +622,10 @@ function photoWallMaterial(
   metalness: number,
   bumpScale: number,
   normalScale = 0.6,
+  hd = false,
 ): WallSurfaceMaterial {
-  const map = loadTiledTexture(url, repeatX, repeatY);
-  const detail = generatedDetailMaps(url, repeatX, repeatY);
+  const map = loadTiledTexture(url, repeatX, repeatY, false, hd);
+  const detail = generatedDetailMaps(url, repeatX, repeatY, hd);
   const normalMap = detail.normalMap ?? undefined;
   const roughnessMap = detail.roughnessMap ?? undefined;
   return {
@@ -683,7 +704,7 @@ export type WallSurfaceMaterial = {
   bumpScale: number;
 };
 
-export function getWallTexture(style: WallTextureStyle, colorOverride?: string): WallSurfaceMaterial {
+export function getWallTexture(style: WallTextureStyle, colorOverride?: string, hd = false): WallSurfaceMaterial {
   const base = colorOverride ?? WALL_TEXTURE_COLORS[style];
 
   if (style === 'wood') {
@@ -735,6 +756,7 @@ export function getWallTexture(style: WallTextureStyle, colorOverride?: string):
       generated.metalness ?? 0.02,
       0,
       generated.normalScale,
+      hd,
     );
   }
 
@@ -1019,13 +1041,16 @@ export function wallTextureForSurface(
   widthM: number,
   heightM: number,
   colorOverride?: string,
+  /** Texture 2048 px quand elle existe (ordinateur). */
+  hd = false,
 ): WallSurfaceMaterial {
-  const base = getWallTexture(style, colorOverride);
+  const base = getWallTexture(style, colorOverride, hd);
   const tile = WALL_TEXTURE_TILE_M[style];
   const repeatX = Math.max(0.5, widthM / tile.w);
   const repeatY = Math.max(0.5, heightM / tile.h);
   const map = base.map.clone();
   configureMap(map, repeatX, repeatY);
+  map.anisotropy = base.map.anisotropy;
   let normalMap: THREE.Texture | undefined;
   if (base.normalMap) {
     normalMap = base.normalMap.clone();
