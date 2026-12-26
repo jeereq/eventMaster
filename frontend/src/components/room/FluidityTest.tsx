@@ -27,6 +27,8 @@ const FREEZE_MS = 400;
 /** Téléphone très lent : on mesure quand même. */
 const MAX_LOAD_MS = 40000;
 const MEASURE_MS = 10000;
+/** Entre deux salles : le temps que le navigateur rende la mémoire graphique de la précédente. */
+const REST_MS = 1500;
 const STORAGE_KEY = 'em-test-fluidite';
 
 type Saved = { results: FluidityResult[]; running: string | null };
@@ -81,6 +83,11 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
   const hostRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef(false);
   const [flight, setFlight] = useState(0);
+  /** La vue 3D a dessiné sa première image : avant, l'écran est vide et tout paraît fluide. */
+  const drawnRef = useRef(false);
+  const markDrawn = useCallback(() => {
+    drawnRef.current = true;
+  }, []);
   const blueprint = useMemo(() => applyRoomTemplate(scene.id), [scene.id]);
 
   const finish = useCallback((result: FluidityResult) => {
@@ -89,7 +96,14 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
     onDone(result);
   }, [onDone]);
 
+  const [rested, setRested] = useState(false);
   useEffect(() => {
+    const timer = window.setTimeout(() => setRested(true), REST_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!rested) return;
     const mountedAt = performance.now();
     let shownAt = 0;
     let lastFreeze = 0;
@@ -103,7 +117,7 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
       previous = now;
       if (!measureAt) {
         if (!shownAt) {
-          if (hostRef.current?.querySelector('canvas')) shownAt = now;
+          if (drawnRef.current) shownAt = now;
           else if (now - mountedAt > MAX_LOAD_MS) finish({ sceneId: scene.id, loadS: MAX_LOAD_MS / 1000, ok: false, reason: 'la vue 3D ne s’est pas affichée' });
           return;
         }
@@ -113,7 +127,7 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
         }
         const ready = now - shownAt > SETTLE_MS && now - lastFreeze > CALM_MS;
         if (!ready && now - mountedAt < MAX_LOAD_MS) return;
-        loadS = loadS || (shownAt - mountedAt) / 1000;
+        loadS = Math.max(loadS, (shownAt - mountedAt) / 1000);
         measureAt = now;
         setFlight((n) => n + 1);
         onStep('measure');
@@ -122,7 +136,8 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
       frames.push(delta);
       if (now - measureAt < MEASURE_MS) return;
       const measure = summarizeFrames(frames);
-      finish(measure ? { sceneId: scene.id, loadS, ok: true, measure } : { sceneId: scene.id, loadS, ok: false, reason: 'aucune image affichée' });
+      const canvas = hostRef.current?.querySelector('canvas');
+      finish(measure ? { sceneId: scene.id, loadS, ok: true, measure, drawn: canvas ? `${canvas.width} × ${canvas.height}` : undefined } : { sceneId: scene.id, loadS, ok: false, reason: 'aucune image affichée' });
     });
     // Écran éteint ou autre onglet : le navigateur suspend les images, la mesure recommence au retour.
     const onVisibility = () => {
@@ -138,14 +153,14 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
       cancelAnimationFrame(raf);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [scene.id, finish, onStep]);
+  }, [scene.id, finish, onStep, rested]);
 
   const fail = useCallback(() => finish({ sceneId: scene.id, loadS: 0, ok: false, reason: 'mémoire graphique insuffisante' }), [finish, scene.id]);
 
   return (
     <div ref={hostRef} className="relative min-h-0 flex-1" inert>
       <Room3DErrorBoundary>
-        {blueprint ? (
+        {rested && blueprint ? (
           <RoomWebGLViewer
             blueprint={blueprint}
             selected={[]}
@@ -159,6 +174,7 @@ function SceneRun({ scene, onStep, onDone }: { scene: FluidityScene; onStep: (st
             introReplayKey={flight}
             hideMusic
             onContextLost={fail}
+            onReady={markDrawn}
             className="h-full w-full"
           />
         ) : null}

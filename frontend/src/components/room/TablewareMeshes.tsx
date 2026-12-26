@@ -357,7 +357,7 @@ function Glasses({ spec }: { spec: CouvertSpec }) {
       {/* Vin rouge servi au fond du verre */}
       <mesh position={[-0.055, 0.0475, 0.082]}>
         <cylinderGeometry args={[0.0118, 0.0065, 0.008, 16]} />
-        <meshStandardMaterial color="#5b1220" roughness={0.1} transparent opacity={0.85} />
+        <meshStandardMaterial color="#5b1220" roughness={0.1} />
       </mesh>
       <mesh geometry={g.flute} position={[-0.028, 0.003, 0.098]}>{glassMat}</mesh>
     </group>

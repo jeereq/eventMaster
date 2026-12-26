@@ -23,7 +23,12 @@ export type FluidityMeasure = {
   longestMs: number;
 };
 
-export type FluidityResult = { sceneId: string; loadS: number } & ({ ok: true; measure: FluidityMeasure } | { ok: false; reason: string });
+export type FluidityResult = { sceneId: string; loadS: number } & ({
+  ok: true;
+  measure: FluidityMeasure;
+  /** Définition calculée à la fin de la mesure : elle baisse sur un appareil lent. */
+  drawn?: string;
+} | { ok: false; reason: string });
 
 /** `frames` : durées entre deux images, en millisecondes. */
 export function summarizeFrames(frames: readonly number[]): FluidityMeasure | null {
@@ -82,7 +87,7 @@ export function fluidityReport(results: readonly FluidityResult[], device: Devic
     const name = FLUIDITY_SCENES.find((s) => s.id === r.sceneId)?.name ?? r.sceneId;
     if (!r.ok) return `- ${name} : échec (${r.reason})`;
     const { fps, slowFps, longestMs } = r.measure;
-    return `- ${name} : ${oneDecimal(fps)} images/s, ${oneDecimal(slowFps)} au plus lent, pause max ${longestMs} ms, chargement ${oneDecimal(r.loadS)} s (${FLUIDITY_VERDICT_LABELS[fluidityVerdict(r.measure)].toLowerCase()})`;
+    return `- ${name} : ${oneDecimal(fps)} images/s, ${oneDecimal(slowFps)} au plus lent, pause max ${longestMs} ms, chargement ${oneDecimal(r.loadS)} s${r.drawn ? `, image ${r.drawn}` : ''} (${FLUIDITY_VERDICT_LABELS[fluidityVerdict(r.measure)].toLowerCase()})`;
   });
   return [
     'Test de fluidité 3D EventMaster',

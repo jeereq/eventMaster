@@ -17,7 +17,8 @@ test('téléphone, brouillon et ordinateur lent gardent le rendu simple', () => 
     const fx = resolveLightingEffects({ ...desktop, ...o });
     assert.equal(fx.floorReflections, false);
     assert.equal(fx.glow, false);
-    assert.equal(fx.chandelierLamps, undefined);
+    // Le nombre de lampes ne change pas en route : tous les matériaux seraient refaits.
+    assert.equal(Boolean(fx.chandelierLamps), 'tooSlow' in o);
   }
 });
 
@@ -52,4 +53,8 @@ test('le démarrage, un ralentissement bref et un onglet masqué ne comptent pas
   assert.equal(run(watch, 60, 5), 0);
   for (let i = 0; i < 10; i += 1) assert.equal(watch.sample(3), false);
   assert.equal(run(watch, 60, 5), 0);
+});
+
+test('moins de deux images par seconde : signalé aussi', () => {
+  assert.equal(run(createSlownessWatch(), 1.25, 20), 1);
 });

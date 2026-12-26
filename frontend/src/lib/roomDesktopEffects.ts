@@ -37,7 +37,9 @@ export function resolveLightingEffects(options: {
     floorReflections: enabled && !reduceMotion && seats <= REFLECTION_MAX_SEATS,
     reflectionEvery: { moving: 2, still: 6 },
     glow: enabled && !reduceMotion,
-    chandelierLamps: enabled ? { intensity: 10, max: 3 } : undefined,
+    // Gardées même sur un ordinateur lent : changer le nombre de lampes refait tous les matériaux et
+    // figeait la page (près de 10 s sur un Mac M3).
+    chandelierLamps: quality === 'standard' && desktop ? { intensity: 10, max: 3 } : undefined,
   };
 }
 
@@ -48,6 +50,9 @@ const WINDOW_S = 2;
 const SLOW_WINDOWS = 2;
 /** Au-delà, ce n'est pas de la lenteur mais un onglet masqué ou un chargement. */
 const GAP_S = 0.5;
+/** Mais autant d'images de suite entre ces deux durées, c'est un appareil dépassé. */
+const VERY_SLOW_S = 2;
+const VERY_SLOW_FRAMES = 6;
 
 /**
  * Surveille la fluidité : `sample(delta)` renvoie vrai une seule fois, après deux fenêtres de
@@ -59,6 +64,7 @@ export function createSlownessWatch() {
   let time = 0;
   let frames = 0;
   let slow = 0;
+  let verySlow = 0;
   let done = false;
   return {
     sample(delta: number): boolean {
@@ -66,8 +72,11 @@ export function createSlownessWatch() {
       if (delta > GAP_S) {
         time = 0;
         frames = 0;
-        return false;
+        verySlow = delta < VERY_SLOW_S ? verySlow + 1 : 0;
+        done = verySlow >= VERY_SLOW_FRAMES;
+        return done;
       }
+      verySlow = 0;
       elapsed += delta;
       if (elapsed < WARM_UP_S) return false;
       time += delta;

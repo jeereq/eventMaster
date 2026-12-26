@@ -13,7 +13,19 @@ type RoomShowcasePostProcessingProps = {
   variant?: 'standard' | 'showcase';
   /** Standard sur ordinateur : halo doux autour des lampes seulement (murs et nappes n'en ont pas). */
   glow?: boolean;
+  /** Faux sur un ordinateur trop lent : la chaîne reste (mêmes matériaux), sans son étape la plus lourde. */
+  occlusion?: boolean;
 };
+
+/**
+ * Par défaut, l'occlusion redessine deux fois toute la salle pour épargner les verres et les voiles :
+ * la moitié du temps de calcul, pour une différence qui ne se voit pas.
+ */
+function skipTransparencyPasses(pass: { autoDetectTransparency?: boolean; configuration?: { transparencyAware?: boolean } } | null) {
+  if (!pass?.configuration) return;
+  pass.autoDetectTransparency = false;
+  pass.configuration.transparencyAware = false;
+}
 
 /**
  * Rendu vitrine : occlusion ambiante, bloom et vignette légers
@@ -23,7 +35,7 @@ type RoomShowcasePostProcessingProps = {
  * de la chaîne, ni la tonalité ni l'exposition ne s'appliquent et les blancs sont écrêtés.
  * Garder le même mode que le Canvas (Neutral). L'exposition vient de `gl.toneMappingExposure`.
  */
-export default function RoomShowcasePostProcessing({ lighting, variant = 'showcase', glow = false }: RoomShowcasePostProcessingProps) {
+export default function RoomShowcasePostProcessing({ lighting, variant = 'showcase', glow = false, occlusion = true }: RoomShowcasePostProcessingProps) {
   const bloomIntensity =
     lighting.preset === 'night' ? 0.9
       : lighting.preset === 'dusk' ? 0.58
@@ -49,7 +61,7 @@ export default function RoomShowcasePostProcessing({ lighting, variant = 'showca
   if (variant === 'standard') {
     return (
       <EffectComposer multisampling={0}>
-        <N8AO aoRadius={0.45} distanceFalloff={1} intensity={aoIntensity * 0.85} quality="performance" halfRes depthAwareUpsampling />
+        {occlusion ? <N8AO ref={skipTransparencyPasses} aoRadius={0.45} distanceFalloff={1} intensity={aoIntensity * 0.85} quality="performance" halfRes depthAwareUpsampling /> : <></>}
         {glow ? <Bloom intensity={bloomIntensity * 0.6} luminanceThreshold={1.1} luminanceSmoothing={0.25} mipmapBlur /> : <></>}
         <ToneMapping mode={ToneMappingMode.NEUTRAL} />
         <SMAA />
@@ -59,7 +71,7 @@ export default function RoomShowcasePostProcessing({ lighting, variant = 'showca
 
   return (
     <EffectComposer multisampling={0}>
-      <N8AO aoRadius={0.5} distanceFalloff={1} intensity={aoIntensity} quality="medium" halfRes depthAwareUpsampling />
+      <N8AO ref={skipTransparencyPasses} aoRadius={0.5} distanceFalloff={1} intensity={aoIntensity} quality="medium" halfRes depthAwareUpsampling />
       <Bloom
         intensity={bloomIntensity}
         luminanceThreshold={bloomThreshold}
