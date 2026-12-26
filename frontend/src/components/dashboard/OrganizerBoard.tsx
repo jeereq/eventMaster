@@ -27,6 +27,7 @@ import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { KpiCard, CARD_SHADOW } from '@/components/dashboard/KpiCard';
+import DashboardDiscover from '@/components/dashboard/DashboardDiscover';
 import AlternatingTile from '@/components/events/AlternatingTile';
 import { usePosterTint } from '@/components/cinema/useCinemaTint';
 import { EVENT_KIND_LABELS, eventImages, isEventKindId } from '@/lib/eventConfig';
@@ -631,6 +632,8 @@ export default function OrganizerBoard({ events, canCreateEvents = true, org, ch
           )}
         </div>
       </section>
+
+      <DashboardDiscover />
 
       {checklist}
     </div>
