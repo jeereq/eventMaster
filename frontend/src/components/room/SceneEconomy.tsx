@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { pickPointLights } from '@/lib/roomRenderLoad';
-import { BATCHED_LAYER, buildStaticBatches, type StaticBatches } from './staticBatches';
+import { loadSimplifier } from './simplifyGeometry';
+import { BATCHED_LAYER, buildStaticBatches, type StaticBatch } from './staticBatches';
 
 /** Secondes sans changement avant de regrouper les objets, doublées à chaque nouvel essai. */
 const STILL_S = 0.6;
@@ -19,6 +20,10 @@ const SHADOW_REFRESH_FRAMES = 120;
 /** Les matériaux regroupés sont relus par tranches : une couleur changée se voit en un quart de seconde. */
 const MATERIAL_SLICES = 15;
 const WARM_UP_MAX_MS = 12000;
+/** Travail d'un trait pendant la préparation : l'écran d'attente reste animé. */
+const WARM_UP_SLICE_MS = 30;
+/** Premières images : chaque objet prend sa place, ce n'est pas encore un mouvement. */
+const SETTLING_FRAMES = 10;
 
 type Snapshot = { objects: THREE.Object3D[]; geometries: unknown[]; materials: unknown[]; numbers: Float64Array; count: number };
 
@@ -102,21 +107,105 @@ function createSceneWatch() {
 
 const materialNumbers = (m: THREE.Material) => {
   const s = m as THREE.MeshPhysicalMaterial;
-  return `${s.color?.getHex()}|${s.emissive?.getHex()}|${s.emissiveIntensity}|${s.opacity}|${s.roughness}|${s.metalness}|${s.visible}|${s.map?.uuid}`;
+  return `${s.color?.getHex()}|${s.emissive?.getHex()}|${s.emissiveIntensity}|${s.opacity}|${s.roughness}|${s.metalness}|${s.visible}|${s.map?.uuid}|${s.normalMap?.uuid}|${s.roughnessMap?.uuid}|${s.bumpMap?.uuid}`;
 };
+
+type Batches = {
+  root: THREE.Group;
+  list: Set<StaticBatch>;
+  of: Map<THREE.Object3D, StaticBatch>;
+  shapes: Map<THREE.Mesh, { geometry: THREE.BufferGeometry; material: unknown }>;
+  /** Couleurs et réglages des originaux au moment du regroupement. */
+  numbers: Map<THREE.Mesh, string>;
+  sources: THREE.Mesh[];
+};
+
+function createState() {
+  return {
+    watch: createSceneWatch(),
+    restless: new WeakSet<THREE.Object3D>(),
+    moves: new WeakMap<THREE.Object3D, number>(),
+    frames: 0,
+    still: 0,
+    stillFrames: 0,
+    need: STILL_S,
+    shadowAge: 0,
+    shadowLate: false,
+    job: null as ReturnType<typeof buildStaticBatches> | null,
+    batches: null as Batches | null,
+    complete: false,
+    slice: 0,
+  };
+}
+
+type EconomyState = ReturnType<typeof createState>;
+
+/** Avance le regroupement jusqu'à l'heure donnée ; vrai quand il est terminé et en place. */
+function advanceBatches(s: EconomyState, scene: THREE.Scene, tolerance: number, until: number): boolean {
+  s.job ??= buildStaticBatches(
+    (s.watch.last.objects as THREE.Mesh[]).filter((o) => o.isMesh && !s.restless.has(o) && !s.batches?.of.has(o)),
+    tolerance,
+  );
+  let step = s.job.next();
+  while (!step.done && performance.now() < until) step = s.job.next();
+  if (!step.done) return false;
+  s.job = null;
+  s.complete = true;
+  if (step.value.length === 0) return true;
+  const all = (s.batches ??= { root: new THREE.Group(), list: new Set(), of: new Map(), shapes: new Map(), numbers: new Map(), sources: [] });
+  all.root.name = 'regroupements';
+  all.root.userData.economyRoot = true;
+  const replaced = new Set<THREE.BufferGeometry>();
+  for (const one of step.value) {
+    all.list.add(one);
+    all.root.add(one.drawn);
+    for (const mesh of one.sources) {
+      all.of.set(mesh, one);
+      all.shapes.set(mesh, { geometry: mesh.geometry, material: mesh.material });
+      all.numbers.set(mesh, materialNumbers(mesh.material as THREE.Material));
+      mesh.layers.set(BATCHED_LAYER);
+      replaced.add(mesh.geometry);
+    }
+  }
+  all.sources = [...all.of.keys()] as THREE.Mesh[];
+  // Les originaux ne sont plus dessinés : leur copie sur la carte graphique est libérée.
+  replaced.forEach((g) => g.dispose());
+  if (!all.root.parent) scene.add(all.root);
+  return true;
+}
+
+function releaseBatch(batches: Batches, batch: StaticBatch) {
+  batch.release();
+  batches.list.delete(batch);
+  for (const mesh of batch.sources) {
+    batches.of.delete(mesh);
+    batches.numbers.delete(mesh);
+    batches.shapes.delete(mesh);
+  }
+}
+
+function releaseAll(batches: Batches | null | undefined) {
+  if (!batches) return;
+  for (const batch of [...batches.list]) releaseBatch(batches, batch);
+  batches.root.removeFromParent();
+}
 
 /**
  * Allège le dessin sans changer l'image :
- * - les ombres ne sont redessinées que si un objet qui en porte a bougé ;
+ * - les ombres ne sont redessinées que si un objet qui en porte a bougé, au plus une image sur
+ *   `shadowEvery` tant qu'il bouge ;
  * - seules les lampes les plus utiles éclairent (`maxLamps`) ;
- * - en lecture seule (`batch`), les objets fixes de même matériau sont dessinés ensemble ;
+ * - en lecture seule (`batch`), les objets fixes de même matériau sont dessinés ensemble, avec des
+ *   formes simplifiées à `tolerance` mètres près ;
  * - les matériaux sont préparés en arrière-plan avant la première image (`onReady`), au lieu de
  *   figer la page plusieurs secondes.
  * À placer en dernier dans la scène.
  */
-export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
+export function SceneEconomy({ maxLamps, batch, tolerance, shadowEvery, offscreen, onReady }: {
   maxLamps: number;
   batch: boolean;
+  tolerance: number;
+  shadowEvery: number;
   /** La scène passe par des effets d'écran (les matériaux y sont préparés différemment). */
   offscreen: boolean;
   onReady: () => void;
@@ -127,19 +216,15 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
     onReadyRef.current = onReady;
   }, [onReady]);
 
-  const state = useRef<{
-    watch: ReturnType<typeof createSceneWatch>;
-    restless: WeakSet<THREE.Object3D>;
-    moves: WeakMap<THREE.Object3D, number>;
-    still: number;
-    stillFrames: number;
-    need: number;
-    shadowAge: number;
-    job: ReturnType<typeof buildStaticBatches> | null;
-    batches: (StaticBatches & { root: THREE.Group; set: Set<THREE.Object3D>; numbers: string[] }) | null;
-    complete: boolean;
-    slice: number;
-  } | null>(null);
+  const state = useRef<EconomyState | null>(null);
+  const shapesReady = useRef(false);
+
+  useEffect(() => {
+    if (!batch) return;
+    void loadSimplifier().finally(() => {
+      shapesReady.current = true;
+    });
+  }, [batch]);
 
   useEffect(() => {
     const { gl, scene, camera, raycaster } = get();
@@ -153,6 +238,28 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
       over = true;
       onReadyRef.current();
     };
+    // Pendant que la carte graphique prépare les matériaux, les objets fixes sont déjà regroupés :
+    // la première image est légère et les formes d'origine ne sont jamais envoyées.
+    let scanned = false;
+    let grouped = false;
+    const prepareShapes = () => {
+      if (grouped || !shapesReady.current) return grouped;
+      const s = (state.current ??= createState());
+      if (!scanned) {
+        scene.updateMatrixWorld(true);
+        s.watch.scan(scene);
+        scanned = true;
+      }
+      try {
+        grouped = advanceBatches(s, scene, tolerance, performance.now() + WARM_UP_SLICE_MS);
+      } catch {
+        // Forme inattendue : la salle s'affiche telle quelle.
+        s.job = null;
+        s.complete = true;
+        grouped = true;
+      }
+      return grouped;
+    };
     const target = offscreen ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
     try {
       const previous = gl.getRenderTarget();
@@ -165,8 +272,10 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
           const program = (gl.properties.get(m) as { currentProgram?: { isReady?: () => boolean } }).currentProgram;
           return program?.isReady ? !program.isReady() : false;
         });
-        if (pending && performance.now() < deadline) timer = window.setTimeout(poll, 30);
-        else finish();
+        const late = performance.now() > deadline;
+        const shaped = !batch || late || prepareShapes();
+        if ((!pending && shaped) || late) finish();
+        else timer = window.setTimeout(poll, shaped ? 30 : 0);
       };
       poll();
     } catch {
@@ -193,7 +302,7 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
     gl.shadowMap.needsUpdate = true;
     return () => {
       gl.shadowMap.autoUpdate = true;
-      state.current?.batches?.release();
+      releaseAll(state.current?.batches);
       state.current = null;
     };
   }, [get]);
@@ -201,7 +310,7 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
   useEffect(() => {
     if (batch) return;
     const s = state.current;
-    s?.batches?.release();
+    releaseAll(s?.batches);
     if (s) {
       s.batches = null;
       s.job = null;
@@ -209,30 +318,20 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
   }, [batch]);
 
   useFrame(({ gl, scene }, delta) => {
-    const s = (state.current ??= {
-      watch: createSceneWatch(), restless: new WeakSet(), moves: new WeakMap(), still: 0, stillFrames: 0, need: STILL_S, shadowAge: 0, job: null, batches: null, complete: false, slice: 0,
-    });
+    const s = (state.current ??= createState());
+    s.frames += 1;
     const { structural, moved } = s.watch.scan(scene);
     if (structural) limitPointLights(scene, maxLamps);
 
     s.shadowAge += 1;
-    const shadowMoved = structural || moved.some((o) => o.castShadow || (o as THREE.Light).isLight);
-    if (shadowMoved || s.shadowAge >= SHADOW_REFRESH_FRAMES) {
+    s.shadowLate ||= moved.some((o) => o.castShadow || (o as THREE.Light).isLight);
+    if (structural || (s.shadowLate && s.shadowAge >= shadowEvery) || s.shadowAge >= SHADOW_REFRESH_FRAMES) {
       gl.shadowMap.needsUpdate = true;
       s.shadowAge = 0;
+      s.shadowLate = false;
     }
 
     if (!batch) return;
-
-    const drop = () => {
-      s.batches?.release();
-      s.batches = null;
-      s.complete = false;
-      s.still = 0;
-      // Une scène qui change sans cesse n'est pas regroupée en boucle.
-      s.need = Math.min(MAX_STILL_S, s.need * 2);
-      gl.shadowMap.needsUpdate = true;
-    };
 
     let settledMove = false;
     for (const o of moved) {
@@ -240,28 +339,47 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
       settledMove = true;
       const times = (s.moves.get(o) ?? 0) + 1;
       s.moves.set(o, times);
-      if (s.complete || s.job || times >= RESTLESS_MOVES) s.restless.add(o);
+      if ((s.frames > SETTLING_FRAMES && (s.complete || s.job)) || times >= RESTLESS_MOVES) s.restless.add(o);
     }
 
-    if (s.batches) {
-      const { set, sources, numbers } = s.batches;
-      let broken = moved.some((o) => set.has(o));
-      if (!broken && structural) {
-        let present = 0;
-        s.watch.last.objects.forEach((o, i) => {
-          if (set.has(o) && s.watch.last.geometries[i] === (o as THREE.Mesh).geometry) present += 1;
+    const { batches } = s;
+    if (batches) {
+      const broken = new Set<StaticBatch>();
+      for (const o of moved) {
+        const hit = batches.of.get(o);
+        if (hit) broken.add(hit);
+      }
+      if (structural) {
+        const present = new Map<StaticBatch, number>();
+        s.watch.last.objects.forEach((o) => {
+          const its = batches.of.get(o);
+          if (!its) return;
+          const mesh = o as THREE.Mesh;
+          const known = batches.shapes.get(mesh);
+          if (known?.geometry === mesh.geometry && known.material === mesh.material) present.set(its, (present.get(its) ?? 0) + 1);
         });
-        broken = present !== sources.length;
+        for (const one of batches.list) if (present.get(one) !== one.sources.length) broken.add(one);
         // Nouvel objet : dessiné seul, puis fondu au prochain calme.
-        if (!broken) s.complete = false;
+        s.complete = false;
       }
       s.slice = (s.slice + 1) % MATERIAL_SLICES;
-      for (let i = s.slice; !broken && i < sources.length; i += MATERIAL_SLICES) {
-        if (materialNumbers(sources[i].material as THREE.Material) === numbers[i]) continue;
-        s.restless.add(sources[i]);
-        broken = true;
+      for (let i = s.slice; i < batches.sources.length; i += MATERIAL_SLICES) {
+        const mesh = batches.sources[i];
+        const its = batches.of.get(mesh);
+        if (!its || materialNumbers(mesh.material as THREE.Material) === batches.numbers.get(mesh)) continue;
+        s.restless.add(mesh);
+        broken.add(its);
       }
-      if (broken) drop();
+      if (broken.size > 0) {
+        for (const one of broken) releaseBatch(batches, one);
+        batches.sources = [...batches.of.keys()] as THREE.Mesh[];
+        s.job = null;
+        s.complete = false;
+        s.still = 0;
+        // Une scène qui change sans cesse n'est pas regroupée en boucle.
+        if (s.frames > SETTLING_FRAMES) s.need = Math.min(MAX_STILL_S, s.need * 2);
+        gl.shadowMap.needsUpdate = true;
+      }
     }
 
     if (structural || settledMove) {
@@ -272,34 +390,9 @@ export function SceneEconomy({ maxLamps, batch, offscreen, onReady }: {
       s.still += delta;
       s.stillFrames += 1;
     }
-    if (s.complete || s.still < s.need || s.stillFrames < MIN_STILL_FRAMES) return;
+    if (s.complete || !shapesReady.current || s.still < s.need || s.stillFrames < MIN_STILL_FRAMES) return;
 
-    s.job ??= buildStaticBatches((s.watch.last.objects as THREE.Mesh[]).filter((o) => o.isMesh && !s.restless.has(o) && !s.batches?.set.has(o)));
-    const until = performance.now() + Math.min(SLICE_MS.max, Math.max(SLICE_MS.min, delta * 250));
-    let step = s.job.next();
-    while (!step.done && performance.now() < until) step = s.job.next();
-    if (!step.done) return;
-    s.job = null;
-    s.complete = true;
-    const built = step.value;
-    if (!built) return;
-    built.root.userData.economyRoot = true;
-    const previous = s.batches;
-    const sources = previous ? [...previous.sources, ...built.sources] : built.sources;
-    for (const mesh of built.sources) mesh.layers.set(BATCHED_LAYER);
-    // Les originaux ne sont plus dessinés : leur copie sur la carte graphique est libérée.
-    new Set(built.sources.map((m) => m.geometry)).forEach((g) => g.dispose());
-    scene.add(built.root);
-    s.batches = {
-      root: built.root,
-      sources,
-      set: new Set(sources),
-      numbers: sources.map((m) => materialNumbers(m.material as THREE.Material)),
-      release: () => {
-        previous?.release();
-        built.release();
-      },
-    };
+    advanceBatches(s, scene, tolerance, performance.now() + Math.min(SLICE_MS.max, Math.max(SLICE_MS.min, delta * 250)));
   }, -1000);
 
   return null;

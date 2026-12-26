@@ -21,7 +21,8 @@ const BLOCKED = '#64748b';
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material; matrices: THREE.Matrix4[]; colors?: string[] };
 
 function rounded(w: number, h: number, d: number, r: number, rotX = 0, pos: [number, number, number] = [0, 0, 0]) {
-  const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999);
+  // Un arrondi de quelques millimètres (plaque, coque) se passe de facettes intermédiaires.
+  const g = new RoundedBoxGeometry(w, h, d, r >= 0.04 ? 3 : r >= 0.015 ? 2 : 1, Math.min(r, w / 2, h / 2, d / 2) * 0.999);
   if (rotX) g.rotateX(rotX);
   g.translate(...pos);
   return g;
@@ -155,6 +156,9 @@ export function TheaterSeatRow({
   }, [variant, frameColor]);
   useLayoutEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
 
+  // Comparés par contenu : refaire la rangée à chaque rendu React l'empêchait d'être allégée.
+  const pickedKey = picked.join(',');
+  const blockedKey = blocked ? [...blocked].join(',') : '';
   const parts = useMemo(() => {
     const seatM: THREE.Matrix4[] = [];
     const colors: string[] = [];
@@ -188,7 +192,8 @@ export function TheaterSeatRow({
       ...(geos.cup ? { cup: { geometry: geos.cup, material: mats.cupMat, matrices: standM } } : {}),
     };
     return list;
-  }, [poses, spacing, picked, blocked, seatColor, geos, mats]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poses, spacing, pickedKey, blockedKey, seatColor, geos, mats]);
 
   const pick = onSeat
     ? (e: ThreeEvent<MouseEvent>) => {

@@ -194,6 +194,8 @@ export function RowSeatsLOD({
     [upholsteredRow, lod, count, spacing, curve, elevation, focusLocal.x, focusLocal.z, aisleSplit, aisleWidthPct],
   );
 
+  const keptPoses = useMemo(() => (gone.size ? poses.filter((_, i) => !gone.has(i)) : poses), [poses, gone]);
+
   if (upholsteredRow) {
     // Les places PMR (et masquées) sont retirées du rang ; les index sélectionnés suivent les sièges restants.
     const kept = poses.map((_, i) => i).filter((i) => !gone.has(i));
@@ -201,7 +203,7 @@ export function RowSeatsLOD({
     return (
       <group>
         <TheaterSeatRow
-          poses={gone.size ? kept.map((i) => poses[i]) : poses}
+          poses={keptPoses}
           spacing={spacing}
           seatColor={color}
           frameColor={frame}
@@ -227,7 +229,7 @@ export function RowSeatsLOD({
     return (
       <group>
         <InstancedChairs
-          poses={gone.size ? kept.map((i) => poses[i]) : poses}
+          poses={keptPoses}
           modelKey={[chairType, chairStyle, seatMaterial, chairSeatColor, chairFrameColor, chairImageUrl, fineDetail].join('|')}
           castShadow={castShadow}
           onSeat={(i, e) => emitSeat(kept[i], e)}

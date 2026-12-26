@@ -45,8 +45,11 @@ export function resolveLightingEffects(options: {
 
 /** Images par seconde sous lesquelles les effets sont coupés. */
 export const SLOW_FPS = 28;
-const WARM_UP_S = 5;
-const WINDOW_S = 2;
+/** Bien en dessous, un seul cran ne suffira pas : on en saute un. */
+const VERY_SLOW_FPS = 14;
+/** Démarrage de la salle, puis reprise après un cran d'allègement. */
+const WARM_UP_S = { first: 2.5, next: 0.8 };
+const WINDOW_S = 1;
 const SLOW_WINDOWS = 2;
 /** Au-delà, ce n'est pas de la lenteur mais un onglet masqué ou un chargement. */
 const GAP_S = 0.5;
@@ -55,11 +58,12 @@ const VERY_SLOW_S = 2;
 const VERY_SLOW_FRAMES = 6;
 
 /**
- * Surveille la fluidité : `sample(delta)` renvoie vrai une seule fois, après deux fenêtres de
- * deux secondes trop lentes de suite. Les premières secondes (chargement des textures,
- * compilation des matériaux) et les longs arrêts ne comptent pas.
+ * Surveille la fluidité : `sample(delta)` renvoie une seule fois le nombre de crans à descendre
+ * (1 ou 2), après deux fenêtres d'une seconde trop lentes de suite, sinon 0. Les premières secondes
+ * (chargement des textures, compilation des matériaux) et les longs arrêts ne comptent pas.
  */
-export function createSlownessWatch() {
+export function createSlownessWatch(first = true) {
+  const warmUp = first ? WARM_UP_S.first : WARM_UP_S.next;
   let elapsed = 0;
   let time = 0;
   let frames = 0;
@@ -67,26 +71,28 @@ export function createSlownessWatch() {
   let verySlow = 0;
   let done = false;
   return {
-    sample(delta: number): boolean {
-      if (done || delta <= 0) return false;
+    sample(delta: number): 0 | 1 | 2 {
+      if (done || delta <= 0) return 0;
       if (delta > GAP_S) {
         time = 0;
         frames = 0;
         verySlow = delta < VERY_SLOW_S ? verySlow + 1 : 0;
         done = verySlow >= VERY_SLOW_FRAMES;
-        return done;
+        return done ? 2 : 0;
       }
       verySlow = 0;
       elapsed += delta;
-      if (elapsed < WARM_UP_S) return false;
+      if (elapsed < warmUp) return 0;
       time += delta;
       frames += 1;
-      if (time < WINDOW_S) return false;
-      slow = frames / time < SLOW_FPS ? slow + 1 : 0;
+      if (time < WINDOW_S) return 0;
+      const fps = frames / time;
+      slow = fps < SLOW_FPS ? slow + 1 : 0;
       time = 0;
       frames = 0;
-      done = slow >= SLOW_WINDOWS;
-      return done;
+      if (slow < SLOW_WINDOWS) return 0;
+      done = true;
+      return fps < VERY_SLOW_FPS ? 2 : 1;
     },
   };
 }
