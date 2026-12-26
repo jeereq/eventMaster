@@ -8,9 +8,7 @@ import {
   Sparkles,
   Crown,
   DoorOpen,
-  RotateCcw,
   Box,
-  LayoutList,
   X,
   ArrowLeft,
   Mic2,
@@ -31,11 +29,11 @@ import {
   Eye,
   Footprints,
   Clapperboard,
-  Play,
   Square as StopIcon,
   Video,
   Map as MapIcon,
   Check,
+  Crosshair,
 } from '@/components/icons';
 import * as THREE from 'three';
 import { ActiveScreenTrailerContext, HouseLightsExposure, ScreenTrailerContext, type ScreenTrailerState } from '@/components/room/ScreenTrailer';
@@ -92,6 +90,7 @@ import {
 } from '@/lib/roomWebGLMaterials';
 import { wantsHdTextures } from '@/lib/roomTextureDetail';
 import { createSlownessWatch, resolveLightingEffects, type LightingEffects } from '@/lib/roomDesktopEffects';
+import SceneCommandBar, { SCENE_BAR_SURFACE, type SceneCommand } from '@/components/room/SceneCommandBar';
 import { FloorReflectorMaterial } from '@/components/room/FloorReflectorMaterial';
 import { installShaderGuard } from '@/lib/roomShaderGuard';
 import { installLightShading } from '@/lib/roomLightShading';
@@ -322,13 +321,16 @@ interface RoomWebGLViewerProps {
   readOnly?: boolean;
   className?: string;
   wallEditMode?: boolean;
-  /** L’hôte pose ses propres boutons en haut à droite (éditeur) : la barre caméra leur laisse la place. */
-  reserveTopRight?: boolean;
   /**
    * L’hôte superpose sa propre rangée en haut de la vue (boutons de la fiche salle, badge « Mon emplacement ») :
-   * la barre caméra et les panneaux qui en dépendent descendent sous cette rangée.
+   * les panneaux ancrés en haut descendent sous cette rangée.
    */
   hostTopInset?: boolean;
+  /**
+   * Vue destinée aux visiteurs : la barre de commandes passe en bas, à portée de pouce, et réunit aussi
+   * les réglages de l’hôte (murs, toit), la bascule 2D / 3D et le plein écran.
+   */
+  sceneControls?: SceneControls;
   /** Bloque orbit / pan pour déplacer le mobilier sans changer la perspective. */
   lockOrbit?: boolean;
   /** Mode aperçu (marketplace / fiches) : pas de hints d’édition, orbit libre. */
@@ -372,6 +374,15 @@ interface RoomWebGLViewerProps {
   onContextLost?: () => void;
   /** Première image dessinée (salle chargée, matériaux préparés). */
   onReady?: () => void;
+}
+
+/** Commandes de l’hôte réunies dans la barre de la scène. */
+export interface SceneControls {
+  options: SceneCommand[];
+  viewToggle?: { is2d: boolean; onChange: (is2d: boolean) => void };
+  onFullscreen?: () => void;
+  onStartTour?: () => void;
+  onStopTour?: () => void;
 }
 
 export interface SeatViewRequest {
@@ -5437,8 +5448,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   readOnly = false,
   className,
   wallEditMode = false,
-  reserveTopRight = false,
   hostTopInset = false,
+  sceneControls,
   lockOrbit = false,
   previewMode = false,
   renderQuality: renderQualityProp,
@@ -5471,6 +5482,18 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     };
   }, [onContextLost]);
   const touchScreen = useCoarsePointer();
+  // La consigne de geste s'efface après quelques secondes pour rendre le plan, et revient quand le geste change.
+  const [hintVisible, setHintVisible] = useState(true);
+  const [hintMode, setHintMode] = useState(lockOrbit);
+  if (hintMode !== lockOrbit) {
+    setHintMode(lockOrbit);
+    setHintVisible(true);
+  }
+  useEffect(() => {
+    if (!hintVisible) return undefined;
+    const timer = window.setTimeout(() => setHintVisible(false), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [hintVisible, hintMode]);
   const [tourCaption, setTourCaption] = useState('entrée par la porte');
   const presentationMode = presentationModeProp ?? blueprint.metadata.presentationMode === true;
   // Perspective de découverte : choisie par l’éditeur, sinon celle enregistrée sur le plan.
@@ -5701,7 +5724,6 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   }, [dollhouse, dollhouseOverview]);
 
   // ───────────── Film de la salle : visite automatique d’espace en espace ─────────────
-  const [filmMenuOpen, setFilmMenuOpen] = useState(false);
   const [film, setFilm] = useState<null | { step: number; total: number; caption: string; recording: boolean }>(null);
   const filmTimersRef = useRef<number[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -5737,7 +5759,6 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   }, [clearFilmTimers]);
 
   const startFilm = useCallback((record: boolean) => {
-    setFilmMenuOpen(false);
     clearFilmTimers();
     setActivePreset(null);
     setSpacesOpen(false);
@@ -5972,7 +5993,6 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       ? { pos: controls.object.position.clone(), target: controls.target.clone() }
       : null;
     if (film) stopFilm();
-    setFilmMenuOpen(false);
     setSpacesOpen(false);
     setFocusedSpaceId(null);
     setActivePreset(null);
@@ -6114,10 +6134,39 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     },
   }), []);
 
+  const barAtBottom = Boolean(sceneControls);
+  const viewCommands: SceneCommand[] = [
+    { id: 'overview', label: 'Vue d’ensemble', hint: 'Toute la salle, vue de haut', icon: Compass, active: activePreset === 'overview', onSelect: () => handleSelectPreset('overview') },
+    { id: 'stage', label: 'Scène', hint: 'Face à la scène', icon: Sparkles, active: activePreset === 'stage', onSelect: () => handleSelectPreset('stage') },
+    tieredRoom
+      ? { id: 'audience', label: 'Gradins', hint: 'En haut des gradins, face à l’écran ou à la scène', icon: Armchair, active: activePreset === 'audience', onSelect: () => handleSelectPreset('audience') }
+      : { id: 'vip', label: 'Table VIP', hint: 'Près de la table d’honneur', icon: Crown, active: activePreset === 'vip', onSelect: () => handleSelectPreset('vip') },
+    { id: 'entrance', label: 'Entrée', hint: 'Ce que l’on voit en arrivant', icon: DoorOpen, active: activePreset === 'entrance', onSelect: () => handleSelectPreset('entrance') },
+    { id: 'recenter', label: 'Recentrer', hint: 'Revenir à la vue de départ', icon: Crosshair, onSelect: handleResetCamera },
+  ];
+  const visitCommands: SceneCommand[] = [
+    { id: 'walk', label: 'Se promener', hint: 'Marcher dans la salle, à hauteur d’yeux', icon: Footprints, onSelect: () => startWalk(null) },
+    ...(avatarAvailable
+      ? [{ id: 'guest', label: 'Vue invité', hint: 'Voir la salle depuis la place d’un invité', icon: Eye, onSelect: () => enterAvatarView() }]
+      : []),
+    ...(sceneControls?.onStartTour
+      ? [{ id: 'tour', label: 'Visite guidée', hint: 'Entrer par la porte et faire le tour', icon: DoorOpen, onSelect: sceneControls.onStartTour }]
+      : []),
+    { id: 'film', label: 'Film de la salle', hint: 'La caméra passe d’un espace à l’autre', icon: Clapperboard, onSelect: () => startFilm(false) },
+    { id: 'record', label: 'Enregistrer le film', hint: 'Vidéo téléchargée à la fin', icon: Video, onSelect: () => startFilm(true) },
+  ];
+  const optionCommands: SceneCommand[] = [
+    ...(sceneControls?.options ?? []),
+    { id: 'dollhouse', label: 'Maquette', hint: 'Murs coupés à mi-hauteur', icon: Box, active: dollhouse, isSwitch: true, onSelect: toggleDollhouse },
+    ...(hideMusic
+      ? []
+      : [{ id: 'music', label: 'Musique', hint: 'Faire jouer la sono et danser la piste', icon: Music, active: musicPlaying, onSelect: () => setMusicOpen(true) }]),
+  ];
+
   return (
     <div
       ref={viewerRootRef}
-      role="img"
+      role="group"
       tabIndex={0}
       aria-label={`${sceneLabel}. Flèches pour orbiter, plus et moins pour zoomer.`}
       onKeyDown={(event) => {
@@ -6154,7 +6203,6 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       }}
       className={cn(
         'relative w-full overflow-hidden rounded-[var(--radius-card)] border border-border bg-foreground touch-none overscroll-none',
-        reserveTopRight && '@container',
         avatarActive && '[&_canvas]:cursor-grab [&_canvas:active]:cursor-grabbing',
         className,
       )}
@@ -6166,249 +6214,34 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         }
       }}
     >
-      {/* Préréglages de caméra cinématiques */}
-      {!walkthroughActive && !wallEditMode && !avatarActive && (
-        <div
-          className={cn(
-            'absolute left-2.5 z-10 flex items-center gap-1 p-1 rounded-full bg-background/85 dark:bg-surface-elevated/85 border border-border/70 shadow-sm overflow-x-auto no-scrollbar pointer-events-auto',
-            hostTopInset ? 'top-[4.25rem] max-w-[calc(100%-1.25rem)]' : 'top-2.5 max-w-[calc(100%-4.5rem)]',
-            // Assez large : une seule ligne à côté des boutons de l’éditeur ; sinon, juste en dessous.
-            reserveTopRight && 'lg:@max-[62rem]:top-[4.5rem] lg:@max-[62rem]:max-w-[calc(100%-1.25rem)] @min-[62rem]:max-w-[calc(100%-18.5rem)]',
-          )}
-          role="toolbar"
-          aria-label="Angles de caméra 3D"
-        >
-          <button
-            type="button"
-            onClick={() => handleSelectPreset('overview')}
-            aria-pressed={activePreset === 'overview'}
-            title="Vue d'ensemble de la salle"
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-              activePreset === 'overview'
-                ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-            )}
-          >
-            <Compass className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Vue d'ensemble</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectPreset('stage')}
-            aria-pressed={activePreset === 'stage'}
-            title="Point de vue vers la scène"
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-              activePreset === 'stage'
-                ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-            )}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Scène</span>
-          </button>
-          {tieredRoom ? (
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('audience')}
-              aria-pressed={activePreset === 'audience'}
-              title="En haut des gradins, face à l’écran ou à la scène"
-              className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-                activePreset === 'audience'
-                  ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                  : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-              )}
-            >
-              <Armchair className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Gradins</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('vip')}
-              aria-pressed={activePreset === 'vip'}
-              title="Point de vue Table d'honneur"
-              className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-                activePreset === 'vip'
-                  ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                  : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-              )}
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Table VIP</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleSelectPreset('entrance')}
-            aria-pressed={activePreset === 'entrance'}
-            title="Point de vue depuis l'entrée"
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-              activePreset === 'entrance'
-                ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-            )}
-          >
-            <DoorOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Entrée</span>
-          </button>
-          {avatarAvailable ? (
-            <button
-              type="button"
-              onClick={() => enterAvatarView()}
-              aria-pressed={false}
-              title="Vue invité : voir la salle avec les yeux d’un invité, depuis sa place"
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11 text-foreground/80 hover:text-foreground hover:bg-surface-muted"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Vue invité</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => startWalk(null)}
-            title="Se promener : faire le tour de la salle à hauteur d’yeux"
-            aria-label="Se promener dans la salle"
-            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11 text-foreground/80 hover:text-foreground hover:bg-surface-muted"
-          >
-            <Footprints className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Se promener</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleResetCamera}
-            title="Réinitialiser l'angle de vue"
-            aria-label="Réinitialiser l'angle"
-            className="inline-flex items-center justify-center p-1.5 rounded-full text-muted hover:text-foreground hover:bg-surface-muted transition-all shrink-0 min-h-[32px] min-w-[32px]"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
-          <button
-            type="button"
-            onClick={toggleDollhouse}
-            aria-pressed={dollhouse}
-            title="Vue maquette : murs coupés à mi-hauteur pour voir tout l’aménagement"
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-              dollhouse
-                ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-            )}
-          >
-            <Box className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Maquette</span>
-          </button>
-          {spaces.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setSpacesOpen((open) => !open)}
-              aria-pressed={spacesOpen}
-              aria-expanded={spacesOpen}
-              title="Explorer les espaces de la salle"
-              className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-                spacesOpen
-                  ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                  : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-              )}
-            >
-              <LayoutList className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Espaces</span>
-              <span className={cn(
-                'rounded-full px-1.5 text-xs font-bold leading-4',
-                spacesOpen ? 'bg-primary-foreground/20' : 'bg-surface-muted text-muted',
-              )}>
-                {spaces.length}
-              </span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              if (film) {
-                stopFilm();
-                return;
-              }
+      {/* Commandes de la scène, rangées par intention. Masquées pendant une visite : elle a ses propres boutons. */}
+      {!walkthroughActive && !wallEditMode && !avatarActive && !film ? (
+        <SceneCommandBar
+          placement={barAtBottom ? 'bottom' : 'top'}
+          views={viewCommands}
+          visits={visitCommands}
+          options={optionCommands}
+          spaces={spaces.length > 0 ? {
+            count: spaces.length,
+            open: spacesOpen,
+            onToggle: () => {
               setMusicOpen(false);
-              setFilmMenuOpen((open) => !open);
-            }}
-            aria-pressed={film !== null}
-            aria-expanded={filmMenuOpen}
-            title="Film de la salle : visite automatique, à regarder ou à enregistrer en vidéo"
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-              film || filmMenuOpen
-                ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-            )}
-          >
-            <Clapperboard className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Film</span>
-          </button>
-          {!hideMusic ? (
-            <button
-              type="button"
-              onClick={() => {
-                setFilmMenuOpen(false);
-                setMusicOpen((open) => !open);
-              }}
-              aria-pressed={musicOpen || musicPlaying}
-              aria-expanded={musicOpen}
-              title="Musique : faire jouer la scène, la régie DJ ou les enceintes et faire danser la piste"
-              className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11',
-                musicOpen || musicPlaying
-                  ? 'bg-primary-solid text-primary-foreground shadow-xs'
-                  : 'text-foreground/80 hover:text-foreground hover:bg-surface-muted',
-              )}
-            >
-              <Music className={cn('w-3.5 h-3.5', musicPlaying && 'motion-safe:animate-pulse')} />
-              <span className="hidden sm:inline">Musique</span>
-            </button>
-          ) : null}
-        </div>
-      )}
-
-      {filmMenuOpen && !film && !walkthroughActive && !wallEditMode ? (
-        <div
-          className={cn('absolute left-2.5 z-20 w-[min(17rem,calc(100%-1.25rem))] rounded-2xl', hostTopInset ? 'top-[7.25rem]' : 'top-16', 'border border-border/70 bg-background/95 p-2 shadow-lg dark:bg-surface-elevated/95 pointer-events-auto')}
-          role="menu"
-          aria-label="Film de la salle"
-        >
-          <p className="px-2 pb-1.5 pt-1 text-xs text-muted">
-            La caméra fait le tour de la salle en maquette, d’espace en espace{spaces.length > 0 ? ` (${Math.min(8, spaces.length)} espaces)` : ''}.
-          </p>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => startFilm(false)}
-            className="flex w-full min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-foreground hover:bg-surface-muted"
-          >
-            <Play className="h-4 w-4" /> Lire le film
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => startFilm(true)}
-            className="flex w-full min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-foreground hover:bg-surface-muted"
-          >
-            <Video className="h-4 w-4" />
-            <span>
-              Enregistrer en vidéo
-              <span className="block text-xs font-normal text-muted">Téléchargée à la fin du film</span>
-            </span>
-          </button>
-        </div>
+              setSpacesOpen((open) => !open);
+            },
+          } : null}
+          viewToggle={sceneControls?.viewToggle}
+          fullscreen={sceneControls?.onFullscreen}
+          onMenuOpen={() => {
+            setSpacesOpen(false);
+            setHoveredSpaceId(null);
+            setMusicOpen(false);
+          }}
+        />
       ) : null}
 
       {film ? (
         <div className="absolute inset-x-2.5 bottom-12 z-20 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-full border border-white/15 bg-stone-950/85 py-1.5 pl-4 pr-1.5 text-white shadow-lg">
+          <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-2xl border border-white/15 bg-stone-950/85 py-1 pl-4 pr-1 text-white shadow-lg">
             {film.recording ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-300">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" aria-hidden /> Rec
@@ -6421,7 +6254,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             <button
               type="button"
               onClick={stopFilm}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/10 px-3 text-xs font-semibold hover:bg-white/20"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-xs font-semibold hover:bg-white/20"
             >
               <StopIcon className="h-3 w-3" /> {film.recording ? 'Arrêter et télécharger' : 'Arrêter'}
             </button>
@@ -6433,8 +6266,9 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       {spacesOpen && !walkthroughActive && !wallEditMode && spaces.length > 0 ? (
         <div
           className={cn(
-            'absolute inset-x-2.5 bottom-12 z-10 flex max-h-[46%] flex-col sm:inset-x-auto sm:right-2.5 sm:max-h-none sm:w-72 overflow-hidden rounded-2xl border border-border/70 bg-background/90 shadow-lg dark:bg-surface-elevated/90 pointer-events-auto',
-            hostTopInset ? 'sm:top-[7.25rem]' : 'sm:top-16',
+            'absolute inset-x-2.5 z-10 flex max-h-[46%] flex-col sm:inset-x-auto sm:right-2.5 sm:max-h-none sm:w-72 overflow-hidden rounded-2xl border border-border/70 bg-background/90 shadow-lg dark:bg-surface-elevated/90 pointer-events-auto',
+            barAtBottom ? 'bottom-[4.75rem]' : 'bottom-12',
+            barAtBottom && !hostTopInset ? 'sm:top-2.5' : 'sm:top-[4.5rem]',
           )}
           role="region"
           aria-label="Espaces de la salle"
@@ -6536,9 +6370,14 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           hasVideoScreens={musicScreenIds.length > 0}
           className={cn(
             // Téléphone : en bas, sur la moitié de l'écran pour garder la piste visible ; ordinateur : à gauche.
-            'absolute inset-x-2.5 bottom-16 z-20 max-h-[55%] sm:inset-x-auto sm:bottom-auto sm:left-2.5 sm:w-[19rem]',
-            // Le panneau s'arrête au-dessus des boutons du bas (Murs, Sans toit, Plein écran).
-            avatarActive ? 'sm:top-12 sm:max-h-[calc(100%-12rem)] max-sm:bottom-40' : 'sm:top-16 sm:max-h-[calc(100%-8rem)]',
+            'absolute inset-x-2.5 bottom-[4.75rem] z-20 max-h-[55%] sm:inset-x-auto sm:left-2.5 sm:w-[19rem]',
+            barAtBottom && !avatarActive ? 'sm:bottom-[4.75rem] sm:top-auto' : 'sm:bottom-auto',
+            // Barre en bas : le panneau s'ouvre juste au-dessus ; barre en haut (éditeur) : juste en dessous.
+            avatarActive
+              ? 'sm:top-12 sm:max-h-[calc(100%-12rem)] max-sm:bottom-40'
+              : barAtBottom
+                ? 'sm:max-h-[calc(100%-9.5rem)]'
+                : 'sm:top-[4.5rem] sm:max-h-[calc(100%-8rem)]',
           )}
         />
       ) : null}
@@ -6664,10 +6503,10 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
               walkRef={walking ? walkRef : undefined}
               stage={stageSpace}
               onPick={showAvatar}
-              className={cn('absolute right-2.5 z-30 w-40 sm:w-64', hostTopInset ? 'top-[4.25rem]' : 'top-12 sm:top-2.5')}
+              className={cn('absolute right-2.5 z-30 w-40 sm:w-64', hostTopInset ? 'top-[7.5rem] sm:top-[4.5rem]' : 'top-12 sm:top-2.5')}
             />
           ) : null}
-          <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-10 flex justify-start">
+          <div className={cn('pointer-events-none absolute left-2.5 right-2.5 z-10 flex justify-start', hostTopInset ? 'top-[4.5rem]' : 'top-2.5')}>
             <div className="rounded-md bg-foreground/85 px-2.5 py-1.5 text-xs font-medium text-background">
               {walking
                 ? touchScreen
@@ -6872,14 +6711,25 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           )}
         </>
       ) : walkthroughActive ? (
-        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-end justify-between gap-2">
-          <div className="rounded-md bg-foreground/85 px-2.5 py-1.5 text-xs font-bold text-background">
-            Visite guidée · {tourCaption || 'entrée par la porte'}
+        <div className="pointer-events-none absolute inset-x-2.5 bottom-[calc(0.625rem+var(--scene-safe-bottom,0px))] z-20 flex justify-center">
+          <div className={cn('pointer-events-auto flex max-w-full items-center gap-3 rounded-2xl p-1 pl-4', SCENE_BAR_SURFACE)}>
+            <span className="min-w-0 truncate py-2 pr-3 text-sm font-semibold" aria-live="polite">
+              Visite guidée · {tourCaption || 'entrée par la porte'}
+            </span>
+            {sceneControls?.onStopTour ? (
+              <button
+                type="button"
+                onClick={sceneControls.onStopTour}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-stage-foreground/15 px-3 text-xs font-semibold hover:bg-stage-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stage-foreground/80"
+              >
+                <StopIcon className="h-3 w-3" /> Arrêter
+              </button>
+            ) : null}
           </div>
         </div>
-      ) : film || previewMode || presentationMode ? null : qualitySettings.showHints ? (
+      ) : film || previewMode || presentationMode ? null : qualitySettings.showHints && hintVisible ? (
         <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-end justify-between gap-2">
-          <div className="max-w-[min(26rem,55%)] rounded-md bg-foreground/85 px-2 py-1 text-xs font-medium text-background">
+          <div role="note" className="max-w-[min(26rem,55%)] rounded-md bg-foreground/85 px-2 py-1 text-xs font-medium text-background">
             {touchScreen
               ? previewMode
                 ? 'Glissez un doigt pour tourner · pincez pour zoomer'

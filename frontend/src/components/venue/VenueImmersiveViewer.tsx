@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { sizedMediaUrl, type PublicVenue } from '@/lib/marketplace';
 import type { RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
 import { MAIN_LAYOUT_ID, hasLayoutChoice, normalizeLayouts, resolveInitialLayoutId } from '@/lib/venueLayouts';
+import { SCENE_BAR_SURFACE, sceneCellClass } from '@/components/room/SceneCommandBar';
 import VenueGalleryDialog from './VenueGalleryDialog';
 import VenueViewerPanel from './VenueViewerPanel';
 import { useElementFullscreen } from './useElementFullscreen';
@@ -33,8 +34,9 @@ const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview')
 const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)';
 const POSTER_WIDTH = 1280;
 
-const overlayButtonClass =
-  'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-3 text-xs font-semibold text-foreground shadow-sm transition hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 touch-manipulation';
+/** Actions de la fiche : icône au-dessus du nom sur téléphone, à côté dès la tablette. Même barre que les commandes 3D. */
+const actionClass = cn(sceneCellClass(true), 'min-w-0 flex-auto px-0.5 sm:h-[44px] sm:min-w-[44px] sm:flex-none sm:flex-row sm:gap-1.5 sm:px-3');
+const actionOnClass = 'bg-primary-solid text-primary-foreground hover:bg-primary-solid hover:text-primary-foreground';
 
 interface Props {
   venue: PublicVenue;
@@ -126,7 +128,7 @@ export default function VenueImmersiveViewer({
       className={cn(
         'relative isolate overflow-hidden bg-stage text-stage-foreground',
         isFullscreen
-          ? cn('h-dvh w-full rounded-none', cssFullscreen && 'fixed inset-0')
+          ? cn('h-dvh w-full rounded-none', cssFullscreen && 'fixed inset-0', '[--scene-safe-bottom:env(safe-area-inset-bottom,0px)]')
           : 'aspect-square min-h-[300px] rounded-[var(--radius-card)] shadow-[var(--shadow-soft)] sm:aspect-[16/10] landscape:max-h-[80dvh] lg:aspect-[21/9] lg:landscape:max-h-[55dvh]',
         className,
       )}
@@ -181,20 +183,34 @@ export default function VenueImmersiveViewer({
           spaces={spaces}
           spaceHref={spaceHref}
           spaceLinkTarget={spaceLinkTarget}
-          className="absolute inset-x-2 bottom-16 z-20 max-h-[48%] lg:inset-x-auto lg:left-2.5 lg:top-[7.25rem] lg:bottom-16 lg:max-h-none lg:w-72"
+          className="absolute inset-x-2 bottom-[4.75rem] z-20 max-h-[48%] lg:inset-x-auto lg:left-2.5 lg:top-[4.5rem] lg:bottom-[4.75rem] lg:max-h-none lg:w-72"
         />
       ) : null}
 
-      <div className="absolute right-2.5 top-2.5 z-30 flex flex-wrap items-center justify-end gap-1.5">
+      <div
+        role="toolbar"
+        aria-label="Actions de la salle"
+        className={cn('absolute left-2.5 right-2.5 top-2.5 z-20 flex items-center gap-0.5 rounded-2xl p-1 sm:left-auto', SCENE_BAR_SURFACE)}
+      >
         {started && hasPanel ? (
           <button
             type="button"
             onClick={() => setPanelOpen((open) => !open)}
             aria-pressed={panelOpen}
-            className={overlayButtonClass}
+            className={cn(actionClass, panelOpen && 'bg-stage-foreground/15')}
           >
             {panelOpen ? <PanelLeftClose className="h-4 w-4" aria-hidden /> : <PanelLeftOpen className="h-4 w-4" aria-hidden />}
-            <span className="sr-only sm:not-sr-only">{hasLayoutChoice(layouts) ? 'Dispositions' : 'Espaces'}</span>
+            {hasLayoutChoice(layouts) ? (
+              <>
+                <span className="sm:hidden">Plans</span>
+                <span className="hidden sm:inline">Dispositions</span>
+              </>
+            ) : (
+              <>
+                <span className="sm:hidden">Salles</span>
+                <span className="hidden sm:inline">Autres salles</span>
+              </>
+            )}
           </button>
         ) : null}
         {started && crowdAllowed ? (
@@ -203,29 +219,32 @@ export default function VenueImmersiveViewer({
             onClick={toggleCrowd}
             aria-pressed={crowdOn}
             title={crowdOn ? 'Vider la salle' : 'Voir la salle remplie d’invités'}
-            className={cn(overlayButtonClass, crowdOn && 'border-primary bg-primary-solid text-primary-foreground hover:bg-primary-solid')}
+            className={cn(actionClass, crowdOn && actionOnClass)}
           >
             <Users className="h-4 w-4" aria-hidden />
-            <span className="sr-only sm:not-sr-only">{crowdOn ? 'Salle remplie ✓' : 'Salle remplie'}</span>
+            <span className="sm:hidden">Invités</span>
+            <span className="hidden sm:inline">Salle remplie</span>
           </button>
         ) : null}
         {venue.photos.length > 0 ? (
-          <button type="button" onClick={openGallery} className={overlayButtonClass}>
+          <button type="button" onClick={openGallery} className={actionClass}>
             <Images className="h-4 w-4" aria-hidden />
+            <span className="sm:hidden">Photos</span>
             <span className="hidden sm:inline">Galerie</span>
-            <span className="sr-only sm:hidden">Galerie</span>
           </button>
         ) : null}
-        <button type="button" onClick={() => void toggle()} aria-pressed={isFullscreen} className={overlayButtonClass}>
+        <button type="button" onClick={() => void toggle()} aria-pressed={isFullscreen} className={actionClass}>
           {isFullscreen ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
+          <span className="sm:hidden">{isFullscreen ? 'Réduire' : 'Agrandir'}</span>
           <span className="hidden sm:inline">{isFullscreen ? 'Réduire' : 'Plein écran'}</span>
-          <span className="sr-only sm:hidden">{isFullscreen ? 'Réduire' : 'Plein écran'}</span>
         </button>
         <ShareButton
           title={title}
           text={venue.orgName}
           url={shareUrl}
           variant="icon"
+          caption="Partager"
+          className={cn(actionClass, 'w-auto border-0 bg-transparent shadow-none sm:w-[44px] sm:px-0 [&_span]:sm:hidden')}
         />
         {contactVisible ? (
           contactHref ? (
@@ -233,19 +252,21 @@ export default function VenueImmersiveViewer({
               href={contactHref}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(overlayButtonClass, 'bg-primary-solid text-primary-foreground hover:bg-primary-solid hover:opacity-95')}
+              className={cn(actionClass, actionOnClass, 'hover:opacity-95')}
             >
               <Send className="h-4 w-4" aria-hidden />
-              <span>Contacter</span>
+              <span className="sm:hidden">Contact</span>
+              <span className="hidden sm:inline">Contacter</span>
             </a>
           ) : (
             <button
               type="button"
               onClick={handleContact}
-              className={cn(overlayButtonClass, 'bg-primary-solid text-primary-foreground hover:bg-primary-solid hover:opacity-95')}
+              className={cn(actionClass, actionOnClass, 'hover:opacity-95')}
             >
               <Send className="h-4 w-4" aria-hidden />
-              <span>Contacter</span>
+              <span className="sm:hidden">Contact</span>
+              <span className="hidden sm:inline">Contacter</span>
             </button>
           )
         ) : null}
@@ -253,7 +274,7 @@ export default function VenueImmersiveViewer({
 
       {crowdOn && crowd ? (
         <div
-          className="absolute bottom-16 right-2.5 z-30 flex max-w-[calc(100%-1.25rem)] flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-background/95 p-1.5 text-foreground shadow-lg backdrop-blur-md"
+          className="absolute bottom-[4.75rem] right-2.5 z-20 flex max-w-[calc(100%-1.25rem)] flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-background/95 p-1.5 text-foreground shadow-lg backdrop-blur-md"
           role="group"
           aria-label="Réglages de la salle remplie"
         >
@@ -278,7 +299,7 @@ export default function VenueImmersiveViewer({
         </div>
       ) : null}
 
-      <div className="pointer-events-none absolute inset-x-0 top-[7.5rem] z-20 flex justify-center px-3" aria-live="polite">
+      <div className="pointer-events-none absolute inset-x-0 top-[4.75rem] z-20 flex justify-center px-3" aria-live="polite">
         {loading ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-foreground/80 px-3 py-1 text-xs font-semibold text-background">
             <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />

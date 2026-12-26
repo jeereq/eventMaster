@@ -416,7 +416,7 @@ export default function GuestTablePlanView({
 
               {/* Carte d'inspection d'une table sélectionnée en 3D */}
               {inspectedTable && inspectedTable.id !== guestTableId && (
-                <div className="absolute bottom-16 left-3 right-3 sm:right-auto z-20 rounded-2xl bg-foreground/90 p-3 text-background shadow-lg border border-background/20 animate-fade-in max-w-sm flex items-center justify-between gap-3">
+                <div className="absolute bottom-[4.75rem] left-3 right-3 sm:right-auto z-20 rounded-2xl bg-foreground/90 p-3 text-background shadow-lg border border-background/20 animate-fade-in max-w-sm flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="text-xs font-bold text-white truncate">{inspectedTable.name}</p>

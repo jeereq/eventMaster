@@ -43,7 +43,7 @@ export default function EmbedVenueClient() {
           spaceLinkTarget="_blank"
           contactHref={`${listingPublicUrl('venue', venue.slug)}#listing-contact`}
           shareUrl={listingPublicUrl('venue', venue.slug)}
-          className="!aspect-auto h-full min-h-0 w-full rounded-none shadow-none"
+          className="!aspect-auto !max-h-none h-full min-h-0 w-full rounded-none shadow-none"
         />
       ) : (
         <div className="flex h-full items-center justify-center p-6 text-center text-sm text-stage-foreground" role={error || venue ? 'alert' : 'status'}>

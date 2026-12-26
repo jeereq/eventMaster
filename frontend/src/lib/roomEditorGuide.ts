@@ -377,7 +377,7 @@ add(
     title: 'Recentrer la caméra',
     keywords: ['recentrer', 'perdu', 'reinitialiser la vue', 'revenir au centre', 'camera'],
     shortcut: 'C',
-    steps: [{ say: 'Cliquez l’icône cible « Recentrer la vue » en haut du plan.', target: ['tour:view-toggle >> btn:Recentrer la vue', 'btn:Recentrer la caméra'], pane: 'plan' }],
+    steps: [{ say: 'Cliquez l’icône cible « Recentrer la vue » en haut du plan (sur téléphone : « Vues », puis « Recentrer »).', target: ['tour:view-toggle >> btn:Recentrer la vue', 'btn:Recentrer la caméra', 'btn:Recentrer', 'tour:scene-views'], pane: 'plan' }],
     result: 'La caméra revient sur l’ensemble de la salle.',
   },
   {

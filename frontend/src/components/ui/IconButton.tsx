@@ -17,6 +17,9 @@ type IconButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'chil
   active?: boolean;
   /** Action destructive : icône en rose. */
   tone?: 'default' | 'danger';
+  /** Nom court affiché à côté de l'icône ; `label` reste le nom accessible complet. */
+  caption?: string;
+  captionClassName?: string;
 };
 
 /**
@@ -24,7 +27,7 @@ type IconButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'chil
  * Ne pas utiliser `title` : l'infobulle porte le libellé et le raccourci.
  */
 const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { label, icon: Icon, shortcut, tooltipSide = 'top', active = false, tone = 'default', className, type, ...rest },
+  { label, icon: Icon, shortcut, tooltipSide = 'top', active = false, tone = 'default', caption, captionClassName, className, type, ...rest },
   ref,
 ) {
   return (
@@ -53,11 +56,13 @@ const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconB
             : tone === 'danger'
               ? 'text-danger hover:bg-danger/10'
               : 'text-foreground hover:bg-surface-muted',
+          caption && 'w-auto min-w-[44px] gap-1.5 px-2.5 text-xs font-semibold',
           className,
         )}
         {...rest}
       >
         <Icon className="h-4 w-4" aria-hidden />
+        {caption ? <span className={captionClassName}>{caption}</span> : null}
       </button>
     </Tooltip>
   );

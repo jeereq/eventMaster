@@ -69,7 +69,7 @@ export default function VenueViewerPanel({
 
   const tabs = [
     hasLayouts ? { id: 'layouts' as const, label: 'Dispositions', icon: LayoutGrid } : null,
-    hasSpaces ? { id: 'spaces' as const, label: 'Espaces', icon: Building2 } : null,
+    hasSpaces ? { id: 'spaces' as const, label: 'Autres salles', icon: Building2 } : null,
   ].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
   return (
