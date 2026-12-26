@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { AUDIENCES, PRODUCT_LINKS, audienceUrl, productUrl } from '@/content/site/site';
+import { MARKET_LINKS, MODEL_LINKS, STUDIO_LINKS } from '@/content/site/discover';
 import SiteIcon from './SiteIcon';
 import { DuotoneDefs, DuotoneImg } from './Duotone';
 import SiteBrand from './SiteBrand';
 
-type MenuKey = 'products' | 'audiences' | 'company';
+type MenuKey = 'market' | 'studios' | 'products' | 'audiences' | 'company';
 
 const DESKTOP_QUERY = '(min-width: 981px)';
 
@@ -30,14 +31,17 @@ function subscribeAfterMount(onChange: () => void) {
   return () => window.clearTimeout(timer);
 }
 
+const STUDIO_PATHS = ['/simulateur', '/modeles', '/plans-3d'];
+
 const COMPANY_LINKS = [
+  { href: '/entreprise', icon: 'users', name: "Parler à l'équipe", short: 'Agences, cinémas et grands événements' },
   { href: '/a-propos', icon: 'heart-handshake', name: 'À propos', short: 'Pourquoi EventMaster existe' },
   { href: '/contact', icon: 'phone', name: 'Contact', short: 'WhatsApp, téléphone et e-mail' },
   { href: '/faq', icon: 'message-square', name: 'Questions fréquentes', short: 'Invitations, paiements, forfaits' },
 ];
 
 /**
- * En-tête du site public : capsule blanche flottante, trois menus (fonctionnalités, publics, entreprise),
+ * En-tête du site public : capsule blanche flottante, marketplace et simulateurs d'abord, puis fonctionnalités, publics et entreprise,
  * menu plein écran sur téléphone. Le compte connecté remplace « Se connecter » par « Mon espace ».
  */
 export default function SiteNav() {
@@ -126,6 +130,52 @@ export default function SiteNav() {
       <nav className="nav" aria-label="Navigation principale">
         <SiteBrand />
         <ul className={`nav__links${mobileOpen ? ' is-open' : ''}`} onClick={closeMobile}>
+          <li {...itemProps('market')}>
+            <button {...triggerProps('market', pathname.startsWith('/marketplace'))}>
+              Marketplace <SiteIcon name="chevron-down" />
+            </button>
+            <div className="menu menu--products menu--market">
+              <div className="menu__list">
+                {MARKET_LINKS.map((l) => (
+                  <Link key={l.id} className="menu-link" href={l.href} aria-current={current(l.href)}>
+                    <span className="menu-link__icon"><SiteIcon name={l.icon} /></span>
+                    <span><strong>{l.name}</strong><small>{l.short}</small></span>
+                  </Link>
+                ))}
+              </div>
+              <div className="menu__side">
+                <p className="menu__title">Explorer</p>
+                <Link href="/marketplace">Tout le marketplace</Link>
+                <Link href="/activite">Réalisations</Link>
+                <Link href="/register?kind=VENDOR&intent=vendor">Proposer ma salle ou mes services</Link>
+              </div>
+            </div>
+          </li>
+          <li {...itemProps('studios')}>
+            <button {...triggerProps('studios', STUDIO_PATHS.includes(pathname))}>
+              <span>Simulateurs<span className="nav__long"> et modèles</span></span> <SiteIcon name="chevron-down" />
+            </button>
+            <div className="menu menu--studios">
+              <div className="menu__list">
+                <p className="menu__title">Simulateurs</p>
+                {STUDIO_LINKS.map((l) => (
+                  <Link key={l.id} className="menu-link" href={l.href}>
+                    <span className="menu-link__icon"><SiteIcon name={l.icon} /></span>
+                    <span><strong>{l.name}</strong><small>{l.short}</small></span>
+                  </Link>
+                ))}
+              </div>
+              <div className="menu__list">
+                <p className="menu__title">Modèles prêts à l&apos;emploi</p>
+                {MODEL_LINKS.map((l) => (
+                  <Link key={l.id} className="menu-link" href={l.href} aria-current={current(l.href)}>
+                    <span className="menu-link__icon"><SiteIcon name={l.icon} /></span>
+                    <span><strong>{l.name}</strong><small>{l.short}</small></span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </li>
           <li {...itemProps('products')}>
             <button {...triggerProps('products', pathname.startsWith('/fonctionnalites/'))}>
               Fonctionnalités <SiteIcon name="chevron-down" />
@@ -141,11 +191,9 @@ export default function SiteNav() {
               </div>
               <div className="menu__side">
                 <p className="menu__title">Ressources</p>
-                <Link href="/marketplace/evenements">Agenda des événements</Link>
-                <Link href="/simulateur">Simulateur de budget</Link>
-                <Link href="/plans-3d">Plans et modèles 3D</Link>
-                <Link href="/modeles">Modèles d&apos;invitation</Link>
-                <Link href="/marketplace">Parcourir le marketplace</Link>
+                <Link href="/activite">Réalisations</Link>
+                <Link href="/faq">Questions fréquentes</Link>
+                <Link href="/guide/invite">Aide invité</Link>
               </div>
             </div>
           </li>
@@ -173,7 +221,7 @@ export default function SiteNav() {
             </div>
           </li>
           <li {...itemProps('company')}>
-            <button {...triggerProps('company', ['/a-propos', '/contact', '/faq'].includes(pathname))}>
+            <button {...triggerProps('company', ['/entreprise', '/a-propos', '/contact', '/faq'].includes(pathname))}>
               Entreprise <SiteIcon name="chevron-down" />
             </button>
             <div className="menu menu--small">
@@ -187,22 +235,7 @@ export default function SiteNav() {
               </div>
             </div>
           </li>
-          <li className="nav__extra">
-            <Link className="nav__plain" href="/marketplace/salles" aria-current={pathname.startsWith('/marketplace/salles') ? 'page' : undefined}>
-              Salles
-            </Link>
-          </li>
-          <li className="nav__extra">
-            <Link className="nav__plain" href="/marketplace/evenements" aria-current={pathname.startsWith('/marketplace/evenements') ? 'page' : undefined}>
-              Événements
-            </Link>
-          </li>
-          <li><Link className="nav__plain" href="/tarifs"aria-current={current('/tarifs')}>Tarifs</Link></li>
-          <li>
-            <Link className="nav__plain nav__accent" href="/entreprise" aria-current={current('/entreprise')}>
-              Parler à l&apos;équipe
-            </Link>
-          </li>
+          <li><Link className="nav__plain" href="/tarifs" aria-current={current('/tarifs')}>Tarifs</Link></li>
           <li className="nav__mobile-only"><Link className="nav__plain" href={accountHref}>{accountLabel}</Link></li>
           <li className="nav__mobile-only"><Link className="btn btn--orange" href={createHref}>Créer un événement</Link></li>
         </ul>
@@ -216,7 +249,8 @@ export default function SiteNav() {
             aria-expanded={mobileOpen}
             onClick={() => {
               setMobilePath(mobileOpen ? null : pathname);
-              if (mobileOpen) setMenu(null);
+              // Le menu du téléphone s'ouvre sur les rayons du marketplace, à un seul geste.
+              setMenu(mobileOpen ? null : 'market');
             }}
           >
             <SiteIcon name={mobileOpen ? 'x' : 'menu'} />

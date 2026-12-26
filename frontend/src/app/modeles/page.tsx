@@ -121,6 +121,10 @@ export default function ModelesPage() {
       try {
         const fromDb = await fetchPublicLandingTemplates();
         setTemplates(fromDb);
+        // Modèle demandé par un lien direct (accueil, partage) : /modeles?modele=…
+        const requested = new URLSearchParams(window.location.search).get('modele');
+        const match = requested ? fromDb.find((tpl) => tpl.id === requested) : undefined;
+        if (match) setModalTemplate(match);
       } catch {
         // Fallback
       } finally {

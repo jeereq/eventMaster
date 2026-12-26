@@ -1,15 +1,15 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
+import { clearAuthSession } from '@/lib/authSession';
 import { Loader2 } from '@/components/icons';
 import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
 import { Button, Alert, PasswordInput } from '@/components/ui';
 
 function ResetPasswordForm() {
  const searchParams = useSearchParams();
- const router = useRouter();
  const token = searchParams.get('token');
  // Lien d'invitation d'équipe : même formulaire, textes d'activation.
  const isInvite = searchParams.get('invite') === '1';
@@ -42,7 +42,9 @@ function ResetPasswordForm() {
  try {
  const response = await api.post('/auth/reset-password', { token, password });
  setSuccess(response.message || 'Votre mot de passe a été réinitialisé avec succès !');
- setTimeout(() => router.push('/login'), 3000);
+ // Le nouveau mot de passe annule les sessions ouvertes : la page de connexion repart de zéro.
+ clearAuthSession();
+ setTimeout(() => window.location.assign('/login'), 3000);
  } catch (err: unknown) {
  setError(err instanceof Error ? err.message : 'Une erreur est survenue lors de la réinitialisation.');
  } finally {

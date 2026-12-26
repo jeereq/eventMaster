@@ -3,6 +3,7 @@ import { ChannelText } from '@/components/ChannelText';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import DashboardDiscover from '@/components/dashboard/DashboardDiscover';
 import { useRouter } from 'next/navigation';
 import {
   Building2,
@@ -15,9 +16,7 @@ import {
   CalendarCheck,
   Utensils,
   Truck,
-  Mail,
   ShieldCheck,
-  Wand2,
   Bookmark,
   ChevronRight,
   HelpCircle,
@@ -274,12 +273,6 @@ const CATALOGUE_UNIVERSES = [
   { title: 'Prestataires', detail: 'Traiteurs, DJ, photo, déco', href: '/dashboard/catalogue?kind=service', icon: Utensils },
   { title: 'Matériel & cortèges', detail: 'Chaises, tentes, voitures', href: '/dashboard/catalogue?kind=rental', icon: Truck },
   { title: 'Billetterie', detail: 'Concerts, galas, pass QR', href: '/dashboard/catalogue?kind=event', icon: Ticket },
-];
-
-const STUDIOS = [
-  { id: 'budget' as const, title: 'Simulateur budget', detail: '3 formules en CDF et USD, devis direct', action: 'Calculer', icon: Wand2 },
-  { id: 'invite' as const, title: 'Invitations & cartes', detail: 'Format 9:16, partage WhatsApp', action: 'Créer', icon: Mail },
-  { id: 'room' as const, title: 'Plan de salle 3D', detail: 'Tables, buffets et visite immersive', action: 'Agencer', icon: Building2 },
 ];
 
 function formatShortDate(value: string) {
@@ -943,57 +936,8 @@ export default function ClientDashboardHome() {
         </div>
       </section>
 
-      {/* ─── 3. STUDIOS ─── */}
-      {activeStudiosCount > 0 && (
-        <section aria-labelledby="studios-heading" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 id="studios-heading" className="font-display text-lg sm:text-xl font-semibold text-foreground tracking-tight">
-                Préparer avec les studios
-              </h2>
-              <p className="text-sm text-muted">Estimez, imaginez et visualisez avant de réserver.</p>
-            </div>
-            <Link
-              href="/dashboard/catalogue?tab=plan&planView=ai"
-              className="min-h-11 shrink-0 text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"
-            >
-              <span>Simulateur</span>
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden />
-            </Link>
-          </div>
-
-          <div
-            className={cn(
-              'grid grid-cols-1 gap-2.5 sm:gap-3.5',
-              activeStudiosCount === 3
-                ? 'sm:grid-cols-3'
-                : activeStudiosCount === 2
-                  ? 'sm:grid-cols-2'
-                  : 'max-w-md',
-            )}
-          >
-            {STUDIOS.filter((studio) => visibility[studio.id]).map((studio) => (
-              <Link
-                key={studio.id}
-                href={`/dashboard/catalogue?tab=plan&planView=ai&studio=${studio.id}`}
-                className="group rounded-2xl border border-border bg-surface p-4 flex items-center gap-3 transition hover:border-primary/50 hover:shadow-xs"
-              >
-                <span className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 group-hover:scale-105 transition">
-                  <studio.icon className="w-5 h-5" aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-bold text-foreground group-hover:text-primary transition">{studio.title}</span>
-                  <span className="block text-xs text-muted leading-relaxed"><ChannelText text={studio.detail} /></span>
-                </span>
-                <span className="text-xs font-bold text-primary shrink-0 inline-flex items-center gap-1">
-                  {studio.action}
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition" aria-hidden />
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      {/* ─── 3. SIMULATEURS ET MODÈLES ─── */}
+      <DashboardDiscover showMarketplace={false} />
 
       {/* ─── 4. ÉVOLUTION DE COMPTE ─── */}
       <section aria-labelledby="upgrade-heading" className="space-y-3">

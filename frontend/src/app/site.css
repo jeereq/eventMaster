@@ -2150,7 +2150,7 @@ html:has(.em-site) {
 
 /* ---------- Adaptation aux écrans ---------- */
 
-/* Salles et Événements en accès direct : l'en-tête se resserre, puis les retire avant de passer au menu. */
+/* Cinq menus : l'en-tête se resserre avant de passer au menu du téléphone. */
 @media (min-width: 1181px) {
   .em-site .nav__links,
   .em-site .nav__actions {
@@ -2168,14 +2168,33 @@ html:has(.em-site) {
   }
 }
 
-@media (max-width: 1279px) {
-  .em-site .nav__login {
-    display: none;
+@media (max-width: 380px) {
+  .em-site .menu--market .menu-link__icon {
+    width: 34px;
+    height: 34px;
+  }
+  .em-site .nav__links .menu--market .menu-link {
+    gap: 8px;
+    padding-inline: 6px;
   }
 }
 
-@media (min-width: 981px) and (max-width: 1240px) {
-  .em-site .nav__extra {
+@media (min-width: 981px) and (max-width: 1100px) {
+  .em-site .nav .nav__links {
+    gap: 11px;
+    font-size: 13.5px;
+  }
+  .em-site .nav__trigger {
+    gap: 2px;
+  }
+  .em-site .nav .menu--small {
+    left: auto;
+    right: -60px;
+  }
+}
+
+@media (max-width: 1279px) {
+  .em-site .nav__login {
     display: none;
   }
 }
@@ -2655,6 +2674,25 @@ html:has(.em-site) {
 
 .em-site .menu--audiences {
   grid-template-columns: 3fr 1fr;
+}
+
+.em-site .menu--studios {
+  grid-template-columns: 1fr 1fr;
+}
+
+.em-site .menu--studios .menu__list {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.em-site .menu--studios .menu__title {
+  padding: 0 12px 6px;
+  margin-top: 0;
+}
+
+.em-site .nav__long {
+  display: none;
 }
 
 .em-site .menu--small {
@@ -4430,8 +4468,27 @@ html:has(.em-site) {
   }
   .em-site .menu--products,
   .em-site .menu--products .menu__list,
+  .em-site .menu--studios,
   .em-site .menu__grid {
     grid-template-columns: 1fr;
+  }
+  .em-site .nav__long {
+    display: inline;
+  }
+  /* Rayons du marketplace : deux colonnes serrées, tout tient sans faire défiler le menu. */
+  .em-site .menu--market .menu__list {
+    grid-template-columns: 1fr 1fr;
+  }
+  .em-site .menu--market .menu-link small {
+    display: none;
+  }
+  .em-site .menu--market .menu-link {
+    gap: 10px;
+    min-width: 0;
+  }
+  .em-site .menu--market,
+  .em-site .menu--studios {
+    gap: 12px;
   }
   .em-site .menu__side {
     padding: 8px 12px 0;

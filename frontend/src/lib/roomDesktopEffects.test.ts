@@ -35,7 +35,7 @@ test('vitrine inchangée : reflets à chaque image, halo de sa propre chaîne', 
 
 function run(watch: ReturnType<typeof createSlownessWatch>, fps: number, seconds: number) {
   let fired = 0;
-  for (let i = 0; i < fps * seconds; i += 1) if (watch.sample(1 / fps)) fired += 1;
+  for (let i = 0; i < fps * seconds; i += 1) fired += watch.sample(1 / fps);
   return fired;
 }
 
@@ -43,18 +43,25 @@ test('la lenteur se signale une seule fois, si elle dure', () => {
   assert.equal(run(createSlownessWatch(), 60, 30), 0);
   assert.equal(run(createSlownessWatch(), 30, 30), 0);
   assert.equal(run(createSlownessWatch(), 15, 30), 1);
+  // Très lent : deux crans d'un coup.
+  assert.equal(run(createSlownessWatch(), 8, 30), 2);
+});
+
+test('après un cran, la mesure reprend plus vite', () => {
+  assert.equal(run(createSlownessWatch(true), 20, 3), 0);
+  assert.equal(run(createSlownessWatch(false), 20, 3), 1);
 });
 
 test('le démarrage, un ralentissement bref et un onglet masqué ne comptent pas', () => {
   const watch = createSlownessWatch();
-  assert.equal(run(watch, 10, 4.5), 0);
+  assert.equal(run(watch, 10, 2.4), 0);
   assert.equal(run(watch, 60, 5), 0);
-  assert.equal(run(watch, 15, 2), 0);
+  assert.equal(run(watch, 15, 1.4), 0);
   assert.equal(run(watch, 60, 5), 0);
-  for (let i = 0; i < 10; i += 1) assert.equal(watch.sample(3), false);
+  for (let i = 0; i < 10; i += 1) assert.equal(watch.sample(3), 0);
   assert.equal(run(watch, 60, 5), 0);
 });
 
 test('moins de deux images par seconde : signalé aussi', () => {
-  assert.equal(run(createSlownessWatch(), 1.25, 20), 1);
+  assert.equal(run(createSlownessWatch(), 1.25, 20), 2);
 });

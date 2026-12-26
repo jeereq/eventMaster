@@ -146,6 +146,9 @@ export default function Plans3DPage() {
         if (!isMounted) return;
         const stored: ShowcasePlanData[] = Array.isArray(data?.plans) ? data.plans : [];
         setShowcasePlans(stored.filter(hasStoredBlueprint));
+        // Modèle demandé par un lien direct (accueil, partage) : /plans-3d?plan=…
+        const requested = new URLSearchParams(window.location.search).get('plan');
+        if (requested) setSelectedPlanId(requested);
       })
       .catch((err) => {
         // Aucun modèle de secours : sans réponse de la base, la vitrine reste vide.

@@ -128,7 +128,7 @@ function publicUser(user: {
 
 function buildAuthToken(
   user: { id: string; tenantId: string | null; role: string; tokenVersion: number },
-  options?: { impersonatedBy?: string; expiresIn?: string; activeTenantId?: string | null },
+  options?: { impersonatedBy?: string; activeTenantId?: string | null },
 ) {
   const active = options?.activeTenantId;
   return signUserToken(
@@ -141,8 +141,6 @@ function buildAuthToken(
       // Organisation active (multi-organisation) : seulement si ce n'est pas celle d'origine.
       ...(active && active !== user.tenantId ? { at: active } : {}),
     },
-    // Une session support reste courte même quand elle est rafraîchie.
-    options?.expiresIn || (options?.impersonatedBy ? '2h' : '24h'),
   );
 }
 

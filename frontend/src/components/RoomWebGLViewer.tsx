@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useMemo, useRef, useCallback, useEffect, useState, forwardRef, useImperativeHandle, memo } from 'react';
+import React, { type ComponentProps, Suspense, useMemo, useRef, useCallback, useEffect, useState, forwardRef, useImperativeHandle, memo } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Html, ContactShadows, Environment, Sky, Stars } from '@react-three/drei';
 import {
@@ -93,6 +93,7 @@ import { wantsHdTextures } from '@/lib/roomTextureDetail';
 import { createSlownessWatch, resolveLightingEffects, type LightingEffects } from '@/lib/roomDesktopEffects';
 import { FloorReflectorMaterial } from '@/components/room/FloorReflectorMaterial';
 import { installShaderGuard } from '@/lib/roomShaderGuard';
+import { installLightShading } from '@/lib/roomLightShading';
 import { wallPieceGeometry } from '@/lib/roomWallGeometry';
 import { cn } from '@/lib/cn';
 import { usePrefersReducedMotion } from '@/lib/prefersReducedMotion';
@@ -863,11 +864,21 @@ function NightLedStrip({
   );
 }
 
+/**
+ * Chaque rendu React relance le dessin de ces ombres, soit toute la salle redessinée pendant
+ * plusieurs images : on ne le permet que si un réglage ou le plan (`plan`) change.
+ */
+const SteadyContactShadows = memo(function SteadyContactShadows({ plan, ...props }: Omit<ComponentProps<typeof ContactShadows>, 'position' | 'ref'> & { plan: unknown }) {
+  void plan;
+  return <ContactShadows {...props} position={[0, 0.028, 0]} />;
+});
+
 /** Prévient quand l'ordinateur n'arrive pas à suivre : les effets de lumière sont alors coupés. */
-function FluidityWatch({ onSlow }: { onSlow: () => void }) {
-  const [watch] = useState(createSlownessWatch);
+function FluidityWatch({ first, onSlow }: { first: boolean; onSlow: (levels: number) => void }) {
+  const [watch] = useState(() => createSlownessWatch(first));
   useFrame((_, delta) => {
-    if (watch.sample(delta)) onSlow();
+    const levels = watch.sample(delta);
+    if (levels > 0) onSlow(levels);
   });
   return null;
 }
@@ -906,6 +917,7 @@ function CaptureBridge({
 }
 
 installShaderGuard();
+installLightShading();
 
 const NO_POOL_HOLES: Array<Array<[number, number]>> = [];
 
@@ -4201,7 +4213,7 @@ function SceneContent({
   danceTimeRef?: React.RefObject<number>;
   /** Cran d'allègement atteint (0 : rendu complet) et demande du suivant. */
   slowLevel: number;
-  onSlow: () => void;
+  onSlow: (levels: number) => void;
   /** Matériaux préparés : la première image peut être dessinée. */
   onWarm: () => void;
 }) {
@@ -4680,7 +4692,7 @@ function SceneContent({
     <ChairDetailContext.Provider value={fineChairs}>
     <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
-      {slowLevel < MAX_SLOW_LEVEL ? <FluidityWatch key={slowLevel} onSlow={onSlow} /> : null}
+      {slowLevel < MAX_SLOW_LEVEL ? <FluidityWatch key={slowLevel} first={slowLevel === 0} onSlow={onSlow} /> : null}
       <ScenicLights
         widthM={widthM}
         heightM={heightM}
@@ -4737,9 +4749,9 @@ function SceneContent({
       ) : null}
 
       {qualitySettings.contactShadows ? (
-        <ContactShadows
+        <SteadyContactShadows
+          plan={blueprint}
           key={`contact-shadows-${blueprint.furniture.length}-${blueprint.fixtures?.length}-${stackView ? 'stack' : 'single'}`}
-          position={[0, 0.028, 0]}
           opacity={
             qualitySettings.contactShadowsOpacity
             * (lighting.preset === 'night' ? 0.45 : lighting.preset === 'dusk' ? 0.75 : 0.85)
@@ -4748,14 +4760,14 @@ function SceneContent({
           scale={Math.max(widthM, heightM) * 1.35}
           blur={qualitySettings.contactShadowsBlur * (lighting.preset === 'dusk' ? 1.15 : 1)}
           far={8}
-          resolution={Math.min(qualitySettings.contactShadowsResolution, 1024)}
+          resolution={Math.min(qualitySettings.contactShadowsResolution, touchScreen || isSmallScreen ? 512 : 1024)}
           color={
             lighting.preset === 'night' ? '#020617'
               : lighting.preset === 'dusk' ? '#431407'
                 : lighting.preset === 'banquet' ? '#2a1810'
                   : '#1c1917'
           }
-          frames={qualitySettings.quality === 'showcase' ? 24 : 12}
+          frames={qualitySettings.quality === 'showcase' ? 24 : touchScreen || isSmallScreen ? 3 : 12}
         />
       ) : null}
 
@@ -5388,6 +5400,8 @@ function SceneContent({
       <SceneEconomy
         maxLamps={maxPointLights(qualitySettings.quality, touchScreen || isSmallScreen)}
         batch={Boolean(readOnly)}
+        tolerance={touchScreen || isSmallScreen ? 0.0025 : 0.0007}
+        shadowEvery={touchScreen || isSmallScreen ? 4 : 2}
         offscreen={showcaseEffects || standardEffects}
         onReady={onWarm}
       />
@@ -6543,7 +6557,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             frameTrackRef={frameTrackRef}
             danceTimeRef={danceTimeRef}
             slowLevel={slowLevel}
-            onSlow={() => setSlowLevel((level) => Math.min(MAX_SLOW_LEVEL, level + 1))}
+            onSlow={(levels) => setSlowLevel((level) => Math.min(MAX_SLOW_LEVEL, level + levels))}
             onWarm={() => setWarm(true)}
           />
           {!hideMusic ? (

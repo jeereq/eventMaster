@@ -23,6 +23,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuth, type PlanCapabilities } from '@/context/AuthContext';
 import NextEventCard, { pickNextEvent } from '@/components/dashboard/NextEventCard';
+import DashboardDiscover from '@/components/dashboard/DashboardDiscover';
 import { isB2cPlanId } from '@/config/landingPricing';
 import { isUnlimitedQuota } from '@/lib/planAccess';
 import { eventDashboardHref } from '@/lib/eventRoutes';
@@ -319,6 +320,8 @@ export default function PersonalOrganizerHome({ events }: { events: PersonalOrga
       ) : (
         <EmptyHero canCreate={canCreate && !eventsAtLimit} />
       )}
+
+      <DashboardDiscover />
 
       {/* Mes fêtes + forfait */}
       <section className={cn('grid gap-4', events.length > 0 && 'lg:grid-cols-3')}>
