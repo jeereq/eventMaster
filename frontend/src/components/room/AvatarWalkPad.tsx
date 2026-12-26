@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AvatarWalk } from '@/components/room/AvatarWalkCamera';
 import { cn } from '@/lib/cn';
 
@@ -9,45 +9,63 @@ const REACH_PX = 38;
 
 /** Manette tactile de la promenade : on pose le pouce et on pousse dans la direction voulue. */
 export default function AvatarWalkPad({ walkRef, className }: { walkRef: React.MutableRefObject<AvatarWalk>; className?: string }) {
-  const pointer = useRef<number | null>(null);
+  const padRef = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
-  const push = (e: React.PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const dx = e.clientX - (r.left + r.width / 2);
-    const dy = e.clientY - (r.top + r.height / 2);
-    const len = Math.hypot(dx, dy);
-    const k = len > REACH_PX ? REACH_PX / len : 1;
-    setKnob({ x: dx * k, y: dy * k });
-    walkRef.current.stick = { x: (dx * k) / REACH_PX, y: -(dy * k) / REACH_PX };
-  };
-  const release = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointer.current !== e.pointerId) return;
-    pointer.current = null;
-    setKnob({ x: 0, y: 0 });
-    walkRef.current.stick = { x: 0, y: 0 };
-  };
+  // Écouteurs posés sur la manette même : la vue 3D arrête les appuis avant qu'ils n'atteignent
+  // React, pour ne pas faire défiler la page.
+  useEffect(() => {
+    const pad = padRef.current;
+    if (!pad) return undefined;
+    let pointer: number | null = null;
+    const push = (e: PointerEvent) => {
+      const r = pad.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height / 2);
+      const len = Math.hypot(dx, dy);
+      const k = len > REACH_PX ? REACH_PX / len : 1;
+      setKnob({ x: dx * k, y: dy * k });
+      walkRef.current.stick = { x: (dx * k) / REACH_PX, y: -(dy * k) / REACH_PX };
+    };
+    const rest = () => {
+      pointer = null;
+      walkRef.current.stick = { x: 0, y: 0 };
+    };
+    const onDown = (e: PointerEvent) => {
+      if (pointer !== null) return;
+      pointer = e.pointerId;
+      pad.setPointerCapture(e.pointerId);
+      push(e);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (pointer === e.pointerId) push(e);
+    };
+    const onEnd = (e: PointerEvent) => {
+      if (pointer !== e.pointerId) return;
+      rest();
+      setKnob({ x: 0, y: 0 });
+    };
+    pad.addEventListener('pointerdown', onDown);
+    pad.addEventListener('pointermove', onMove);
+    const ends = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+    for (const type of ends) pad.addEventListener(type, onEnd);
+    return () => {
+      pad.removeEventListener('pointerdown', onDown);
+      pad.removeEventListener('pointermove', onMove);
+      for (const type of ends) pad.removeEventListener(type, onEnd);
+      rest();
+    };
+  }, [walkRef]);
 
   return (
     <div
+      ref={padRef}
       role="group"
       aria-label="Manette : poussez pour marcher"
       className={cn(
-        'pointer-events-auto relative h-28 w-28 touch-none select-none rounded-full border border-white/50 bg-foreground/35 shadow-lg backdrop-blur-sm',
+        'pointer-events-auto relative h-28 w-28 touch-none select-none rounded-full border border-white/50 bg-foreground/35 shadow-lg backdrop-blur-sm [&>*]:pointer-events-none',
         className,
       )}
-      onPointerDown={(e) => {
-        if (pointer.current !== null) return;
-        pointer.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        push(e);
-      }}
-      onPointerMove={(e) => {
-        if (pointer.current === e.pointerId) push(e);
-      }}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
     >
       {[0, 90, 180, 270].map((deg) => (
         <span key={deg} aria-hidden className="absolute inset-0" style={{ transform: `rotate(${deg}deg)` }}>

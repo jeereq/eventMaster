@@ -195,7 +195,7 @@ export default function AvatarWalkCamera({
         // Le regard suit la marche ; pendant le tour, il s'ouvre un peu vers le centre de la salle.
         if (performance.now() / 1000 - m.lookedAt > 2.5) {
           let aim = Math.atan2(dx, dz);
-          if (walk.tour) aim += Math.max(-0.75, Math.min(0.75, wrapAngle(Math.atan2(-walk.x, -walk.z) - aim) * 0.5));
+          if (walk.tour) aim += Math.max(-1.1, Math.min(1.1, wrapAngle(Math.atan2(-walk.x, -walk.z) - aim) * 0.65));
           walk.yaw += wrapAngle(aim - walk.yaw) * (1 - Math.exp(-delta * 2.2));
           walk.pitch += (-0.08 - walk.pitch) * (1 - Math.exp(-delta * 1.5));
         }

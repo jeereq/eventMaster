@@ -97,6 +97,7 @@ import { installShaderGuard } from '@/lib/roomShaderGuard';
 import { installLightShading } from '@/lib/roomLightShading';
 import { wallPieceGeometry } from '@/lib/roomWallGeometry';
 import { cn } from '@/lib/cn';
+import { useHideAiFabWhileVisible } from '@/components/landing/useHideAiFabWhileVisible';
 import { usePrefersReducedMotion } from '@/lib/prefersReducedMotion';
 import {
   CatalogueBuffet,
@@ -6069,6 +6070,9 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [avatarActive, exitAvatarView, sitDown, walkFrom]);
+
+  // À la première personne, les commandes du bas ne partagent pas la place avec le bouton flottant du site.
+  useHideAiFabWhileVisible(avatarActive ? viewerRootRef : null);
 
   // Une visite guidée qui démarre reprend la main sur la caméra.
   if (walkthroughActive && avatarActive) setAvatarActive(false);
