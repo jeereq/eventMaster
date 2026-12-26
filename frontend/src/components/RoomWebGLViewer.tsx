@@ -71,7 +71,7 @@ import {
 } from '@/lib/roomLayoutUtils';
 import type { StairStyle } from '@/lib/roomStairsUtils';
 import { resolveDepthAmount } from '@/lib/roomFloorUtils';
-import { ceilingChandelierCount } from '@/lib/roomCeilingUtils';
+import { ceilingChandelierCount, resolveChandelierType } from '@/lib/roomCeilingUtils';
 import { wallArtHeightM } from '@/lib/roomWallArt';
 import { WallArtLayer } from '@/components/room/WallArtMeshes';
 import { PricingZoneSurface } from '@/components/room/PricingZoneMeshes';
@@ -133,6 +133,7 @@ import {
   EventZoneSurface,
 } from '@/components/CatalogueEventArchitecture';
 import {
+  AMBIENT_CHANDELIER_MODEL,
   RoomAmbiance,
   CatalogueDoor,
   CatalogueChandelierFixture,
@@ -214,7 +215,7 @@ import {
 import RoomShowcasePostProcessing from '@/components/RoomShowcasePostProcessing';
 import { LocalRoomEnvironment } from '@/components/room/LocalRoomEnvironment';
 import { SceneEconomy } from '@/components/room/SceneEconomy';
-import { MAX_SLOW_LEVEL, maxPointLights, resolvePixelRatio } from '@/lib/roomRenderLoad';
+import { MAX_SLOW_LEVEL, maxPointLights, resolvePixelRatio, roomLampSlots } from '@/lib/roomRenderLoad';
 import { PlotMarking } from '@/components/room/PlotMarkingMeshes';
 import { useCoarsePointer } from '@/hooks/useIsMobile';
 import { FoliageDetailContext } from '@/components/room/BotanyMeshes';
@@ -229,6 +230,8 @@ import { WindowViewContext } from '@/components/room/WindowView';
 import { opensOutdoors, resolveWindowView } from '@/lib/roomWindowView';
 import { clearEntrancePose } from '@/lib/roomEntranceClearance';
 import { NightSky, StringLightPowerContext, TwilightSky } from '@/components/room/NightSky';
+import { CeilingDownlights, collectRoomLamps, createLightPlaceStore, LightPlaceContext, RoomLightRig, useInsideRoom } from '@/components/room/RoomLightRig';
+import { ceilingDownlights, daylightAccess, isRoofOpenToSky, lampLevel, mergeLamps, resolveLightRig, roofDaylightShare, type RoomLamp } from '@/lib/roomLightRig';
 
 type SurfaceDecor = Pick<
   RoomLayoutBlueprint['fixtures'][number],
@@ -257,7 +260,7 @@ import { DomeRoof, RoofLantern, StyledRoof, TentSidewall } from '@/components/ro
 import { CofferedCeiling, RooftopEquipment } from '@/components/room/RoofDetails';
 import { DanceFloorDressing } from '@/components/room/DanceFloorMeshes';
 import { StageRigDressing } from '@/components/room/StageDressing';
-import { offsetRing, roofFootprint } from '@/lib/roomRoofGeometry';
+import { offsetRing, polygonArea, roofFootprint, skylightWells, type RoofPoint } from '@/lib/roomRoofGeometry';
 import type { CustomElementDefinition } from '@/lib/roomCustomElements';
 import { VenueEquipmentMesh, isVenueEquipmentKind, venueEquipmentHeight } from '@/components/room/VenueEquipmentMeshes';
 import { HomeFurnitureMesh } from '@/components/room/HomeFurnitureMeshes';
@@ -266,7 +269,6 @@ import { mixHex, resolveEnvironmentSettings, resolveOutdoorSurroundings, type La
 import {
   applyEnvironmentLighting,
   ceilingFinishFromRoomType,
-  isDimmedHouse,
   resolveLightingPreset,
   resolveRenderQuality,
   type CeilingFinish,
@@ -475,10 +477,10 @@ function StageFrontLight({ target, position, intensity, angle }: { target: [numb
 }
 
 /**
- * Plafond intérieur des salles sans toiture affichée. Face tournée vers le bas uniquement :
+ * Plafond intérieur, sous un toit plat ou à la place du toit quand il n'est pas affiché. Face tournée vers le bas uniquement :
  * vu d'en haut (vue d'ensemble, survol), il est éliminé par le back-face culling et la salle
  * reste ouverte comme une maquette ; à hauteur d'œil, il remplace le vide noir au-dessus des murs.
- * Il ne projette ni ne reçoit d'ombre pour ne pas éteindre la lumière principale venue d'en haut.
+ * Il ne porte pas d'ombre lui-même : `RoomLightRig` arrête le soleil au plafond quand on est dessous.
  */
 function InteriorCeiling({
   widthM,
@@ -488,6 +490,7 @@ function InteriorCeiling({
   color,
   bounce,
   finish = 'paint',
+  holes,
 }: {
   widthM: number;
   heightM: number;
@@ -497,6 +500,8 @@ function InteriorCeiling({
   color: string;
   /** Part d'auto-éclairage simulant la lumière renvoyée (faible la nuit). */
   bounce: number;
+  /** Puits de lumière du toit. */
+  holes?: ReturnType<typeof skylightWells>;
 }) {
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
@@ -516,9 +521,12 @@ function InteriorCeiling({
       shape.lineTo(-hw, hh);
     }
     shape.closePath();
+    for (const h of holes ?? []) {
+      shape.holes.push(new THREE.Path([[h.minX, h.minZ], [h.maxX, h.minZ], [h.maxX, h.maxZ], [h.minX, h.maxZ]].map(([x, z]) => new THREE.Vector2(x, z))));
+    }
     // UV en mètres : la dalle de plafond garde sa vraie taille (60 cm) quelle que soit la salle.
     return new THREE.ShapeGeometry(shape);
-  }, [outline, widthM, heightM]);
+  }, [outline, widthM, heightM, holes]);
   const tiles = useMemo(() => (finish === 'tiles' ? ceilingTileTexture() : null), [finish]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
@@ -582,7 +590,7 @@ function ScenicLights({
   lighting,
   shadowMapSize,
   hasSurroundings = false,
-  enclosed = false,
+  indoors = null,
 }: {
   widthM: number;
   heightM: number;
@@ -590,29 +598,19 @@ function ScenicLights({
   shadowMapSize: number;
   /** Abords extérieurs actifs : leur terrain remplace le disque de sol uni. */
   hasSurroundings?: boolean;
-  /** Salle fermée : la nuit, les lampes de la salle remplacent le clair de lune. */
-  enclosed?: boolean;
+  /** Salle couverte : la réglette de scène se fixe en haut du mur du fond, sous le plafond. */
+  indoors?: { ceilingM: number; backZ: number } | null;
 }) {
   const extent = Math.max(widthM, heightM);
   const [sx, sy, sz] = lighting.sunPosition;
-  // Pénombre PCF : `shadow-radius` est exprimé en texels ; on le ramène à une largeur constante
-  // au sol quelle que soit la définition de la carte (1024 en standard, 2048 en vitrine).
-  // Au-delà d'environ 8 cm de flou, l'ombre d'un pied de chaise ou d'une assise s'efface.
-  const shadowSoftness = (texelsAt1024: number) => texelsAt1024 * (shadowMapSize / 1024);
-  // Cadre d'ombre resserré sur la salle (demi-diagonale ≤ 0,71 × la plus grande dimension, plus
-  // la marge des murs vus de biais) :
-  // des texels deux fois plus fins qu'avec ±1,2 × la dimension, donc des ombres nettes et visibles.
-  const shadowFrame = extent * 0.75 + 2;
   const isNight = lighting.preset === 'night';
-  const lampPower = enclosed ? 9 : 1;
-  const lampY = enclosed ? 2.7 : 3.2;
   const isDusk = lighting.preset === 'dusk';
   const isDay = lighting.preset === 'day';
   const isDayLike = lighting.showSky && (isDay || isDusk || lighting.preset === 'tent');
 
   // Réglette LED au sommet du « chevalet » (bord haut / avant de la scène)
-  const ledY = Math.max(3.2, extent * 0.22);
-  const ledZ = -heightM * 0.48;
+  const ledY = Math.min(Math.max(3.2, extent * 0.22), indoors ? indoors.ceilingM - 0.25 : Infinity);
+  const ledZ = indoors ? indoors.backZ + 0.3 : -heightM * 0.48;
   const ledTarget: [number, number, number] = [0, 0.15, -heightM * 0.22];
   const ledSpan = Math.min(widthM * 0.55, 6.5);
 
@@ -672,123 +670,21 @@ function ScenicLights({
       ) : null}
 
       {isNight ? (
-        <>
-          <NightLedStrip
-            ledY={ledY}
-            ledZ={ledZ}
-            ledTarget={ledTarget}
-            ledSpan={ledSpan}
-            heightM={heightM}
-            shadowMapSize={shadowMapSize}
-            ambient={lighting.ambient}
-            hemiIntensity={lighting.hemiIntensity * 0.3}
-          />
-          {/* Clair de lune froid : on devine tables et allées sans casser l’ambiance nocturne. */}
-          <directionalLight
-            position={[sx, sy, sz]}
-            intensity={lighting.keyIntensity}
-            color={lighting.keyColor}
-            castShadow={lighting.keyIntensity > 0.05}
-            shadow-mapSize-width={shadowMapSize}
-            shadow-mapSize-height={shadowMapSize}
-            shadow-bias={-0.00018}
-            shadow-normalBias={0.04}
-            shadow-radius={shadowSoftness(1.5)}
-            shadow-camera-far={140}
-            shadow-camera-left={-shadowFrame}
-            shadow-camera-right={shadowFrame}
-            shadow-camera-top={shadowFrame}
-            shadow-camera-bottom={-shadowFrame}
-          />
-          <hemisphereLight args={[lighting.hemiSky, lighting.hemiGround, lighting.hemiIntensity]} />
-          {lighting.warmPoint > 0 ? (
-            // Lueur chaude diffuse (guirlandes, bougies, lustres) au-dessus des convives.
-            <>
-              <pointLight position={[widthM * 0.22, lampY, heightM * 0.18]} intensity={lighting.warmPoint * lighting.interiorBoost * 4 * lampPower} color="#ffc978" distance={extent * 1.1} decay={1.6} />
-              <pointLight position={[-widthM * 0.22, lampY, -heightM * 0.14]} intensity={lighting.warmPoint * lighting.interiorBoost * 3.2 * lampPower} color="#ffd9a0" distance={extent * 1.1} decay={1.6} />
-            </>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <ambientLight intensity={lighting.ambient} color={isDusk ? '#fff0e2' : '#ffffff'} />
-          <directionalLight
-            position={[sx, sy, sz]}
-            intensity={lighting.keyIntensity}
-            castShadow={lighting.keyIntensity > 0.05}
-            shadow-mapSize-width={shadowMapSize}
-            shadow-mapSize-height={shadowMapSize}
-            shadow-bias={isDay ? -0.00008 : -0.00018}
-            shadow-normalBias={isDay ? 0.018 : 0.04}
-            // Pénombre : franche sous le soleil de midi, large sous une lumière intérieure diffuse.
-            shadow-radius={shadowSoftness(isDay ? 0.9 : 1.2)}
-            shadow-camera-far={140}
-            shadow-camera-near={0.5}
-            shadow-camera-left={-shadowFrame}
-            shadow-camera-right={shadowFrame}
-            shadow-camera-top={shadowFrame}
-            shadow-camera-bottom={-shadowFrame}
-            color={lighting.keyColor}
-          />
-          <directionalLight
-            position={isDusk ? [-sx * 0.2, 5, -sz * 0.4] : [-sx * 0.5, Math.max(5, sy * 0.25), -sz * 0.5]}
-            intensity={lighting.fillIntensity}
-            color={lighting.fillColor}
-          />
-          {lighting.bounceIntensity > 0 ? (
-            <directionalLight
-              position={[sx * 0.15, 0.8, sz * 0.15]}
-              intensity={lighting.bounceIntensity}
-              color={lighting.bounceColor}
-            />
-          ) : null}
-          <hemisphereLight args={[lighting.hemiSky, lighting.hemiGround, lighting.hemiIntensity]} />
-          {lighting.spotIntensity > 0 ? (
-            <spotLight
-              position={[0, Math.max(9, extent * 0.55), 0]}
-              angle={isDusk ? 0.85 : 0.65}
-              penumbra={isDusk ? 0.9 : 0.55}
-              intensity={lighting.spotIntensity * lighting.interiorBoost}
-              castShadow={false}
-              color={lighting.spotColor}
-              distance={extent * 2.2}
-              decay={1.6}
-            />
-          ) : null}
-          {lighting.warmPoint > 0 ? (
-            <>
-              <pointLight
-                position={[widthM * 0.28, 3.4, heightM * 0.22]}
-                intensity={lighting.warmPoint * lighting.interiorBoost}
-                color="#ffd89a"
-                distance={20}
-                decay={2}
-              />
-              <pointLight
-                position={[-widthM * 0.26, 3.4, -heightM * 0.18]}
-                intensity={lighting.warmPoint * lighting.interiorBoost * 0.75}
-                color="#fde68a"
-                distance={18}
-                decay={2}
-              />
-            </>
-          ) : null}
-          {lighting.coolPoint > 0 ? (
-            <pointLight
-              position={[-widthM * 0.35, 2.8, heightM * 0.3]}
-              intensity={lighting.coolPoint * lighting.interiorBoost}
-              color="#e0f2fe"
-              distance={16}
-              decay={2}
-            />
-          ) : null}
-        </>
-      )}
+        <NightLedStrip
+          hung={Boolean(indoors)}
+          ledY={ledY}
+          ledZ={ledZ}
+          ledTarget={ledTarget}
+          ledSpan={ledSpan}
+          heightM={heightM}
+          shadowMapSize={shadowMapSize}
+        />
+      ) : null}
     </>
   );
 }
 
-/** Réglette LED au sommet du chevalet — seule source en mode nuit. */
+/** Réglette LED au sommet du chevalet, qui éclaire la scène la nuit. */
 function NightLedStrip({
   ledY,
   ledZ,
@@ -796,17 +692,16 @@ function NightLedStrip({
   ledSpan,
   heightM,
   shadowMapSize,
-  ambient,
-  hemiIntensity,
+  hung,
 }: {
+  /** Fixée au mur ou au plafond : pas de pied. */
+  hung: boolean;
   ledY: number;
   ledZ: number;
   ledTarget: [number, number, number];
   ledSpan: number;
   heightM: number;
   shadowMapSize: number;
-  ambient: number;
-  hemiIntensity: number;
 }) {
   const spotRef = React.useRef<THREE.SpotLight>(null);
   const targetRef = React.useRef<THREE.Object3D>(null);
@@ -820,14 +715,13 @@ function NightLedStrip({
 
   return (
     <group>
-      <ambientLight intensity={ambient} color="#5a6f9f" />
-      <hemisphereLight args={['#020617', '#000000', hemiIntensity]} />
-
       <group position={[0, ledY, ledZ]}>
-        <mesh position={[0, -0.55, 0.08]}>
-          <boxGeometry args={[0.08, 1.1, 0.08]} />
-          <meshStandardMaterial color="#1c1917" roughness={0.7} metalness={0.2} />
-        </mesh>
+        {hung ? null : (
+          <mesh position={[0, -0.55, 0.08]}>
+            <boxGeometry args={[0.08, 1.1, 0.08]} />
+            <meshStandardMaterial color="#1c1917" roughness={0.7} metalness={0.2} />
+          </mesh>
+        )}
         <mesh castShadow>
           <boxGeometry args={[ledSpan, 0.06, 0.12]} />
           <meshStandardMaterial color="#111827" roughness={0.45} metalness={0.55} />
@@ -1075,13 +969,16 @@ function FloorPlane({
   );
 }
 
+/** Toits sous lesquels la salle a un plafond plat. */
+const FLAT_CEILING_ROOFS: ReadonlySet<string> = new Set(['flat', 'dome', 'skylight']);
+
 function RoofMesh({
   widthM,
   heightM,
   wallHeightM,
   outline,
   color = '#e7e5e4',
-  opacity = 0.55,
+  opacity: shownOpacity = 0.55,
   baseElevationM = 0,
   roofStyle = 'flat',
   blueprint,
@@ -1098,10 +995,14 @@ function RoofMesh({
   blueprint?: RoomLayoutBlueprint;
 }) {
   const y = baseElevationM + wallHeightM + 0.04;
+  // La transparence sert à voir la salle d'en haut ; depuis la salle, un toit est un toit.
+  const inside = useInsideRoom();
+  const opacity = inside ? 1 : shownOpacity;
 
+  const fixtures = blueprint?.fixtures;
   const stairHoles = useMemo(() => {
-    if (!blueprint?.fixtures) return [];
-    return blueprint.fixtures
+    if (!fixtures) return [];
+    return fixtures
       .filter((f) => f.kind === 'stairs')
       .map((f) => {
         const [cx, cz] = pctToWorld(f.x + f.w / 2, f.y + f.h / 2, widthM, heightM);
@@ -1114,7 +1015,7 @@ function RoofMesh({
           maxZ: cz + (dM * 1.06) / 2,
         };
       });
-  }, [blueprint?.fixtures, widthM, heightM]);
+  }, [fixtures, widthM, heightM]);
 
   const footprint = useMemo(() => {
     const pts = outline
@@ -1133,8 +1034,8 @@ function RoofMesh({
 
   const roofShape = useMemo(() => {
     const shape = new THREE.Shape(footprint.pts.map((p) => new THREE.Vector2(p.x, -p.z)));
-    // Évidement complet du toit au-dessus de chaque escalier
-    for (const h of stairHoles) {
+    // Évidement complet du toit au-dessus de chaque escalier, et sous chaque lanterneau
+    for (const h of roofStyle === 'skylight' ? [...stairHoles, ...skylightWells(footprint.pts)] : stairHoles) {
       const hole = new THREE.Path();
       hole.moveTo(h.minX, -h.minZ);
       hole.lineTo(h.maxX, -h.minZ);
@@ -1144,7 +1045,7 @@ function RoofMesh({
       shape.holes.push(hole);
     }
     return shape;
-  }, [footprint, stairHoles]);
+  }, [footprint, stairHoles, roofStyle]);
 
   const roofTop = baseElevationM + wallHeightM;
   const styledProps = {
@@ -1196,8 +1097,8 @@ function RoofMesh({
         <DomeRoof center={center} radius={Math.max(1.2, Math.min(bw, bd) * 0.27)} props={{ ...styledProps, y: y + 0.21 }} />
       ) : null}
       {roofStyle === 'skylight'
-        ? [-1, 1].map((sx) => (
-            <RoofLantern key={sx} x={center.x + sx * bw * 0.22} z={center.z} w={Math.max(1.2, bw * 0.2)} d={Math.max(1, bd * 0.3)} y={y + 0.21} />
+        ? skylightWells(footprint.pts).map((h) => (
+            <RoofLantern key={h.minX} x={(h.minX + h.maxX) / 2} z={(h.minZ + h.maxZ) / 2} w={h.maxX - h.minX} d={h.maxZ - h.minZ} y={y + 0.21} />
           ))
         : null}
       {/* Chevêtre / acrotère de bordure de trémie de toiture en aluminium */}
@@ -3220,8 +3121,6 @@ function FixtureMesh({
   chandelierStyle,
   ceilingM = 3,
   lightWarmth,
-  lightIntensity,
-  lightRadius,
   stageShape,
   decalKind,
   pedestalStyle,
@@ -3298,8 +3197,6 @@ function FixtureMesh({
   /** Hauteur sous plafond (lustres suspendus). */
   ceilingM?: number;
   lightWarmth?: 'warm' | 'candle' | 'neutral' | 'gold' | 'rose' | 'night' | 'golden' | 'cool';
-  lightIntensity?: number;
-  lightRadius?: number;
   stageShape?: 'rect' | 'semiCircle';
   decalKind?: 'rose' | 'butterfly' | 'custom' | 'path';
   pedestalStyle?: 'squareWhite' | 'columnGold';
@@ -3677,8 +3574,6 @@ function FixtureMesh({
           style={chandelierStyle ?? 'crystalCascade'}
           ceilingM={ceilingM}
           lightWarmth={lightWarmth ?? 'warm'}
-          lightIntensity={lightIntensity ?? 85}
-          lightRadius={lightRadius ?? 8}
           selected={selected}
         />
       ) : kind === 'aisle' ? (
@@ -4698,9 +4593,82 @@ function SceneContent({
     };
   }, [windowMood, walls, widthM, heightM]);
 
+  const [lightPlace] = useState(createLightPlaceStore);
+  const lampSlots = roomLampSlots(qualitySettings.quality, touchScreen || isSmallScreen);
+  const environmentIntensity = lighting.environmentIntensity * (qualitySettings.environment ? qualitySettings.environmentIntensity / 0.28 : 0.8);
+  const roofShown = !dollhouse && isBlueprintRoofVisible(blueprint.metadata);
+  const roofStyle = blueprint.metadata.roofStyle ?? 'flat';
+  /** Ce qui éclaire la salle : le jour, arrêté par le toit ou le plafond, et ses luminaires. */
+  const lightRoom = useMemo(() => {
+    const floors = resolveStories(blueprint);
+    // Même emprise que le toit : un débord fantôme arrêterait le soleil avant les fenêtres.
+    const outlinePts = blueprint.roomOutline ? outlinePolygonPoints(blueprint.roomOutline) : [];
+    const corners = outlinePts.length >= 3 ? outlinePts : [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+    const outline: RoofPoint[] = corners.map((p) => {
+      const [x, z] = pctToWorld(p.x, p.y, widthM, heightM);
+      return { x, z };
+    });
+    const wallsShown = isBlueprintWallsVisible(blueprint.metadata) ? resolveBlueprintWalls(blueprint).filter((w) => isStoryVisible(blueprint, w.storyId)) : [];
+    const walled = wallsShown.length > 0;
+    const roofed = roofShown && !isRoofOpenToSky(roofStyle);
+    const ceiled = !dollhouse && !stackView && !roofShown && floors.length <= 1 && walled;
+    const covered = roofed || ceiled;
+    const ceilingY = (stackView ? topStoryElev : floors.length <= 1 ? floors[0]?.elevationM ?? 0 : worldElevationForStory(blueprint, resolveActiveStoryId(blueprint))) + wallHeightM;
+    const roofShare = roofShown ? roofDaylightShare(roofStyle) : 0;
+    const type = resolveChandelierType(blueprint.metadata.chandelierType);
+    const { ceiling, small } = collectRoomLamps({
+      blueprint,
+      widthM,
+      heightM,
+      wallHeightM,
+      autoChandeliers: { count: dollhouse ? 0 : ambientChandeliers, style: type === 'recessed' ? null : AMBIENT_CHANDELIER_MODEL[type] },
+      autoBaseY: stackView ? topStoryElev : 0,
+      openAirNight: lighting.preset === 'night' && !walled && !covered,
+    });
+    const floorM2 = Math.abs(polygonArea(outline));
+    const placed = ceiling.length > 0;
+    const fabric = isTentVenue(blueprint) || roofShare >= 0.25;
+    const downlights = !placed && walled && !fabric ? ceilingDownlights(outline, ceilingY) : [];
+    // Tente ou plein air la nuit, sans luminaire posé : une lueur chaude (bougies, lanternes) au-dessus des tables.
+    const glow: RoomLamp[] = !placed && !downlights.length && lighting.preset === 'night'
+      ? [1, -1].map((s) => ({ x: s * widthM * 0.22, y: 2.9, z: s * heightM * 0.16, color: '#ffce82', intensity: walled || covered ? 9 : 1.3, reach: Math.max(widthM, heightM) * 1.1 }))
+      : [];
+    const main = placed ? ceiling : downlights.length ? downlights : glow;
+    const level = lampLevel(main, floorM2) + (walled && blueprint.metadata.showUplights === true ? 0.2 : 0);
+    const color = mergeLamps(main, 1)[0]?.color ?? '#fff1dc';
+    const cover = {
+      walled,
+      covered,
+      roofShare,
+      daylight: daylightAccess(outline, wallsShown.map((w) => {
+        const [x0, z0] = pctToWorld(w.start.x, w.start.y, widthM, heightM);
+        const [x1, z1] = pctToWorld(w.end.x, w.end.y, widthM, heightM);
+        return { x0, z0, x1, z1, heightM: w.heightM, openings: w.openings ?? [] };
+      }), wallHeightM),
+    };
+    const summary = { level, color, placed };
+    return {
+      outline,
+      covered,
+      roofed,
+      ceiled,
+      ceilingY,
+      wells: roofShown && roofStyle === 'skylight' ? skylightWells(outline) : [],
+      lamps: mergeLamps([...main, ...small], lampSlots),
+      // Une charpente apparente n'a pas de faux plafond où les encastrer.
+      downlights: covered && (ceiled || FLAT_CEILING_ROOFS.has(roofStyle)) ? downlights : [],
+      rigs: {
+        open: resolveLightRig(lighting, cover, summary, 'open'),
+        outside: resolveLightRig(lighting, cover, summary, 'outside'),
+        inside: resolveLightRig(lighting, cover, summary, 'inside'),
+      },
+    };
+  }, [blueprint, widthM, heightM, wallHeightM, topStoryElev, stackView, dollhouse, roofShown, roofStyle, ambientChandeliers, lighting, lampSlots]);
+
   return (
     <WindowViewContext.Provider value={windowView}>
-    <StringLightPowerContext.Provider value={lighting.preset === 'night' ? 40 : lighting.preset === 'dusk' ? 5 : 1}>
+    <LightPlaceContext.Provider value={lightPlace}>
+    <StringLightPowerContext.Provider value={0}>
     <ChairDetailContext.Provider value={fineChairs}>
     <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
@@ -4711,7 +4679,28 @@ function SceneContent({
         lighting={lighting}
         shadowMapSize={qualitySettings.shadowMapSize}
         hasSurroundings={outdoorSurroundings !== 'none'}
-        enclosed={walls.length > 0 && isBlueprintWallsVisible(blueprint.metadata)}
+        indoors={lightRoom.covered ? { ceilingM: wallHeightM, backZ: ambianceInterior ? ambianceInterior.cz - ambianceInterior.d / 2 : -heightM * 0.48 } : null}
+      />
+      <RoomLightRig
+        rigs={lightRoom.rigs}
+        place={lightPlace}
+        lamps={lightRoom.lamps}
+        slots={lampSlots}
+        outline={lightRoom.outline}
+        holes={lightRoom.wells}
+        ceilingY={lightRoom.ceilingY}
+        roofed={lightRoom.roofed}
+        ceiled={lightRoom.ceiled}
+        shadowMapSize={qualitySettings.shadowMapSize}
+        // Cadre d'ombre resserré sur la salle (demi-diagonale ≤ 0,71 × la plus grande dimension, plus
+        // la marge des murs vus de biais) : des texels fins, donc des ombres nettes et visibles.
+        shadowFrame={Math.max(widthM, heightM) * 0.75 + 2}
+        // Pénombre PCF en texels, ramenée à une largeur constante au sol. Au-delà d'environ 8 cm de
+        // flou, l'ombre d'un pied de chaise ou d'une assise s'efface.
+        shadowRadius={(lighting.preset === 'day' ? 0.9 : lighting.preset === 'night' ? 1.5 : 1.2) * (qualitySettings.shadowMapSize / 1024)}
+        shadowNormalBias={lighting.preset === 'day' ? 0.018 : 0.04}
+        skyBias={lighting.preset === 'day' ? -0.00008 : -0.00018}
+        environmentIntensity={environmentIntensity}
       />
       {lighting.stageLight && stageSpot ? <StageFrontLight {...stageSpot} intensity={lighting.stageLight} /> : null}
       {/* Lumières de la salle : baissées en fondu pendant une vidéo à l'écran. */}
@@ -4739,16 +4728,16 @@ function SceneContent({
       {qualitySettings.environment ? (
         <Room3DSubErrorBoundary
           name="Environment"
-          fallback={<LocalRoomEnvironment intensity={lighting.environmentIntensity} />}
+          fallback={<LocalRoomEnvironment intensity={environmentIntensity} />}
         >
           <Environment
             preset={lighting.environmentPreset}
-            environmentIntensity={lighting.environmentIntensity * (qualitySettings.environmentIntensity / 0.28)}
+            environmentIntensity={environmentIntensity}
           />
         </Room3DSubErrorBoundary>
       ) : (
         // Sans HDRI (brouillon / mobile) : reflets locaux légers pour que métaux et vernis restent lisibles.
-        <LocalRoomEnvironment intensity={lighting.environmentIntensity * 0.8} />
+        <LocalRoomEnvironment intensity={environmentIntensity} />
       )}
 
       {walkthroughActive ? (
@@ -4862,19 +4851,22 @@ function SceneContent({
         );
       })()}
 
-      {!dollhouse && !stackView && stories.length <= 1 && walls.length > 0 && isBlueprintWallsVisible(blueprint.metadata) && !isBlueprintRoofVisible(blueprint.metadata) ? (
+      {lightRoom.ceiled || (lightRoom.roofed && !stackView && FLAT_CEILING_ROOFS.has(roofStyle)) ? (
         <InteriorCeiling
           widthM={widthM}
           heightM={heightM}
           y={(stories[0]?.elevationM ?? 0) + wallHeightM - 0.01}
           outline={blueprint.roomOutline}
           finish={ceilingFinishFromRoomType(blueprint.roomType)}
-          bounce={lighting.preset === 'night' ? 0.1 : lighting.preset === 'dusk' ? 0.1 : isDimmedHouse(lighting) ? 0.12 : 0.36}
+          bounce={lightRoom.rigs.inside.ceilingGlow}
+          holes={lightRoom.wells}
           color={/^#[0-9a-f]{6}$/i.test(blueprint.metadata.wallPaintColor ?? '') ? mixHex(blueprint.metadata.wallPaintColor as string, '#ffffff', 0.7) : '#f3efe8'}
         />
       ) : null}
 
-      {!dollhouse && isBlueprintRoofVisible(blueprint.metadata) && (
+      {lightRoom.downlights.length ? <CeilingDownlights spots={lightRoom.downlights} ceilingY={lightRoom.ceilingY} /> : null}
+
+      {roofShown && (
         <RoofMesh
           widthM={widthM}
           heightM={heightM}
@@ -4882,7 +4874,7 @@ function SceneContent({
           outline={blueprint.roomOutline}
           color={blueprint.metadata.roofColor ?? '#d6d3d1'}
           opacity={blueprint.metadata.roofOpacity ?? 0.45}
-          roofStyle={blueprint.metadata.roofStyle ?? 'flat'}
+          roofStyle={roofStyle}
           baseElevationM={stackView ? topStoryElev : 0}
           blueprint={blueprint}
         />
@@ -4902,10 +4894,7 @@ function SceneContent({
           }}
           curtainColor={blueprint.metadata.curtainColor}
           interior={ambianceInterior}
-          maxChandeliers={effects.chandelierLamps?.max ?? qualitySettings.maxChandeliers}
-          chandelierIntensity={effects.chandelierLamps?.intensity}
           maxUplights={qualitySettings.maxUplights}
-          chandelierPointLights={qualitySettings.chandelierPointLights}
           chandelierType={blueprint.metadata.chandelierType}
           chandelierCount={ambientChandeliers}
         />
@@ -5007,8 +4996,6 @@ function SceneContent({
             chandelierStyle={f.chandelierStyle}
             ceilingM={wallHeightM}
             lightWarmth={f.lightWarmth}
-            lightIntensity={f.lightIntensity}
-            lightRadius={f.lightRadius}
             stageShape={f.stageShape}
             decalKind={f.decalKind}
             pedestalStyle={f.pedestalStyle}
@@ -5422,6 +5409,7 @@ function SceneContent({
     </FoliageDetailContext.Provider>
     </ChairDetailContext.Provider>
     </StringLightPowerContext.Provider>
+    </LightPlaceContext.Provider>
     </WindowViewContext.Provider>
   );
 }

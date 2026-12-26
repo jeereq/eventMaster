@@ -259,3 +259,18 @@ export function rooftopUnits(pts: RoofPoint[], holes: RoofHole[] = []): RooftopU
   for (const [x, z] of vents) if (clear(x, z, 0.6)) out.push({ kind: 'vent', x, z, w: 0.35, d: 0.35, rotY: 0 });
   return out;
 }
+
+/** Les deux puits de lumière d'un toit « lanterneaux » (m, repère monde). */
+export function skylightWells(pts: readonly RoofPoint[]): Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> {
+  if (pts.length < 3) return [];
+  const xs = pts.map((p) => p.x);
+  const zs = pts.map((p) => p.z);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const w = Math.max(1.2, (x1 - x0) * 0.2);
+  const d = Math.max(1, (z1 - z0) * 0.3);
+  const cz = (z0 + z1) / 2;
+  return [-1, 1].map((s) => {
+    const cx = (x0 + x1) / 2 + s * (x1 - x0) * 0.22;
+    return { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
+  });
+}

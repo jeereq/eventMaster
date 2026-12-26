@@ -46,6 +46,15 @@ export function maxPointLights(quality: RenderQuality, touch: boolean): number {
   return quality === 'showcase' ? 8 : quality === 'draft' ? 3 : 7;
 }
 
+/**
+ * Sources réservées aux luminaires de la salle (lustres, guirlandes, spots). Nombre fixe : le changer
+ * refait tous les matériaux et figeait la page (près de 10 s sur un Mac M3).
+ */
+export function roomLampSlots(quality: RenderQuality, touch: boolean): number {
+  if (touch || quality === 'draft') return 2;
+  return quality === 'showcase' ? 5 : 4;
+}
+
 /** Indices des lampes les plus utiles : fortes et de longue portée d'abord. */
 export function pickPointLights(lights: ReadonlyArray<{ intensity: number; distance: number }>, max: number): Set<number> {
   const score = (l: { intensity: number; distance: number }) => l.intensity * Math.min(l.distance > 0 ? l.distance : 12, 12);

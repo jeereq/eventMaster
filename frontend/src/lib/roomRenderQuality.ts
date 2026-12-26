@@ -62,8 +62,6 @@ export type RenderQualitySettings = {
   rowChairShadows: boolean;
   maxChandeliers: number;
   maxUplights: number;
-  /** Désactive les pointLights des lustres (perf). */
-  chandelierPointLights: boolean;
   /** HDRI / Environment drei. */
   environment: boolean;
   environmentIntensity: number;
@@ -137,7 +135,6 @@ const QUALITY: Record<RenderQuality, RenderQualitySettings> = {
     rowChairShadows: false,
     maxChandeliers: 1,
     maxUplights: 6,
-    chandelierPointLights: false,
     environment: false,
     environmentIntensity: 0.2,
     fog: false,
@@ -160,7 +157,6 @@ const QUALITY: Record<RenderQuality, RenderQualitySettings> = {
     rowChairShadows: false,
     maxChandeliers: 2,
     maxUplights: 8,
-    chandelierPointLights: true,
     environment: true,
     environmentIntensity: 0.28,
     fog: true,
@@ -183,7 +179,6 @@ const QUALITY: Record<RenderQuality, RenderQualitySettings> = {
     rowChairShadows: true,
     maxChandeliers: 3,
     maxUplights: 10,
-    chandelierPointLights: true,
     environment: true,
     environmentIntensity: 0.42,
     fog: true,
