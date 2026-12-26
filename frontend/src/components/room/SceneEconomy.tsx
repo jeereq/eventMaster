@@ -35,8 +35,10 @@ function limitPointLights(scene: THREE.Scene, max: number): number {
     const lamp = o as THREE.PointLight;
     if (lamp.isPointLight && (lamp.visible || lamp.userData.economyOff)) lamps.push(lamp);
   });
-  const kept = pickPointLights(lamps.map((l) => ({ intensity: (l.userData.dimBase as number | undefined) ?? l.intensity, distance: l.distance })), max);
-  lamps.forEach((lamp, i) => {
+  // Les luminaires de la salle passent d'abord ; écrans, flammes et néons se partagent le reste.
+  const others = lamps.filter((l) => !l.userData.roomLamp);
+  const kept = pickPointLights(others.map((l) => ({ intensity: (l.userData.dimBase as number | undefined) ?? l.intensity, distance: l.distance })), Math.max(0, max - (lamps.length - others.length)));
+  others.forEach((lamp, i) => {
     lamp.visible = kept.has(i);
     lamp.userData.economyOff = !lamp.visible;
   });

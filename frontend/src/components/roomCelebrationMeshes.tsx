@@ -752,8 +752,8 @@ export function EdisonStringLightMesh({
       ))}
       <InstancedPoints points={sockets} geometry={socketGeo} material={socketMat} />
       <InstancedPoints points={bulbs} colors={colors} geometry={bulbGeo} material={bulbMat} />
-      <pointLight position={[-spreadX, h * 0.85, -spreadZ]} intensity={(selected ? 0.9 : 0.6) * power} color={glow} distance={Math.max(w, d) * 1.4} decay={2} />
-      {wide ? (
+      {power > 0 ? <pointLight position={[-spreadX, h * 0.85, -spreadZ]} intensity={(selected ? 0.9 : 0.6) * power} color={glow} distance={Math.max(w, d) * 1.4} decay={2} /> : null}
+      {wide && power > 0 ? (
         <pointLight position={[spreadX, h * 0.85, spreadZ]} intensity={0.6 * power} color={glow} distance={Math.max(w, d) * 1.4} decay={2} />
       ) : null}
     </group>

@@ -1237,9 +1237,17 @@ function RoofLantern({ x, z, w, d, y }: { x: number; z: number; w: number; d: nu
   }, [w, d, h]);
   return (
     <group position={[x, y + 0.3, z]}>
-      <mesh position={[0, -0.12, 0]} material={frame} castShadow>
-        <boxGeometry args={[w + 0.16, 0.24, d + 0.16]} />
-      </mesh>
+      {/* Costière ouverte : le jour descend dans la salle. */}
+      {[-1, 1].map((s) => (
+        <React.Fragment key={s}>
+          <mesh position={[0, -0.12, s * (d / 2 + 0.04)]} material={frame} castShadow>
+            <boxGeometry args={[w + 0.16, 0.24, 0.08]} />
+          </mesh>
+          <mesh position={[s * (w / 2 + 0.04), -0.12, 0]} material={frame} castShadow>
+            <boxGeometry args={[0.08, 0.24, d]} />
+          </mesh>
+        </React.Fragment>
+      ))}
       <mesh geometry={geo} material={glass} />
       {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
         <Beam key={`${sx}${sz}`} a={new THREE.Vector3(sx * w / 2, 0, sz * d / 2)} b={new THREE.Vector3(Math.sign(sx) * Math.max(0, w / 2 - d / 2), h, 0)} w={0.05} h={0.05} material={frame} />

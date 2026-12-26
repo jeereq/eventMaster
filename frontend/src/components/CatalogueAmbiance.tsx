@@ -13,12 +13,13 @@ import { tileRepeat } from '@/lib/roomImportedTextureMath';
 import { aislePetals, evenlySpacedOffsets, shadeHex, type AislePetal } from '@/lib/roomAisleLayout';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { AtelierGlazing, CassettePanels, DoorHandles, Hinges, handleY } from '@/components/room/DoorHardware';
+import { lampColor } from '@/lib/roomLightRig';
 import type { HomeMetalFinish } from '@/lib/roomHomeFurniture';
-import { ChandelierModel, chandelierLightY } from '@/components/room/ChandelierMeshes';
+import { ChandelierModel } from '@/components/room/ChandelierMeshes';
 import { PleatedDrape } from '@/components/room/StageDressing';
 import { PottedPalm } from '@/components/room/BotanyMeshes';
 
-function ChandelierRecessed({ pointLights, intensity }: { pointLights: boolean; intensity: number }) {
+function ChandelierRecessed() {
   return (
     <group>
       <mesh position={[0, 0.02, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -29,16 +30,12 @@ function ChandelierRecessed({ pointLights, intensity }: { pointLights: boolean; 
         <circleGeometry args={[0.08, 24]} />
         <meshStandardMaterial color="#fffbeb" emissive="#fde68a" emissiveIntensity={1.1} roughness={0.5} />
       </mesh>
-      {pointLights ? (
-        <pointLight position={[0, -0.35, 0]} intensity={intensity} color="#fff7ed" distance={7} decay={2} />
-      ) : null}
     </group>
   );
 }
 
-/** Lustres / suspensions au plafond. */
 /** Modèle détaillé utilisé pour chaque type de lustre automatique (mêmes lustres que ceux posés à la main). */
-const AMBIENT_CHANDELIER_MODEL: Record<Exclude<ChandelierType, 'recessed'>, ChandelierFixtureStyle> = {
+export const AMBIENT_CHANDELIER_MODEL: Record<Exclude<ChandelierType, 'recessed'>, ChandelierFixtureStyle> = {
   classic: 'candleCandelabra',
   crystal: 'crystalCascade',
   modern: 'modernMinimal',
@@ -57,25 +54,18 @@ export function ambientChandelierPositions(count: number, widthM: number, height
   });
 }
 
+/** Lustres / suspensions au plafond. Leur lumière est donnée par `RoomLightRig`. */
 export function RoomChandeliers({
   widthM,
   heightM,
   wallHeightM,
   count = 3,
-  pointLights = true,
-  maxPointLights = 5,
-  intensity,
   chandelierType = 'classic',
 }: {
   widthM: number;
   heightM: number;
   wallHeightM: number;
   count?: number;
-  pointLights?: boolean;
-  /** Lampes réelles au-delà desquelles les lustres restent allumés sans éclairer (performances). */
-  maxPointLights?: number;
-  /** Intensité de chaque lampe (candelas) ; absente : simple lueur, sans éclairer la salle. */
-  intensity?: number;
   chandelierType?: ChandelierType | string;
 }) {
   const type = resolveChandelierType(chandelierType);
@@ -85,20 +75,16 @@ export function RoomChandeliers({
   return (
     <group>
       {positions.map(([x, z], i) => {
-        const lit = pointLights && i < maxPointLights;
         if (!model) {
           return (
             <group key={`${type}-${i}`} position={[x, wallHeightM - 0.02, z]}>
-              <ChandelierRecessed pointLights={lit} intensity={intensity ? intensity * 0.6 : 0.45} />
+              <ChandelierRecessed />
             </group>
           );
         }
         return (
           <group key={`${type}-${i}`} position={[x, 0, z]}>
             <ChandelierModel style={model} ceilingM={wallHeightM} lightColor="#ffd79a" />
-            {lit ? (
-              <pointLight position={[0, chandelierLightY(model, wallHeightM), 0]} intensity={intensity ?? 0.8} color={intensity ? '#ffdfae' : '#fef3c7'} distance={intensity ? 16 : 10} decay={2} />
-            ) : null}
           </group>
         );
       })}
@@ -249,10 +235,7 @@ export function RoomAmbiance({
   wallHeightM,
   flags,
   interior,
-  maxChandeliers = 3,
   maxUplights = 12,
-  chandelierPointLights = true,
-  chandelierIntensity,
   chandelierType,
   chandelierCount,
   curtainColor,
@@ -261,10 +244,7 @@ export function RoomAmbiance({
   heightM: number;
   wallHeightM: number;
   flags: RoomAmbianceFlags;
-  maxChandeliers?: number;
   maxUplights?: number;
-  chandelierPointLights?: boolean;
-  chandelierIntensity?: number;
   chandelierType?: ChandelierType | string;
   chandelierCount?: number;
   curtainColor?: string;
@@ -272,7 +252,6 @@ export function RoomAmbiance({
   interior?: RoomInteriorBox;
 }) {
   const box = interior ?? { cx: 0, cz: 0, w: widthM, d: heightM };
-  // Le nombre choisi est toujours respecté ; la qualité de rendu ne limite que les lampes réelles.
   const count = resolveChandelierCount(chandelierCount, 5);
   return (
     <group>
@@ -282,9 +261,6 @@ export function RoomAmbiance({
           heightM={heightM}
           wallHeightM={wallHeightM}
           count={count}
-          pointLights={chandelierPointLights}
-          maxPointLights={maxChandeliers}
-          intensity={chandelierIntensity}
           chandelierType={chandelierType}
         />
       ) : null}
@@ -852,8 +828,6 @@ export function CatalogueDoor({
 export function CatalogueChandelierFixture({
   style = 'crystalCascade',
   lightWarmth = 'warm',
-  lightIntensity = 85,
-  lightRadius = 8,
   selected = false,
   ceilingM = 3.4,
 }: {
@@ -861,36 +835,13 @@ export function CatalogueChandelierFixture({
   /** Hauteur sous plafond (m) : le lustre y est suspendu. */
   ceilingM?: number;
   lightWarmth?: 'warm' | 'candle' | 'neutral' | 'gold' | 'rose' | 'night' | 'golden' | 'cool';
-  lightIntensity?: number;
-  lightRadius?: number;
   selected?: boolean;
 }) {
-  const lightColor =
-    lightWarmth === 'candle'
-      ? '#ffb765'
-      : lightWarmth === 'gold' || lightWarmth === 'golden'
-        ? '#ffcb7d'
-        : lightWarmth === 'rose'
-          ? '#fda4af'
-          : lightWarmth === 'night' || lightWarmth === 'cool'
-            ? '#38bdf8'
-            : lightWarmth === 'neutral'
-              ? '#f8fafc'
-              : '#fef3c7';
-
+  const lightColor = lampColor(lightWarmth);
   const hangStyle = style ?? 'crystalCascade';
   return (
     <group>
       <ChandelierModel style={hangStyle} ceilingM={ceilingM} lightColor={lightColor} selected={selected} />
-      {/* Source de lumière ponctuelle scénique */}
-      <pointLight
-        position={[0, chandelierLightY(hangStyle, ceilingM), 0]}
-        // Réglage en pourcentage : 100 % ≈ 12 candelas, comme les lustres automatiques.
-        intensity={lightIntensity * 0.12}
-        color={lightColor}
-        distance={lightRadius}
-        decay={2}
-      />
     </group>
   );
 }

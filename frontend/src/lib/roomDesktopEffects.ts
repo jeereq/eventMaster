@@ -1,6 +1,6 @@
 /**
  * Effets de lumière réservés aux ordinateurs en qualité standard : reflets des sols brillants,
- * halo doux autour des lampes, lustres automatiques qui éclairent vraiment.
+ * halo doux autour des lampes.
  * Téléphones, tablettes et brouillon gardent leur rendu.
  */
 import type { RenderQuality } from './roomRenderQuality.ts';
@@ -12,8 +12,6 @@ export type LightingEffects = {
   reflectionEvery: { moving: number; still: number };
   /** Halo doux autour des lampes (qualité standard ; la vitrine a le sien). */
   glow: boolean;
-  /** Intensité (candelas) et nombre des lampes des lustres automatiques ; absent : réglage de la qualité. */
-  chandelierLamps?: { intensity: number; max: number };
 };
 
 /** Au-delà, redessiner la salle dans le sol coûterait trop : pas de reflets en standard. */
@@ -37,9 +35,6 @@ export function resolveLightingEffects(options: {
     floorReflections: enabled && !reduceMotion && seats <= REFLECTION_MAX_SEATS,
     reflectionEvery: { moving: 2, still: 6 },
     glow: enabled && !reduceMotion,
-    // Gardées même sur un ordinateur lent : changer le nombre de lampes refait tous les matériaux et
-    // figeait la page (près de 10 s sur un Mac M3).
-    chandelierLamps: quality === 'standard' && desktop ? { intensity: 10, max: 3 } : undefined,
   };
 }
 

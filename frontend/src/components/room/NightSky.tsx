@@ -4,6 +4,7 @@ import { createContext, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 
 /** Puissance des guirlandes selon l'heure : discrètes de jour, elles éclairent vraiment les tables la nuit. */
+/** Zéro : la vue 3D éclaire elle-même la salle avec ses guirlandes (`RoomLightRig`). */
 export const StringLightPowerContext = createContext(1);
 
 // Grain d'un demi-niveau : sans lui, le dégradé se lit en bandes sur les grands aplats de ciel.

@@ -4,11 +4,10 @@ import { createSlownessWatch, REFLECTION_MAX_SEATS, resolveLightingEffects } fro
 
 const desktop = { quality: 'standard', desktop: true, seats: 64, reduceMotion: false, tooSlow: false } as const;
 
-test('ordinateur en standard : reflets, halo et lustres éclairants', () => {
+test('ordinateur en standard : reflets et halo', () => {
   const fx = resolveLightingEffects(desktop);
   assert.equal(fx.floorReflections, true);
   assert.equal(fx.glow, true);
-  assert.ok(fx.chandelierLamps && fx.chandelierLamps.intensity > 1);
   assert.ok(fx.reflectionEvery.still > fx.reflectionEvery.moving);
 });
 
@@ -17,12 +16,10 @@ test('téléphone, brouillon et ordinateur lent gardent le rendu simple', () => 
     const fx = resolveLightingEffects({ ...desktop, ...o });
     assert.equal(fx.floorReflections, false);
     assert.equal(fx.glow, false);
-    // Le nombre de lampes ne change pas en route : tous les matériaux seraient refaits.
-    assert.equal(Boolean(fx.chandelierLamps), 'tooSlow' in o);
   }
 });
 
-test('grande salle : pas de reflets, mais halo et lustres', () => {
+test('grande salle : pas de reflets, mais halo', () => {
   const fx = resolveLightingEffects({ ...desktop, seats: REFLECTION_MAX_SEATS + 1 });
   assert.equal(fx.floorReflections, false);
   assert.equal(fx.glow, true);
