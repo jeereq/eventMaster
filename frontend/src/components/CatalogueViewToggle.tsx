@@ -186,7 +186,7 @@ export default function CatalogueViewToggle({
           aria-pressed={value === id}
           title={`Vue ${label.toLowerCase()}`}
           className={cn(
-            'inline-flex flex-1 sm:flex-none min-h-11 items-center justify-center rounded-[var(--radius-button)] px-2.5 py-1.5 transition-colors',
+            'inline-flex flex-1 sm:flex-none min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-button)] px-2.5 py-1.5 transition-colors',
             id === 'focus' && 'hidden md:inline-flex',
             value === id
               ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
@@ -194,7 +194,7 @@ export default function CatalogueViewToggle({
           )}
         >
           <Icon className="h-4 w-4" />
-          <span className={cn('ml-1 text-xs font-semibold', iconOnly ? 'sr-only' : !compact && 'hidden lg:inline')}>{label}</span>
+          <span className={cn('ml-1 text-xs font-semibold', iconOnly ? 'sr-only' : !compact && 'hidden lg:inline', hideMap && 'max-sm:sr-only')}>{label}</span>
         </button>
       ))}
     </div>

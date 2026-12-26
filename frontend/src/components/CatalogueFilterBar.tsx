@@ -375,7 +375,7 @@ export default function CatalogueFilterBar({
             />
         ) : null}
         {view === 'grid' && gridCols && onGridColsChange ? (
-          <div className="hidden sm:flex items-center gap-2">
+          <div className="hidden xl:flex items-center gap-2">
             <span className="text-xs font-semibold text-muted">Colonnes</span>
             <CatalogueGridColsToggle
               value={gridCols}
@@ -402,7 +402,7 @@ export default function CatalogueFilterBar({
               placeholder={searchPlaceholder}
               aria-label={searchLabel || searchPlaceholder}
               leftIcon={<Search className="w-4 h-4" />}
-              className="!min-h-10 h-10 !py-1.5 text-sm"
+              className="min-h-11 !py-1.5 text-sm lg:min-h-10"
             />
           </div>
           {topSlot}
@@ -413,7 +413,7 @@ export default function CatalogueFilterBar({
               size="sm"
               onClick={openModal}
               leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-              className="shrink-0 !min-h-10 h-10 px-3"
+              className="shrink-0 px-3 lg:min-h-10"
             >
               Filtres
               {count > 0 ? (
@@ -449,18 +449,19 @@ export default function CatalogueFilterBar({
           {topSlot}
         </div>
       ) : null}
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-        <div className="flex-1 min-w-0 sm:max-w-sm">
+      {/* Tablette en portrait : la recherche garde sa propre ligne, les réglages passent dessous. */}
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 md:max-lg:flex-wrap">
+        <div className="flex-1 min-w-0 md:max-lg:basis-full lg:max-w-sm">
           <Input
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={searchPlaceholder}
             aria-label={searchLabel || searchPlaceholder}
             leftIcon={<Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
-            className="!min-h-9 h-9 !py-1.5 text-sm"
+            className="min-h-11 !py-1.5 text-sm lg:min-h-9"
           />
         </div>
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0 sm:ml-auto">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0 sm:ml-auto md:max-lg:ml-0">
           {hasFilters && (
             <Button
               type="button"
@@ -468,7 +469,7 @@ export default function CatalogueFilterBar({
               size="sm"
               onClick={openModal}
               leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-              className="shrink-0 !min-h-9 h-9 px-2.5 sm:px-3"
+              className="shrink-0 px-2.5 sm:px-3 lg:min-h-9"
             >
               <span className="hidden min-[380px]:inline">Filtres</span>
               {count > 0 ? (
@@ -500,7 +501,7 @@ export default function CatalogueFilterBar({
             />
           ) : null}
           {view === 'grid' && gridCols && onGridColsChange ? (
-            <div className="hidden sm:block shrink-0">
+            <div className="hidden xl:block shrink-0">
               <CatalogueGridColsToggle value={gridCols} onChange={onGridColsChange} options={gridColOptions} />
             </div>
           ) : null}

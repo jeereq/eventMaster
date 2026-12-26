@@ -233,7 +233,7 @@ export default function GettingStartedChecklist({
               e.preventDefault();
               dismiss();
             }}
-            className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-surface-muted transition"
+            className="inline-flex items-center justify-center p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-surface-muted transition pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label="Masquer le parcours"
           >
             <X className="w-4 h-4" />
@@ -264,12 +264,12 @@ export default function GettingStartedChecklist({
               }}
               className={nextClass}
             >
-              <span className="truncate">{nextStep.title}</span>
+              <span className="min-w-0 text-left leading-snug">{nextStep.title}</span>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden />
             </button>
           ) : (
             <Link href={nextStep.href} onClick={() => onStepClick(nextStep.markOnClick)} className={nextClass}>
-              <span className="truncate">{nextStep.title}</span>
+              <span className="min-w-0 text-left leading-snug">{nextStep.title}</span>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden />
             </Link>
           )}

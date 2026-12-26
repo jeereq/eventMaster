@@ -202,7 +202,7 @@ Les deux verts viennent du logo : **vert forêt `#31714c`** et **vert menthe `#6
 
 Conteneur unique (`.page-container` / `.app-container`) : 91.666% de largeur, max 1440px ; mobile 100% + 12px de gouttière. Rythme 8 / 12 / 16 / 20 / 24. Densité compacte optionnelle sur le dashboard (`data-density="compact"`).
 
-Mobile d’abord : barre publique et dock dashboard partagent `--em-site-bottom-nav` (safe-area comprise). Cibles tactiles ≥ 44px. Le plan 2D et le chrome 3D restent des surfaces de travail, pas des grilles marketing.
+Mobile d’abord : barre publique et dock dashboard partagent `--em-site-bottom-nav` (safe-area comprise). Cibles tactiles ≥ 44px. Sous 1024px ou sur écran tactile, la racine passe de 15px à 16px et les commandes compactes (`min-h-8/9/10`) remontent à 44px (`globals.css`). Tablette en portrait : barre latérale du dashboard en icônes, dépliable. Le plan 2D et le chrome 3D restent des surfaces de travail, pas des grilles marketing.
 
 ## Elevation & Depth
 

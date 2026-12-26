@@ -2533,7 +2533,7 @@ Merci de confirmer votre présence :
                 kind={selectedEvent.eventKind}
               />
               <div className="min-w-0 flex-1 space-y-1">
-                <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight truncate">
+                <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight line-clamp-2 break-words">
                   {selectedEvent.title}
                 </h1>
                 <p className="flex items-center gap-1.5 text-sm text-foreground/80">

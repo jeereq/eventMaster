@@ -188,7 +188,7 @@ export default function EventOverview({
                   size="sm"
                   onClick={() => open(step, true)}
                   rightIcon={<ArrowRight className="w-4 h-4" />}
-                  className="w-full shrink-0 rounded-full px-5 sm:w-auto"
+                  className="w-full shrink-0 rounded-full px-5 xl:w-auto"
                 >
                   {CURRENT_CTA[step.id] ?? 'Ouvrir'}
                 </Button>

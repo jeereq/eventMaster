@@ -127,7 +127,7 @@ export default function VenueImmersiveViewer({
         'relative isolate overflow-hidden bg-stage text-stage-foreground',
         isFullscreen
           ? cn('h-dvh w-full rounded-none', cssFullscreen && 'fixed inset-0')
-          : 'aspect-[4/5] min-h-[360px] rounded-[var(--radius-card)] shadow-[var(--shadow-soft)] sm:aspect-[16/10] lg:aspect-[21/9]',
+          : 'aspect-square min-h-[300px] rounded-[var(--radius-card)] shadow-[var(--shadow-soft)] sm:aspect-[16/10] landscape:max-h-[80dvh] lg:aspect-[21/9] lg:landscape:max-h-[55dvh]',
         className,
       )}
       style={cssFullscreen ? { zIndex: cssFullscreenZ } : undefined}

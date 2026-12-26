@@ -1430,7 +1430,7 @@ html:has(.em-site) {
   padding: 2px 8px;
   border-radius: 4px;
   background: #f1efec;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1496,7 +1496,7 @@ html:has(.em-site) {
 .em-site .gauge__label span {
   display: block;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: #6a716f;
 }
 
@@ -1630,7 +1630,7 @@ html:has(.em-site) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: #6a716f;
 }
 
@@ -4734,4 +4734,55 @@ html:has(.em-site) {
 .em-site .btn:disabled {
   opacity: 0.6;
   cursor: progress;
+}
+
+/* ---------- Téléphone et tablette : cibles au doigt (44px) ---------- */
+
+.em-site .home-prices__grid > li {
+  min-width: 0;
+}
+
+@media (max-width: 680px) {
+  .em-site .home-prices__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .em-site .home-prices__tile {
+    padding: 20px 14px;
+  }
+  .em-site .home-prices__tile strong {
+    font-size: 22px;
+  }
+}
+
+@media (max-width: 1100px), (pointer: coarse) {
+  .em-site .footer__cols div {
+    gap: 0;
+  }
+  .em-site .footer__cols a,
+  .em-site .footer__legal-links a,
+  .em-site .footer__reach a,
+  .em-site .footer__bar-phone {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .em-site .footer__reach {
+    gap: 4px;
+  }
+  .em-site .footer__icon {
+    justify-content: center;
+    min-width: 44px;
+  }
+  .em-site .link-arrow {
+    min-height: 44px;
+  }
+  .em-site .nav__toggle {
+    min-width: 44px;
+    min-height: 44px;
+    place-items: center;
+  }
+  .em-site .widget__tabs button,
+  .em-site .widget__examples button {
+    min-height: 44px;
+  }
 }

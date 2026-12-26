@@ -131,7 +131,7 @@ export default function ShowcasePlanPicker({
                 )}
               >
                 {cat.label}
-                <span className={cn('tabular-nums text-[11px]', on ? 'opacity-80' : 'text-muted/80')}>{counts[cat.id] ?? 0}</span>
+                <span className={cn('tabular-nums text-xs', on ? 'opacity-80' : 'text-muted/80')}>{counts[cat.id] ?? 0}</span>
               </button>
             );
           })}
@@ -208,13 +208,13 @@ export default function ShowcasePlanPicker({
                       />
                       <span className="flex-1 min-w-0 p-2.5 lg:p-3 space-y-1">
                         <span className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-muted truncate">
+                          <span className="text-xs font-semibold text-muted truncate">
                             {showcaseCategoryLabel(plan.category)}
                           </span>
                           {active ? (
                             <CheckCircle2 className="w-4 h-4 text-primary shrink-0" aria-hidden />
                           ) : showHiddenBadge && hidden ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted shrink-0">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted shrink-0">
                               <EyeOff className="w-3 h-3" aria-hidden /> Masqué
                             </span>
                           ) : null}

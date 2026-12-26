@@ -220,7 +220,7 @@ export default function AvailabilityCalendar({
 
       <div className="grid grid-cols-7 gap-1.5 text-center">
         {WEEKDAYS.map((label) => (
-          <div key={label} className="pb-0.5 text-[11px] font-medium text-muted">
+          <div key={label} className="pb-0.5 text-xs font-medium text-muted">
             {label}
           </div>
         ))}

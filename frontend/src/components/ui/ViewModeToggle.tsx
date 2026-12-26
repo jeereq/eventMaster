@@ -142,7 +142,7 @@ export function ViewModeToggle({
           aria-label="Vue grille"
           title="Vue grille"
           className={cn(
-            'inline-flex items-center justify-center rounded-md p-1.5 transition-colors',
+            'inline-flex items-center justify-center rounded-md p-1.5 transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11',
             mode === 'grid'
               ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:text-foreground',
@@ -157,7 +157,7 @@ export function ViewModeToggle({
           aria-label="Vue liste"
           title="Vue liste"
           className={cn(
-            'inline-flex items-center justify-center rounded-md p-1.5 transition-colors',
+            'inline-flex items-center justify-center rounded-md p-1.5 transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11',
             mode === 'list'
               ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:text-foreground',
@@ -182,7 +182,7 @@ export function ViewModeToggle({
               aria-label={label}
               title={label}
               className={cn(
-                'inline-flex items-center justify-center rounded-md px-2 py-1.5 transition-colors',
+                'inline-flex items-center justify-center rounded-md px-2 py-1.5 transition-colors pointer-coarse:min-h-11',
                 columns === cols
                   ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
                   : 'text-muted hover:text-foreground',

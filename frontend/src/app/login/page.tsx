@@ -114,7 +114,7 @@ function LoginPageContent() {
         ready && !site.allowRegistration ? undefined : (
           <>
             Nouveau ici ?{' '}
-            <Link href={registerHref} className="font-semibold text-[#6ee6b6] hover:underline">
+            <Link href={registerHref} className="inline-block py-3 -my-3 font-semibold text-[#6ee6b6] hover:underline">
               Créer un compte gratuit
             </Link>
           </>
