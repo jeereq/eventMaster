@@ -219,7 +219,7 @@ import { WindowUnit } from '@/components/room/WindowMeshes';
 import { WindowViewContext } from '@/components/room/WindowView';
 import { opensOutdoors, resolveWindowView } from '@/lib/roomWindowView';
 import { clearEntrancePose } from '@/lib/roomEntranceClearance';
-import { NightSky, StringLightPowerContext } from '@/components/room/NightSky';
+import { NightSky, StringLightPowerContext, TwilightSky } from '@/components/room/NightSky';
 
 type SurfaceDecor = Pick<
   RoomLayoutBlueprint['fixtures'][number],
@@ -604,14 +604,23 @@ function ScenicLights({
 
   return (
     <>
-      {isDayLike ? (
+      {isDayLike && isDusk ? (
+        <TwilightSky
+          top={lighting.skyTop}
+          horizon={lighting.skyHorizon}
+          mist={lighting.fogColor}
+          sun={lighting.sunPosition}
+          // Le crépuscule part d'une turbidité de 12, le réglage « Brume » la monte à 14.
+          haze={Math.max(0, Math.min(1, (lighting.skyTurbidity - 12) / 2))}
+        />
+      ) : isDayLike ? (
         <Sky
           distance={450000}
           sunPosition={[sx, sy, sz]}
           turbidity={lighting.skyTurbidity}
           rayleigh={lighting.skyRayleigh}
           mieCoefficient={lighting.skyMie}
-          mieDirectionalG={isDusk ? 0.95 : 0.72}
+          mieDirectionalG={0.72}
         />
       ) : null}
 
@@ -638,7 +647,7 @@ function ScenicLights({
           <mesh scale={isDusk ? 3.2 : 2.2}>
             <sphereGeometry args={[isDusk ? 2.4 : 1.15, 16, 16]} />
             <meshBasicMaterial
-              color={isDusk ? '#fb7185' : '#fde68a'}
+              color={isDusk ? '#ffb27a' : '#fde68a'}
               transparent
               opacity={isDusk ? 0.28 : 0.14}
               depthWrite={false}
@@ -688,7 +697,7 @@ function ScenicLights({
         </>
       ) : (
         <>
-          <ambientLight intensity={lighting.ambient} color={isDusk ? '#ffc9a8' : '#ffffff'} />
+          <ambientLight intensity={lighting.ambient} color={isDusk ? '#fff0e2' : '#ffffff'} />
           <directionalLight
             position={[sx, sy, sz]}
             intensity={lighting.keyIntensity}
@@ -4684,7 +4693,7 @@ function SceneContent({
         <CameraRelativeFog
           color={lighting.fogColor}
           near={Math.max(10, Math.max(widthM, heightM) * (lighting.preset === 'night' ? 0.7 : 1.0))}
-          far={Math.max(32, Math.max(widthM, heightM) * (lighting.preset === 'dusk' ? 2.2 : lighting.preset === 'night' ? 2.0 : 3.0))}
+          far={Math.max(32, Math.max(widthM, heightM) * (lighting.preset === 'dusk' ? 3.6 : lighting.preset === 'night' ? 2.0 : 3.0))}
           referenceDistance={Math.max(widthM, heightM) * 1.2}
         />
       ) : null}

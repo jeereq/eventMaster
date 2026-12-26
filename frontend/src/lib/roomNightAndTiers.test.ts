@@ -66,3 +66,23 @@ describe('lumières', () => {
     assert.ok(light(night) > 2 && light(night) < light(day));
   });
 });
+
+describe('crépuscule', () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+  it('ne teinte ni la brume ni le ciel en rose : le vert ne tombe jamais sous le bleu et le rouge', () => {
+    const dusk = resolveLightingPreset('dusk', 'BANQUET');
+    for (const key of ['fogColor', 'hemiSky', 'hemiGround', 'fillColor', 'bounceColor', 'skyHorizon'] as const) {
+      const [r, g, b] = rgb(dusk[key]);
+      assert.ok(g >= Math.min(r, b), `${key} ${dusk[key]} tire sur le magenta`);
+    }
+  });
+
+  it('garde un soleil bas qui domine les lumières d’appoint', () => {
+    const dusk = resolveLightingPreset('dusk', 'BANQUET');
+    const [x, y, z] = dusk.sunPosition;
+    const elevation = (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI;
+    assert.ok(elevation > 5 && elevation < 20, `${elevation}°`);
+    assert.ok(dusk.keyIntensity > dusk.fillIntensity + dusk.hemiIntensity + dusk.bounceIntensity);
+  });
+});

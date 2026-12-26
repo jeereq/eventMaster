@@ -491,7 +491,8 @@ function Planter({ w, d, h }: { w: number; d: number; h: number }) {
 // ───────────────────────── eau ─────────────────────────
 
 /** Matière d'eau animée : deux cartes de normales qui glissent en sens contraires. */
-function useWaterMaterial(color: string, repeat: number, opacity = 1) {
+/** `openSea` : houle vue de loin. Un miroir lisse y renvoyait l'horizon noir de l'image de reflets. */
+function useWaterMaterial(color: string, repeat: number, opacity = 1, openSea = false) {
   const mat = useMemo(() => {
     const normalA = loadTiledTexture('/floors/gen/water-normal.jpg', repeat, repeat, true).clone();
     normalA.wrapS = normalA.wrapT = THREE.RepeatWrapping;
@@ -499,17 +500,17 @@ function useWaterMaterial(color: string, repeat: number, opacity = 1) {
     normalA.needsUpdate = true;
     return new THREE.MeshPhysicalMaterial({
       color,
-      roughness: 0.06,
+      roughness: openSea ? 0.4 : 0.06,
       metalness: 0,
-      clearcoat: 1,
-      clearcoatRoughness: 0.05,
+      clearcoat: openSea ? 0.2 : 1,
+      clearcoatRoughness: openSea ? 0.4 : 0.05,
       normalMap: normalA,
       normalScale: new THREE.Vector2(0.35, 0.35),
-      envMapIntensity: 1.3,
+      envMapIntensity: openSea ? 0.6 : 1.3,
       transparent: opacity < 1,
       opacity,
     });
-  }, [color, repeat, opacity]);
+  }, [color, repeat, opacity, openSea]);
   const ripples = useRef<THREE.Texture | null>(null);
   useEffect(() => {
     ripples.current = mat.normalMap;
@@ -1175,7 +1176,7 @@ function Dunes({ radius, inner }: { radius: number; inner: number }) {
 }
 
 function Sea({ depthM, radius }: { depthM: number; radius: number }) {
-  const water = useWaterMaterial('#1f78a0', Math.round(radius / 6));
+  const water = useWaterMaterial('#1f78a0', Math.round(radius / 6), 1, true);
   const shoreZ = -depthM / 2 - 12;
   return (
     <group>
