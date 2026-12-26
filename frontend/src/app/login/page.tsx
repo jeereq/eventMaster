@@ -1,8 +1,8 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
 import { Button, Alert, PasswordInput, IdentifierInput, identifierValue } from '@/components/ui';
@@ -35,22 +35,25 @@ const LOGIN_VIDEO = {
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <AuthPhotoLayout title="Heureux de vous revoir." description="" cardTitle="Connexion" video={LOGIN_VIDEO}>
-          <div className="h-96 rounded-2xl bg-surface-muted animate-pulse">
-            <span className="sr-only">Chargement du formulaire de connexion</span>
-          </div>
-        </AuthPhotoLayout>
-      }
-    >
+    <Suspense fallback={<LoginPlaceholder label="Chargement du formulaire de connexion" />}>
       <LoginPageContent />
     </Suspense>
   );
 }
 
+function LoginPlaceholder({ label }: { label: string }) {
+  return (
+    <AuthPhotoLayout title="Heureux de vous revoir." description="" cardTitle="Connexion" video={LOGIN_VIDEO}>
+      <div className="h-96 rounded-2xl bg-surface-muted animate-pulse">
+        <span className="sr-only">{label}</span>
+      </div>
+    </AuthPhotoLayout>
+  );
+}
+
 function LoginPageContent() {
-  const { login } = useAuth();
+  const { login, token, user, loading: sessionLoading } = useAuth();
+  const router = useRouter();
   const { site, ready } = usePlatformSite();
   const authChannels = site.authOtpChannels;
   const searchParams = useSearchParams();
@@ -73,6 +76,14 @@ function LoginPageContent() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Déjà connecté en arrivant ici (retour sur l'application) : on ouvre l'espace sans redemander
+  // les identifiants. Après l'envoi du formulaire, c'est login() qui choisit la destination.
+  const submitted = useRef(false);
+  const alreadySignedIn = !sessionLoading && Boolean(token && user) && !loading;
+  useEffect(() => {
+    if (alreadySignedIn && !submitted.current) router.replace(nextPath || '/dashboard');
+  }, [alreadySignedIn, nextPath, router]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -82,13 +93,17 @@ function LoginPageContent() {
       return;
     }
     setLoading(true);
+    submitted.current = true;
     try {
       await login(identifier, password, { next: nextPath });
     } catch (err: unknown) {
+      submitted.current = false;
       setError(err instanceof Error ? err.message : 'Identifiants incorrects ou problème de connexion.');
       setLoading(false);
     }
   };
+
+  if (alreadySignedIn) return <LoginPlaceholder label="Ouverture de votre espace" />;
 
   return (
     <AuthPhotoLayout

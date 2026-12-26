@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { CheckCircle, XCircle, Loader2 } from '@/components/icons';
 import { AuthPhotoLayout } from '@/components/AuthPhotoLayout';
 import { Button, Alert } from '@/components/ui';
-import { setAuthToken } from '@/lib/authSession';
+import { startAuthSession } from '@/lib/authSession';
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
@@ -30,11 +30,7 @@ function VerifyEmailContent() {
         setMessage(res.message || 'Votre e-mail a été vérifié avec succès !');
 
         if (res.token && res.user) {
-          setAuthToken(res.token);
-          localStorage.setItem('user', JSON.stringify(res.user));
-          if (res.tenant) {
-            localStorage.setItem('tenant', JSON.stringify(res.tenant));
-          }
+          startAuthSession(res.token, { user: res.user, tenant: res.tenant, access: res.access });
 
           setTimeout(() => {
             window.location.href = '/dashboard';

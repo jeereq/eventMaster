@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt, { SignOptions } from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 import { prisma } from '../db';
 import { createTtlCache } from '../utils/ttlCache';
 import { getJwtSecret } from '../config/security';
@@ -16,6 +16,7 @@ import {
 import {
   parseSessionClaims,
   resolveSessionUser,
+  sessionDuration,
   type SessionUserState,
 } from '../services/sessionPolicy';
 
@@ -50,8 +51,8 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
-export function signUserToken(payload: AuthTokenPayload, expiresIn: string = '24h') {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: expiresIn as SignOptions['expiresIn'] });
+export function signUserToken(payload: AuthTokenPayload) {
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: sessionDuration(payload) });
 }
 
 const SESSION_STATE_TTL_MS = 30_000;
