@@ -233,7 +233,7 @@ export default function GettingStartedChecklist({
               e.preventDefault();
               dismiss();
             }}
-            className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-surface-muted transition"
+            className="inline-flex items-center justify-center p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-surface-muted transition pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label="Masquer le parcours"
           >
             <X className="w-4 h-4" />

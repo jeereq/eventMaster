@@ -3,7 +3,8 @@ import { isEventDeskPath, licenseBannerText, resolveLicenseUiState } from '@/lib
 import { planOverageItems, planOverageSummary } from '@/lib/planOverage';
 import { useMessagingChannels } from '@/hooks/useMessagingChannels';
 
-import React, { useEffect, useState, useSyncExternalStore, Suspense } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore, Suspense } from 'react';
+import { useIsLgUp } from '@/hooks/useIsMobile';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -220,7 +221,7 @@ function SidebarNav({
  isSheet
   ? 'justify-between min-h-14 gap-3 p-3 rounded-[var(--radius-card)] border'
   : collapsed
-    ? 'justify-center h-10'
+    ? 'justify-center min-h-10'
     : 'gap-3 px-2.5 min-h-10',
  isActive
   ? isSheet
@@ -343,7 +344,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  const pathname = usePathname();
  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
  const adminCounts = useAdminPendingCounts(user?.role === 'SUPER_ADMIN' && !supportSession);
- const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+ const isLgUp = useIsLgUp();
+ /** Tablette en portrait : menu en icônes par défaut, déplié à la demande et replié après chaque navigation. */
+ const [tabletMenuExpanded, setTabletMenuExpanded] = useState(false);
+ const [desktopCollapsed, setDesktopCollapsed] = useState(() => {
   if (typeof window === 'undefined') return false;
   try {
    return localStorage.getItem('em-sidebar-collapsed') === '1';
@@ -356,14 +360,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const onTourVisibility = (event: Event) => {
    const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active);
    if (!active) {
+    setTabletMenuExpanded(false);
     try {
-     if (localStorage.getItem('em-sidebar-collapsed') === '1') setSidebarCollapsed(true);
+     if (localStorage.getItem('em-sidebar-collapsed') === '1') setDesktopCollapsed(true);
     } catch {
      /* ignore */
     }
     return;
    }
-   setSidebarCollapsed(false);
+   setDesktopCollapsed(false);
+   setTabletMenuExpanded(true);
    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
     setMobileMenuOpen(true);
    }
@@ -372,8 +378,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return () => window.removeEventListener('em-tour-visibility', onTourVisibility);
  }, []);
 
- const toggleSidebarCollapsed = () => {
- setSidebarCollapsed((prev) => {
+ const sidebarCollapsed = isLgUp ? desktopCollapsed : !tabletMenuExpanded;
+
+ const toggleSidebarCollapsed = useCallback(() => {
+ if (!window.matchMedia('(min-width: 1024px)').matches) {
+ setTabletMenuExpanded((prev) => !prev);
+ return;
+ }
+ setDesktopCollapsed((prev) => {
  const next = !prev;
  try {
  localStorage.setItem('em-sidebar-collapsed', next ? '1' : '0');
@@ -382,7 +394,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  }
  return next;
  });
- };
+ }, []);
 
  useEffect(() => {
    const onKeyDown = (e: KeyboardEvent) => {
@@ -397,7 +409,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    };
    window.addEventListener('keydown', onKeyDown);
    return () => window.removeEventListener('keydown', onKeyDown);
- }, []);
+ }, [toggleSidebarCollapsed]);
 
  useEffect(() => {
  if (!loading && !token) {
@@ -426,6 +438,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
  useEffect(() => {
    if (typeof document !== 'undefined' && document.body.dataset.emTour === '1') return;
    setMobileMenuOpen(false);
+   setTabletMenuExpanded(false);
  }, [pathname]);
 
  useEffect(() => {
@@ -679,7 +692,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <button
               type="button"
               onClick={toggleSidebarCollapsed}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-sm hover:text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="relative after:absolute after:-inset-2.5 after:content-[''] inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-sm hover:text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               aria-label={sidebarCollapsed ? 'Agrandir la barre latérale' : 'Réduire la barre latérale'}
             >
               {sidebarCollapsed ? <PanelLeft className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
@@ -735,15 +748,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </Tooltip>
               </div>
             ) : (
-              <div className="relative mx-2.5 mb-2.5 shrink-0 overflow-hidden rounded-xl border border-border bg-surface p-3 shadow-sm">
+              <div className="relative mx-2.5 mb-2.5 shrink-0 overflow-hidden rounded-xl border border-border bg-surface p-3 shadow-sm [@media(max-height:820px)]:p-1.5">
+                {/* Écran peu haut (tablette en paysage) : le bouton seul, pour laisser la place au menu. */}
+                <div className="[@media(max-height:820px)]:hidden">
                 <PlanCardArtwork enabled={showPlanArtworkEvents} />
                 <div className="relative min-w-0">
                   <p className="text-[13px] text-muted">Forfait actuel</p>
                   <p className="truncate text-[15px] font-semibold text-foreground">{tenantPlanLabel}</p>
                 </div>
+                </div>
                 <Link
                   href="/dashboard/billing"
-                  className="mt-3 flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-primary-solid px-3 text-sm font-semibold text-primary-foreground hover:bg-primary-solid-hover transition"
+                  className="mt-3 [@media(max-height:820px)]:mt-0 flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-primary-solid px-3 text-sm font-semibold text-primary-foreground hover:bg-primary-solid-hover transition"
                 >
                   <Sparkles className="w-4 h-4" aria-hidden />
                   Changer de forfait

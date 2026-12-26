@@ -20,9 +20,9 @@ export default function PageHero({ eyebrow, title, subtitle, image, imagePositio
     'linear-gradient(to right, transparent 0%, rgba(0,0,0,.04) 6%, rgba(0,0,0,.16) 12%, rgba(0,0,0,.4) 20%, rgba(0,0,0,.72) 29%, #000 40%)';
   return (
     <section className={cn('relative flex min-h-36 items-center overflow-hidden py-4 sm:min-h-44', className)}>
-      <div className="relative z-10 min-w-0 max-w-[26rem]">
-        {eyebrow ? <p className="mb-2 text-xs font-bold uppercase tracking-[0.22em] text-primary">{eyebrow}</p> : null}
-        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">{title}</h1>
+      <div className="relative z-10 min-w-0 max-w-[62%] xl:max-w-[26rem]">
+        {eyebrow ? <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.22em] text-primary">{eyebrow}</p> : null}
+        <h1 className="break-words text-[1.7rem] font-bold tracking-tight text-foreground sm:text-4xl">{title}</h1>
         {subtitle ? <p className="mt-2 text-sm leading-relaxed text-muted">{subtitle}</p> : null}
       </div>
       {image ? (
@@ -33,7 +33,7 @@ export default function PageHero({ eyebrow, title, subtitle, image, imagePositio
           aria-hidden
           loading="lazy"
           decoding="async"
-          className="pointer-events-none absolute right-0 top-0 h-full w-3/5 max-w-[34rem] select-none object-cover opacity-60 sm:opacity-100"
+          className="pointer-events-none absolute right-0 top-0 h-full w-[44%] max-w-[34rem] xl:w-3/5 select-none object-cover opacity-60 sm:opacity-100"
           style={{ objectPosition: imagePosition, WebkitMaskImage: mask, maskImage: mask }}
         />
       ) : null}
