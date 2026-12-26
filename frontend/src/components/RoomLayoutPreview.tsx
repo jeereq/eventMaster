@@ -1,10 +1,10 @@
 'use client';
 
-import type { AvatarSeatAction, SeatViewRequest } from '@/components/RoomWebGLViewer';
+import type { AvatarSeatAction, SceneControls, SeatViewRequest } from '@/components/RoomWebGLViewer';
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
-import { Box, ChevronLeft, ChevronRight, DoorOpen, LayoutGrid } from '@/components/icons';
+import { BrickWall, ChevronLeft, ChevronRight, Home, Minimize2 } from '@/components/icons';
 import {
   RoomLayoutBlueprint,
   roomTypeLabels,
@@ -12,9 +12,9 @@ import {
   isBlueprintWallsVisible,
   applyPlanSceneVisibility
 } from '@/lib/roomLayoutUtils';
-import { PlanSceneControls, usePlanFullscreen } from '@/components/PlanViewChrome';
+import SceneCommandBar, { type SceneCommand } from '@/components/room/SceneCommandBar';
+import { usePlanFullscreen } from '@/components/PlanViewChrome';
 import { isOpenSpace } from '@/lib/roomPlots';
-import PlanViewModeToggle from '@/components/PlanViewModeToggle';
 import { mapTicketSelectionsToWebGL, resolveTicketSeatPick } from '@/lib/seatSelectionLayout';
 import { getRoomTheme } from '@/lib/roomThemeUtils';
 import { GUEST_PLAN_DEFAULT_DEPTH, resolveDepthAmount } from '@/lib/roomFloorUtils';
@@ -55,35 +55,6 @@ function Relaunch3dButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function WalkthroughButton({
-  active,
-  label,
-  onToggle,
-  compact = false,
-}: {
-  active: boolean;
-  label: string;
-  onToggle: () => void;
-  compact?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={active}
-      className={cn(
-        'inline-flex items-center justify-center gap-1 min-h-11 min-w-11 px-2.5 rounded-full text-xs font-semibold transition touch-manipulation',
-        'border border-background/20 bg-foreground/80 text-background',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-        active && 'bg-background text-foreground border-background',
-      )}
-    >
-      <DoorOpen className="w-3.5 h-3.5" aria-hidden />
-      <span className={compact && !active ? 'sr-only sm:not-sr-only' : undefined}>{active ? (label || 'Visite…') : 'Faire le tour'}</span>
-    </button>
-  );
-}
-
 export type RoomPreviewQuality = 'thumb' | 'standard' | 'showcase';
 
 interface RoomLayoutPreviewProps {
@@ -99,7 +70,7 @@ interface RoomLayoutPreviewProps {
   lightingPreset?: LightingPreset;
   /**
    * Remplit le conteneur parent (hauteur 100 %) au lieu d'imposer un ratio : pour les scènes plein cadre
-   * qui gèrent leur propre plein écran. Affiche le bouton « Faire le tour » directement sur la scène.
+   * qui gèrent leur propre plein écran.
    */
   fill?: boolean;
   /** Bouton plein écran (mobile et desktop). */
@@ -139,39 +110,13 @@ interface RoomLayoutPreviewProps {
    * pour garder les commandes de la page (choix des places, total…). `close` quitte le plein écran.
    */
   fullscreenPanel?: (close: () => void) => React.ReactNode;
-  /** L’hôte pose ses boutons en haut de l’aperçu : la barre des angles de caméra passe en dessous. */
+  /** L’hôte pose ses boutons en haut de l’aperçu : les panneaux de la scène passent en dessous. */
   hostTopInset?: boolean;
   /**
    * Bascule « Vue 3D / Plan 2D » sur l’aperçu lui-même (fiche d’une salle) quand l’hôte ne la gère pas
    * avec `force2d` / `onForce2dChange`.
    */
   showViewToggle?: boolean;
-}
-
-/** Bascule compacte posée sur la scène : 3D ↔ plan 2D. */
-function OverlayViewToggle({ is2d, onChange }: { is2d: boolean; onChange: (is2d: boolean) => void }) {
-  const btn = (active: boolean) =>
-    cn(
-      'inline-flex items-center justify-center gap-1 min-h-11 min-w-11 px-2.5 rounded-full text-xs font-semibold transition touch-manipulation',
-      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-      active ? 'bg-background text-foreground shadow-sm' : 'text-background/85 hover:text-background',
-    );
-  return (
-    <div
-      role="group"
-      aria-label="Mode d’affichage du plan"
-      className="inline-flex items-center rounded-full border border-background/20 bg-foreground/80 p-0.5"
-    >
-      <button type="button" aria-pressed={!is2d} onClick={() => onChange(false)} className={btn(!is2d)} title="Vue 3D">
-        <Box className="w-3.5 h-3.5" aria-hidden />
-        <span className="max-[420px]:sr-only">3D</span>
-      </button>
-      <button type="button" aria-pressed={is2d} onClick={() => onChange(true)} className={btn(is2d)} title="Plan 2D">
-        <LayoutGrid className="w-3.5 h-3.5" aria-hidden />
-        <span className="max-[420px]:sr-only">2D</span>
-      </button>
-    </div>
-  );
 }
 
 type WebGLPreviewProps = {
@@ -195,6 +140,7 @@ type WebGLPreviewProps = {
   seatActionFor?: AvatarSeatAction;
   onContextLost?: () => void;
   hostTopInset?: boolean;
+  sceneControls: SceneControls;
 };
 
 function WebGLPreviewCanvas({
@@ -218,6 +164,7 @@ function WebGLPreviewCanvas({
   seatActionFor,
   onContextLost,
   hostTopInset = false,
+  sceneControls,
 }: WebGLPreviewProps) {
   const selected = useMemo(() => {
     return mapTicketSelectionsToWebGL(
@@ -260,6 +207,7 @@ function WebGLPreviewCanvas({
       seatActionFor={seatActionFor}
       onContextLost={onContextLost}
       hostTopInset={hostTopInset}
+      sceneControls={sceneControls}
       className={cn('absolute inset-0 h-full w-full shadow-[var(--shadow-soft)] touch-none', className)}
     />
   );
@@ -320,6 +268,8 @@ function FlatShowcasePreview({
         widthM={blueprint.canvas.widthM}
         heightM={blueprint.canvas.heightM}
         showGrid={false}
+        placement="grouped"
+        className="bottom-16"
       />
     </div>
   );
@@ -493,6 +443,48 @@ export default function RoomLayoutPreview({
       }
     : perspectiveBlueprint;
 
+  const wallsOption: SceneCommand[] = openSpace
+    ? []
+    : [{ id: 'walls', label: 'Murs', hint: 'Afficher ou masquer les murs', icon: BrickWall, active: showWalls, isSwitch: true, onSelect: () => setShowWalls((current) => !current) }];
+  /** Bascule 2D / 3D dans la barre : celle du visiteur, ou celle de l’hôte une fois en plein écran. */
+  const viewToggleFor = (fullscreen: boolean) => {
+    if (viewToggle) {
+      return {
+        is2d: userPrefers2d,
+        onChange: (is2d: boolean) => {
+          if (is2d) stopWalkthrough();
+          setUserPrefers2d(is2d);
+        },
+      };
+    }
+    return fullscreen && onForce2dChange ? { is2d: force2d, onChange: onForce2dChange } : undefined;
+  };
+  const sceneControls = (fullscreen: boolean): SceneControls => ({
+    options: [
+      ...wallsOption,
+      ...(openSpace
+        ? []
+        : [{ id: 'roof', label: 'Toit', hint: 'Afficher ou masquer le toit', icon: Home, active: showRoof, isSwitch: true, onSelect: () => setShowRoof((current) => !current) }]),
+    ],
+    viewToggle: viewToggleFor(fullscreen),
+    onFullscreen: canExpand && !fullscreen ? () => setExpanded(true) : undefined,
+    onStartTour: toggleWalkthrough,
+    onStopTour: stopWalkthrough,
+  });
+  /** Plan 2D : la vue 3D n’est pas montée, la même barre ne garde que ce qui sert sur un plan. */
+  const flatBar = (fullscreen: boolean) => (
+    <SceneCommandBar
+      placement="bottom"
+      options={wallsOption}
+      viewToggle={viewToggleFor(fullscreen)}
+      fullscreen={canExpand && !fullscreen ? () => setExpanded(true) : undefined}
+    />
+  );
+  const closeFullscreen = () => {
+    stopWalkthrough();
+    setExpanded(false);
+  };
+
   return (
     <div className={cn('space-y-2', fill && 'h-full space-y-0', className)}>
       {showHeader && (
@@ -508,7 +500,7 @@ export default function RoomLayoutPreview({
       {quality === 'thumb' ? (
         <ThumbPreview blueprint={blueprint} className={className} showBadge={showMeta !== false} />
       ) : (
-        <div className={cn('relative overflow-hidden rounded-2xl border border-border/60 bg-stage', canvasClass, className)} data-guest-no-swipe>
+        <div className={cn('relative w-full overflow-hidden rounded-2xl border border-border/60 bg-stage', canvasClass, className)} data-guest-no-swipe>
           {expanded ? (
             <div className="absolute inset-0 bg-stage" aria-hidden />
           ) : useWebGL ? (
@@ -522,6 +514,7 @@ export default function RoomLayoutPreview({
                 quality={webglQuality}
                 onContextLost={handleContextLost}
                 hostTopInset={hostTopInset}
+                sceneControls={sceneControls(false)}
                 lightingPreset={lightingPreset}
                 selectedTableId={selectedTableId}
                 selectedTableIds={selectedTableIds}
@@ -534,7 +527,7 @@ export default function RoomLayoutPreview({
                 guestSimulation={guestSimulation}
                 seatView={seatView}
                 seatActionFor={seatActionFor}
-                walkthroughActive={fill && walkthroughActive}
+                walkthroughActive={walkthroughActive}
                 onWalkthroughProgress={setWalkthroughLabel}
                 onWalkthroughComplete={stopWalkthrough}
               />
@@ -554,38 +547,7 @@ export default function RoomLayoutPreview({
               </span>
             </div>
           ) : null}
-          <div
-            className={cn(
-              'absolute bottom-2 left-2 z-20 flex flex-wrap items-center gap-1.5',
-              fill && useWebGL ? 'max-w-[calc(100%-9.5rem)]' : 'max-w-[calc(100%-5.5rem)]',
-            )}
-          >
-            {viewToggle ? (
-              <OverlayViewToggle
-                is2d={userPrefers2d}
-                onChange={(is2d) => {
-                  if (is2d) stopWalkthrough();
-                  setUserPrefers2d(is2d);
-                }}
-              />
-            ) : null}
-            <PlanSceneControls
-              showWalls={showWalls}
-              showRoof={showRoof}
-              onToggleWalls={() => setShowWalls((current) => !current)}
-              onToggleRoof={() => setShowRoof((current) => !current)}
-              showRoofControl={useWebGL && !openSpace}
-              showWallsControl={!openSpace}
-              onToggleFullscreen={canExpand ? () => setExpanded(true) : undefined}
-              variant="overlay"
-              compact={viewToggle}
-            />
-          </div>
-          {fill && useWebGL ? (
-            <div className="absolute bottom-2 right-2 z-20">
-              <WalkthroughButton active={walkthroughActive} label={walkthroughLabel} onToggle={toggleWalkthrough} />
-            </div>
-          ) : null}
+          {!expanded && !useWebGL && mounted ? flatBar(false) : null}
         </div>
       )}
 
@@ -596,7 +558,7 @@ export default function RoomLayoutPreview({
             Tournez la salle pour visiter les tables.
           </span>
           <span className="sm:hidden">
-            Vue 3D — masquez le toit ou les murs, puis passez en plein écran pour viser les sièges.
+            Masquez les murs dans « Options », puis touchez « Agrandir » pour viser les sièges.
           </span>
         </p>
       ) : null}
@@ -619,44 +581,15 @@ export default function RoomLayoutPreview({
                 {blueprint.metadata.totalSeats} places · {blueprint.canvas.widthM}×{blueprint.canvas.heightM} m
               </p>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-              {onForce2dChange ? (
-                <PlanViewModeToggle
-                  force2d={force2d}
-                  onChange={onForce2dChange}
-                  tone="stage"
-                />
-              ) : null}
-              {viewToggle ? (
-                <PlanViewModeToggle
-                  force2d={userPrefers2d}
-                  onChange={(is2d) => {
-                    if (is2d) stopWalkthrough();
-                    setUserPrefers2d(is2d);
-                  }}
-                  tone="stage"
-                />
-              ) : null}
-              {useWebGL ? (
-                <WalkthroughButton active={walkthroughActive} label={walkthroughLabel} onToggle={toggleWalkthrough} compact={Boolean(fullscreenPanel)} />
-              ) : null}
-              <PlanSceneControls
-                showWalls={showWalls}
-                showRoof={showRoof}
-                onToggleWalls={() => setShowWalls((current) => !current)}
-                onToggleRoof={() => setShowRoof((current) => !current)}
-                showRoofControl={useWebGL && !openSpace}
-                showWallsControl={!openSpace}
-                onToggleFullscreen={() => {
-                  setWalkthroughActive(false);
-                  setWalkthroughLabel('');
-                  setExpanded(false);
-                }}
-                isFullscreen
-                variant="overlay"
-                compact
-              />
-            </div>
+            <button
+              type="button"
+              onClick={closeFullscreen}
+              title="Quitter le plein écran"
+              data-plan-fullscreen-close=""
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-stage-foreground/20 px-3 text-xs font-semibold hover:bg-stage-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stage-foreground/80"
+            >
+              <Minimize2 className="h-4 w-4" aria-hidden /> Réduire
+            </button>
           </div>
           <div className="flex flex-1 min-h-0 flex-col sm:flex-row">
           {/* Téléphone : la salle garde au moins la moitié de l'écran, quel que soit le contenu du panneau
@@ -704,6 +637,7 @@ export default function RoomLayoutPreview({
                   guestSimulation={guestSimulation}
                   seatView={seatView}
                   seatActionFor={seatActionFor}
+                  sceneControls={sceneControls(true)}
                   walkthroughActive={walkthroughActive}
                   onWalkthroughProgress={setWalkthroughLabel}
                   onWalkthroughComplete={stopWalkthrough}
@@ -711,11 +645,14 @@ export default function RoomLayoutPreview({
                 />
               </Room3DErrorBoundary>
             ) : (
-              <FlatShowcasePreview
-                blueprint={viewBlueprint}
-                className="absolute inset-0 h-full w-full rounded-none"
-                guestSimulation={guestSimulation}
-              />
+              <>
+                <FlatShowcasePreview
+                  blueprint={viewBlueprint}
+                  className="absolute inset-0 h-full w-full rounded-none"
+                  guestSimulation={guestSimulation}
+                />
+                {flatBar(true)}
+              </>
             )}
           </div>
           {fullscreenPanel && !panelCollapsed ? (
@@ -724,11 +661,7 @@ export default function RoomLayoutPreview({
               className="max-h-[50%] min-h-0 shrink overflow-y-auto overscroll-contain border-t border-stage-foreground/15 bg-background p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:max-h-none sm:w-[min(24rem,45%)] sm:shrink-0 sm:border-l sm:border-t-0 sm:p-3"
               aria-label="Choix des places"
             >
-              {fullscreenPanel(() => {
-                setWalkthroughActive(false);
-                setWalkthroughLabel('');
-                setExpanded(false);
-              })}
+              {fullscreenPanel(closeFullscreen)}
             </aside>
           ) : null}
           </div>
@@ -744,7 +677,7 @@ export default function RoomLayoutPreview({
             {useWebGL
               ? walkthroughActive
                 ? `Visite guidée · ${walkthroughLabel || 'entrée par la porte'}`
-                : 'Glissez pour tourner la salle · ou lancez « Faire le tour »'
+                : 'Glissez pour tourner la salle · ou choisissez une visite dans « Visiter »'
               : 'Pincez pour zoomer · masquez les murs pour voir toutes les places'}
           </p>
         </div>,

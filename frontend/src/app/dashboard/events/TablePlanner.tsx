@@ -1257,7 +1257,7 @@ export default function TablePlanner({
             </Room3DErrorBoundary>
 
             {active3DTable && (
-              <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-foreground/90 border border-background/20 text-xs text-background">
+              <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-foreground/90 border border-background/20 text-xs text-background">
                 <span className="font-bold text-amber-300">
                   Table active : {active3DTable.name} ({active3DTable.capacity} places)
                 </span>

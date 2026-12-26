@@ -413,6 +413,7 @@ import { cn } from '@/lib/cn';
 import { DANCE_FLOOR_STYLE_LABELS, DANCE_LED_PATTERN_LABELS, type DanceFloorStyle, type DanceLedPattern } from '@/lib/roomDanceFloor';
 import { TEMPLATE_CATEGORIES, templateMatchesCategory, type TemplateCategory } from '@/lib/roomTemplateCategories';
 import { supportsOneSideSeating, tablePlateSizeMeters } from '@/lib/tablePlanUtils';
+import { SCENE_BAR_SURFACE } from '@/components/room/SceneCommandBar';
 import { StudioMobileDock } from '@/components/StudioMobileDock';
 import { Alert, Button, IconButton, Input, Kbd, Modal, Toolbar } from '@/components/ui';
 import {
@@ -605,6 +606,9 @@ const launchedPlanPhotoSeeds = new WeakSet<File>();
 const EDITOR_TOOL_PRIMARY = 'bg-primary-solid text-primary-foreground border-transparent hover:bg-primary-solid-hover';
 const EDITOR_TOOL_ICON =
   'inline-flex items-center justify-center min-h-11 min-w-11 rounded-[var(--radius-button)] border border-border bg-surface text-foreground hover:bg-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+/** Boutons posés sur la scène : mêmes couleurs que la barre de commandes 3D. */
+const SCENE_TOOL = 'rounded-xl text-stage-foreground/90 hover:bg-stage-foreground/10 hover:text-stage-foreground';
+const SCENE_TOOL_ON = 'bg-primary-solid text-primary-foreground hover:bg-primary-solid hover:text-primary-foreground';
 const EDITOR_PICK =
   'min-h-11 p-2.5 rounded-[var(--radius-card)] border border-border bg-surface hover:border-primary/40 hover:bg-primary/5 text-left transition flex flex-col justify-between';
 const QUICK_PANEL = {
@@ -3668,7 +3672,6 @@ export default function RoomLayoutEditor({
         onResizeEnd={handleWebGLResizeEnd}
         readOnly={readOnly}
         wallEditMode={wallEditMode}
-        reserveTopRight={!readOnly && !walkthroughActive}
         lockOrbit={lockOrbit}
         renderQuality={renderQuality}
         lightingPreset={lightingPreset}
@@ -3689,14 +3692,17 @@ export default function RoomLayoutEditor({
         />
       )}
       {!readOnly && !walkthroughActive ? (
+        <div data-scene-aside="" className="absolute right-2.5 top-2.5 z-20 hidden lg:block">
         <Toolbar
           label="Vue du plan"
           tourId="view-toggle"
-          className="hidden lg:flex absolute top-2.5 right-2.5 z-20 items-center gap-1 p-1 rounded-full bg-background/90 border border-border/70 shadow-sm"
+          className={cn('flex items-center gap-1 rounded-2xl p-1', SCENE_BAR_SURFACE)}
         >
-          <div role="group" aria-label="Mode d’affichage" className="flex items-center gap-0.5 rounded-full bg-surface-muted">
+          <div role="group" aria-label="Mode d’affichage" className="flex items-center gap-0.5">
             <IconButton
               label="Afficher le plan 2D"
+              caption="2D"
+              className={cn(SCENE_TOOL, depthAmount === 0 && SCENE_TOOL_ON)}
               icon={LayoutGrid}
               shortcut={['V']}
               tooltipSide="bottom"
@@ -3706,6 +3712,8 @@ export default function RoomLayoutEditor({
             />
             <IconButton
               label="Afficher la perspective 3D"
+              caption="3D"
+              className={cn(SCENE_TOOL, depthAmount > 0 && SCENE_TOOL_ON)}
               icon={Box}
               shortcut={['V']}
               tooltipSide="bottom"
@@ -3716,9 +3724,13 @@ export default function RoomLayoutEditor({
               }}
             />
           </div>
-          <div role="group" aria-label="Effet du glisser sur le plan" className="flex items-center gap-0.5 rounded-full bg-surface-muted">
+          <span aria-hidden className="h-6 w-px bg-stage-foreground/20" />
+          <div role="group" aria-label="Effet du glisser sur le plan" className="flex items-center gap-0.5">
             <IconButton
               label="Déplacer les objets"
+              caption="Déplacer"
+              captionClassName="hidden min-[1100px]:inline"
+              className={cn(SCENE_TOOL, lockOrbit && SCENE_TOOL_ON)}
               icon={Move}
               shortcut={['L']}
               tooltipSide="bottom"
@@ -3728,6 +3740,9 @@ export default function RoomLayoutEditor({
             />
             <IconButton
               label="Tourner la vue"
+              caption="Tourner"
+              captionClassName="hidden min-[1100px]:inline"
+              className={cn(SCENE_TOOL, !lockOrbit && SCENE_TOOL_ON)}
               icon={Rotate3d}
               shortcut={['L']}
               tooltipSide="bottom"
@@ -3738,6 +3753,7 @@ export default function RoomLayoutEditor({
           </div>
           <IconButton
             label="Recentrer la vue"
+            className={SCENE_TOOL}
             icon={Crosshair}
             shortcut={['C']}
             tooltipSide="bottom"
@@ -3746,6 +3762,7 @@ export default function RoomLayoutEditor({
             }}
           />
         </Toolbar>
+        </div>
       ) : null}
       {selection.length > 0 && !readOnly && (
         <Toolbar
@@ -11575,17 +11592,18 @@ export default function RoomLayoutEditor({
   const planElementCount = blueprint.furniture.length + blueprint.fixtures.length + (blueprint.walls?.length ?? 0);
 
   const header = (
-    <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-      <div className="min-w-0">
+    <div className="flex items-center justify-between gap-2 shrink-0 lg:flex-wrap">
+      <div className="min-w-0 max-lg:flex-1">
         <p className="text-sm font-semibold text-foreground truncate">
           Plan · {roomTypeLabels[blueprint.roomType as RoomType]}
         </p>
         <p className="text-xs text-muted tabular-nums truncate">
-          {blueprint.metadata.totalSeats} places · {blueprint.canvas.widthM} × {blueprint.canvas.heightM} m · {planElementCount} élément{planElementCount > 1 ? 's' : ''}
+          {blueprint.metadata.totalSeats} places · {blueprint.canvas.widthM} × {blueprint.canvas.heightM} m
+          <span className="max-sm:hidden"> · {planElementCount} élément{planElementCount > 1 ? 's' : ''}</span>
         </p>
       </div>
       {/* Tablette en paysage (1024 px) : les boutons passent à la ligne au lieu de sortir de l’écran. */}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 ml-auto">
+      <div className="flex items-center justify-end gap-1.5 ml-auto max-lg:shrink-0 lg:min-w-0 lg:flex-wrap">
         {!readOnly ? (
           <div className="hidden lg:flex lg:pointer-coarse:contents flex-wrap items-center justify-end gap-1.5">
             <button
@@ -11661,6 +11679,17 @@ export default function RoomLayoutEditor({
             </button>
           </div>
         ) : null}
+        {/* Téléphone et tablette : Annuler / Rétablir restent sous la main dans les trois onglets. */}
+        {!readOnly ? (
+          <div className="flex items-center gap-1.5 lg:hidden">
+            <button type="button" onClick={undo} disabled={!canUndo} className={cn(EDITOR_TOOL_ICON, 'disabled:opacity-40')} aria-label="Annuler" title="Annuler">
+              <Undo2 className="w-4 h-4" aria-hidden />
+            </button>
+            <button type="button" onClick={redo} disabled={!canRedo} className={cn(EDITOR_TOOL_ICON, 'disabled:opacity-40')} aria-label="Rétablir" title="Rétablir">
+              <Redo2 className="w-4 h-4" aria-hidden />
+            </button>
+          </div>
+        ) : null}
         {canOpenStudio ? (
           <button
             type="button"
@@ -11714,7 +11743,7 @@ export default function RoomLayoutEditor({
                 aria-pressed={active}
                 onClick={() => setLockOrbit(mode.move)}
                 className={cn(
-                  'inline-flex items-center gap-1 min-h-10 px-2.5 rounded-[var(--radius-button)] text-xs font-bold transition-colors',
+                  'inline-flex items-center gap-1 min-h-11 px-2.5 rounded-[var(--radius-button)] text-xs font-bold transition-colors',
                   active ? 'bg-primary-solid text-primary-foreground' : 'text-muted',
                 )}
               >
@@ -11730,13 +11759,13 @@ export default function RoomLayoutEditor({
             webglRef.current?.resetCamera?.();
             log('Vue 3D recentrée au centre de la salle', 'info');
           }}
-          className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE, 'shrink-0')}
+          className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE, 'shrink-0 max-sm:hidden')}
           title="Recentrer la caméra"
           aria-label="Recentrer la caméra"
         >
           <Crosshair className="w-3.5 h-3.5" aria-hidden />
-          {/* Petit écran : icône seule, pour que Annuler / Rétablir restent visibles sans défiler. */}
-          <span className="max-sm:hidden">Recentrer</span>
+          {/* Téléphone : « Recentrer » se trouve dans le menu « Vues » de la scène. */}
+          Recentrer
         </button>
         <div role="group" aria-label="Mode d’affichage" className="flex items-center gap-0.5 p-0.5 rounded-[var(--radius-button)] border border-border bg-surface-muted shrink-0">
           {([
@@ -11755,7 +11784,7 @@ export default function RoomLayoutEditor({
                   if (!active) setDepthAmount(mode.amount);
                 }}
                 className={cn(
-                  'inline-flex items-center gap-1 min-h-10 px-2.5 rounded-[var(--radius-button)] text-xs font-bold transition-colors',
+                  'inline-flex items-center gap-1 min-h-11 px-2.5 rounded-[var(--radius-button)] text-xs font-bold transition-colors',
                   active ? 'bg-primary-solid text-primary-foreground' : 'text-muted',
                 )}
               >
@@ -11765,26 +11794,6 @@ export default function RoomLayoutEditor({
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={undo}
-          disabled={!canUndo}
-          className={cn(EDITOR_TOOL_ICON, 'shrink-0')}
-          aria-label="Annuler"
-          title="Annuler"
-        >
-          <Undo2 className="w-4 h-4" aria-hidden />
-        </button>
-        <button
-          type="button"
-          onClick={redo}
-          disabled={!canRedo}
-          className={cn(EDITOR_TOOL_ICON, 'shrink-0')}
-          aria-label="Rétablir"
-          title="Rétablir"
-        >
-          <Redo2 className="w-4 h-4" aria-hidden />
-        </button>
       </div>
       {selection.length > 0 ? (
         <button
@@ -11831,7 +11840,7 @@ export default function RoomLayoutEditor({
     {!readOnly && tourOffer && !tourOpen ? (
       <div
         role="status"
-        className="fixed bottom-4 left-4 z-[11900] w-[min(20rem,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border bg-surface p-3.5 shadow-xl animate-in fade-in slide-in-from-bottom-2"
+        className="fixed bottom-20 left-4 z-[11900] lg:bottom-4 w-[min(20rem,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border bg-surface p-3.5 shadow-xl animate-in fade-in slide-in-from-bottom-2"
       >
         <p className="flex items-center gap-1.5 text-sm font-bold text-foreground">
           <GraduationCap className="h-4 w-4 text-primary" aria-hidden /> Première fois dans l’éditeur ?

@@ -15,6 +15,7 @@ export default function ShareButton({
   copyText = false,
   copiedLabel = 'Lien copié',
   showLabel = false,
+  caption: iconCaption,
 }: {
   title: string;
   text?: string;
@@ -25,6 +26,8 @@ export default function ShareButton({
   copiedLabel?: string;
   /** Libellé visible aussi sur téléphone (variante button). */
   showLabel?: boolean;
+  /** Nom court affiché avec l'icône (variante icon). */
+  caption?: string;
   variant?: 'icon' | 'button' | 'fab';
   className?: string;
 }) {
@@ -109,6 +112,7 @@ export default function ShareButton({
       title={caption}
     >
       {icon}
+      {iconCaption ? <span>{copied ? 'Copié' : iconCaption}</span> : null}
     </button>
   );
 }
