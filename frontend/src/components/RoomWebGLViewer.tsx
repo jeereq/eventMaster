@@ -206,6 +206,8 @@ import {
 } from '@/lib/roomIntroView';
 import RoomShowcasePostProcessing from '@/components/RoomShowcasePostProcessing';
 import { LocalRoomEnvironment } from '@/components/room/LocalRoomEnvironment';
+import { SceneEconomy } from '@/components/room/SceneEconomy';
+import { MAX_SLOW_LEVEL, maxPointLights, resolvePixelRatio } from '@/lib/roomRenderLoad';
 import { PlotMarking } from '@/components/room/PlotMarkingMeshes';
 import { useCoarsePointer } from '@/hooks/useIsMobile';
 import { FoliageDetailContext } from '@/components/room/BotanyMeshes';
@@ -361,6 +363,8 @@ interface RoomWebGLViewerProps {
    * la scène reste noire tant que le parent ne recrée pas la vue ou ne bascule pas sur un aperçu 2D.
    */
   onContextLost?: () => void;
+  /** Première image dessinée (salle chargée, matériaux préparés). */
+  onReady?: () => void;
 }
 
 export interface SeatViewRequest {
@@ -4153,6 +4157,9 @@ function SceneContent({
   avatarLookRef,
   onPickGuest,
   danceTimeRef,
+  slowLevel,
+  onSlow,
+  onWarm,
 }: Omit<RoomWebGLViewerProps, 'className' | 'previewMode' | 'renderQuality' | 'lightingPreset' | 'presentationMode' | 'introFlyIn' | 'introView' | 'introReplayKey'> & {
   qualitySettings: ReturnType<typeof resolveRenderQuality>;
   lighting: ReturnType<typeof resolveLightingPreset>;
@@ -4192,6 +4199,11 @@ function SceneContent({
   onPickGuest?: (guest: SimulatedGuest) => void;
   /** Horloge musicale des danseurs (tempo du morceau). */
   danceTimeRef?: React.RefObject<number>;
+  /** Cran d'allègement atteint (0 : rendu complet) et demande du suivant. */
+  slowLevel: number;
+  onSlow: () => void;
+  /** Matériaux préparés : la première image peut être dessinée. */
+  onWarm: () => void;
 }) {
   const blueprint = useMemo(() => ensureBlueprintDefaults(rawBlueprint), [rawBlueprint]);
   const isSmallScreen = useThree((state) => state.size.width < 768);
@@ -4635,15 +4647,17 @@ function SceneContent({
   // Au-delà de 200 places (40 sur téléphone), les coutures ne se voient plus et coûteraient trop de triangles.
   const seats = useMemo(() => calculateBlueprintCapacity(blueprint), [blueprint]);
   const fineChairs = qualitySettings.quality !== 'draft' && seats <= (touchScreen || isSmallScreen ? 40 : 200);
-  const [tooSlow, setTooSlow] = useState(false);
   const effects = resolveLightingEffects({
     quality: qualitySettings.quality,
     desktop: !touchScreen && !isSmallScreen,
     seats,
     reduceMotion: Boolean(reduceMotion),
-    tooSlow,
+    tooSlow: slowLevel > 0,
   });
-  const watchFluidity = qualitySettings.quality === 'standard' && !touchScreen && !isSmallScreen && !tooSlow;
+  const showcaseEffects = qualitySettings.quality === 'showcase' && !reduceMotion;
+  // Occlusion ambiante légère (pieds de chaises, dessous des tables, coins), sans laquelle la scène
+  // paraît plate. Téléphones et tablettes en sont dispensés : mémoire et fluidité d'abord.
+  const standardEffects = qualitySettings.quality === 'standard' && !reduceMotion && !isSmallScreen && !touchScreen;
   const surfacePickable = !lockOrbit && !dragSession;
   const outdoorSurroundings = resolveOutdoorSurroundings(blueprint.metadata.outdoorSurroundings);
 
@@ -4666,7 +4680,7 @@ function SceneContent({
     <ChairDetailContext.Provider value={fineChairs}>
     <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
-      {watchFluidity ? <FluidityWatch onSlow={() => setTooSlow(true)} /> : null}
+      {slowLevel < MAX_SLOW_LEVEL ? <FluidityWatch key={slowLevel} onSlow={onSlow} /> : null}
       <ScenicLights
         widthM={widthM}
         heightM={heightM}
@@ -5362,17 +5376,21 @@ function SceneContent({
         target={[0, focusY, 0]}
       />
 
-      {qualitySettings.quality === 'showcase' && !reduceMotion ? (
+      {showcaseEffects ? (
         <Room3DSubErrorBoundary name="PostProcessing">
           <RoomShowcasePostProcessing lighting={lighting} />
         </Room3DSubErrorBoundary>
-      ) : qualitySettings.quality === 'standard' && !reduceMotion && !isSmallScreen ? (
-        // Standard sur grand écran : occlusion ambiante légère (pieds de chaises, dessous des
-        // tables, coins), sans laquelle la scène paraît plate. Les téléphones en sont dispensés.
+      ) : standardEffects ? (
         <Room3DSubErrorBoundary name="PostProcessing">
-          <RoomShowcasePostProcessing lighting={lighting} variant="standard" glow={effects.glow} />
+          <RoomShowcasePostProcessing lighting={lighting} variant="standard" glow={effects.glow} occlusion={slowLevel === 0} />
         </Room3DSubErrorBoundary>
       ) : null}
+      <SceneEconomy
+        maxLamps={maxPointLights(qualitySettings.quality, touchScreen || isSmallScreen)}
+        batch={Boolean(readOnly)}
+        offscreen={showcaseEffects || standardEffects}
+        onReady={onWarm}
+      />
     </FoliageDetailContext.Provider>
     </ChairDetailContext.Provider>
     </StringLightPowerContext.Provider>
@@ -5413,6 +5431,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   seatView = null,
   seatActionFor,
   onContextLost,
+  onReady,
 }, ref) {
   const blueprint = useMemo(() => ensureBlueprintDefaults(rawBlueprint), [rawBlueprint]);
   const onContextLostRef = useRef(onContextLost);
@@ -5493,7 +5512,34 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   const highlightSpace = spaces.find((sp) => sp.id === hoveredSpaceId) ?? focusedSpace;
   const reduceMotion = usePrefersReducedMotion();
   const sceneLabel = useMemo(() => describeRoomScene(blueprint), [blueprint]);
-  const freezeFrames = paused || !inView;
+  // Matériaux en préparation : aucune image tant qu'ils ne sont pas prêts, sinon la page se fige.
+  const [warm, setWarm] = useState(false);
+  const freezeFrames = paused || !inView || !warm;
+  const [slowLevel, setSlowLevel] = useState(0);
+  const [viewSize, setViewSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const node = viewerRootRef.current;
+    if (!node) return;
+    const measure = () => setViewSize({ width: node.clientWidth, height: node.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const pixelRatio = typeof window === 'undefined' ? 1 : resolvePixelRatio({
+    width: viewSize?.width ?? window.innerWidth,
+    height: viewSize?.height ?? window.innerHeight,
+    devicePixelRatio: window.devicePixelRatio,
+    quality: qualitySettings.quality,
+    touch: touchScreen || (viewSize?.width ?? window.innerWidth) < 768,
+    max: qualitySettings.dpr[1],
+    slowLevel,
+  });
+  useEffect(() => {
+    if (warm) onReady?.();
+    // Signalé une fois, à la première image.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warm]);
 
   const viewAspect = useCallback(() => {
     const node = viewerRootRef.current;
@@ -6416,7 +6462,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         shadows={qualitySettings.softShadows ? 'percentage' : 'basic'}
         style={{ touchAction: 'none' }}
         frameloop={freezeFrames ? 'never' : 'always'}
-        dpr={typeof window !== 'undefined' && window.innerWidth < 768 ? [1, 1.5] : qualitySettings.dpr}
+        dpr={pixelRatio}
         performance={{ min: 0.5 }}
         gl={{
           antialias: true,
@@ -6440,6 +6486,8 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           };
           dom.addEventListener('webglcontextlost', handleContextLost, false);
           gl.outputColorSpace = THREE.SRGBColorSpace;
+          // Relire chaque matériau pour y chercher des erreurs oblige à attendre la carte graphique.
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== 'production';
           // Canvas opaque : three efface alors aussi les textures de rendu en noir plein, et les
           // ombres de contact posaient un voile gris sur tout le sol (visible sur téléphone, où
           // aucun effet d'écran ne remet cette valeur à zéro).
@@ -6494,6 +6542,9 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             filmActive={film !== null}
             frameTrackRef={frameTrackRef}
             danceTimeRef={danceTimeRef}
+            slowLevel={slowLevel}
+            onSlow={() => setSlowLevel((level) => Math.min(MAX_SLOW_LEVEL, level + 1))}
+            onWarm={() => setWarm(true)}
           />
           {!hideMusic ? (
             <>
@@ -6505,6 +6556,11 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
         </Suspense>
       </Canvas>
       </ScreenTrailerContext.Provider>
+      {!warm ? (
+        <p role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm font-medium text-white/80">
+          Préparation de la salle…
+        </p>
+      ) : null}
       {/* Retours de déplacement sobres : disque sous le doigt, pastille de zoom. */}
       <GestureFeedback targetRef={viewerRootRef} reduceMotion={reduceMotion} />
       {avatarActive ? (
