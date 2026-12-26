@@ -8,6 +8,18 @@
 
 export type SessionRole = 'SUPER_ADMIN' | 'COMMERCIAL' | 'USER';
 
+/**
+ * Durée de validité d'une session. Le jeton est renouvelé à chaque ouverture de l'application :
+ * c'est donc la durée d'absence au-delà de laquelle il faut se reconnecter.
+ * - utilisateur : 30 jours ;
+ * - équipe de la plateforme (accès à toutes les organisations) : 7 jours ;
+ * - session support : 2 h, même quand elle est rafraîchie.
+ */
+export function sessionDuration(session: { role: SessionRole; impersonatedBy?: string }): '30d' | '7d' | '2h' {
+  if (session.impersonatedBy) return '2h';
+  return session.role === 'USER' ? '30d' : '7d';
+}
+
 export type SessionUserState = {
   role: SessionRole;
   /** Organisation d'origine du compte. */

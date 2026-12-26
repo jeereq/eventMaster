@@ -16,7 +16,19 @@ import { setAiTokenSessionUnlimited } from '@/lib/aiTokens';
 import { SESSION_EXPIRED_EVENT } from '@/lib/sessionEvents';
 import { requestMobileSplashAfterAuth } from '@/lib/mobileSplash';
 import type { AuthOtpMethod } from '@/lib/authOtpChannels';
-import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/authSession';
+import {
+  clearAuthSession,
+  clearTabSession,
+  endSupportTab,
+  getAuthToken,
+  isSignOutFromOtherTab,
+  isSupportTab,
+  readSessionProfile,
+  renewAuthToken,
+  saveSessionProfile,
+  startAuthSession,
+  startSupportTab,
+} from '@/lib/authSession';
 
 export interface OrgAccess {
   level: 'owner' | 'manager' | 'protocol' | 'staff' | 'client' | 'none';
@@ -140,7 +152,6 @@ export interface UserOrganization {
   isHome: boolean;
 }
 
-const ORGANIZATIONS_KEY = 'organizations';
 
 interface AuthContextType {
   user: User | null;
@@ -189,15 +200,6 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const SUPPORT_BACKUP_KEY = 'em-support-backup';
-
-interface SupportBackup {
-  token: string;
-  user: User;
-  tenant: Tenant | null;
-  access: OrgAccess | null;
-}
-
 export interface SupportSessionPayload {
   token: string;
   user: User;
@@ -207,42 +209,6 @@ export interface SupportSessionPayload {
     impersonatedBy?: string;
     tenantName?: string;
   };
-}
-
-function persistAccess(access: OrgAccess | null) {
-  if (access) {
-    localStorage.setItem('access', JSON.stringify(access));
-  } else {
-    localStorage.removeItem('access');
-  }
-}
-
-function persistSession(payload: {
-  token: string;
-  user: User;
-  tenant: Tenant | null;
-  access: OrgAccess | null;
-}) {
-  setAuthToken(payload.token);
-  // Liste des organisations rechargée par /auth/refresh pour la nouvelle session.
-  localStorage.removeItem('organizations');
-  localStorage.setItem('user', JSON.stringify(payload.user));
-  if (payload.tenant) {
-    localStorage.setItem('tenant', JSON.stringify(payload.tenant));
-  } else {
-    localStorage.removeItem('tenant');
-  }
-  persistAccess(payload.access);
-}
-
-function readSupportBackup(): SupportBackup | null {
-  try {
-    const raw = sessionStorage.getItem(SUPPORT_BACKUP_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as SupportBackup;
-  } catch {
-    return null;
-  }
 }
 
 function postAuthPath(userRole?: string, access?: OrgAccess | null, tenant?: Tenant | null) {
@@ -268,32 +234,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  /** Vrai pendant la vérification de la session retrouvée au chargement de la page. */
+  const restoringSession = useRef(false);
+
+  const resetSessionState = () => {
+    setToken(null);
+    setUser(null);
+    setTenant(null);
+    setAccess(null);
+    setOrganizations([]);
+    setPlanFeatures(null);
+    setPlanQuota(null);
+    setPlanName(null);
+    setPlanUpgradeHints(null);
+    setSupportSession(false);
+    setSessionExpired(false);
+  };
+
+  // Déconnexion dans un autre onglet : celui-ci se déconnecte aussi.
   useEffect(() => {
-    const onExpired = () => setSessionExpired(true);
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage || !isSignOutFromOtherTab(event)) return;
+      clearTabSession();
+      resetSessionState();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
+    const onExpired = () => {
+      // Réponse tardive d'une session déjà fermée.
+      if (!getAuthToken()) return;
+      // Session gardée puis révoquée (mot de passe changé…) : un simple visiteur du site n'est pas interrompu.
+      if (restoringSession.current && !window.location.pathname.startsWith('/dashboard')) {
+        clearAuthSession();
+        resetSessionState();
+        return;
+      }
+      setSessionExpired(true);
+    };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
   useEffect(() => {
     const savedToken = getAuthToken();
-    const savedUser = localStorage.getItem('user');
-    const savedTenant = localStorage.getItem('tenant');
-    const savedAccess = localStorage.getItem('access');
+    const savedUser = readSessionProfile<User>('user');
 
     if (savedToken && savedUser) {
       setToken(savedToken);
-      setUser(JSON.parse(savedUser));
-      if (savedTenant) setTenant(JSON.parse(savedTenant));
-      if (savedAccess) setAccess(JSON.parse(savedAccess));
-      try {
-        const savedOrgs = localStorage.getItem(ORGANIZATIONS_KEY);
-        if (savedOrgs) setOrganizations(JSON.parse(savedOrgs));
-      } catch {
-        /* liste illisible : rechargée au prochain rafraîchissement */
-      }
-      setSupportSession(Boolean(readSupportBackup()) || Boolean(JSON.parse(savedUser)?.impersonatedBy));
+      setUser(savedUser);
+      setTenant(readSessionProfile<Tenant>('tenant'));
+      setAccess(readSessionProfile<OrgAccess>('access'));
+      setOrganizations(readSessionProfile<UserOrganization[]>('organizations') ?? []);
+      setSupportSession(isSupportTab() || Boolean(savedUser.impersonatedBy));
 
-      void refreshLiveSession();
+      restoringSession.current = true;
+      void refreshLiveSession().finally(() => {
+        restoringSession.current = false;
+      });
     }
     setLoading(false);
   }, []);
@@ -307,27 +307,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }) => {
     if (Array.isArray(data.organizations)) {
       setOrganizations(data.organizations);
-      localStorage.setItem(ORGANIZATIONS_KEY, JSON.stringify(data.organizations));
+      saveSessionProfile('organizations', data.organizations);
     }
     if (data.token) {
-      setAuthToken(data.token);
+      renewAuthToken(data.token);
       setToken(data.token);
     }
     if (data.user) {
       setUser(data.user);
-      localStorage.setItem('user', JSON.stringify(data.user));
+      saveSessionProfile('user', data.user);
       if (data.user.impersonatedBy) setSupportSession(true);
     }
     if (data.tenant) {
       setTenant(data.tenant);
-      localStorage.setItem('tenant', JSON.stringify(data.tenant));
+      saveSessionProfile('tenant', data.tenant);
     } else if (data.tenant === null) {
       setTenant(null);
-      localStorage.removeItem('tenant');
+      saveSessionProfile('tenant', null);
     }
     if (data.access !== undefined) {
       setAccess(data.access);
-      persistAccess(data.access);
+      saveSessionProfile('access', data.access);
     }
   };
 
@@ -340,16 +340,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!savedToken) return;
     try {
       const data = await api.post('/auth/refresh');
+      // Déconnecté (ici ou dans un autre onglet) pendant l'appel : ne pas rouvrir la session.
+      if (getAuthToken() !== savedToken) return;
       applySessionPayload(data);
       lastSessionRefreshAt.current = Date.now();
     } catch (err: unknown) {
       const status = err && typeof err === 'object' && 'status' in err
         ? Number((err as { status?: number }).status)
         : 0;
-      if (status === 401) {
-        setSessionExpired(true);
-        return;
-      }
+      // 401 : déjà signalé par le client API (SESSION_EXPIRED_EVENT).
+      if (status === 401) return;
       console.error('Error auto-refreshing session:', err);
     }
   };
@@ -380,14 +380,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await api.post('/auth/login', { email, password });
 
-      setAuthToken(data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
-      if (data.tenant) {
-        localStorage.setItem('tenant', JSON.stringify(data.tenant));
-      } else {
-        localStorage.removeItem('tenant');
-      }
-      persistAccess(data.access ?? null);
+      startAuthSession(data.token, { user: data.user, tenant: data.tenant, access: data.access });
 
       setToken(data.token);
       setUser(data.user);
@@ -395,7 +388,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAccess(data.access ?? null);
       setSupportSession(false);
       setSessionExpired(false);
-      sessionStorage.removeItem(SUPPORT_BACKUP_KEY);
       setLoading(false);
       void claimAiSimulationHistory();
       void claimAiTemplateComposeHistory();
@@ -468,21 +460,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const data = await api.post('/auth/verify-otp', { email, otp });
-      setAuthToken(data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
-      if (data.tenant) {
-        localStorage.setItem('tenant', JSON.stringify(data.tenant));
-      } else {
-        localStorage.removeItem('tenant');
-      }
-      persistAccess(data.access ?? null);
+      startAuthSession(data.token, { user: data.user, tenant: data.tenant, access: data.access });
       setToken(data.token);
       setUser(data.user);
       setTenant(data.tenant ?? null);
       setAccess(data.access ?? null);
       setSupportSession(false);
       setSessionExpired(false);
-      sessionStorage.removeItem(SUPPORT_BACKUP_KEY);
       setLoading(false);
       void claimAiSimulationHistory();
       void claimAiTemplateComposeHistory();
@@ -507,38 +491,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateUserAndTenant = (updatedUser: User, updatedTenant: Tenant | null) => {
     setUser(updatedUser);
-    localStorage.setItem('user', JSON.stringify(updatedUser));
-    if (updatedTenant) {
-      setTenant(updatedTenant);
-      localStorage.setItem('tenant', JSON.stringify(updatedTenant));
-    } else {
-      setTenant(null);
-      localStorage.removeItem('tenant');
-    }
+    saveSessionProfile('user', updatedUser);
+    setTenant(updatedTenant);
+    saveSessionProfile('tenant', updatedTenant);
   };
 
   const logout = () => {
-    try {
-      clearAuthToken();
-      localStorage.removeItem('user');
-      localStorage.removeItem('tenant');
-      localStorage.removeItem('access');
-      localStorage.removeItem(ORGANIZATIONS_KEY);
-      sessionStorage.removeItem(SUPPORT_BACKUP_KEY);
-    } catch {
-      // Ignorer les erreurs d'accès à localStorage en navigation privée
-    }
-    setToken(null);
-    setUser(null);
-    setTenant(null);
-    setAccess(null);
-    setOrganizations([]);
-    setPlanFeatures(null);
-    setPlanQuota(null);
-    setPlanName(null);
-    setPlanUpgradeHints(null);
-    setSupportSession(false);
-    setSessionExpired(false);
+    clearAuthSession();
+    resetSessionState();
     if (typeof window !== 'undefined') {
       window.location.assign('/login');
     } else {
@@ -643,7 +603,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data.tenant) {
       const next = { ...data.tenant, branding: data.branding };
       setTenant(next);
-      localStorage.setItem('tenant', JSON.stringify(next));
+      saveSessionProfile('tenant', next);
       applyBrandToDocument(payload.reset ? null : data.branding);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('em-brand-applied'));
@@ -658,7 +618,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (tenant) {
         const updatedTenant = { ...tenant, plan: billingData.plan };
         setTenant(updatedTenant);
-        localStorage.setItem('tenant', JSON.stringify(updatedTenant));
+        saveSessionProfile('tenant', updatedTenant);
       }
       if (billingData.capabilities) {
         setPlanFeatures({
@@ -700,25 +660,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const enterSupportSession = (payload: SupportSessionPayload) => {
     if (typeof window === 'undefined') return;
-    if (!readSupportBackup()) {
-      const currentToken = getAuthToken();
-      const currentUser = localStorage.getItem('user');
-      if (currentToken && currentUser) {
-        const backup: SupportBackup = {
-          token: currentToken,
-          user: JSON.parse(currentUser),
-          tenant: localStorage.getItem('tenant') ? JSON.parse(localStorage.getItem('tenant') as string) : null,
-          access: localStorage.getItem('access') ? JSON.parse(localStorage.getItem('access') as string) : null,
-        };
-        sessionStorage.setItem(SUPPORT_BACKUP_KEY, JSON.stringify(backup));
-      }
-    }
     const nextUser: User = {
       ...payload.user,
       impersonatedBy: payload.user.impersonatedBy || payload.support?.impersonatedBy || user?.id || null,
     };
-    persistSession({
-      token: payload.token,
+    startSupportTab(payload.token, {
       user: nextUser,
       tenant: payload.tenant,
       access: payload.access ?? null,
@@ -728,13 +674,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const exitSupportSession = () => {
     if (typeof window === 'undefined') return;
-    const backup = readSupportBackup();
-    sessionStorage.removeItem(SUPPORT_BACKUP_KEY);
-    if (!backup?.token) {
+    if (!endSupportTab()) {
       logout();
       return;
     }
-    persistSession(backup);
     window.location.assign('/dashboard?tab=overview');
   };
 

@@ -519,7 +519,6 @@ export async function impersonateTenant(req: AuthenticatedRequest, res: Response
         tv: target.tokenVersion,
         impersonatedBy: req.user.id,
       },
-      '2h',
     );
 
     const access = await resolveOrgAccess(target.id, target.tenantId);

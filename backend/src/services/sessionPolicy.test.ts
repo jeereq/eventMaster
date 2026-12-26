@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseSessionClaims, resolveSessionUser } from './sessionPolicy.ts';
+import { parseSessionClaims, resolveSessionUser, sessionDuration } from './sessionPolicy.ts';
 
 const state = { role: 'USER' as const, tenantId: 'tenant-a', tokenVersion: 2 };
 
@@ -42,5 +42,14 @@ describe('sessions révocables', () => {
     assert.equal(resolveSessionUser(claims, { ...state, memberTenantIds: ['tenant-b'] })?.tenantId, 'tenant-b');
     assert.equal(resolveSessionUser(claims, { ...state, memberTenantIds: [] })?.tenantId, 'tenant-a');
     assert.equal(resolveSessionUser(claims, { ...state, role: 'COMMERCIAL', memberTenantIds: ['tenant-b'] })?.tenantId, 'tenant-a');
+  });
+});
+
+describe('durée des sessions', () => {
+  it('30 jours pour un utilisateur, 7 pour l’équipe plateforme, 2 h en support', () => {
+    assert.equal(sessionDuration({ role: 'USER' }), '30d');
+    assert.equal(sessionDuration({ role: 'SUPER_ADMIN' }), '7d');
+    assert.equal(sessionDuration({ role: 'COMMERCIAL' }), '7d');
+    assert.equal(sessionDuration({ role: 'USER', impersonatedBy: 'admin-1' }), '2h');
   });
 });

@@ -5,7 +5,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { setAuthToken } from '@/lib/authSession';
+import { renewAuthToken } from '@/lib/authSession';
 import { orgRoleLabel, platformRoleLabel } from '@/lib/adminRoles';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -198,7 +198,7 @@ function ProfilePageContent() {
       });
 
       // Changer le mot de passe déconnecte les autres sessions : on garde celle-ci avec le nouveau jeton.
-      if (data.token) setAuthToken(data.token);
+      if (data.token) renewAuthToken(data.token);
       updateUserAndTenant(data.user, data.tenant);
       await refreshProfile();
       setSuccess(data.message || 'Profil mis à jour avec succès !');
