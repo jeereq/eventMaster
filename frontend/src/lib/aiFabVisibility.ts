@@ -23,6 +23,8 @@ const HIDDEN_PREFIXES = [
   '/refund',
   // Le simulateur affiche déjà le solde et les trois studios : le bouton flottant ferait doublon.
   '/simulateur',
+  // Le bouton couvrirait la barre de progression du test.
+  '/test-fluidite',
 ];
 
 const LISTING_DETAIL =
