@@ -113,6 +113,7 @@ import {
   FilmStrip as PhFilmStrip,
   Flag as PhFlag,
   FlipHorizontal as PhFlipHorizontal,
+  PersonSimpleWalk as PhPersonSimpleWalk,
   FlipVertical as PhFlipVertical,
   FloppyDisk as PhFloppyDisk,
   Flower as PhFlower,
@@ -362,6 +363,7 @@ export const DollarSign = make(PhCurrencyDollar, 'bold', 'DollarSign');
 export const DoorClosed = make(PhDoor, 'duotone', 'DoorClosed');
 export const Download = make(PhDownloadSimple, 'bold', 'Download');
 export const Eye = make(PhEye, 'duotone', 'Eye');
+export const Footprints = make(PhPersonSimpleWalk, 'duotone', 'Footprints');
 export const EyeOff = make(PhEyeSlash, 'duotone', 'EyeOff');
 export const FileText = make(PhFileText, 'duotone', 'FileText');
 export const Heart = make(PhHeart, 'duotone', 'Heart');

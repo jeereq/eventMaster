@@ -7,11 +7,14 @@ import { cn } from '@/lib/cn';
 import { cropImageToDataUrl, readImageFile } from '@/lib/imageCropUtils';
 import { dataUrlToFile, uploadImageFile } from '@/lib/cloudinaryUpload';
 import {
+  GUEST_SEX_LABELS,
   GUEST_STYLE_LABELS,
   MAX_GUEST_PORTRAITS,
   PORTRAIT_OUTFIT_COLORS,
+  stylesForSex,
   type GuestPortrait,
   type GuestSeat,
+  type GuestSex,
   type GuestStyle,
 } from '@/lib/roomGuestSimulation';
 
@@ -204,6 +207,26 @@ export default function GuestPortraitsModal({
                           );
                         })}
                       </select>
+                      <div className="flex gap-1" role="group" aria-label={`Avatar de ${p.name || 'la personne'}`}>
+                        {(Object.keys(GUEST_SEX_LABELS) as GuestSex[]).map((sex) => (
+                          <button
+                            key={sex}
+                            type="button"
+                            aria-pressed={p.sex === sex}
+                            onClick={() => {
+                              const next = p.sex === sex ? undefined : sex;
+                              const keep = !p.style || stylesForSex(next).includes(p.style);
+                              onUpdate(p.id, { sex: next, ...(keep ? null : { style: undefined }) }, next ? `Avatar : ${GUEST_SEX_LABELS[next].toLowerCase()}` : 'Avatar au hasard');
+                            }}
+                            className={cn(
+                              'min-h-11 flex-1 rounded-[var(--radius-button)] border px-2.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                              p.sex === sex ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-surface text-foreground hover:bg-surface-muted',
+                            )}
+                          >
+                            {GUEST_SEX_LABELS[sex]}
+                          </button>
+                        ))}
+                      </div>
                       <select
                         value={p.style ?? ''}
                         aria-label={`Tenue de ${p.name || 'la personne'}`}
@@ -214,7 +237,7 @@ export default function GuestPortraitsModal({
                         }}
                       >
                         <option value="">Tenue au hasard</option>
-                        {(Object.keys(GUEST_STYLE_LABELS) as GuestStyle[]).map((s) => (
+                        {stylesForSex(p.sex).map((s) => (
                           <option key={s} value={s}>{GUEST_STYLE_LABELS[s]}</option>
                         ))}
                       </select>

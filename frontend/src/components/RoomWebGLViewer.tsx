@@ -29,6 +29,7 @@ import {
   ChevronDown,
   Dices,
   Eye,
+  Footprints,
   Clapperboard,
   Play,
   Square as StopIcon,
@@ -96,6 +97,7 @@ import { installShaderGuard } from '@/lib/roomShaderGuard';
 import { installLightShading } from '@/lib/roomLightShading';
 import { wallPieceGeometry } from '@/lib/roomWallGeometry';
 import { cn } from '@/lib/cn';
+import { useHideAiFabWhileVisible } from '@/components/landing/useHideAiFabWhileVisible';
 import { usePrefersReducedMotion } from '@/lib/prefersReducedMotion';
 import {
   CatalogueBuffet,
@@ -173,6 +175,9 @@ import { SpeakerMesh } from '@/components/room/SpeakerMeshes';
 import GestureFeedback from '@/components/room/GestureFeedback';
 import AvatarEyeCamera, { AVATAR_START_PITCH, type AvatarLook } from '@/components/room/AvatarEyeCamera';
 import AvatarSeatMap from '@/components/room/AvatarSeatMap';
+import AvatarWalkCamera, { startAvatarWalk, type AvatarWalk } from '@/components/room/AvatarWalkCamera';
+import AvatarWalkPanel from '@/components/room/AvatarWalkPanel';
+import { useRoomWalk } from '@/components/room/useRoomWalk';
 import { audienceViewPose, clearOfRisers, isTieredRoom } from '@/lib/roomAudienceView';
 import {
   AVATAR_VIEW_FILTER_LABELS,
@@ -182,6 +187,7 @@ import {
   availableAvatarFilters,
   describeAvatarViewer,
   filterAvatarViewers,
+  nearestAvatarViewer,
   pickDefaultAvatarViewer,
   randomAvatarViewer,
   stepAvatarViewer,
@@ -378,6 +384,9 @@ export type AvatarSeatAction = (
   tableId: string,
   seatIndex: number,
 ) => { label: string; disabled?: boolean; active?: boolean; onAction: () => void } | null;
+
+/** Marcheur qui arrive par l’entrée, sans avoir de place attribuée. */
+const NEW_ARRIVAL: Pick<SimulatedGuest, 'sex' | 'scale' | 'y'> = { sex: 'female', scale: 1, y: 0 };
 
 const SPACE_ICONS: Record<RoomSpaceIcon, React.ComponentType<{ className?: string }>> = {
   stage: Mic2,
@@ -4167,6 +4176,7 @@ function SceneContent({
   simulatedGuests = [],
   avatarViewGuest = null,
   avatarLookRef,
+  avatarWalk = null,
   onPickGuest,
   danceTimeRef,
   slowLevel,
@@ -4207,6 +4217,8 @@ function SceneContent({
   /** Vue à la place d’un invité : la caméra est posée dans ses yeux. */
   avatarViewGuest?: SimulatedGuest | null;
   avatarLookRef?: React.MutableRefObject<AvatarLook>;
+  /** Promenade à hauteur d’yeux dans la salle, à la place de la vue assise. */
+  avatarWalk?: Pick<React.ComponentProps<typeof AvatarWalkCamera>, 'guest' | 'walkRef' | 'plan' | 'floorAt' | 'onTourEnd'> | null;
   /** Clic sur un avatar : prendre son point de vue. */
   onPickGuest?: (guest: SimulatedGuest) => void;
   /** Horloge musicale des danseurs (tempo du morceau). */
@@ -5352,11 +5364,13 @@ function SceneContent({
           animate={!reduceMotion}
           castShadow={qualitySettings.quality !== 'draft'}
           hiddenGuestId={avatarViewGuest?.id ?? null}
-          onPickGuest={walkthroughActive || filmActive ? undefined : onPickGuest}
+          onPickGuest={walkthroughActive || filmActive || avatarWalk ? undefined : onPickGuest}
           danceTimeRef={danceTimeRef}
         />
       ) : null}
-      {avatarViewGuest && avatarLookRef ? (
+      {avatarWalk ? (
+        <AvatarWalkCamera {...avatarWalk} reduceMotion={reduceMotion} />
+      ) : avatarViewGuest && avatarLookRef ? (
         <AvatarEyeCamera guest={avatarViewGuest} lookRef={avatarLookRef} reduceMotion={reduceMotion} danceTimeRef={danceTimeRef} ceilingM={walls.length > 0 ? wallHeightM : null} />
       ) : null}
       <IntroFlyIn
@@ -5374,13 +5388,13 @@ function SceneContent({
       <OrbitControls
         ref={orbitControlsRef as never}
         key={stackView ? `stack-${stories.length}-${focusY.toFixed(1)}` : 'floor'}
-        enabled={!dragSession && !walkthroughActive && !avatarViewGuest}
+        enabled={!dragSession && !walkthroughActive && !avatarViewGuest && !avatarWalk}
         enablePan={!wallEditMode && !lockOrbit && !dragSession && !walkthroughActive}
         enableRotate={(!wallEditMode && !lockOrbit && !dragSession && !walkthroughActive) || (presentationMode && !walkthroughActive)}
         enableZoom={!walkthroughActive}
         onStart={markUserControl}
         onChange={clampOrbitTarget}
-        autoRotate={presentationMode && !userTookControl && !walkthroughActive && !avatarViewGuest && !reduceMotion && !filmActive && !introRunning && !introGlide}
+        autoRotate={presentationMode && !userTookControl && !walkthroughActive && !avatarViewGuest && !avatarWalk && !reduceMotion && !filmActive && !introRunning && !introGlide}
         autoRotateSpeed={0.55}
         maxPolarAngle={Math.PI / 2.05}
         minDistance={3}
@@ -5935,6 +5949,18 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     setAvatarViewId(viewer.id);
   }, []);
 
+  // ───────────── Promenade : se lever et faire le tour de la salle à hauteur d’yeux ─────────────
+  const [walkFrom, setWalkFrom] = useState<{ seat: SimulatedGuest | null } | null>(null);
+  const [walkTour, setWalkTour] = useState(false);
+  const walking = avatarActive && walkFrom !== null;
+  const walkRef = useRef<AvatarWalk>(startAvatarWalk({ x: 0, z: 0, yaw: 0, pitch: 0 }));
+  const roomWalk = useRoomWalk(blueprint, simulatedGuests, walking);
+  const endWalkTour = useCallback(() => setWalkTour(false), []);
+  const walkScene = useMemo(
+    () => (walkFrom && roomWalk ? { guest: walkFrom.seat ?? NEW_ARRIVAL, walkRef, ...roomWalk, onTourEnd: endWalkTour } : null),
+    [walkFrom, roomWalk, endWalkTour],
+  );
+
   const enterAvatarView = useCallback((guest?: SimulatedGuest) => {
     // Déjà dans les yeux d'un invité : un clic sur un autre avatar fait passer dans sa tête.
     if (avatarActive) {
@@ -5955,11 +5981,43 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     // Un avatar cliqué hors du filtre courant : on repasse sur « Tous » pour le garder.
     if (guest) setAvatarFilter('all');
     avatarLookRef.current = { yaw: 0, pitch: AVATAR_START_PITCH };
+    setWalkFrom(null);
     setAvatarActive(true);
   }, [avatarActive, showAvatar, film, stopFilm]);
 
+  /** Se lever de sa place, ou arriver par l’entrée quand on n’est assis nulle part. */
+  const startWalk = useCallback((seat: SimulatedGuest | null) => {
+    if (seat) {
+      walkRef.current = startAvatarWalk({ x: seat.x, z: seat.z, yaw: seat.rotY + avatarLookRef.current.yaw, pitch: avatarLookRef.current.pitch });
+    } else {
+      enterAvatarView();
+      // Gradins : on arrive par l’allée haute, derrière le dernier rang.
+      const door = audienceViewPose(blueprint, 'top') ?? entranceViewPose(blueprint);
+      const [x, , z] = door?.pos ?? [0, 0, (blueprint.canvas?.heightM ?? 16) * 0.38];
+      walkRef.current = startAvatarWalk({ x, z, yaw: door ? yawToward({ x, z }, { x: door.target[0], z: door.target[2] }) : Math.PI, pitch: -0.08 });
+    }
+    setWalkTour(false);
+    setWalkFrom({ seat });
+  }, [blueprint, enterAvatarView]);
+
+  const sitDown = useCallback((seat: SimulatedGuest | null) => {
+    if (!seat) return;
+    setWalkFrom(null);
+    setWalkTour(false);
+    setAvatarFilter('all');
+    showAvatar(seat);
+  }, [showAvatar]);
+
+  const toggleWalkTour = useCallback(() => {
+    if (walkTour) walkRef.current.goal = { x: walkRef.current.x, z: walkRef.current.z };
+    else walkRef.current.tour = 'asked';
+    setWalkTour(!walkTour);
+  }, [walkTour]);
+
   const exitAvatarView = useCallback(() => {
     setAvatarActive(false);
+    setWalkFrom(null);
+    setWalkTour(false);
     const before = cameraBeforeAvatarRef.current;
     cameraBeforeAvatarRef.current = null;
     // On ressort par un travelling jusqu’au point de vue d’avant.
@@ -5994,9 +6052,12 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (e.key === 'Escape') {
-        exitAvatarView();
+        if (walkFrom?.seat) sitDown(walkFrom.seat);
+        else exitAvatarView();
         return;
       }
+      // En promenade, les flèches font marcher (voir AvatarWalkCamera).
+      if (walkFrom) return;
       const step = Math.PI / 18;
       if (e.key === 'ArrowLeft') avatarLookRef.current.yaw += step;
       else if (e.key === 'ArrowRight') avatarLookRef.current.yaw -= step;
@@ -6008,7 +6069,10 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [avatarActive, exitAvatarView]);
+  }, [avatarActive, exitAvatarView, sitDown, walkFrom]);
+
+  // À la première personne, les commandes du bas ne partagent pas la place avec le bouton flottant du site.
+  useHideAiFabWhileVisible(avatarActive ? viewerRootRef : null);
 
   // Une visite guidée qui démarre reprend la main sur la caméra.
   if (walkthroughActive && avatarActive) setAvatarActive(false);
@@ -6204,6 +6268,16 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
               <span className="hidden sm:inline">Vue invité</span>
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => startWalk(null)}
+            title="Se promener : faire le tour de la salle à hauteur d’yeux"
+            aria-label="Se promener dans la salle"
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 min-h-11 text-foreground/80 hover:text-foreground hover:bg-surface-muted"
+          >
+            <Footprints className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Se promener</span>
+          </button>
           <button
             type="button"
             onClick={handleResetCamera}
@@ -6550,8 +6624,9 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             onIntroPreset={handleIntroPreset}
             introGlide={introGlide}
             simulatedGuests={simulatedGuests}
-            avatarViewGuest={avatarViewer}
+            avatarViewGuest={walking ? walkFrom?.seat ?? null : avatarViewer}
             avatarLookRef={avatarLookRef}
+            avatarWalk={walkScene}
             onPickGuest={enterAvatarView}
             filmActive={film !== null}
             frameTrackRef={frameTrackRef}
@@ -6579,13 +6654,14 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       <GestureFeedback targetRef={viewerRootRef} reduceMotion={reduceMotion} />
       {avatarActive ? (
         <>
-          {seatMapOpen && !avatarCardCollapsed && avatarViewers.length > 1 ? (
+          {seatMapOpen && !avatarCardCollapsed && (walking || avatarViewers.length > 1) ? (
             <AvatarSeatMap
               widthM={blueprint.canvas?.widthM ?? 20}
               heightM={blueprint.canvas?.heightM ?? 16}
               guests={avatarViewers}
               filter={effectiveAvatarFilter}
-              current={avatarViewer}
+              current={walking ? null : avatarViewer}
+              walkRef={walking ? walkRef : undefined}
               stage={stageSpace}
               onPick={showAvatar}
               className={cn('absolute right-2.5 z-30 w-40 sm:w-64', hostTopInset ? 'top-[4.25rem]' : 'top-12 sm:top-2.5')}
@@ -6593,11 +6669,32 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
           ) : null}
           <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-10 flex justify-start">
             <div className="rounded-md bg-foreground/85 px-2.5 py-1.5 text-xs font-medium text-background">
-              {touchScreen
+              {walking
+                ? touchScreen
+                  ? 'Manette ou toucher au sol pour marcher · glissez pour regarder'
+                  : 'ZQSD ou flèches pour marcher · Maj pour presser le pas · cliquez au sol pour y aller · glissez pour regarder'
+                : touchScreen
                 ? 'Glissez pour tourner la tête · pincez pour zoomer'
                 : 'Glissez pour tourner la tête · molette pour zoomer · Échap pour sortir'}
             </div>
           </div>
+          {walking ? (
+            <AvatarWalkPanel
+              walkRef={walkRef}
+              touchScreen={touchScreen}
+              tour={walkTour}
+              onToggleTour={toggleWalkTour}
+              seatLabel={walkFrom?.seat ? describeAvatarViewer(blueprint, walkFrom.seat) : null}
+              onBackToSeat={() => sitDown(walkFrom?.seat ?? null)}
+              onSitHere={avatarViewers.length > 0 ? () => sitDown(nearestAvatarViewer(avatarViewers, walkRef.current)) : undefined}
+              mapOpen={seatMapOpen}
+              onToggleMap={() => {
+                setAvatarCardCollapsed(false);
+                setSeatMapPref(!seatMapOpen);
+              }}
+              onExit={exitAvatarView}
+            />
+          ) : (
           <div className="absolute bottom-2 left-2 right-2 z-30 flex justify-center pointer-events-none">
             <div
               className={cn(
@@ -6677,6 +6774,15 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
                 </button>
               ) : null}
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => startWalk(avatarViewer)}
+                  title="Se lever et faire le tour de la salle"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary-solid px-3.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
+                >
+                  <Footprints className="h-3.5 w-3.5" />
+                  Se promener
+                </button>
                 {avatarFilters.length > 1
                   ? avatarFilters.map((f) => (
                       <button
@@ -6763,6 +6869,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
               )}
             </div>
           </div>
+          )}
         </>
       ) : walkthroughActive ? (
         <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-end justify-between gap-2">

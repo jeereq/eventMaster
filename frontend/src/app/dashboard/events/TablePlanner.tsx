@@ -38,6 +38,7 @@ import {
 import type { LightingPreset } from '@/lib/roomRenderQuality';
 import RoomLayoutPreview from '@/components/RoomLayoutPreview';
 import type { GuestSimulationSettings, SeatOccupant } from '@/lib/roomGuestSimulation';
+import { guestSexFromAnswers } from '@/lib/guestSex';
 import Room3DErrorBoundary from '@/components/Room3DErrorBoundary';
 import Room2DPlanWalls from '@/components/Room2DPlanWalls';
 import Room2DScaleCompass from '@/components/Room2DScaleCompass';
@@ -493,7 +494,11 @@ export default function TablePlanner({
       for (const [seatIndex, guestId] of Object.entries(normalizeTableSeats(table.seats, table.capacity))) {
         if (!guestId) continue;
         const guest = guests.find((g) => g.id === guestId);
-        if (guest) out[`${table.id}:${seatIndex}`] = { name: `${guest.firstName} ${guest.lastName}`.trim() };
+        if (!guest) continue;
+        const name = `${guest.firstName} ${guest.lastName}`.trim();
+        // Avatar de femme ou d'homme selon la réponse de l'invité à son invitation.
+        const sex = guestSexFromAnswers(guest.preferences, name);
+        out[`${table.id}:${seatIndex}`] = sex ? { name, sex } : { name };
       }
     }
     return out;
