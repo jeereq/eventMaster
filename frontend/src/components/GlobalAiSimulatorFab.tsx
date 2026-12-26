@@ -164,6 +164,8 @@ export default function GlobalAiSimulatorFab() {
         data-mood={placement.mood === 'celebrate' ? 'celebrate' : undefined}
         className={cn(
           'em-ai-fab em-ai-fab-pill fixed z-[60] right-[max(1rem,env(safe-area-inset-right))] bottom-[var(--em-site-fab-bottom)] md:bottom-6 md:right-6',
+          // Téléphone, tableau de bord : la barre du bas porte déjà le bouton « Simulateur ».
+          pathname.startsWith('/dashboard') && 'max-md:hidden',
           iconOnly
             ? 'hidden md:inline-flex items-center justify-center w-12 h-12 rounded-full'
             : 'inline-flex items-center gap-3 min-h-12 p-1.5 rounded-full lg:pr-5',

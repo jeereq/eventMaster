@@ -264,12 +264,12 @@ export default function GettingStartedChecklist({
               }}
               className={nextClass}
             >
-              <span className="truncate">{nextStep.title}</span>
+              <span className="min-w-0 text-left leading-snug">{nextStep.title}</span>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden />
             </button>
           ) : (
             <Link href={nextStep.href} onClick={() => onStepClick(nextStep.markOnClick)} className={nextClass}>
-              <span className="truncate">{nextStep.title}</span>
+              <span className="min-w-0 text-left leading-snug">{nextStep.title}</span>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden />
             </Link>
           )}

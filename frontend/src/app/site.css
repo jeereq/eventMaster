@@ -4776,6 +4776,11 @@ html:has(.em-site) {
   .em-site .link-arrow {
     min-height: 44px;
   }
+  .em-site .nav__toggle {
+    min-width: 44px;
+    min-height: 44px;
+    place-items: center;
+  }
   .em-site .widget__tabs button,
   .em-site .widget__examples button {
     min-height: 44px;
