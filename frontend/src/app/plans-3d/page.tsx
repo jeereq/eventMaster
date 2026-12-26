@@ -287,7 +287,7 @@ export default function Plans3DPage() {
         compact
       >
         <div className="pt-1 flex flex-wrap items-center gap-2.5">
-          <Button href="#plan-viewer" size="sm">
+          <Button href="#plan-viewer" size="sm" className="max-xl:hidden">
             Voir le plan 2D / 3D
           </Button>
           <Button
@@ -345,9 +345,10 @@ export default function Plans3DPage() {
           id="plan-viewer"
           className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] items-start scroll-mt-20"
         >
-          <div className="min-w-0 space-y-4">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
+          {/* Téléphone et tablette : le plan d’abord, la description et les chiffres ensuite. */}
+          <div className="min-w-0 flex flex-col gap-4">
+            <div className="max-xl:contents xl:space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs max-xl:-mb-2">
                 {studioBlueprint ? (
                   <span className="font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">Studio IA</span>
                 ) : activePlan ? (
@@ -371,7 +372,7 @@ export default function Plans3DPage() {
               <h2 className="text-lg sm:text-xl font-semibold text-foreground">
                 {studioBlueprint ? 'Plan généré par l’IA' : activePlan?.name ?? 'Modèles de salles'}
               </h2>
-              <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-3xl">
+              <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-3xl max-xl:order-1">
                 {studioBlueprint
                   ? 'Le studio IA a posé ce plan. Basculez 2D / 3D, puis ouvrez l’éditeur pour le peaufiner.'
                   : activePlan
@@ -381,7 +382,7 @@ export default function Plans3DPage() {
                       : 'Aucun modèle n’est encore enregistré. Ils s’afficheront ici dès qu’un modèle sera ajouté.'}
               </p>
               {!studioBlueprint && activeFacts ? (
-                <ul className="flex flex-wrap gap-2 pt-1 text-xs" aria-label="Caractéristiques du modèle">
+                <ul className="flex flex-wrap gap-2 pt-1 text-xs max-xl:order-1" aria-label="Caractéristiques du modèle">
                   {activeFacts.seats > 0 ? (
                     <li className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-semibold text-foreground tabular-nums">
                       <Users className="w-3.5 h-3.5 text-primary" aria-hidden /> {activeFacts.seats} places
@@ -431,7 +432,7 @@ export default function Plans3DPage() {
 
             {/* Visualiseur WebGL / 2D interactif */}
             <div className="rounded-2xl sm:rounded-3xl border border-primary/25 bg-stage overflow-hidden shadow-xl relative">
-              <div className="w-full aspect-[16/10] sm:aspect-[16/9] max-h-[580px] min-h-[300px]">
+              <div className="w-full aspect-[16/10] sm:aspect-[16/9] max-h-[580px] min-h-[300px] max-xl:landscape:max-h-[62dvh] max-xl:landscape:min-h-[260px]">
                 {previewReady && activeBlueprint ? (
                   <RoomLayoutPreview
                     blueprint={activeBlueprint}

@@ -555,7 +555,7 @@ const EDITOR_REMOVE =
   'inline-flex items-center min-h-11 text-sm font-medium text-rose-700 dark:text-rose-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-[var(--radius-button)]';
 
 const EDITOR_TOOL =
-  'inline-flex items-center justify-center gap-1 min-h-11 px-3 rounded-[var(--radius-button)] text-xs font-bold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 disabled:cursor-not-allowed';
+  'inline-flex items-center justify-center gap-1 min-h-11 px-3 lg:pointer-coarse:px-2 rounded-[var(--radius-button)] text-xs font-bold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 disabled:cursor-not-allowed';
 const EDITOR_TOOL_IDLE = 'bg-surface border-border text-foreground hover:bg-surface-muted';
 const EDITOR_TOOL_MUTED = 'bg-surface border-border text-muted hover:bg-surface-muted hover:text-foreground';
 const EDITOR_TOOL_ON = 'bg-primary/10 border-primary/40 text-primary';
@@ -721,7 +721,7 @@ function EditorToolGroup({
       <button
         type="button"
         className={cn(
-          'inline-flex items-center gap-1.5 shrink-0 min-h-11 px-3 rounded-full border text-sm font-medium transition-colors',
+          'inline-flex items-center gap-1.5 shrink-0 min-h-11 px-3 rounded-full border text-sm font-medium transition-colors lg:pointer-coarse:gap-1 lg:pointer-coarse:px-2 lg:pointer-coarse:text-[13px]',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
           open
             ? 'bg-primary-solid text-primary-foreground border-transparent'
@@ -861,7 +861,7 @@ function EditorToolMore({
         data-tool-group="more"
         data-tour="tool-more"
         className={cn(
-          'inline-flex items-center gap-1.5 shrink-0 min-h-11 px-3 rounded-full border text-sm font-medium transition-colors',
+          'inline-flex items-center gap-1.5 shrink-0 min-h-11 px-3 rounded-full border text-sm font-medium transition-colors lg:pointer-coarse:gap-1 lg:pointer-coarse:px-2 lg:pointer-coarse:text-[13px]',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
           open
             ? 'bg-primary-solid text-primary-foreground border-transparent'
@@ -11587,7 +11587,7 @@ export default function RoomLayoutEditor({
       {/* Tablette en paysage (1024 px) : les boutons passent à la ligne au lieu de sortir de l’écran. */}
       <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 ml-auto">
         {!readOnly ? (
-          <div className="hidden lg:flex flex-wrap items-center justify-end gap-1.5">
+          <div className="hidden lg:flex lg:pointer-coarse:contents flex-wrap items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={startTour}

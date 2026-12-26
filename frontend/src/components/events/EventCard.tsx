@@ -145,7 +145,7 @@ export default function EventCard({
       ) : null}
 
       <div className={cn('min-w-0 flex-1', isGrid ? cn('px-1 pb-1 pt-3', actions && 'pr-12') : '')}>
-        <h3 className="truncate text-base font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
+        <h3 className="line-clamp-2 text-base font-semibold leading-snug tracking-tight text-foreground transition-colors group-hover:text-primary">
           {title}
         </h3>
         <p className="mt-1 truncate text-sm text-muted">

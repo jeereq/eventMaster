@@ -379,9 +379,9 @@ export default function ModelesPage() {
               {shown.map((template) => (
                 <article
                   key={template.id}
-                  className="group rounded-xl sm:rounded-2xl border border-border/80 bg-surface shadow-xs hover:shadow-lg hover:border-primary/40 transition-all duration-300 p-2 flex flex-col min-h-[32rem] sm:min-h-[38rem] lg:min-h-[42rem]"
+                  className="group rounded-xl sm:rounded-2xl border border-border/80 bg-surface shadow-xs hover:shadow-lg hover:border-primary/40 transition-all duration-300 p-2 flex flex-col"
                 >
-                    <div className="relative flex-[9] min-h-0 w-full rounded-lg overflow-hidden">
+                    <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setModalTemplate(template)}
@@ -425,7 +425,7 @@ export default function ModelesPage() {
                       </button>
                     </div>
 
-                  <div className="flex-[1] min-h-[3.5rem] flex items-center justify-between gap-2 px-1 pt-2">
+                  <div className="min-h-[3.5rem] flex items-center justify-between gap-2 px-1 pt-2">
                     <h3 className="min-w-0 text-sm font-bold text-foreground leading-snug truncate group-hover:text-primary transition-colors">
                       {template.name}
                     </h3>

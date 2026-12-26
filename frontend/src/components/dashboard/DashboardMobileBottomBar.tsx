@@ -362,7 +362,7 @@ export default function DashboardMobileBottomBar({
 
   const tabClassName = (active: boolean) =>
     cn(
-      'em-tab relative flex flex-col items-center justify-center gap-0.5 min-h-[50px] py-1 px-0.5 rounded-2xl transition-colors duration-200 touch-manipulation cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+      'em-tab relative flex flex-col items-center justify-center gap-0.5 min-h-[50px] py-1 rounded-2xl transition-colors duration-200 touch-manipulation cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
       active
         ? 'text-primary-solid dark:text-primary font-semibold'
         : 'text-muted hover:text-foreground',
@@ -376,7 +376,7 @@ export default function DashboardMobileBottomBar({
       className="em-dash-bottom-nav em-tabbar md:hidden pointer-events-none"
     >
       <div
-        className="pointer-events-auto bg-surface/92 dark:bg-stage-elevated/95 backdrop-saturate-150 border-t border-border/70 dark:border-border-subtle/30 shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.18)] px-1.5 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid gap-0.5 items-end relative"
+        className="pointer-events-auto bg-surface/92 dark:bg-stage-elevated/95 backdrop-saturate-150 border-t border-border/70 dark:border-border-subtle/30 shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.18)] px-0.5 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid items-end relative"
         style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
       >
         {items.map((item, index) => {
@@ -401,7 +401,7 @@ export default function DashboardMobileBottomBar({
                   ) : null}
                 </span>
               )}
-              <span className="text-xs min-[400px]:text-xs leading-tight truncate max-w-full">
+              <span className="text-xs tracking-tight leading-tight truncate max-w-full">
                 {isMenu && mobileMenuOpen ? 'Fermer' : item.name}
               </span>
             </>

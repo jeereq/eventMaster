@@ -31,7 +31,7 @@ export default function RegisterAccountKindPicker({
         Déjà un compte ?{' '}
         <Link
           href={loginHref}
-          className="font-semibold text-primary hover:underline rounded-[var(--radius-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          className="inline-block py-3 -my-3 font-semibold text-primary hover:underline rounded-[var(--radius-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           Connectez-vous
         </Link>

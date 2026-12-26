@@ -359,17 +359,40 @@ a {
   line-height: 1.1;
 }
 
-@media (max-width: 767px) {
-  .em-dashboard-content {
-    padding-top: 0.75rem;
-    padding-bottom: calc(6.25rem + env(safe-area-inset-bottom, 0px));
+/*
+ * Mobile d'abord : téléphone et tablette (largeur ou écran tactile) passent la racine à 16px.
+ * Toutes les tailles en rem suivent : textes plus lisibles, `min-h-11` = 44px réels.
+ */
+@media (max-width: 1023px), (pointer: coarse) {
+  html {
+    font-size: 16px;
+  }
+}
+
+/* Au doigt, aucune commande sous 44px, même celles dessinées compactes pour la souris. */
+@media (pointer: coarse) {
+  :is(button, a, input, select, [role='tab']):is(.min-h-7, [class*='min-h-8'], [class*='min-h-9'], [class*='min-h-10'], .h-8, .h-9, .h-10) {
+    min-height: 44px;
   }
 
-  /* Évite l'auto-zoom forcé d'iOS Safari au focus des champs */
+  :is(button, a):is(.min-w-8, .min-w-9, .min-w-10, .w-8, .w-9, .w-10) {
+    min-width: 44px;
+  }
+}
+
+/* Évite l'auto-zoom forcé d'iOS Safari au focus des champs (iPhone et iPad). */
+@media (max-width: 767px), (pointer: coarse) {
   input,
   select,
   textarea {
     font-size: 16px !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .em-dashboard-content {
+    padding-top: 0.75rem;
+    padding-bottom: calc(6.25rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
