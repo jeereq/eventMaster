@@ -14,6 +14,8 @@ import { clampRowSeatCount, computeRowSeatPose } from './roomAmphitheaterGeom.ts
 export type GuestPose = 'seated' | 'standing' | 'dancing';
 /** Silhouette : costume, robe, ou boubou / grand boubou (robe longue). */
 export type GuestStyle = 'suit' | 'dress' | 'boubou';
+/** Corps de l'avatar. Les invités qui n'ont rien indiqué (ou « Autre ») n'imposent rien : le tirage choisit. */
+export type GuestSex = 'female' | 'male';
 
 export interface SimulatedGuest {
   id: string;
@@ -24,13 +26,16 @@ export interface SimulatedGuest {
   z: number;
   /** Orientation (rad) : l'avatar regarde vers +Z local tourné de rotY. */
   rotY: number;
+  sex: GuestSex;
   style: GuestStyle;
+  /** Assis devant une table (les mains peuvent s'y poser). */
+  atTable?: boolean;
   skin: string;
   outfit: string;
   /** Bas (pantalon) pour un costume, sinon même teinte que la tenue. */
   bottom: string;
   hair: string;
-  /** Foulard / gele noué sur la tête (teinte d'accent). */
+  /** Foulard / gele noué sur la tête (teinte d'accent), pour les femmes. */
   headwrap: string | null;
   /** Échelle de taille (0,92 – 1,06). */
   scale: number;
@@ -55,6 +60,8 @@ export interface GuestPortrait {
   photoUrl: string;
   /** Place : `${idMeuble}:${index}`, même clé que la simulation. */
   seatKey: string;
+  /** Femme ou homme (sinon déduit de la tenue). */
+  sex?: GuestSex;
   style?: GuestStyle;
   /** Couleur de la tenue (sinon tirée au hasard). */
   outfit?: string;
@@ -62,6 +69,13 @@ export interface GuestPortrait {
 
 /** Nombre maximal d'invités personnalisés sur un plan. */
 export const MAX_GUEST_PORTRAITS = 50;
+
+export const GUEST_SEX_LABELS: Record<GuestSex, string> = { female: 'Femme', male: 'Homme' };
+
+/** Tenues qui existent pour ce corps (sans précision : toutes). */
+export function stylesForSex(sex: GuestSex | null | undefined): GuestStyle[] {
+  return sex === 'male' ? ['suit', 'boubou'] : ['suit', 'dress', 'boubou'];
+}
 
 export const GUEST_STYLE_LABELS: Record<GuestStyle, string> = {
   suit: 'Costume',
@@ -88,6 +102,8 @@ export interface GuestSimulationSettings {
 export interface SeatOccupant {
   name: string;
   photoUrl?: string;
+  /** Sexe indiqué par l'invité dans sa réponse ; absent = non précisé. */
+  sex?: GuestSex;
 }
 
 export const GUEST_FILL_CHOICES = [0.25, 0.5, 0.75, 1] as const;
@@ -96,7 +112,7 @@ export const DEFAULT_GUEST_SIMULATION: GuestSimulationSettings = { fill: 0.75, d
 export const MAX_SIMULATED_GUESTS = 900;
 
 /** Teintes de peau, des plus foncées aux plus claires (les foncées sont plus fréquentes). */
-const SKIN = ['#2f1b13', '#3b2219', '#4a2c20', '#5c3a28', '#6e4630', '#7d5236', '#8d5e3c', '#a0704a', '#b98463', '#d1a07c', '#e5bf9f'];
+const SKIN = ['#4a3026', '#56382b', '#62412f', '#6f4b37', '#7c5540', '#8a5f47', '#976a4f', '#a5775a', '#b98a6b', '#cda282', '#e0bb9d'];
 const SKIN_WEIGHTS = [3, 4, 4, 4, 3, 3, 2, 2, 1, 1, 1];
 /** Tenues de fête : wax, satin, costumes. */
 const OUTFITS = ['#1f2a44', '#7a1f2b', '#0f5c4d', '#c8a24a', '#5b2a86', '#e07a5f', '#264653', '#b5179e', '#118ab2', '#ef476f', '#ffd166', '#06d6a0', '#f4f1de', '#d62828', '#3a86ff', '#8338ec', '#fb8500', '#2d6a4f'];
@@ -316,6 +332,23 @@ function rotateY(x: number, z: number, rot: number): [number, number] {
   return [x * c + z * s, -x * s + z * c];
 }
 
+/** Tenue tirée au sort ; quand le sexe est connu, on ne tire que parmi les tenues qui lui vont. */
+function pickStyle(weights: DressCodePalette['weights'], sex: GuestSex | undefined, roll: number): GuestStyle {
+  const [suit, dress, boubou] = weights;
+  // Une femme sur trois ou quatre parmi les « costumes » : tailleur-pantalon ; les autres sont en robe.
+  const [s, d, b] = sex === 'female' ? [suit * 0.3, dress + suit * 0.7, boubou] : sex === 'male' ? [suit + dress, 0, boubou] : [suit, dress, boubou];
+  const total = s + d + b || 1;
+  return roll < s / total ? 'suit' : roll < (s + d) / total ? 'dress' : 'boubou';
+}
+
+/** Sexe d'un avatar dont on ne sait rien : la tenue décide, avec quelques tailleurs portés par des femmes. */
+function sexFromStyle(id: string, style: GuestStyle, headwrap: string | null, portrait: boolean): GuestSex {
+  if (style === 'dress' || headwrap) return 'female';
+  const roll = rng(`sex:${id}`)();
+  if (style === 'suit') return !portrait && roll < 0.18 ? 'female' : 'male';
+  return roll < 0.45 ? 'female' : 'male';
+}
+
 /** Apparence d'un invité, tirée de son identifiant. */
 function dressGuest(
   id: string,
@@ -326,17 +359,18 @@ function dressGuest(
   rotY: number,
   portrait?: GuestPortrait,
   palette: DressCodePalette = DRESS_CODE_PALETTES.mixte,
+  knownSex?: GuestSex,
 ): SimulatedGuest {
   const r = rng(`guest:${id}`);
   const roll = r();
-  const [wSuit, wDress] = palette.weights;
-  const style: GuestStyle = portrait?.style ?? (roll < wSuit ? 'suit' : roll < wSuit + wDress ? 'dress' : 'boubou');
+  const wanted = portrait?.style && stylesForSex(knownSex).includes(portrait.style) ? portrait.style : undefined;
+  const style: GuestStyle = wanted ?? pickStyle(palette.weights, knownSex, roll);
   const randomOutfit = style === 'suit' ? pick(palette.suits, r()) : pick(palette.outfits, r());
   const outfit = portrait?.outfit || randomOutfit;
   const bottom = style === 'suit' ? pick(palette.trousers, r()) : outfit;
   const headwrapRoll = r();
   // La photo montre déjà la coiffure de la personne : pas de foulard ajouté.
-  const headwrap = !portrait && style !== 'suit' && headwrapRoll < palette.headwrapChance ? pick(palette.headwraps, r()) : null;
+  const headwrap = !portrait && style !== 'suit' && knownSex !== 'male' && headwrapRoll < palette.headwrapChance ? pick(palette.headwraps, r()) : null;
   const extra = portrait ? { photoUrl: portrait.photoUrl, name: portrait.name, portraitId: portrait.id } : {};
   return {
     ...extra,
@@ -346,6 +380,7 @@ function dressGuest(
     y,
     z,
     rotY,
+    sex: knownSex ?? sexFromStyle(id, style, headwrap, Boolean(portrait)),
     style,
     skin: pickWeighted(SKIN, SKIN_WEIGHTS, r()),
     outfit,
@@ -415,11 +450,12 @@ export function buildGuestSimulation(blueprint: RoomLayoutBlueprint, options: Gu
     : portraitsBySeat.has(key) || rng(`seat:${key}`)() < fill);
   // Les invités personnalisés passent même quand le plafond d'avatars est atteint.
   const full = (key?: string) => guests.length >= maxGuests && !(key && portraitsBySeat.has(key));
-  const dress = (key: string, pose: GuestPose, x: number, y: number, z: number, rotY: number) => {
+  const dress = (key: string, pose: GuestPose, x: number, y: number, z: number, rotY: number, atTable = false) => {
     const portrait = portraitsBySeat.get(key);
     if (portrait) portraits += 1;
-    const guest = dressGuest(key, pose, x, y, z, rotY, portrait, palette);
     const occupant = occupants?.[key];
+    const guest = dressGuest(key, pose, x, y, z, rotY, portrait, palette, portrait?.sex ?? occupant?.sex);
+    if (atTable) guest.atTable = true;
     if (occupant && !portrait) {
       guest.name = occupant.name;
       if (occupant.photoUrl) guest.photoUrl = occupant.photoUrl;
@@ -466,7 +502,7 @@ export function buildGuestSimulation(blueprint: RoomLayoutBlueprint, options: Gu
         if (full(key) || !occupied(key)) continue;
         const seat = getTableSeatPlacement3D(item.shape, item.capacity, i, size, item.seatingSide);
         const [dx, dz] = rotateY(seat.x, seat.z, rot);
-        guests.push(dress(key, 'seated', wx + dx, y, wz + dz, seat.rotationY + rot));
+        guests.push(dress(key, 'seated', wx + dx, y, wz + dz, seat.rotationY + rot, true));
       }
       continue;
     }
