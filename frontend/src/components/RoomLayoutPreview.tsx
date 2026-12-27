@@ -8,6 +8,7 @@ import { BrickWall, ChevronLeft, ChevronRight, Home, Minimize2 } from '@/compone
 import {
   RoomLayoutBlueprint,
   roomTypeLabels,
+  calculateBlueprintCapacity,
   ensureBlueprintDefaults,
   isBlueprintWallsVisible,
   applyPlanSceneVisibility
@@ -213,6 +214,12 @@ function WebGLPreviewCanvas({
   );
 }
 
+/** Plan enregistré avant qu’un meuble ne compte comme une place : son total se remet à jour à l’affichage. */
+function withCountedSeats(blueprint: RoomLayoutBlueprint): RoomLayoutBlueprint {
+  const seats = calculateBlueprintCapacity(blueprint);
+  return seats > blueprint.metadata.totalSeats ? { ...blueprint, metadata: { ...blueprint.metadata, totalSeats: seats } } : blueprint;
+}
+
 /** Miniatures / listes : plan 2D à l’échelle, mêmes tables, chaises et sol que la 3D. */
 function ThumbPreview({
   blueprint,
@@ -303,7 +310,7 @@ export default function RoomLayoutPreview({
   showViewToggle = false,
 }: RoomLayoutPreviewProps) {
   const showHeader = showMeta ?? quality !== 'thumb';
-  const blueprint = rawBlueprint ? ensureBlueprintDefaults(rawBlueprint) : null;
+  const blueprint = rawBlueprint ? withCountedSeats(ensureBlueprintDefaults(rawBlueprint)) : null;
   const [mounted, setMounted] = useState(false);
   const { expanded, setExpanded, panelRef, layerStyle } = usePlanFullscreen();
   // Plein écran : le panneau des places se réduit pour laisser toute la place à la salle.

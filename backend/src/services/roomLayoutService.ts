@@ -1,4 +1,4 @@
-import { standSeatCount } from './venueLayoutStats.ts';
+import { armchairSeatCount, standSeatCount } from './venueLayoutStats.ts';
 
 export type RoomType = 'SIMPLE' | 'BANQUET' | 'CONFERENCE' | 'AMPHITHEATER' | 'TENT' | 'CUSTOM';
 export type ChairType =
@@ -270,7 +270,7 @@ export function calculateBlueprintCapacity(blueprint: RoomLayoutBlueprint): numb
     if (item.kind === 'row') return sum + item.seatCount;
     if (item.kind === 'chair') return sum + 1;
     return sum + standSeatCount(item);
-  }, 0);
+  }, armchairSeatCount(blueprint));
 }
 
 export function generateRoomBlueprint(roomType: RoomType, params: LayoutParams = {}): RoomLayoutBlueprint {

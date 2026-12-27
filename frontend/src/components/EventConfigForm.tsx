@@ -68,7 +68,7 @@ import {
   type EventProgram,
 } from '@/lib/eventProgram';
 import { lightingPresetLabels, type LightingPreset } from '@/lib/roomRenderQuality';
-import { ensureBlueprintDefaults, type RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
+import { calculateBlueprintCapacity, ensureBlueprintDefaults, type RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
 import dynamic from 'next/dynamic';
 import type { TablePlanPreviewTable } from '@/lib/tablePlanPreviewBlueprint';
 import {
@@ -321,7 +321,7 @@ function RoomPicker({
           room.layoutBlueprint && typeof room.layoutBlueprint === 'object'
             ? ensureBlueprintDefaults(room.layoutBlueprint as RoomLayoutBlueprint)
             : null;
-        const seats = room.capacity || blueprint?.metadata.totalSeats || 0;
+        const seats = (blueprint ? calculateBlueprintCapacity(blueprint) : 0) || room.capacity || 0;
         const size = blueprint ? `${blueprint.canvas.widthM} × ${blueprint.canvas.heightM} m` : null;
         const details = [seats ? `${seats} places` : null, size].filter(Boolean).join(' · ');
         return (

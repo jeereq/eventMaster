@@ -12426,7 +12426,12 @@ export default function RoomLayoutEditor({
             <span className="text-xs text-muted block">Capacité assise</span>
             <span className="text-xl font-bold text-foreground">{inventoryReport.totalCapacity} pers.</span>
             <span className="text-xs text-muted block mt-0.5">
-              {inventoryReport.tableSeats} tables · {inventoryReport.rowSeats} rangées
+              {[
+                [inventoryReport.tableSeats, 'à table'],
+                [inventoryReport.rowSeats, 'en rangée'],
+                [inventoryReport.individualSeats, 'hors table'],
+                [inventoryReport.totalCapacity - inventoryReport.tableSeats - inventoryReport.rowSeats - inventoryReport.individualSeats, 'en tribune'],
+              ].filter(([n]) => Number(n) > 0).map(([n, where]) => `${n} ${where}`).join(' · ') || 'Aucune place'}
             </span>
           </div>
           <div className="p-3 rounded-xl bg-surface-muted border border-border">

@@ -109,7 +109,8 @@ function getRoomFacts(room: RoomItem) {
   const heightM = blueprint?.canvas?.heightM;
   const pmrSeats = blueprint?.metadata?.totalPmrSeats ?? 0;
   return {
-    seats: blueprint?.metadata?.totalSeats || room.capacity || 0,
+    // Recompté sur le plan : le total enregistré avec une ancienne salle peut être en retard.
+    seats: (blueprint?.furniture ? calculateBlueprintCapacity(blueprint) : 0) || room.capacity || 0,
     surface: widthM && heightM ? Math.round(widthM * heightM) : null,
     dims: widthM && heightM ? `${widthM}×${heightM} m` : null,
     tables: blueprint?.furniture?.filter((f) => f.kind === 'table').length ?? 0,

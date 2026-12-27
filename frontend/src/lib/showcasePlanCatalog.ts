@@ -5,6 +5,8 @@
  * Module pur, testé avec `node --test`.
  */
 
+import { armchairSeats, type SeatFixture } from './roomArmchairs.ts';
+
 export type ShowcaseCategoryId = 'wedding' | 'banquet' | 'pro' | 'cocktail' | 'outdoor' | 'residence' | 'other';
 
 export const SHOWCASE_CATEGORIES: { id: ShowcaseCategoryId; label: string; long: string }[] = [
@@ -53,6 +55,7 @@ export interface ShowcasePlanLike {
     canvas?: { widthM?: number; heightM?: number };
     roomOutline?: { shape?: string };
     furniture?: Array<{ kind?: string; capacity?: number; seatCount?: number; hiddenSeatIndices?: number[] }>;
+    fixtures?: SeatFixture[];
   } | null;
 }
 
@@ -67,10 +70,10 @@ export interface ShowcasePlanFacts {
   shapeLabel: string;
 }
 
-/** Places assises (tables, rangées, chaises isolées), comme `calculateBlueprintCapacity`. */
+/** Places assises (tables, rangées, chaises isolées, fauteuils), comme `calculateBlueprintCapacity`. */
 export function showcasePlanFacts(plan: ShowcasePlanLike): ShowcasePlanFacts {
   const bp = plan.blueprint;
-  let seats = 0;
+  let seats = armchairSeats(bp);
   let tables = 0;
   let rows = 0;
   for (const item of bp?.furniture ?? []) {

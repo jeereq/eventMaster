@@ -7,8 +7,19 @@ type FurnitureLike =
   | { kind: 'chair' }
   | { kind: string };
 
+/** Meuble posé dans la salle, avec son emprise en pour cent. */
+type FixtureLike = {
+  kind?: string;
+  label?: string;
+  w?: number;
+  h?: number;
+  homeStyle?: string;
+  customElement?: { name?: string };
+};
+
 export type BlueprintLike = {
   canvas?: { widthM?: number; heightM?: number };
+  fixtures?: FixtureLike[];
   roomOutline?: OutlineLike;
   furniture?: FurnitureLike[];
 };
@@ -55,6 +66,24 @@ export function standSeatCount(item: { kind: string; stand?: { seats?: unknown }
   return typeof seats === 'number' && Number.isFinite(seats) && seats > 0 ? Math.round(seats) : 0;
 }
 
+/** Au-delà, un siège de salon est un canapé. */
+const ARMCHAIR_MAX_M = 1.1;
+const ARMCHAIR_NAME = /^\s*fauteuils?\b(?!\s+roulant)/i;
+
+/** Fauteuils posés ou importés, une place chacun : même règle que l’éditeur (`roomArmchairs.ts`). */
+export function armchairSeatCount(blueprint: Pick<BlueprintLike, 'canvas' | 'fixtures'>): number {
+  const { fixtures, canvas } = blueprint;
+  if (!Array.isArray(fixtures)) return 0;
+  return fixtures.filter((fixture) => {
+    if (fixture?.kind === 'homeFurniture') return fixture.homeStyle === 'armchair';
+    if (fixture?.kind === 'customElement') return ARMCHAIR_NAME.test(fixture.label || fixture.customElement?.name || '');
+    if (fixture?.kind !== 'loungeSofa') return false;
+    if (ARMCHAIR_NAME.test(fixture.label ?? '')) return true;
+    const longest = Math.max(((fixture.w ?? 0) / PERCENT) * (canvas?.widthM ?? 0), ((fixture.h ?? 0) / PERCENT) * (canvas?.heightM ?? 0));
+    return longest > 0 && longest <= ARMCHAIR_MAX_M;
+  }).length;
+}
+
 export function computeLayoutCapacity(blueprint: BlueprintLike): number {
   return (blueprint.furniture ?? []).reduce((sum, item) => {
     if (item.kind === 'table') {
@@ -65,7 +94,7 @@ export function computeLayoutCapacity(blueprint: BlueprintLike): number {
     if (item.kind === 'row') return sum + ((item as Extract<FurnitureLike, { kind: 'row' }>).seatCount ?? 0);
     if (item.kind === 'chair') return sum + 1;
     return sum + standSeatCount(item);
-  }, 0);
+  }, armchairSeatCount(blueprint));
 }
 
 /** Surface au sol estimée en m² ; `null` si les dimensions du canvas sont absentes. */
