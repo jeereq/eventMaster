@@ -2,6 +2,7 @@
  * Calculs sur les pixels d’une image importée (sol, plateau, assise, tapis…)
  * pour qu’elle se comporte comme une vraie matière en 3D :
  *
+ * - `evenLighting` retire l'ombre et le dégradé de la prise de vue ;
  * - `makeSeamless` fond les bords pour que la photo boucle sans quadrillage ;
  * - `reliefFromRgba` isole le relief de détail (grain, joints, fibres) en
  *   retirant l’éclairage d’ensemble de la photo ;
@@ -16,6 +17,100 @@ const smooth = (t: number) => {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
 };
+
+/** Colonnes et lignes de la grille de mesure de l'éclairage. */
+const LIGHT_CELLS = 24;
+
+/** Résout un petit système linéaire symétrique (Gauss avec pivot) ; null s'il est dégénéré. */
+function solve(a: number[][], b: number[]): number[] | null {
+  const n = b.length;
+  const m = a.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c += 1) {
+    let p = c;
+    for (let r = c + 1; r < n; r += 1) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (Math.abs(m[p][c]) < 1e-9) return null;
+    [m[c], m[p]] = [m[p], m[c]];
+    for (let r = 0; r < n; r += 1) {
+      if (r === c) continue;
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k <= n; k += 1) m[r][k] -= f * m[c][k];
+    }
+  }
+  return m.map((row, i) => row[n] / row[i]);
+}
+
+/**
+ * Retire l'éclairage de la prise de vue : une fenêtre d'un côté, un coin sombre ou un voile
+ * de flash deviendraient, une fois la photo répétée, un damier de taches claires et sombres.
+ *
+ * On ajuste une surface très douce (plan + courbure) sur la luminosité de la photo, puis on
+ * divise par elle. Une surface aussi lisse ne peut pas suivre un motif : lames, carreaux et
+ * veines restent intacts. Les cellules qui s'en écartent (tache, reflet, ombre portée nette)
+ * comptent de moins en moins dans l'ajustement. `strength` : 0 (rien) à 1 (tout l'écart).
+ */
+export function evenLighting(rgba: Uint8ClampedArray, width: number, height: number, strength = 0.9): Uint8ClampedArray {
+  const n = LIGHT_CELLS;
+  const sum = new Float64Array(n * n);
+  const count = new Float64Array(n * n);
+  // Un pixel sur quatre dans chaque sens suffit pour une moyenne.
+  for (let y = 0; y < height; y += 4) {
+    const cy = Math.min(n - 1, Math.floor((y / height) * n));
+    for (let x = 0; x < width; x += 4) {
+      const cell = cy * n + Math.min(n - 1, Math.floor((x / width) * n));
+      const i = (y * width + x) * 4;
+      sum[cell] += 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+      count[cell] += 1;
+    }
+  }
+  const basis = (u: number, v: number) => [1, u, v, u * u, u * v, v * v];
+  const cells: Array<{ b: number[]; l: number }> = [];
+  for (let c = 0; c < n * n; c += 1) {
+    if (!count[c]) continue;
+    const u = ((c % n) + 0.5) / n * 2 - 1;
+    const v = (Math.floor(c / n) + 0.5) / n * 2 - 1;
+    cells.push({ b: basis(u, v), l: Math.log(Math.max(4, sum[c] / count[c])) });
+  }
+  if (cells.length < 24) return rgba;
+  let weights = cells.map(() => 1);
+  let fit: number[] | null = null;
+  for (let pass = 0; pass < 4; pass += 1) {
+    const a = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
+    const y = new Array<number>(6).fill(0);
+    cells.forEach(({ b, l }, k) => {
+      for (let i = 0; i < 6; i += 1) {
+        y[i] += weights[k] * b[i] * l;
+        for (let j = 0; j < 6; j += 1) a[i][j] += weights[k] * b[i] * b[j];
+      }
+    });
+    const next = solve(a, y);
+    if (!next) break;
+    fit = next;
+    const gaps = cells.map(({ b, l }) => Math.abs(l - b.reduce((s, v, i) => s + v * next[i], 0)));
+    const scale = Math.max(0.02, [...gaps].sort((p, q) => p - q)[Math.floor(gaps.length / 2)] * 2.5);
+    weights = gaps.map((g) => 1 / (1 + (g / scale) ** 2));
+  }
+  if (!fit) return rgba;
+  const coeff = fit;
+  const mean = cells.reduce((s, { b }) => s + b.reduce((t, v, i) => t + v * coeff[i], 0), 0) / cells.length;
+  const k = Math.max(0, Math.min(1, strength));
+  const out = new Uint8ClampedArray(rgba.length);
+  for (let y = 0; y < height; y += 1) {
+    const v = ((y + 0.5) / height) * 2 - 1;
+    const row = coeff[0] + coeff[2] * v + coeff[5] * v * v;
+    const slope = coeff[1] + coeff[4] * v;
+    for (let x = 0; x < width; x += 1) {
+      const u = ((x + 0.5) / width) * 2 - 1;
+      // Gain borné : un coin presque noir ne contient plus de matière, l'éclaircir ferait du bruit.
+      const gain = Math.exp(Math.max(-0.7, Math.min(0.7, (mean - (row + slope * u + coeff[3] * u * u)) * k)));
+      const i = (y * width + x) * 4;
+      out[i] = rgba[i] * gain;
+      out[i + 1] = rgba[i + 1] * gain;
+      out[i + 2] = rgba[i + 2] * gain;
+      out[i + 3] = rgba[i + 3];
+    }
+  }
+  return out;
+}
 
 /**
  * Rend une image bouclable : on la superpose à sa copie décalée d’une
@@ -102,6 +197,44 @@ export function reliefFromRgba(rgba: Uint8ClampedArray, width: number, height: n
   const k = 1 / Math.max(0.08, maxAbs);
   for (let p = 0; p < out.length; p += 1) out[p] = Math.max(-1, Math.min(1, out[p] * k));
   return out;
+}
+
+/**
+ * Bouche les zones transparentes d'un objet détouré avec sa couleur moyenne : sinon le contour
+ * de la silhouette deviendrait la plus forte « bosse » de la carte de relief.
+ * `edgesOpaque` : la photo remplit son cadre sur les deux bords verticaux et en haut.
+ */
+export function fillTransparent(rgba: Uint8ClampedArray, width: number, height: number): { rgba: Uint8ClampedArray; edgesOpaque: boolean } {
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] < 200) continue;
+    sum[0] += rgba[i];
+    sum[1] += rgba[i + 1];
+    sum[2] += rgba[i + 2];
+    n += 1;
+  }
+  const mean = sum.map((v) => (n ? v / n : 128));
+  const out = new Uint8ClampedArray(rgba);
+  for (let i = 0; i < out.length; i += 4) {
+    if (out[i + 3] >= 200) continue;
+    out[i] = mean[0];
+    out[i + 1] = mean[1];
+    out[i + 2] = mean[2];
+    out[i + 3] = 255;
+  }
+  let clear = 0;
+  let seen = 0;
+  const probe = (x: number, y: number) => {
+    seen += 1;
+    if (rgba[(y * width + x) * 4 + 3] < 200) clear += 1;
+  };
+  for (let y = 0; y < height; y += 1) {
+    probe(0, y);
+    probe(width - 1, y);
+  }
+  for (let x = 0; x < width; x += 1) probe(x, 0);
+  return { rgba: out, edgesOpaque: clear / seen < 0.04 };
 }
 
 /** Carte de normales RGBA (espace tangent, bords bouclés) depuis une hauteur. */

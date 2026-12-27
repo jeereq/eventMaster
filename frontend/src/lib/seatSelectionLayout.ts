@@ -20,6 +20,8 @@ export type SeatRowMeta = {
   aisleWidthPct?: number;
   focusX?: number;
   focusY?: number;
+  /** Rang posé sur un gradin : fauteuils face au centre de la courbe. */
+  onStand?: boolean;
   rowName?: string;
   seatCodes?: string[];
 };

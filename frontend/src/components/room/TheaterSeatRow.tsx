@@ -4,6 +4,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ThreeEvent } from '@react-three/fiber';
+import { getDetailSet, withRepeat, type DetailKind } from '@/lib/roomSurfaceFinish';
+import type { SeatMaterial } from '@/lib/roomLayoutUtils';
 
 /**
  * Rangée de fauteuils de salle (théâtre / amphithéâtre) rendue en instances :
@@ -20,15 +22,26 @@ const BLOCKED = '#64748b';
 
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material; matrices: THREE.Matrix4[]; colors?: string[] };
 
-function rounded(w: number, h: number, d: number, r: number, rotX = 0, pos: [number, number, number] = [0, 0, 0]) {
+/** Tissu de l’assise : trame, velours ou cuir, en relief sous la teinte choisie. */
+const FABRIC: Partial<Record<SeatMaterial, DetailKind>> = {
+  velvet: 'velvet', leather: 'leather', linen: 'linen', fabric: 'fabricWeave', boucle: 'boucle', suede: 'suede',
+};
+
+type Rounded = (w: number, h: number, d: number, r: number, rotX?: number, pos?: [number, number, number]) => THREE.BufferGeometry;
+
+const roundedBox = (light: boolean): Rounded => (w, h, d, r, rotX = 0, pos = [0, 0, 0]) => {
   // Un arrondi de quelques millimètres (plaque, coque) se passe de facettes intermédiaires.
-  const g = new RoundedBoxGeometry(w, h, d, r >= 0.04 ? 3 : r >= 0.015 ? 2 : 1, Math.min(r, w / 2, h / 2, d / 2) * 0.999);
+  // Salle de plus de mille fauteuils : une seule facette par arête, et des pièces fines sans arrondi.
+  const g = light && r < 0.03
+    ? new THREE.BoxGeometry(w, h, d)
+    : new RoundedBoxGeometry(w, h, d, light ? 1 : r >= 0.04 ? 3 : r >= 0.015 ? 2 : 1, Math.min(r, w / 2, h / 2, d / 2) * 0.999);
   if (rotX) g.rotateX(rotX);
   g.translate(...pos);
   return g;
-}
+};
 
-function seatGeometries(variant: TheaterSeatVariant, spacing: number) {
+function seatGeometries(variant: TheaterSeatVariant, spacing: number, light: boolean) {
+  const rounded = roundedBox(light);
   const w = Math.min(0.5, spacing - 0.06);
   if (variant === 'cinema') {
     // Fauteuil de multiplexe : assise épaisse, dossier haut avec appui-tête,
@@ -74,7 +87,7 @@ function seatGeometries(variant: TheaterSeatVariant, spacing: number) {
   };
 }
 
-function Instanced({ part, castShadow, onPick }: { part: Part; castShadow: boolean; onPick?: (e: ThreeEvent<MouseEvent>) => void }) {
+function Instanced({ part, castShadow, onPick, onDown }: { part: Part; castShadow: boolean; onPick?: (e: ThreeEvent<MouseEvent>) => void; onDown?: (e: ThreeEvent<PointerEvent>) => void }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -97,7 +110,7 @@ function Instanced({ part, castShadow, onPick }: { part: Part; castShadow: boole
       castShadow={castShadow}
       receiveShadow
       onClick={onPick}
-      onPointerDown={onPick ? (e) => e.stopPropagation() : undefined}
+      onPointerDown={onDown ?? (onPick ? (e) => e.stopPropagation() : undefined)}
     />
   );
 }
@@ -112,7 +125,18 @@ export function TheaterSeatRow({
   blocked,
   castShadow = false,
   onSeat,
+  onSeatDown,
+  light = false,
+  seatMaterial,
+  shellColor,
 }: {
+  /** Appui sur un fauteuil (déplacer son bloc). */
+  onSeatDown?: (index: number, e: ThreeEvent<PointerEvent>) => void;
+  /** Fauteuils simplifiés, pour les salles de plus de mille places. */
+  light?: boolean;
+  seatMaterial?: SeatMaterial;
+  /** Teinte de la coque arrière (dossiers bois d’un théâtre). */
+  shellColor?: string;
   poses: SeatPose[];
   spacing: number;
   seatColor: string;
@@ -123,23 +147,34 @@ export function TheaterSeatRow({
   castShadow?: boolean;
   onSeat?: (index: number, e: ThreeEvent<MouseEvent>) => void;
 }) {
-  const geos = useMemo(() => seatGeometries(variant, spacing), [variant, spacing]);
+  const geos = useMemo(() => seatGeometries(variant, spacing, light), [variant, spacing, light]);
   useLayoutEffect(() => () => Object.values(geos).forEach((g) => g?.dispose()), [geos]);
 
   const mats = useMemo(() => {
-    const upholstery = new THREE.MeshPhysicalMaterial({
+    const detail = getDetailSet(FABRIC[seatMaterial ?? 'velvet'] ?? 'velvet');
+    const leather = seatMaterial === 'leather';
+    const upholstery = new (light ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial)({
       color: '#ffffff',
-      roughness: 0.92,
+      map: withRepeat(detail.map, 2, 2),
+      normalMap: withRepeat(detail.normalMap, 2, 2),
+      normalScale: new THREE.Vector2(detail.normalScale, detail.normalScale),
+      roughnessMap: withRepeat(detail.roughnessMap, 2, 2),
+      roughness: leather ? 0.55 : 0.92,
+      ...(light ? {} : {
       // Reflet velours discret : un voile blanc trop fort délavait la teinte du tissu.
       sheen: variant === 'theater' ? 0.5 : variant === 'cinema' ? 0.3 : 0.4,
       sheenRoughness: 0.55,
       sheenColor: new THREE.Color('#ffffff'),
+      }),
     });
+    const wood = getDetailSet('woodGrain');
     const cinema = variant === 'cinema';
     const shell = new THREE.MeshStandardMaterial({
-      color: variant === 'theater' ? '#3d342d' : cinema ? '#4a444b' : frameColor,
-      roughness: variant === 'theater' ? 0.45 : cinema ? 0.75 : 0.6,
+      color: shellColor ?? (variant === 'theater' ? '#3d342d' : cinema ? '#4a444b' : frameColor),
+      roughness: shellColor ? 0.5 : variant === 'theater' ? 0.45 : cinema ? 0.75 : 0.6,
       metalness: 0.05,
+      // Coque teintée : contreplaqué verni, veines dans la hauteur du dossier.
+      ...(shellColor ? { map: withRepeat(wood.map, 1, 1, true), normalMap: withRepeat(wood.normalMap, 1, 1, true), normalScale: new THREE.Vector2(0.3, 0.3) } : {}),
     });
     const standard = new THREE.MeshStandardMaterial({
       color: variant === 'theater' ? '#46403a' : cinema ? '#544e55' : frameColor,
@@ -147,13 +182,14 @@ export function TheaterSeatRow({
       metalness: variant === 'theater' ? 0.35 : 0.05,
     });
     const arm = new THREE.MeshStandardMaterial({
-      color: variant === 'theater' ? '#5b3a22' : cinema ? '#2a2629' : frameColor,
+      color: shellColor ?? (variant === 'theater' ? '#5b3a22' : cinema ? '#2a2629' : frameColor),
       roughness: cinema ? 0.7 : 0.45,
+      ...(shellColor || variant === 'theater' ? { map: wood.map, normalMap: wood.normalMap, normalScale: new THREE.Vector2(0.35, 0.35) } : {}),
     });
     const cupMat = new THREE.MeshStandardMaterial({ color: '#0b0b0d', roughness: 0.4, metalness: 0.5 });
     const brass = new THREE.MeshStandardMaterial({ color: '#c4a35a', metalness: 0.8, roughness: 0.25 });
     return { upholstery, shell, standard, arm, brass, cupMat };
-  }, [variant, frameColor]);
+  }, [variant, frameColor, light, seatMaterial, shellColor]);
   useLayoutEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
 
   // Comparés par contenu : refaire la rangée à chaque rendu React l'empêchait d'être allégée.
@@ -195,6 +231,7 @@ export function TheaterSeatRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poses, spacing, pickedKey, blockedKey, seatColor, geos, mats]);
 
+  const down = onSeatDown ? (e: ThreeEvent<PointerEvent>) => { if (e.instanceId != null) onSeatDown(e.instanceId, e); } : undefined;
   const pick = onSeat
     ? (e: ThreeEvent<MouseEvent>) => {
         if (e.instanceId == null) return;
@@ -204,14 +241,14 @@ export function TheaterSeatRow({
 
   return (
     <group>
-      <Instanced part={parts.cushion} castShadow={castShadow} onPick={pick} />
-      <Instanced part={parts.back} castShadow={castShadow} onPick={pick} />
+      <Instanced part={parts.cushion} castShadow={castShadow} onPick={pick} onDown={down} />
+      <Instanced part={parts.back} castShadow={castShadow} onPick={pick} onDown={down} />
       <Instanced part={parts.shell} castShadow={castShadow} />
-      <Instanced part={parts.pan} castShadow={false} />
-      <Instanced part={parts.plate} castShadow={false} />
+      {light ? null : <Instanced part={parts.pan} castShadow={false} />}
+      {light ? null : <Instanced part={parts.plate} castShadow={false} />}
       <Instanced part={parts.standard} castShadow={castShadow} />
       <Instanced part={parts.arm} castShadow={castShadow} />
-      {parts.cup ? <Instanced part={parts.cup} castShadow={false} /> : null}
+      {parts.cup && !light ? <Instanced part={parts.cup} castShadow={false} /> : null}
     </group>
   );
 }

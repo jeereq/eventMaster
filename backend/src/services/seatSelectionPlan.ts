@@ -8,6 +8,7 @@ export type SeatRowMeta = {
   aisleWidthPct?: number;
   focusX?: number;
   focusY?: number;
+  onStand?: boolean;
   rowName?: string;
   seatCodes?: string[];
 };

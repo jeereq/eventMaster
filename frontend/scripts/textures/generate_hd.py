@@ -42,7 +42,7 @@ HD = [
     'terrazzo-classic', 'terrazzo-venetian', 'concrete', 'concrete-polished',
     'travertine', 'limestone-slabs', 'stone-tile', 'flagstone', 'brick-pavers',
     # Textiles
-    'carpet-navy', 'carpet-red',
+    'carpet-navy', 'carpet-red', 'carpet-neutral',
     # Extérieur
     'sand', 'dirt',
     # Murs

@@ -1,4 +1,5 @@
 import type React from 'react';
+import { isNoTint, keptMaterial, surfaceMean, surfaceTintCss } from './roomSurfaceTint.ts';
 import type { FloorType } from '@/lib/roomThemeUtils';
 
 export const floorTypeLabels: Record<FloorType, string> = {
@@ -29,6 +30,7 @@ export const floorTypeLabels: Record<FloorType, string> = {
   terrazzo: 'Terrazzo',
   pierre: 'Dalles de pierre',
   moquette: 'Moquette velours',
+  moquetteUnie: 'Moquette unie (à teinter)',
   herbe: 'Gazon naturel',
   pelouse: 'Pelouse fine',
   gazonSynth: 'Gazon synthétique',
@@ -69,7 +71,7 @@ export const FLOOR_TYPE_PICKER_ORDER: FloorType[] = [
   'boisCharcoal', 'boisMarqueterie', 'bois', 'parquet', 'chevron', 'chevronGris', 'chevronGreige',
   'marbreCalacatta', 'marbreOr', 'marbreBourgogne', 'marbre', 'epoxyMenthe', 'epoxy',
   'pavesPinwheel', 'pierreModulaire', 'pavesGranit', 'dallesIrregulieres',
-  'carrelage', 'damier', 'terrazzo', 'pierre', 'moquette',
+  'carrelage', 'damier', 'terrazzo', 'pierre', 'moquetteUnie', 'moquette',
   'herbe', 'pelouse', 'pelouseRayee', 'gazonFleurie', 'gazonSynth', 'prairie', 'terrasseIpe', 'sable', 'galets', 'gravier', 'gravierFonce', 'terreBattue', 'beton', 'brique',
 ];
 
@@ -86,7 +88,7 @@ export const FLOOR_CATEGORIES: Array<{ id: FloorCategory; label: string }> = [
 export const FLOOR_CATEGORY_MEMBERS: Record<Exclude<FloorCategory, 'all'>, FloorType[]> = {
   prestige: [
     'miroirNoir', 'dancefloorLed', 'verreLumineux', 'parquetVersailles', 'moquetteRouge',
-    'damierMarbreNoirBlanc', 'marbreCalacatta', 'marbreOr', 'marbreBourgogne', 'terrazzoVenitien', 'epoxyMenthe', 'epoxy',
+    'moquetteUnie', 'damierMarbreNoirBlanc', 'marbreCalacatta', 'marbreOr', 'marbreBourgogne', 'terrazzoVenitien', 'epoxyMenthe', 'epoxy',
   ],
   wood: [
     'dancefloorBoisVitrifié', 'pointDeHongrie', 'parquetVersailles', 'boisPanel', 'boisHex', 'boisAmber', 'boisRustique', 'boisBlond', 'boisPetale',
@@ -159,6 +161,7 @@ export const FLOOR_ASSETS: Record<Exclude<FloorType, 'custom'>, FloorAsset> = {
   parquetVersailles: { url: '/floors/gen/wood-panel.jpg', size: PHOTO, fallback: '#b38243' },
   betonCire: { url: '/floors/gen/concrete-polished.jpg', size: PHOTO, fallback: '#8f8c85' },
   travertin: { url: '/floors/gen/travertine.jpg', size: PHOTO, fallback: '#ded3be' },
+  moquetteUnie: { url: '/floors/gen/carpet-neutral.jpg', size: PHOTO, fallback: '#c3c0b9' },
   moquetteRouge: { url: '/floors/gen/carpet-red.jpg', size: PHOTO, fallback: '#80131d' },
   dancefloorLed: { url: '/floors/gen/epoxy-mint-gold.jpg', size: PHOTO, fallback: '#07090e' },
   terrazzoVenitien: { url: '/floors/gen/terrazzo-venetian.jpg', size: PHOTO, fallback: '#e8e2d8' },
@@ -218,6 +221,7 @@ export const FLOOR_TEXTURE_REPEAT_M: Record<Exclude<FloorType, 'custom'>, number
   parquetVersailles: 2.0,
   betonCire: 3.0,
   travertin: 1.6,
+  moquetteUnie: 2.0,
   moquetteRouge: 2.0,
   dancefloorLed: 2.0,
   terrazzoVenitien: 1.8,
@@ -239,6 +243,18 @@ export function getFloorAsset(floorType: FloorType | undefined): FloorAsset {
   return FLOOR_ASSETS[floorType] ?? FLOOR_ASSETS.parquet;
 }
 
+/**
+ * Texture d'un sol selon la couleur choisie : une moquette teintée part de la fibre écrue,
+ * pas de la photo bleu nuit ou rouge, trop foncées pour prendre une autre couleur.
+ */
+export function floorTextureUrl(floorType: FloorType | undefined, floorColor?: string): string {
+  const url = getFloorAsset(floorType).url;
+  if ((floorType === 'moquette' || floorType === 'moquetteRouge') && !isNoTint(floorColor) && keptMaterial(floorColor, surfaceMean(url)) < 0.5) {
+    return '/floors/gen/carpet-neutral.jpg';
+  }
+  return url;
+}
+
 function lightingOverlays(floorType: FloorType): { image: string; size: string; repeat: string; blend: string } {
   if (floorType === 'miroirNoir' || floorType === 'dancefloorLed') {
     return {
@@ -252,7 +268,7 @@ function lightingOverlays(floorType: FloorType): { image: string; size: string; 
       blend: 'screen, overlay, multiply',
     };
   }
-  if (floorType === 'moquette' || floorType === 'moquetteRouge' || floorType === 'damier') {
+  if (floorType === 'moquette' || floorType === 'moquetteUnie' || floorType === 'moquetteRouge' || floorType === 'damier') {
     return {
       image: [
         'radial-gradient(ellipse at 50% 38%, rgba(80,60,120,0.16) 0%, transparent 55%)',
@@ -392,14 +408,24 @@ export function resolveFloorTopViewStyle({
   }
   const type = floorType && floorType !== 'custom' ? floorType : 'parquet';
   const asset = FLOOR_ASSETS[type] ?? FLOOR_ASSETS.parquet;
+  const url = floorTextureUrl(type, floorColor);
   const tileM = FLOOR_TEXTURE_REPEAT_M[type] ?? 2;
-  return withTint({
+  const style: React.CSSProperties = {
     backgroundColor: asset.fallback,
-    backgroundImage: `url(${proceduralUrl || asset.url})`,
+    backgroundImage: `url(${proceduralUrl || url})`,
     backgroundSize: tilePct(tileM),
     backgroundRepeat: 'repeat',
     backgroundPosition: '0 0',
-  });
+  };
+  const css = proceduralUrl ? null : surfaceTintCss(tint, surfaceMean(url));
+  if (!css) return withTint(style);
+  // Même couleur qu'en 3D : un aplat assombrit, l'autre éclaircit, le dessin de la matière reste.
+  return {
+    ...style,
+    backgroundImage: `linear-gradient(${css.dodge}, ${css.dodge}), linear-gradient(${css.multiply}, ${css.multiply}), ${style.backgroundImage}`,
+    backgroundSize: `auto, auto, ${style.backgroundSize}`,
+    backgroundBlendMode: 'color-dodge, multiply, normal' as React.CSSProperties['backgroundBlendMode'],
+  };
 }
 
 /** 0 = plat, 100 = perspective 2,5D max. `depthView` historique = 55. */

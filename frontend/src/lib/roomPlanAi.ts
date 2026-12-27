@@ -11,6 +11,18 @@ import { GRAFFITI_STYLE_LABELS, clampWallArt, createWallArt, type GraffitiStyle,
 import type { FloorType } from '@/lib/roomThemeUtils';
 import { IMPORTED_LIGHT, importedCeilingM, importedWallSegment } from '@/lib/roomVideoImport';
 import {
+  VENUE_SIDE_MAX_M,
+  dropCountedSeating,
+  fitDraftToVenue,
+  planSeating,
+  seatingObstacles,
+  standSeatRows,
+  type RoomPlanSeatingBlock,
+  type RoomPlanVenue,
+} from '@/lib/roomImportedSeating';
+import { placeStand } from '@/lib/roomStands';
+import { SPORT_FIELD_LABELS } from '@/lib/roomSportField';
+import {
   createBlueprintChair,
   createBlueprintFixture,
   createBlueprintRow,
@@ -19,6 +31,7 @@ import {
   createWallOpening,
   defaultRoomOutline,
   ensureBlueprintDefaults,
+  makeLayoutId,
   refreshBlueprintMetadata,
   screenKindDefaultRatio,
   screenKindDefaults,
@@ -264,6 +277,10 @@ export interface RoomPlanVisionDraft {
   scope?: 'full' | 'architecture';
   /** Images lues par l’IA, redressées, dans l’ordre de leurs numéros. */
   frameUrls?: string[];
+  /** Grand lieu : théâtre, amphithéâtre, aréna, stade, avec sa capacité connue. */
+  venue?: RoomPlanVenue;
+  /** Gradins et parterre comptés (rangs, blocs, places) plutôt que dessinés rang par rang. */
+  seating?: RoomPlanSeatingBlock[];
 }
 
 /** Ce que l’IA a mesuré de la salle elle-même. */
@@ -713,7 +730,7 @@ const ZONE_KIND_ALIASES: Record<string, ZoneKind> = {
 };
 
 const CANVAS_MIN_M = 5;
-const CANVAS_MAX_M = 80;
+const CANVAS_MAX_M = VENUE_SIDE_MAX_M;
 const CANVAS_KEEP_RELATIVE_DELTA = 0.15;
 const CANVAS_KEEP_CONFIDENCE_BELOW = 0.2;
 const IMPORTED_CHAIR_PER_ROW = 6;
@@ -1614,6 +1631,125 @@ export function isDoubtfulVisionItem(item: Pick<RoomPlanVisionItem, 'certainty'>
   return item.certainty != null && item.certainty < 0.6;
 }
 
+/**
+ * Portes relevées comme objets alors que les murs viennent du contour : on les ouvre dans le mur le
+ * plus proche, à leur place et à leur largeur, au lieu de les laisser debout devant lui.
+ */
+function anchorDoorsToWalls(
+  walls: NonNullable<RoomLayoutBlueprint['walls']>,
+  fixtures: RoomLayoutBlueprint['fixtures'],
+  selection: LayoutSelectionItem[],
+  canvas: RoomLayoutBlueprint['canvas'],
+): NonNullable<RoomLayoutBlueprint['walls']> {
+  const next = walls.map((wall) => ({ ...wall, openings: [...(wall.openings ?? [])] }));
+  const m = (p: { x: number; y: number }) => ({ x: (p.x / 100) * canvas.widthM, y: (p.y / 100) * canvas.heightM });
+  for (let i = fixtures.length - 1; i >= 0; i -= 1) {
+    const door = fixtures[i];
+    if (door.kind !== 'door' && door.kind !== 'entrance') continue;
+    const c = m({ x: door.x + door.w / 2, y: door.y + door.h / 2 });
+    let best: { index: number; t: number; dist: number; length: number } | null = null;
+    next.forEach((wall, index) => {
+      const a = m(wall.start);
+      const b = m(wall.end);
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length < 1.2) return;
+      const t = Math.min(1, Math.max(0, ((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / (length * length)));
+      const dist = Math.hypot(a.x + (b.x - a.x) * t - c.x, a.y + (b.y - a.y) * t - c.y);
+      if (!best || dist < best.dist) best = { index, t, dist, length };
+    });
+    const spot = best as { index: number; t: number; dist: number; length: number } | null;
+    if (!spot || spot.dist > 1.6) continue;
+    const seen = Math.max((door.w / 100) * canvas.widthM, (door.h / 100) * canvas.heightM);
+    const widthM = Math.round(Math.min(2.4, Math.max(door.kind === 'entrance' ? 1.6 : 0.9, seen), spot.length * 0.6) * 100) / 100;
+    const edge = (widthM / 2 + 0.15) / spot.length;
+    next[spot.index].openings.push(createWallOpening('door', {
+      t: Math.round(Math.min(1 - edge, Math.max(edge, spot.t)) * 1000) / 1000,
+      widthM,
+      style: widthM >= 1.4 ? 'double' : 'single',
+    }));
+    fixtures.splice(i, 1);
+    const at = selection.findIndex((sel) => sel.kind === 'fixture' && sel.id === door.id);
+    if (at >= 0) selection.splice(at, 1);
+  }
+  return next;
+}
+
+/**
+ * Grande salle : place les gradins comptés, le terrain et les rangées, agrandit la salle s’il le faut
+ * et reporte le reste du relevé aux bonnes distances.
+ */
+function importVenueSeating(
+  draft: RoomPlanVisionDraft,
+  canvas: RoomLayoutBlueprint['canvas'],
+  storyId: string | undefined,
+  warnings: string[],
+): { canvas: RoomLayoutBlueprint['canvas']; draft: RoomPlanVisionDraft; furniture: RoomLayoutBlueprint['furniture'] } | null {
+  const seating = (draft.seating ?? []).filter((block) => block.rows > 0 && block.seatsPerRow > 0);
+  if (!seating.length && !draft.venue?.field) return null;
+  const stage = draft.items.find((item) => item.kind === 'stage') ?? draft.items.find((item) => item.kind === 'podium');
+  const plan = planSeating({
+    canvas,
+    seating,
+    venue: draft.venue,
+    stage: stage ? { x: stage.x, y: stage.y, w: stage.w ?? DEFAULT_FOOTPRINT.stage.w, h: stage.h ?? DEFAULT_FOOTPRINT.stage.h } : null,
+    fixedSize: draft.room?.sizeSource === 'user',
+  });
+  if (!plan.pieces.length && !plan.field) return null;
+
+  const placed = plan.pieces.map((piece) => ({ piece, spec: piece.spec, zone: placeStand(piece.spec, piece.front, piece.angleDeg, plan.canvas) }));
+  const fitted = fitDraftToVenue(draft, canvas, plan);
+  const items = dropCountedSeating(fitted.items, placed, plan.canvas);
+  const stageNow = items.find((item) => item.kind === 'stage') ?? items.find((item) => item.kind === 'podium');
+  const focus = stageNow
+    ? { x: stageNow.x + (stageNow.w ?? 0) / 2, y: stageNow.y + (stageNow.h ?? 0) * 0.6 }
+    : { x: 50, y: plan.field ? 50 : 4 };
+  const obstacles = seatingObstacles(items, plan.canvas);
+
+  const furniture: RoomLayoutBlueprint['furniture'] = [];
+  if (plan.field) {
+    furniture.push({
+      ...createBlueprintZone(SPORT_FIELD_LABELS[plan.field.kind], 1, { zoneKind: 'sport', color: plan.field.color }),
+      ...plan.field.box,
+      rotation: plan.field.rotation,
+      sportField: plan.field.kind,
+      groupId: `${AI_ROOM_IMPORT_GROUP_ID}-field`,
+      storyId,
+    });
+  }
+  placed.forEach(({ piece, spec, zone }, index) => {
+    const groupId = `${AI_ROOM_IMPORT_GROUP_ID}-stand-${index + 1}`;
+    const base = {
+      ...createBlueprintZone(piece.name, index + 1, { zoneKind: 'stand', color: piece.block.color }),
+      ...zone,
+      stand: spec,
+      groupId,
+      storyId,
+    };
+    furniture.push(base);
+    if (!plan.bookable) return;
+    furniture.push(...standSeatRows(spec, base, plan.canvas, {
+      id: () => makeLayoutId('row'),
+      focus,
+      chairStyle: asChairStyle(piece.block.chairStyle),
+      seatMaterial: asSeatMaterial(piece.block.seatMaterial),
+      seatColor: piece.block.color,
+      // Un poteau du parterre ne perce pas le balcon : seuls les objets du même niveau comptent.
+      obstacles: spec.suspended ? [] : obstacles,
+    }));
+  });
+
+  if (plan.enlarged) {
+    const m = (v: number) => String(Math.round(v)).replace('.', ',');
+    warnings.push(`Salle portée à ${m(plan.canvas.widthM)} × ${m(plan.canvas.heightM)} m pour loger les rangs comptés et leurs allées.`);
+  }
+  const wanted = draft.venue?.capacity;
+  const total = furniture.reduce((n, f) => n + (f.kind === 'row' ? f.seatCount : f.kind === 'zone' ? f.stand?.seats ?? 0 : 0), 0);
+  if (wanted && Math.abs(total / wanted - 1) > 0.1) {
+    warnings.push(`${total.toLocaleString('fr-FR')} places tiennent dans cette salle, pour ${wanted.toLocaleString('fr-FR')} annoncées.`);
+  }
+  return { canvas: plan.canvas, draft: { ...fitted, items }, furniture };
+}
+
 export function applyRoomPlanVisionDraft(
   current: RoomLayoutBlueprint,
   draft: RoomPlanVisionDraft,
@@ -1628,7 +1764,7 @@ export function applyRoomPlanVisionDraft(
     );
   }
   const appearance = draft.appearance;
-  const scaledDraft = scaleImportedDraftUnits(draft);
+  let scaledDraft = scaleImportedDraftUnits(draft);
   const chairType = defaultChairType(current.roomType);
   const storyId = current.metadata.activeStoryId;
   const furniture: RoomLayoutBlueprint['furniture'] = [];
@@ -1643,7 +1779,16 @@ export function applyRoomPlanVisionDraft(
   let chairCount = 0;
 
   let tentSeen = appearance?.roofStyle === 'tentSwag' || appearance?.roofStyle === 'pagoda';
-  const canvas = applyDraftCanvas(current.canvas, draft);
+  let canvas = applyDraftCanvas(current.canvas, draft);
+  const venueSeating = importVenueSeating(scaledDraft, canvas, storyId, warnings);
+  if (venueSeating) {
+    canvas = venueSeating.canvas;
+    scaledDraft = venueSeating.draft;
+    furniture.push(...venueSeating.furniture);
+    venueSeating.furniture.forEach((item) => selection.push({ kind: item.kind as 'zone' | 'row', id: item.id }));
+    rowCount = venueSeating.furniture.filter((item) => item.kind === 'row').length;
+    zoneCount = venueSeating.furniture.length - rowCount;
+  }
   const roomCenter = {
     x: (scaledDraft.outline?.x ?? 5) + (scaledDraft.outline?.w ?? 90) / 2,
     y: (scaledDraft.outline?.y ?? 5) + (scaledDraft.outline?.h ?? 90) / 2,
@@ -1768,7 +1913,7 @@ export function applyRoomPlanVisionDraft(
     }
 
     if (kind === 'row') {
-      const maxRowsCap = Math.max(caps.maxRows, 40);
+      const maxRowsCap = Math.max(caps.maxRows, 40) + (venueSeating?.furniture.length ?? 0);
       if (rowCount >= maxRowsCap) {
         warnings.push(`Limite de ${maxRowsCap} rangées — rangées supplémentaires ignorées.`);
         continue;
@@ -1883,13 +2028,15 @@ export function applyRoomPlanVisionDraft(
   let walls = existingWalls;
   let skippedWallImages = 0;
   // Espace ouvert (plein air) : on ne reproduit ni murs, ni portes, ni balcons ; seuls les éléments sont importés.
-  const openSpace = isOpenSpace(current.metadata);
+  // Un stade est à ciel ouvert : ses tribunes ferment l’espace, pas des murs de salle.
+  const openSpace = isOpenSpace(current.metadata) || Boolean(draft.venue?.openAir && venueSeating);
   if (openSpace) {
+    if (venueSeating) walls = [];
     const before = fixtures.length;
     for (let i = fixtures.length - 1; i >= 0; i -= 1) {
       if (WALL_BOUND_FIXTURES.has(fixtures[i].kind)) fixtures.splice(i, 1);
     }
-    if (fixtures.length < before) warnings.push('Espace ouvert : portes et balcons vus sur la photo non importés.');
+    if (fixtures.length < before && !venueSeating) warnings.push('Espace ouvert : portes et balcons vus sur la photo non importés.');
     for (let i = selection.length - 1; i >= 0; i -= 1) {
       const sel = selection[i];
       if (sel.kind === 'fixture' && !fixtures.some((f) => f.id === sel.id)) selection.splice(i, 1);
@@ -1926,6 +2073,9 @@ export function applyRoomPlanVisionDraft(
       heightM: ceilingM,
       texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
     }).map((wall) => ({ ...wall, color: wallColor, storyId }));
+    // Les fenêtres du contour sont un décor par défaut : une salle de spectacle n’en a pas.
+    if (venueSeating) walls = walls.map((wall) => ({ ...wall, openings: [] }));
+    walls = anchorDoorsToWalls(walls, fixtures, selection, canvas);
     if (!existingWalls.length) {
       warnings.push('Contour généré automatiquement d’après l’analyse IA.');
     }
@@ -1938,7 +2088,9 @@ export function applyRoomPlanVisionDraft(
   assignImportedTiers(furniture, fixtures, current.roomType);
 
   const imageRole = resolveImageRole(draft);
-  const observedFloor = asFloorType(appearance?.floorType);
+  const seenFloor = asFloorType(appearance?.floorType);
+  // Moquette vue avec sa couleur : fibre écrue teintée, quelle que soit la couleur (même très claire).
+  const observedFloor = (seenFloor === 'moquette' || seenFloor === 'moquetteRouge') && appearance?.floorColor ? 'moquetteUnie' : seenFloor;
   const importedImage = options.imageUrl;
   const keepExistingFloor = Boolean(current.metadata.floorImageUrl)
     && current.metadata.floorImageUrl !== importedImage
@@ -1974,6 +2126,7 @@ export function applyRoomPlanVisionDraft(
       floorImageFit: keepExistingFloor ? current.metadata.floorImageFit : undefined,
       roofStyle: roof.roofStyle,
       showRoof: openSpace ? false : roof.showRoof,
+      ...(openSpace && venueSeating ? { showWalls: false } : {}),
       // Tente vue par l’IA : parois en toile et éclairage de tente, sans changer le type de salle.
       tentVenue: current.roomType !== 'TENT'
         && !openSpace
@@ -1985,11 +2138,14 @@ export function applyRoomPlanVisionDraft(
       showCurtains: appearance?.curtainColor ? true : current.metadata.showCurtains,
       // Les lustres importés sont dessinés à leur place : pas de jeu d’ambiance en double par-dessus.
       showChandeliers: chandelierFixtures.length > 0 ? false : current.metadata.showChandeliers,
-      ...(draft.room?.light ? { lightingPreset: IMPORTED_LIGHT[draft.room.light] } : {}),
+      ...(draft.room?.light
+        ? { lightingPreset: IMPORTED_LIGHT[draft.room.light] }
+        // Grande salle importée : lumière de salle allumée, pour voir les rangs et non le noir du spectacle.
+        : venueSeating ? { lightingPreset: openSpace ? 'day' as const : 'conference' as const } : {}),
       // Salle relevée dans une vidéo : rien que ce qui a été filmé, sans plantes ni projecteurs d’ambiance.
       ...(draft.room ? { showDecorPlants: false, showUplights: false } : {}),
     },
-  }), { keepRealSpacing: draft.source === 'video' });
+  }), { keepRealSpacing: draft.source === 'video' || Boolean(venueSeating) });
 
   return {
     blueprint: refreshBlueprintMetadata(aligned),

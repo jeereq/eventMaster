@@ -549,6 +549,16 @@ export interface ClearanceAnalysisReport {
 }
 
 /**
+ * Tribunes, terrain de sport et rangées posées sur une tribune : leurs marches et leurs passages sont
+ * calculés ensemble (`roomStands.ts`). Un balcon au-dessus du parterre n’est pas un chevauchement, et
+ * écarter ces rangées une à une les ferait tomber de leur marche.
+ */
+export function isVenuePlaced(item: object): boolean {
+  const it = item as { onStand?: boolean; stand?: unknown; sportField?: unknown };
+  return Boolean(it.onStand || it.stand || it.sportField);
+}
+
+/**
  * Analyse un plan et détecte les conflits de dégagement et de chevauchement.
  */
 export function detectLayoutClearanceConflicts(
@@ -567,7 +577,7 @@ export function detectLayoutClearanceConflicts(
 
   const chairs = (blueprint.furniture || []).filter((f) => f.kind === 'chair');
   const tables = (blueprint.furniture || []).filter((f) => f.kind === 'table');
-  const rows = (blueprint.furniture || []).filter((f) => f.kind === 'row');
+  const rows = (blueprint.furniture || []).filter((f) => f.kind === 'row' && !isVenuePlaced(f));
 
   // 1. Chaises empilées ou trop proches
   for (let i = 0; i < chairs.length; i++) {
@@ -906,7 +916,7 @@ export function enforceRealLayoutClearances<T extends MinimalBlueprint>(
   const iterations = Math.max(6, Math.min(24, options?.iterations ?? 10));
 
   // Convertir le mobilier en coordonnées métriques modifiables
-  const mutableItems: MutableItem[] = (blueprint.furniture || []).map((f) => {
+  const mutableItems: MutableItem[] = (blueprint.furniture || []).filter((f) => !isVenuePlaced(f)).map((f) => {
     const cxM = pctToM_X(f.x);
     const cyM = pctToM_Y(f.y);
 

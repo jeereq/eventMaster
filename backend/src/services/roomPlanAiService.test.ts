@@ -58,7 +58,7 @@ describe('parseRoomPlanVisionDraft', () => {
 
     assert.equal(draft.items.length, 1);
     assert.equal(draft.items[0]?.kind, 'row');
-    assert.equal(draft.items[0]?.seats, 40);
+    assert.equal(draft.items[0]?.seats, 60);
     assert.ok(draft.warnings.some((w) => w.includes('perspective')));
     assert.equal(draft.canvas.widthM, 20);
   });

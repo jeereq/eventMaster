@@ -7,6 +7,10 @@ import { centerpieceStyleHints, couvertStyleHints, couvertStyleLabels, type Couv
 import { useHideAiFabWhileVisible } from '@/components/landing/useHideAiFabWhileVisible';
 import { introViewLabel, introViewsFor, resolveIntroView, type RoomIntroView } from '@/lib/roomIntroView';
 import { isTieredRoom } from '@/lib/roomAudienceView';
+import StandPanel from '@/components/room/StandPanel';
+import { STAND_BOOKABLE_MAX, STAND_CHOICE_LABELS, bookableStandSeats, createStandZone, editStand, looseRowCount, resizeVenueCanvas, standRowsOf, standZones, venueSpacing, type StandKindChoice } from '@/lib/roomStandEdit';
+import { SPORT_FIELDS, SPORT_FIELD_LABELS, type SportFieldKind } from '@/lib/roomSportField';
+import { VENUE_SIDE_MAX_M } from '@/lib/roomImportedSeating';
 import {
   DEFAULT_GUEST_SIMULATION,
   GUEST_DRESS_CODES,
@@ -158,6 +162,7 @@ import {
   estimateTableFootprint,
   createBlueprintRow,
   createBlueprintTable,
+  makeLayoutId,
   createBlueprintZone,
   createAislesBatch,
   createChairRowGroups,
@@ -1359,7 +1364,7 @@ export default function RoomLayoutEditor({
   const [planPath, setPlanPath] = useState<PlanCreationPathId>(focusPlanImport ? 'photo' : 'manual');
   const [studioOpen, setStudioOpen] = useState(false);
   /** Dernier plan lu dans une vidéo, et le plan d’avant : la personne peut corriger ce que l’IA a vu. */
-  const [videoImport, setVideoImport] = useState<{ draft: RoomPlanVisionDraft; base: RoomLayoutBlueprint; reviewed: boolean } | null>(null);
+  const [videoImport, setVideoImport] = useState<{ draft: RoomPlanVisionDraft; base: RoomLayoutBlueprint; reviewed: boolean; imageUrl?: string } | null>(null);
   const [videoReviewOpen, setVideoReviewOpen] = useState(false);
   /** Objets de la vidéo déjà découpés : une correction ne les redécoupe pas. */
   const videoObjectCacheRef = useRef(new Map<string, CustomElementDefinition>());
@@ -1790,15 +1795,21 @@ export default function RoomLayoutEditor({
       return;
     }
     const tablesToAdd = selection.filter((s) => s.kind === 'table').length;
-    const rowsToAdd = selection.filter((s) => s.kind === 'row').length;
+    const bolted = new Map(blueprint.furniture.flatMap((f) => (f.kind === 'row' && f.onStand ? [[f.id, f.seatCount] as const] : [])));
+    const rowsToAdd = selection.filter((s) => s.kind === 'row' && !bolted.has(s.id)).length;
+    const seatsToAdd = selection.reduce((n, s) => n + (bolted.get(s.id) ?? 0), 0);
     const tableCount = blueprint.furniture.filter((f) => f.kind === 'table').length;
-    const rowCount = blueprint.furniture.filter((f) => f.kind === 'row').length;
+    const rowCount = looseRowCount(blueprint.furniture);
     if (tablesToAdd && tableCount + tablesToAdd > caps.maxTables) {
       log(`Limite de ${caps.maxTables} tables atteinte (${caps.label})`, 'info');
       return;
     }
     if (rowsToAdd && rowCount + rowsToAdd > caps.maxRows) {
       log(`Limite de ${caps.maxRows} rangées atteinte (${caps.label})`, 'info');
+      return;
+    }
+    if (seatsToAdd && bookableStandSeats(blueprint.furniture) + seatsToAdd > STAND_BOOKABLE_MAX) {
+      log(`Limite de ${STAND_BOOKABLE_MAX} fauteuils réservables un à un : passez un bloc en places vendues par bloc`, 'info');
       return;
     }
     const result = duplicateLayoutSelection(blueprint, expandSelectionWithGroups(blueprint, selection));
@@ -2113,7 +2124,7 @@ export default function RoomLayoutEditor({
       log('Les rangées ne sont pas incluses dans votre forfait', 'info');
       return;
     }
-    const rowCount = blueprint.furniture.filter((f) => f.kind === 'row').length;
+    const rowCount = looseRowCount(blueprint.furniture);
     if (rowCount >= caps.maxRows) {
       log(`Limite de ${caps.maxRows} rangées atteinte (${caps.label})`, 'info');
       return;
@@ -2153,7 +2164,7 @@ export default function RoomLayoutEditor({
       log('Les rangées ne sont pas incluses dans votre forfait', 'info');
       return;
     }
-    const rowCount = blueprint.furniture.filter((f) => f.kind === 'row').length;
+    const rowCount = looseRowCount(blueprint.furniture);
     const toAdd = chairGroups * rowsPerGroup;
     if (rowCount + toAdd > caps.maxRows) {
       log(`Limite de ${caps.maxRows} rangées (il reste ${Math.max(0, caps.maxRows - rowCount)})`, 'info');
@@ -2193,6 +2204,47 @@ export default function RoomLayoutEditor({
     });
     const zone = { ...draftZone, x: zoneSlot.x, y: zoneSlot.y };
     updateBlueprint({ ...blueprint, furniture: [...blueprint.furniture, zone] }, { message: `Zone « ${zone.label} » ajoutée`, kind: 'add' });
+    setSelection([{ kind: 'zone', id: zone.id }]);
+  };
+
+  /** Sélectionne un bloc de places entier (tribune et ses rangées) : il se déplace d’un seul tenant. */
+  const selectStand = (zoneId: string, bp: RoomLayoutBlueprint = blueprint) => {
+    setSelection(expandSelectionWithGroups(bp, [{ kind: 'zone', id: zoneId }]));
+  };
+
+  /** Gradins, balcon ou tribune : posés face à la scène, avec leurs escaliers et leurs fauteuils. */
+  const addStand = (choice: StandKindChoice) => {
+    if (!caps.canZones || (choice !== 'bleacher' && !caps.canAddRows)) {
+      log('Les gradins ne sont pas inclus dans votre forfait', 'info');
+      return;
+    }
+    const same = standZones(blueprint).filter((z) => z.label.startsWith(STAND_CHOICE_LABELS[choice])).length;
+    const seed = createBlueprintZone(`${STAND_CHOICE_LABELS[choice]}${same ? ` ${same + 1}` : ''}`, 1, { zoneKind: 'stand' });
+    const zone = createStandZone(blueprint, choice, { ...seed, groupId: makeLayoutId('stand'), storyId: resolveActiveStoryId(blueprint) });
+    const withZone = { ...blueprint, furniture: [...blueprint.furniture, zone] };
+    const next = choice === 'bleacher' || bookableStandSeats(blueprint.furniture) > STAND_BOOKABLE_MAX - 600 ? withZone : editStand(withZone, zone.id, { bookable: true }, () => makeLayoutId('row'));
+    const onTop = choice !== 'balcony' && venueSpacing(next).some((c) => c.id === 'overlap' && !c.ok);
+    updateBlueprint(next, { message: onTop ? `« ${zone.label} » ajouté sur un autre bloc : plus de place libre, déplacez-le ou agrandissez la salle` : `« ${zone.label} » ajouté`, kind: 'add' });
+    selectStand(zone.id, next);
+  };
+
+  /** Terrain aux dimensions officielles ; la salle s’agrandit s’il n’y tient pas. */
+  const addSportField = (kind: SportFieldKind) => {
+    if (!caps.canZones) {
+      log('Les zones (piste, VIP, buffet) ne sont pas incluses dans votre forfait', 'info');
+      return;
+    }
+    const field = SPORT_FIELDS[kind];
+    const need = { widthM: Math.ceil(field.widthM + 4), heightM: Math.ceil(field.lengthM + 4) };
+    const canvas = { widthM: Math.max(blueprint.canvas.widthM, need.widthM), heightM: Math.max(blueprint.canvas.heightM, need.heightM) };
+    const roomy = resizeVenueCanvas(blueprint, canvas);
+    const w = (field.widthM / canvas.widthM) * 100;
+    const h = (field.lengthM / canvas.heightM) * 100;
+    const zone = {
+      ...createBlueprintZone(SPORT_FIELD_LABELS[kind], 1, { zoneKind: 'sport' }),
+      x: 50 - w / 2, y: 50 - h / 2, w, h, sportField: kind, storyId: resolveActiveStoryId(blueprint),
+    };
+    updateBlueprint({ ...roomy, furniture: [zone, ...roomy.furniture] }, { message: `« ${zone.label} » ajouté`, kind: 'add' });
     setSelection([{ kind: 'zone', id: zone.id }]);
   };
 
@@ -2873,7 +2925,7 @@ export default function RoomLayoutEditor({
   };
 
   const addBoothAssembly = () => {
-    const rowCount = blueprint.furniture.filter((f) => f.kind === 'row').length;
+    const rowCount = looseRowCount(blueprint.furniture);
     const tableCount = blueprint.furniture.filter((f) => f.kind === 'table').length;
     if (rowCount >= caps.maxRows || tableCount >= caps.maxTables) {
       log(`Capacité maximale atteinte pour ajouter une cabine`, 'info');
@@ -3559,7 +3611,10 @@ export default function RoomLayoutEditor({
     }
 
     const q = elementsQuery.trim().toLowerCase();
+    // Les rangs d’un gradin se règlent par bloc : ils n’apparaissent qu’au filtre « Rangées » ou à la recherche.
+    const bolted = new Set(blueprint.furniture.filter((f) => f.kind === 'row' && f.onStand).map((f) => f.id));
     return items.filter((it) => {
+      if (!q && elementsFilter === 'all' && bolted.has(it.id)) return false;
       if (elementsFilter !== 'all' && it.kind !== elementsFilter) return false;
       if (!q) return true;
       return `${it.title} ${it.subtitle} ${it.kind}`.toLowerCase().includes(q);
@@ -3569,7 +3624,7 @@ export default function RoomLayoutEditor({
   const renderCanvasInventory = () => {
     if (readOnly) return null;
     const counts = {
-      all: blueprint.furniture.length + blueprint.fixtures.length + (blueprint.walls?.length ?? 0),
+      all: blueprint.furniture.filter((f) => !(f.kind === 'row' && f.onStand)).length + blueprint.fixtures.length + (blueprint.walls?.length ?? 0),
       table: blueprint.furniture.filter((f) => f.kind === 'table').length,
       row: blueprint.furniture.filter((f) => f.kind === 'row').length,
       zone: blueprint.furniture.filter((f) => f.kind === 'zone').length,
@@ -4186,6 +4241,34 @@ export default function RoomLayoutEditor({
       // Gradin entier sélectionné (clic sur un rang groupé) : réglages du bloc de rangées.
       const blockSeedId = selection.length > 1 && selection.every((s) => s.kind === 'row') ? selection[0].id : null;
       const blockIds = blockSeedId ? new Set(rowBlockRows(blueprint.furniture, blockSeedId).map((r) => r.id)) : null;
+      // Tribune et ses rangées : réglages du bloc de places entier.
+      const standZone = standZones(blueprint).find((z) => selection.some((s) => s.id === z.id));
+      const standIds = standZone ? new Set([standZone.id, ...standRowsOf(blueprint, standZone).map((r) => r.id)]) : null;
+      if (standZone && standIds && selection.every((s) => standIds.has(s.id))) {
+        return (
+          <div className="space-y-3">
+            <div className="p-4 bg-surface-muted rounded-[var(--radius-card)] border space-y-3">
+              <StandPanel
+                key={standZone.id}
+                blueprint={blueprint}
+                zoneId={standZone.id}
+                readOnly={readOnly || !caps.canZones}
+                onChange={(next, message) => { updateBlueprint(next, { message, kind: 'edit' }); selectStand(standZone.id, next); }}
+                onSelectStand={(id) => selectStand(id)}
+              />
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <button type="button" onClick={duplicateSelection} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
+                  <Copy className="w-3 h-3" /> Dupliquer
+                </button>
+                <button type="button" onClick={deleteSelected} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
+                  <Trash2 className="w-3 h-3" /> Supprimer le bloc
+                </button>
+              </div>
+            </div>
+            <LayoutActionPanel actions={actionLog} />
+          </div>
+        );
+      }
       const showRowBlock = Boolean(blockSeedId && blockIds && selection.every((s) => blockIds.has(s.id)));
       const selScreens = selection.filter((s) => s.kind === 'fixture' && blueprint.fixtures.some((f) => f.id === s.id && f.kind === 'screen')).length;
       const selOtherFix = selection.filter((s) => s.kind === 'fixture' && !blueprint.fixtures.some((f) => f.id === s.id && f.kind === 'screen')).length;
@@ -6100,9 +6183,9 @@ export default function RoomLayoutEditor({
                       <input
                         type="number"
                         min={5}
-                        max={80}
+                        max={VENUE_SIDE_MAX_M}
                         value={blueprint.canvas.widthM}
-                        onChange={(e) => updateBlueprint({ ...blueprint, canvas: { ...blueprint.canvas, widthM: parseInt(e.target.value, 10) || 5 } }, { message: 'Largeur de salle modifiée', kind: 'settings' })}
+                        onChange={(e) => updateBlueprint(resizeVenueCanvas(blueprint, { ...blueprint.canvas, widthM: Math.min(VENUE_SIDE_MAX_M, parseFloat(e.target.value) || 5) }), { message: 'Largeur de salle modifiée', kind: 'settings' })}
                         className={EDITOR_FIELD}
                       />
                     </label>
@@ -6111,9 +6194,9 @@ export default function RoomLayoutEditor({
                 <input
                   type="number"
                   min={5}
-                  max={80}
+                  max={VENUE_SIDE_MAX_M}
                   value={blueprint.canvas.heightM}
-                  onChange={(e) => updateBlueprint({ ...blueprint, canvas: { ...blueprint.canvas, heightM: parseInt(e.target.value, 10) || 5 } }, { message: 'Longueur de salle modifiée', kind: 'settings' })}
+                  onChange={(e) => updateBlueprint(resizeVenueCanvas(blueprint, { ...blueprint.canvas, heightM: Math.min(VENUE_SIDE_MAX_M, parseFloat(e.target.value) || 5) }), { message: 'Longueur de salle modifiée', kind: 'settings' })}
                   className={EDITOR_FIELD}
                 />
               </label>
@@ -9215,6 +9298,73 @@ export default function RoomLayoutEditor({
       );
     }
 
+    if (selectedFurniture?.kind === 'zone' && selectedFurniture.stand) {
+      return (
+        <div className="space-y-3">
+          <div className="p-4 bg-surface-muted rounded-[var(--radius-card)] border space-y-3">
+            <StandPanel
+              key={selectedFurniture.id}
+              blueprint={blueprint}
+              zoneId={selectedFurniture.id}
+              readOnly={readOnly || !caps.canZones}
+              onChange={(next, message) => { updateBlueprint(next, { message, kind: 'edit' }); selectStand(selectedFurniture.id, next); }}
+              onSelectStand={(id) => selectStand(id)}
+            />
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <button type="button" onClick={duplicateSelection} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
+                <Copy className="w-3 h-3" /> Dupliquer
+              </button>
+              <button type="button" onClick={deleteSelected} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
+                <Trash2 className="w-3 h-3" /> Supprimer le bloc
+              </button>
+            </div>
+          </div>
+          <LayoutActionPanel actions={actionLog} />
+        </div>
+      );
+    }
+
+    if (selectedFurniture?.kind === 'zone' && selectedFurniture.sportField) {
+      const kind = selectedFurniture.sportField;
+      return (
+        <div className="space-y-3">
+          <div className="p-4 bg-surface-muted rounded-[var(--radius-card)] border space-y-3">
+            <p className="text-base font-semibold text-foreground">{selectedFurniture.label}</p>
+            <p className={EDITOR_HINT}>
+              {SPORT_FIELDS[kind].widthM.toLocaleString('fr-FR')} × {SPORT_FIELDS[kind].lengthM.toLocaleString('fr-FR')} m, tracés officiels compris.
+            </p>
+            <label className="block text-xs space-y-1">
+              <span className="font-semibold text-muted">Terrain</span>
+              <select
+                value={kind}
+                className={EDITOR_FIELD}
+                onChange={(e) => {
+                  const next = e.target.value as SportFieldKind;
+                  const size = SPORT_FIELDS[next];
+                  const w = (size.widthM / blueprint.canvas.widthM) * 100;
+                  const h = (size.lengthM / blueprint.canvas.heightM) * 100;
+                  const cx = selectedFurniture.x + selectedFurniture.w / 2;
+                  const cy = selectedFurniture.y + selectedFurniture.h / 2;
+                  updateFurniture(selectedFurniture.id, { sportField: next, label: SPORT_FIELD_LABELS[next], x: cx - w / 2, y: cy - h / 2, w, h }, `Terrain : ${SPORT_FIELD_LABELS[next]}`);
+                }}
+              >
+                {(Object.keys(SPORT_FIELDS) as SportFieldKind[]).map((k) => <option key={k} value={k}>{SPORT_FIELD_LABELS[k]}</option>)}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <button type="button" onClick={() => updateFurniture(selectedFurniture.id, { rotation: (selectedFurniture.rotation ?? 0) === 0 ? 90 : 0 }, 'Terrain tourné')} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
+                <RotateCw className="w-3 h-3" /> Tourner 90°
+              </button>
+              <button type="button" onClick={deleteSelected} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
+                <Trash2 className="w-3 h-3" /> Supprimer
+              </button>
+            </div>
+          </div>
+          <LayoutActionPanel actions={actionLog} />
+        </div>
+      );
+    }
+
     if (selectedFurniture?.kind === 'zone') {
       return (
         <div className="space-y-3">
@@ -9233,7 +9383,7 @@ export default function RoomLayoutEditor({
                 onChange={(e) => updateFurniture(selectedFurniture.id, { zoneKind: e.target.value as ZoneKind }, 'Type de zone modifié')}
                 className={EDITOR_FIELD}
               >
-                {(Object.keys(zoneKindLabels) as ZoneKind[]).map((k) => (
+                {(Object.keys(zoneKindLabels) as ZoneKind[]).filter((k) => k !== 'stand' && k !== 'sport').map((k) => (
                   <option key={k} value={k}>{zoneKindLabels[k]}</option>
                 ))}
               </select>
@@ -9799,11 +9949,17 @@ export default function RoomLayoutEditor({
           <RefreshCw className="w-3.5 h-3.5" aria-hidden /> Régénérer
         </button>
       )}
-      {selection.length > 0 && (
-        <button type="button" onClick={deleteSelected} className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE)}>
-          <Trash2 className="w-3.5 h-3.5" aria-hidden /> Supprimer{selection.length > 1 ? ` (${selection.length})` : ''}
-        </button>
-      )}
+      {/* Toujours à sa place : apparu à la sélection, il poussait la barre à la ligne et le plan sautait sous la souris. */}
+      <button
+        type="button"
+        onClick={deleteSelected}
+        disabled={selection.length === 0}
+        title={selection.length > 1 ? `Supprimer la sélection (${selection.length})` : 'Supprimer la sélection'}
+        aria-label={selection.length > 1 ? `Supprimer (${selection.length})` : 'Supprimer'}
+        className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE, 'px-0 min-w-11 disabled:opacity-40')}
+      >
+        <Trash2 className="w-4 h-4" aria-hidden />
+      </button>
     </>
   ) : null;
 
@@ -9831,6 +9987,8 @@ export default function RoomLayoutEditor({
       push('chair-groups', 'Groupes de chaises…', 'Mobilier', () => setQuickCreate('chairs'), 'rangées');
     }
     if (caps.canZones) {
+      (Object.keys(STAND_CHOICE_LABELS) as StandKindChoice[]).forEach((choice) => push(`stand-${choice}`, STAND_CHOICE_LABELS[choice], 'Gradins et terrains', () => addStand(choice), 'gradins tribune balcon amphithéâtre théâtre stade places marches escaliers'));
+      (Object.keys(SPORT_FIELDS) as SportFieldKind[]).forEach((kind) => push(`sport-${kind}`, SPORT_FIELD_LABELS[kind], 'Gradins et terrains', () => addSportField(kind), 'terrain stade sport football basket handball volley piste'));
       push('zone-dance', 'Piste de danse', 'Zones', () => addZone('Piste de danse', { zoneKind: 'dance', material: 'vinyl' }), 'dancefloor');
       push('zone-vip', 'Espace VIP', 'Zones', () => addZone('Espace VIP', { zoneKind: 'vip', material: 'marble' }));
       push('zone-buffet', 'Zone buffet', 'Zones', () => addZone('Zone buffet', { zoneKind: 'buffet', material: 'wood' }));
@@ -10089,6 +10247,12 @@ export default function RoomLayoutEditor({
           >
             <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> Emplacements…
           </button>
+          {(Object.keys(STAND_CHOICE_LABELS) as StandKindChoice[]).map((choice) => (
+            <button key={choice} type="button" onClick={() => addStand(choice)} className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE)}>{STAND_CHOICE_LABELS[choice]}</button>
+          ))}
+          {(Object.keys(SPORT_FIELDS) as SportFieldKind[]).map((kind) => (
+            <button key={kind} type="button" onClick={() => addSportField(kind)} className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE)}>{SPORT_FIELD_LABELS[kind]}</button>
+          ))}
         </></Gate>
         <button
           type="button"
@@ -12251,9 +12415,10 @@ export default function RoomLayoutEditor({
         onApplied={(applied) => {
           const { draft } = applied;
           applyStudioPlan(applied);
-          if (draft.source === 'video') {
+          // Une photo de grande salle se relit aussi : rangs et places se corrigent sans relancer l’IA.
+          if (draft.source === 'video' || draft.seating?.length) {
             videoObjectCacheRef.current.clear();
-            setVideoImport({ draft, base: blueprint, reviewed: false });
+            setVideoImport({ draft, base: blueprint, reviewed: false, imageUrl: applied.imageUrl });
             setVideoReviewOpen(true);
           } else {
             setVideoImport(null);
@@ -12271,9 +12436,9 @@ export default function RoomLayoutEditor({
           setVideoReviewOpen(false);
         }}
         onApply={(edited) => {
-          const applied = applyRoomPlanVisionDraft(videoImport.base, edited, caps, {});
+          const applied = applyRoomPlanVisionDraft(videoImport.base, edited, caps, { imageUrl: videoImport.imageUrl });
           applyStudioPlan({ ...applied, draft: edited });
-          setVideoImport({ draft: edited, base: videoImport.base, reviewed: true });
+          setVideoImport({ ...videoImport, draft: edited, reviewed: true });
           setVideoReviewOpen(false);
         }}
       />

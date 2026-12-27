@@ -13,7 +13,7 @@ export const HD_TEXTURES: ReadonlySet<string> = new Set([
   'marble-veined', 'marble-calacatta', 'marble-gold-shard', 'marble-checker', 'epoxy-grey',
   'terrazzo-classic', 'terrazzo-venetian', 'concrete', 'concrete-polished',
   'travertine', 'limestone-slabs', 'stone-tile', 'flagstone', 'brick-pavers',
-  'carpet-navy', 'carpet-red',
+  'carpet-navy', 'carpet-red', 'carpet-neutral',
   'sand', 'dirt',
   'wall-plaster', 'wall-limewash', 'wall-tadelakt', 'wall-concrete', 'wall-stone', 'wall-slate',
 ]);

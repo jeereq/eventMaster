@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import type { CustomElementDefinition } from '@/lib/roomCustomElements';
+import { importedObjectRelief } from '@/lib/roomImportedTexture';
 
 const textureCache = new Map<string, THREE.Texture>();
 
@@ -22,7 +23,7 @@ function useImageTexture(url: string | undefined): THREE.Texture | null {
       url,
       (t) => {
         t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = 8;
+        t.anisotropy = 16;
         textureCache.set(url, t);
         if (alive) setLoaded({ url, tex: t });
       },
@@ -107,18 +108,105 @@ function useCutoutGeometry(outline: number[] | undefined, w: number, h: number, 
   }, [outline, w, h, depth]);
 }
 
+const RELIEF_SCALE = new THREE.Vector2(0.55, 0.55);
+
+/** Photo de l'objet avec son relief ; couleur neutre tant qu'elle charge. */
+function PhotoMaterial({ attach, texture, roughness, alphaTest }: { attach?: string; texture: THREE.Texture | null; roughness: number; alphaTest?: number }) {
+  const relief = useMemo(() => importedObjectRelief(texture), [texture]);
+  return (
+    <meshStandardMaterial
+      attach={attach}
+      map={texture}
+      normalMap={relief?.normalMap ?? null}
+      normalScale={RELIEF_SCALE}
+      roughnessMap={relief?.roughnessMap ?? null}
+      color={texture ? '#ffffff' : '#e2e8f0'}
+      roughness={roughness}
+      alphaTest={alphaTest ?? 0}
+    />
+  );
+}
+
+/** Part de l'image reprise pour habiller les côtés d'une boîte. */
+const SIDE_BAND = 0.025;
+
+/**
+ * Boîte dont les côtés et le dessus prolongent le bord de la photo, en miroir : étagères,
+ * joints et couleurs passent l'arête au lieu de s'arrêter sur un aplat gris.
+ */
+function useWrappedBox(width: number, h: number, depth: number, wrap: boolean) {
+  return useMemo(() => {
+    const geo = new THREE.BoxGeometry(width, h, depth);
+    if (!wrap) return geo;
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    // Ordre des faces d'une boîte three : +x, −x, +y, −y, +z, −z (quatre sommets chacune).
+    for (let i = 0; i < 12; i += 1) {
+      const back = 0.5 - pos.getZ(i) / depth;
+      if (i < 4) uv.setXY(i, 1 - back * SIDE_BAND, pos.getY(i) / h + 0.5);
+      else if (i < 8) uv.setXY(i, back * SIDE_BAND, pos.getY(i) / h + 0.5);
+      else uv.setXY(i, pos.getX(i) / width + 0.5, 1 - back * SIDE_BAND);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  }, [width, h, depth, wrap]);
+}
+
+function BoxBody({ width, h, depth, texture, edge }: { width: number; h: number; depth: number; texture: THREE.Texture | null; edge: string }) {
+  const wrap = Boolean(texture && importedObjectRelief(texture)?.edgesOpaque);
+  const geo = useWrappedBox(width, h, depth, wrap);
+  return (
+    <mesh geometry={geo} position={[0, h / 2, 0]} castShadow receiveShadow>
+      {wrap
+        ? [0, 1, 2].map((i) => <PhotoMaterial key={i} attach={`material-${i}`} texture={texture} roughness={0.65} />)
+        : [0, 1, 2].map((i) => <meshStandardMaterial key={i} attach={`material-${i}`} color={edge} roughness={0.6} />)}
+      <meshStandardMaterial attach="material-3" color={edge} roughness={0.65} />
+      <PhotoMaterial attach="material-4" texture={texture} roughness={0.55} />
+      <PhotoMaterial attach="material-5" texture={texture} roughness={0.55} />
+    </mesh>
+  );
+}
+
+/** Photo vue de face sur l'avant du cylindre, en miroir à l'arrière : ni étirement ni raccord visible. */
+function useCylinderTexture(texture: THREE.Texture | null) {
+  return useMemo(() => {
+    if (!texture) return null;
+    const tex = texture.clone();
+    tex.wrapS = THREE.MirroredRepeatWrapping;
+    tex.repeat.set(2, 1);
+    tex.offset.set(0.5, 0);
+    return tex;
+  }, [texture]);
+}
+
+function CylinderBody({ r, h, texture, edge }: { r: number; h: number; texture: THREE.Texture | null; edge: string }) {
+  const map = useCylinderTexture(texture);
+  return (
+    <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+      <cylinderGeometry args={[r, r, h, 48, 1]} />
+      <meshStandardMaterial attach="material-0" map={map} color={map ? '#ffffff' : '#e2e8f0'} roughness={0.55} />
+      <meshStandardMaterial attach="material-1" color={edge} roughness={0.6} />
+      <meshStandardMaterial attach="material-2" color={edge} roughness={0.6} />
+    </mesh>
+  );
+}
+
 function CutoutBody({ def, w, h, texture }: { def: CustomElementDefinition; w: number; h: number; texture: THREE.Texture | null }) {
   const geo = useCutoutGeometry(def.outline, w, h, def.depthM);
+  const relief = useMemo(() => importedObjectRelief(texture), [texture]);
   const faceMat = useMemo(
     () => new THREE.MeshStandardMaterial({
       map: texture,
+      normalMap: relief?.normalMap ?? null,
+      normalScale: RELIEF_SCALE,
+      roughnessMap: relief?.roughnessMap ?? null,
       color: texture ? '#ffffff' : '#cbd5e1',
       roughness: 0.6,
       metalness: 0.02,
       alphaTest: def.outline ? 0.02 : 0.4,
       transparent: false,
     }),
-    [texture, def.outline],
+    [texture, relief, def.outline],
   );
   const sideMat = useMemo(
     () => new THREE.MeshStandardMaterial({ color: def.edgeColor ?? '#9ca3af', roughness: 0.7 }),
@@ -177,7 +265,7 @@ export function CustomElementMesh({
             <meshStandardMaterial attach="material-1" color={edge} roughness={0.6} />
             <meshStandardMaterial attach="material-2" color={edge} roughness={0.6} />
             <meshStandardMaterial attach="material-3" color={edge} roughness={0.6} />
-            <meshStandardMaterial attach="material-4" map={texture} color={texture ? '#ffffff' : '#e2e8f0'} roughness={0.5} alphaTest={0.3} />
+            <PhotoMaterial attach="material-4" texture={texture} roughness={0.5} alphaTest={0.3} />
             <meshStandardMaterial attach="material-5" color="#e5e7eb" roughness={0.7} />
           </mesh>
         </group>
@@ -198,15 +286,9 @@ export function CustomElementMesh({
     return (
       <group>
         {/* La clé recrée les matières quand la texture arrive (le shader doit inclure la carte). */}
-        <mesh key={texKey} position={[0, elev + h / 2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[width, h, depth]} />
-          <meshStandardMaterial attach="material-0" color={edge} roughness={0.65} />
-          <meshStandardMaterial attach="material-1" color={edge} roughness={0.65} />
-          <meshStandardMaterial attach="material-2" color={edge} roughness={0.55} />
-          <meshStandardMaterial attach="material-3" color={edge} roughness={0.65} />
-          <meshStandardMaterial attach="material-4" map={texture} color={texture ? '#ffffff' : '#e2e8f0'} roughness={0.55} />
-          <meshStandardMaterial attach="material-5" map={texture} color={texture ? '#ffffff' : '#e2e8f0'} roughness={0.55} />
-        </mesh>
+        <group position={[0, elev, 0]}>
+          <BoxBody key={texKey} width={width} h={h} depth={depth} texture={texture} edge={edge} />
+        </group>
         {ring}
       </group>
     );
@@ -216,12 +298,9 @@ export function CustomElementMesh({
     const r = Math.max(0.03, Math.min(width, d) / 2);
     return (
       <group>
-        <mesh key={texKey} position={[0, elev + h / 2, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[r, r, h, 48, 1]} />
-          <meshStandardMaterial attach="material-0" map={texture} color={texture ? '#ffffff' : '#e2e8f0'} roughness={0.55} />
-          <meshStandardMaterial attach="material-1" color={edge} roughness={0.6} />
-          <meshStandardMaterial attach="material-2" color={edge} roughness={0.6} />
-        </mesh>
+        <group position={[0, elev, 0]}>
+          <CylinderBody key={texKey} r={r} h={h} texture={texture} edge={edge} />
+        </group>
         {ring}
       </group>
     );

@@ -49,6 +49,12 @@ function isPositiveFinite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+/** Places d’une tribune de stade ou d’aréna : elles sont comptées par tribune, pas en rangées. */
+export function standSeatCount(item: { kind: string; stand?: { seats?: unknown } | null }): number {
+  const seats = item.kind === 'zone' ? item.stand?.seats : undefined;
+  return typeof seats === 'number' && Number.isFinite(seats) && seats > 0 ? Math.round(seats) : 0;
+}
+
 export function computeLayoutCapacity(blueprint: BlueprintLike): number {
   return (blueprint.furniture ?? []).reduce((sum, item) => {
     if (item.kind === 'table') {
@@ -58,7 +64,7 @@ export function computeLayoutCapacity(blueprint: BlueprintLike): number {
     }
     if (item.kind === 'row') return sum + ((item as Extract<FurnitureLike, { kind: 'row' }>).seatCount ?? 0);
     if (item.kind === 'chair') return sum + 1;
-    return sum;
+    return sum + standSeatCount(item);
   }, 0);
 }
 

@@ -21,9 +21,11 @@ import {
   type AlignMode as SharedAlignMode,
 } from '@/lib/layoutAlignMath';
 import { tidyRowsColumn, type BlockRow } from '@/lib/roomRowBlock';
+import { editStand, placeStandCopy, isStandZone, standRowsOf, type StandZone } from '@/lib/roomStandEdit';
 import {
   enforceRealLayoutClearances,
   detectLayoutClearanceConflicts,
+  isVenuePlaced,
   REAL_CLEARANCE_METERS,
   CLEARANCE_PRESETS,
   type ClearancePreset,
@@ -240,11 +242,18 @@ function toAlignBox(bounds: LayoutBounds): AlignBox {
   return { id: bounds.id, x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h, isCenter: bounds.isCenter };
 }
 
-function snapFloorItemPosition<T extends { x: number; y: number; rotation?: number }>(item: T): T {
+/**
+ * Grille d’import : 0,5 % de la salle, sans dépasser 10 cm. Dans une salle de 80 m, un demi pour cent
+ * ferait 40 cm : assez pour décaler un fauteuil d’une demi-place ou fermer un passage.
+ */
+function snapFloorItemPosition<T extends { x: number; y: number; rotation?: number }>(item: T, canvas: { widthM: number; heightM: number }): T {
+  if (isVenuePlaced(item)) return item;
+  const step = (sideM: number) => Math.min(IMPORT_SNAP_STEP, 10 / Math.max(1, sideM));
+  const snap = (v: number, sideM: number) => Math.round(snapPct(v, step(sideM)) * 1000) / 1000;
   return {
     ...item,
-    x: snapPct(item.x, IMPORT_SNAP_STEP),
-    y: snapPct(item.y, IMPORT_SNAP_STEP),
+    x: snap(item.x, canvas.widthM),
+    y: snap(item.y, canvas.heightM),
     rotation: snapRotationDeg(item.rotation),
   };
 }
@@ -309,9 +318,9 @@ export function tidyImportedFloorLayout(
 ): RoomLayoutBlueprint {
   let next: RoomLayoutBlueprint = {
     ...blueprint,
-    furniture: blueprint.furniture.map((item) => snapFloorItemPosition(item)),
+    furniture: blueprint.furniture.map((item) => snapFloorItemPosition(item, blueprint.canvas)),
     fixtures: blueprint.fixtures.map((item) => (
-      FLOOR_FIXTURE_KINDS.has(item.kind) ? snapFloorItemPosition(item) : item
+      FLOOR_FIXTURE_KINDS.has(item.kind) ? snapFloorItemPosition(item, blueprint.canvas) : item
     )),
   };
 
@@ -336,6 +345,19 @@ export function tidyImportedFloorLayout(
   return refreshBlueprintMetadata(next);
 }
 
+/**
+ * Sépare les blocs de places (tribune + ses rangées) du reste de la sélection : on les tourne, copie
+ * ou retourne d’un seul tenant, en mètres, sinon les fauteuils quittent leurs marches.
+ */
+function splitStandBlocks(blueprint: RoomLayoutBlueprint, selection: LayoutSelectionItem[]) {
+  const picked = new Set(selection.map((s) => s.id));
+  const stands = blueprint.furniture.filter((f): f is StandZone => picked.has(f.id) && isStandZone(f));
+  const taken = new Set(stands.flatMap((z) => [z.id, ...standRowsOf(blueprint, z).map((r) => r.id)]));
+  return { stands, rest: selection.filter((s) => !taken.has(s.id)) };
+}
+
+const wrapDeg = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
+
 /** Déplace plusieurs éléments d’un delta en %. */
 export function moveLayoutSelectionByDelta(
   blueprint: RoomLayoutBlueprint,
@@ -344,8 +366,14 @@ export function moveLayoutSelectionByDelta(
   dy: number,
 ): RoomLayoutBlueprint {
   let next = blueprint;
+  const placed = new Set(blueprint.furniture.filter(isVenuePlaced).map((f) => f.id));
+  const moved = new Set(selection.filter((s) => placed.has(s.id)).map((s) => s.id));
+  if (moved.size) {
+    // Une tribune tournée a un coin hors du plan : la borner décalerait ses rangées.
+    next = { ...next, furniture: next.furniture.map((f) => (moved.has(f.id) ? { ...f, x: f.x + dx, y: f.y + dy } : f)) };
+  }
   for (const item of selection) {
-    if (item.kind === 'wall') continue;
+    if (item.kind === 'wall' || moved.has(item.id)) continue;
     const box = getSelectionBounds(next, item);
     if (!box) continue;
     next = applyPosition(next, item, { x: box.x + dx, y: box.y + dy });
@@ -478,6 +506,21 @@ export function duplicateLayoutSelection(
   const nextFurniture = [...blueprint.furniture];
   const nextFixtures = [...blueprint.fixtures];
   const copied: LayoutSelectionItem[] = [];
+
+  const { stands, rest } = splitStandBlocks(blueprint, items);
+  if (stands.length) {
+    let next = blueprint;
+    for (const source of stands) {
+      const id = makeLayoutId('zone');
+      const copy: StandZone = { ...source, id, label: copyLabel(source.label, 'Gradins'), ...placeStandCopy(next, source), groupId: makeLayoutId('stand') };
+      const bookable = standRowsOf(blueprint, source).length > 0;
+      next = editStand({ ...next, furniture: [...next.furniture, copy] }, id, { bookable, seatColor: standRowsOf(blueprint, source)[0]?.chairSeatColor ?? source.stand.seatColor }, () => makeLayoutId('row'));
+      copied.push({ kind: 'zone', id });
+    }
+    if (!rest.length) return { blueprint: refreshBlueprintMetadata(next), selection: expandSelectionWithGroups(next, copied) };
+    const others = duplicateLayoutSelection(next, rest, options);
+    return { blueprint: others.blueprint, selection: [...expandSelectionWithGroups(next, copied), ...others.selection] };
+  }
 
   for (const item of items) {
     if (item.kind === 'fixture') {
@@ -697,6 +740,14 @@ export function rotateLayoutSelection(
   selection: LayoutSelectionItem[],
   angleDeg = 90,
 ): RoomLayoutBlueprint {
+  const { stands, rest } = splitStandBlocks(blueprint, selection);
+  if (stands.length) {
+    const turned = stands.reduce(
+      (bp, z) => editStand(bp, z.id, { rotation: wrapDeg((z.rotation ?? 0) + angleDeg) }, () => makeLayoutId('row')),
+      blueprint,
+    );
+    return rest.length ? rotateLayoutSelection(turned, rest, angleDeg) : refreshBlueprintMetadata(turned);
+  }
   const boxes = selection
     .map((s) => getSelectionBounds(blueprint, s))
     .filter((b): b is LayoutBounds => Boolean(b));
@@ -829,6 +880,14 @@ export function flipLayoutSelection(
   selection: LayoutSelectionItem[],
   axis: FlipAxis,
 ): RoomLayoutBlueprint {
+  const { stands, rest } = splitStandBlocks(blueprint, selection);
+  if (stands.length) {
+    const flipped = stands.reduce(
+      (bp, z) => editStand(bp, z.id, { rotation: wrapDeg(axis === 'horizontal' ? -(z.rotation ?? 0) : 180 - (z.rotation ?? 0)) }, () => makeLayoutId('row')),
+      blueprint,
+    );
+    return rest.length ? flipLayoutSelection(flipped, rest, axis) : refreshBlueprintMetadata(flipped);
+  }
   const boxes = selection
     .map((s) => getSelectionBounds(blueprint, s))
     .filter((b): b is LayoutBounds => Boolean(b));

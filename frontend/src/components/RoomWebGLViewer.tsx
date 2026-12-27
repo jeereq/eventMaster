@@ -214,6 +214,11 @@ import RoomShowcasePostProcessing from '@/components/RoomShowcasePostProcessing'
 import { LocalRoomEnvironment } from '@/components/room/LocalRoomEnvironment';
 import { SceneEconomy } from '@/components/room/SceneEconomy';
 import { MAX_SLOW_LEVEL, maxPointLights, resolvePixelRatio, roomLampSlots } from '@/lib/roomRenderLoad';
+import { ShiftedClickGuard } from '@/components/room/ShiftedClickGuard';
+import { StandRows, standRowStyleKey, type StandRow } from '@/components/room/StandRows';
+import { SportFieldMesh, StandMesh } from '@/components/room/StandMeshes';
+import { normalizeStand, standTopM, type StandSpec } from '@/lib/roomStands';
+import type { SportFieldKind } from '@/lib/roomSportField';
 import { PlotMarking } from '@/components/room/PlotMarkingMeshes';
 import { useCoarsePointer } from '@/hooks/useIsMobile';
 import { FoliageDetailContext } from '@/components/room/BotanyMeshes';
@@ -589,9 +594,26 @@ function CameraRelativeFog({
   return <fog ref={fogRef} attach="fog" args={[color, near, far]} />;
 }
 
-function sunDiscPosition(x: number, y: number, z: number): [number, number, number] {
+/** Profondeur de vue : un stade de 300 m dépasse largement les 200 m d’une salle de réception. */
+function CameraRange({ spanM, topM }: { spanM: number; topM: number }) {
+  useFrame(({ camera }) => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const far = Math.max(200, spanM * 5);
+    // Vue du dessus d’un grand lieu, rien n’est proche : avancer le plan de coupe garde la précision
+    // de profondeur, et les marches et les nez de gradin ne clignotent pas.
+    const above = camera.position.y - topM;
+    const near = spanM < 40 || above < 2 ? 0.1 : Math.min(20, above * 0.5);
+    if (camera.far === far && Math.abs(camera.near - near) < near * 0.1) return;
+    camera.far = far;
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  });
+  return null;
+}
+
+function sunDiscPosition(x: number, y: number, z: number, spanM: number): [number, number, number] {
   const len = Math.hypot(x, y, z) || 1;
-  const dist = 95;
+  const dist = Math.max(95, spanM * 2.2);
   return [(x / len) * dist, (y / len) * dist, (z / len) * dist];
 }
 
@@ -650,7 +672,7 @@ function ScenicLights({
       {isNight && lighting.showSky ? <NightSky top={lighting.skyTop} horizon={lighting.skyHorizon} /> : null}
 
       {lighting.showStars ? (
-        <Stars radius={100} depth={60} count={3200} factor={2.6} saturation={0} fade={false} speed={0} />
+        <Stars radius={Math.max(100, extent * 1.4)} depth={60} count={3200} factor={2.6} saturation={0} fade={false} speed={0} />
       ) : null}
 
       {lighting.showSky && !isNight && !hasSurroundings ? (
@@ -662,7 +684,7 @@ function ScenicLights({
 
       {lighting.showSky && !isNight ? (
         // Disque solaire loin sur la direction du soleil : taille apparente réaliste, même si on le monte haut.
-        <group position={sunDiscPosition(sx, sy, sz)}>
+        <group position={sunDiscPosition(sx, sy, sz, extent)} scale={Math.max(1, (extent * 2.2) / 95)}>
           <mesh>
             <sphereGeometry args={[isDusk ? 2.4 : 1.15, 24, 24]} />
             <meshBasicMaterial color={isDusk ? '#ff7a3d' : '#fff4a8'} fog={false} />
@@ -981,6 +1003,19 @@ function FloorPlane({
 }
 
 /** Toits sous lesquels la salle a un plafond plat. */
+/**
+ * Dans l’éditeur, un plan regardé à la verticale se montre sans son toit, qui voilait les meubles.
+ * Une salle à gradins le perd dès qu’on la survole : ses blocs se placent aussi en perspective.
+ */
+function HiddenFromAbove({ enabled, belowM, children }: { enabled: boolean; belowM: number | null; children: React.ReactNode }) {
+  const group = useRef<THREE.Group>(null);
+  const look = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    if (group.current) group.current.visible = !enabled || (belowM == null ? camera.getWorldDirection(look).y > -0.985 : camera.position.y < belowM);
+  });
+  return <group ref={group}>{children}</group>;
+}
+
 const FLAT_CEILING_ROOFS: ReadonlySet<string> = new Set(['flat', 'dome', 'skylight']);
 
 function RoofMesh({
@@ -2615,7 +2650,12 @@ function ZoneMesh({
   plotBorder,
   pricing,
   showPricingLabel = true,
+  stand,
+  sportField,
 }: {
+  /** Tribune ou gradin : structure en marches, à la place d’un revêtement de sol. */
+  stand?: StandSpec;
+  sportField?: SportFieldKind;
   plotBorder?: import('@/lib/roomLayoutUtils').PlotBorderStyle;
   /** Zone tarifaire de billetterie : voile coloré + étiquette « nom · prix ». */
   pricing?: { name: string; priceFc: number; rows?: boolean; elevationM?: number };
@@ -2649,7 +2689,9 @@ function ZoneMesh({
   const { gl } = useThree();
   const rot = ((rotation ?? 0) * Math.PI) / 180;
   const isPlot = zoneKind === 'plot';
-  const thickness = isPlot ? 0 : (mat.thicknessM ?? 0.03);
+  const built = Boolean(stand) || Boolean(sportField);
+  const lowDetail = useThree((state) => state.size.width < 768);
+  const thickness = isPlot || built ? 0 : (mat.thicknessM ?? 0.03);
 
   if (pricing) {
     return (
@@ -2686,7 +2728,11 @@ function ZoneMesh({
         gl.domElement.style.cursor = 'grabbing';
       }}
     >
-      {isPlot ? (
+      {stand ? (
+        <StandMesh stand={stand} seatColor={color} selected={selected} lowDetail={lowDetail} />
+      ) : sportField ? (
+        <SportFieldMesh kind={sportField} color={color} selected={selected} lowDetail={lowDetail} />
+      ) : isPlot ? (
         <PlotMarking w={w} h={h} label={label} border={plotBorder} color={color} selected={selected} pickable={pickable} />
       ) : (
         <EventZoneSurface
@@ -2714,14 +2760,14 @@ function ZoneMesh({
         />
       ) : null}
       {/* Repère d’orientation : utile en édition, masqué en aperçu et en visite. */}
-      {!hideLabels && !isPlot && (
+      {!hideLabels && !isPlot && !built && (
         <mesh position={[0, thickness + 0.04, -h * 0.35]} rotation={[-Math.PI / 2, 0, Math.PI]}>
           <coneGeometry args={[Math.min(w, h) * 0.06, Math.min(w, h) * 0.14, 3]} />
           <meshStandardMaterial color="#fef3c7" emissive="#f59e0b" emissiveIntensity={0.45} />
         </mesh>
       )}
       {!hideLabels && !isPlot && (
-        <Html zIndexRange={[20, 0]} center distanceFactor={12} style={{ pointerEvents: 'none' }} position={[0, thickness + 0.22, 0]}>
+        <Html zIndexRange={[20, 0]} center distanceFactor={12} style={{ pointerEvents: 'none' }} position={[0, (stand ? standTopM(stand) + 1.4 : thickness) + 0.22, 0]}>
           <span className="block whitespace-nowrap text-xs font-bold text-background bg-foreground/85 px-1.5 py-0.5 rounded shadow-sm">{label}</span>
         </Html>
       )}
@@ -2815,8 +2861,9 @@ function FreeChairMesh({
 type DragSession = {
   kind: WebGLSelectableKind;
   id: string;
-  grabDx: number;
-  grabDy: number;
+  /** Position de l’élément quand on l’a saisi. */
+  itemX: number;
+  itemY: number;
   originX: number;
   originY: number;
 };
@@ -3057,20 +3104,20 @@ function DragPlane({
     const ndc = new THREE.Vector2();
     const hit = new THREE.Vector3();
     let live = false;
-    const grabDx = session.grabDx;
-    const grabDy = session.grabDy;
+    // On suit le chemin du pointeur sur le sol, pas l’endroit touché : un fauteuil de balcon ne saute pas
+    // de sa hauteur, et la barre d’outils peut apparaître sans décaler le meuble.
+    let base: { x: number; y: number } | null = null;
     const originX = session.originX;
     const originY = session.originY;
 
-    const project = (e: PointerEvent) => {
+    const project = (clientX: number, clientY: number) => {
       const rect = gl.domElement.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) return null;
-      ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
       if (!raycaster.ray.intersectPlane(plane, hit)) return null;
-      const pct = worldToPct(hit.x, hit.z, widthM, heightM);
-      return { x: pct.x + grabDx, y: pct.y + grabDy };
+      return worldToPct(hit.x, hit.z, widthM, heightM);
     };
 
     const onMove = (e: PointerEvent) => {
@@ -3080,8 +3127,9 @@ function DragPlane({
         live = true;
       }
       e.preventDefault();
-      const next = project(e);
-      if (next) onDragRef.current(next.x, next.y);
+      base ??= project(originX, originY);
+      const next = project(e.clientX, e.clientY);
+      if (next && base) onDragRef.current(session.itemX + next.x - base.x, session.itemY + next.y - base.y);
     };
 
     const finish = () => {
@@ -4444,17 +4492,16 @@ function SceneContent({
       e.stopPropagation();
       const ctrl = orbitControlsRef as { current?: { enabled?: boolean } | null } | undefined;
       if (ctrl?.current) ctrl.current.enabled = false;
-      const p = worldToPct(e.point.x, e.point.z, widthM, heightM);
       setDragSession({
         kind,
         id,
-        grabDx: itemX - p.x,
-        grabDy: itemY - p.y,
+        itemX,
+        itemY,
         originX: e.nativeEvent.clientX,
         originY: e.nativeEvent.clientY,
       });
     },
-    [heightM, orbitControlsRef, widthM],
+    [orbitControlsRef],
   );
 
   // Marche de chaque gradin prolongée jusqu’à la rangée qui la surplombe (même bloc de gradins),
@@ -4495,7 +4542,7 @@ function SceneContent({
   const amphitheaterBanks = useMemo(() => {
     const rows = blueprint.furniture.filter(
       (f): f is Extract<typeof f, { kind: 'row' }> =>
-        f.kind === 'row' && Boolean(f.groupId) && ((f.elevationM ?? 0) > 0.05 || f.tier > 0),
+        f.kind === 'row' && !f.onStand && Boolean(f.groupId) && ((f.elevationM ?? 0) > 0.05 || f.tier > 0),
     );
     const groups = new Map<string, typeof rows>();
     for (const row of rows) {
@@ -4581,6 +4628,22 @@ function SceneContent({
     }
     return map;
   }, [blockedSeats]);
+  // Point le plus haut du lieu : murs, ou dernier rang avec son garde-corps et sa toiture.
+  const venueTopM = useMemo(() => Math.max(
+    stackViewFocusY(blueprint) * 2,
+    ...resolveBlueprintWalls(blueprint).map((w) => worldElevationForStory(blueprint, w.storyId) + (w.heightM ?? 3)),
+    ...blueprint.furniture.map((f) => (f.kind === 'zone' && f.stand ? standTopM(normalizeStand(f.stand)) + (f.stand.roof ? 14 : 3) : 0)),
+  ), [blueprint]);
+  // Fauteuils des gradins, regroupés par étage et par style.
+  const standRowSets = useMemo(() => {
+    const sets = new Map<string, StandRow[]>();
+    for (const f of blueprint.furniture) {
+      if (f.kind !== 'row' || !f.onStand) continue;
+      const key = standRowStyleKey(f);
+      sets.set(key, [...(sets.get(key) ?? []), f]);
+    }
+    return [...sets.values()].map((rows) => ({ key: standRowStyleKey(rows[0]), rows }));
+  }, [blueprint.furniture]);
   // Au-delà de 200 places (40 sur téléphone), les coutures ne se voient plus et coûteraient trop de triangles.
   const seats = useMemo(() => calculateBlueprintCapacity(blueprint), [blueprint]);
   const fineChairs = qualitySettings.quality !== 'draft' && seats <= (touchScreen || isSmallScreen ? 40 : 200);
@@ -4691,6 +4754,7 @@ function SceneContent({
     <FoliageDetailContext.Provider value={fineChairs && !touchScreen && !isSmallScreen ? 1 : 0.5}>
       {captureApiRef ? <CaptureBridge apiRef={captureApiRef} /> : null}
       {slowLevel < MAX_SLOW_LEVEL ? <FluidityWatch key={slowLevel} first={slowLevel === 0} onSlow={onSlow} /> : null}
+      <CameraRange spanM={Math.max(widthM, heightM)} topM={venueTopM} />
       <ScenicLights
         widthM={widthM}
         heightM={heightM}
@@ -4885,17 +4949,19 @@ function SceneContent({
       {lightRoom.downlights.length ? <CeilingDownlights spots={lightRoom.downlights} ceilingY={lightRoom.ceilingY} /> : null}
 
       {roofShown && (
-        <RoofMesh
-          widthM={widthM}
-          heightM={heightM}
-          wallHeightM={wallHeightM}
-          outline={blueprint.roomOutline}
-          color={blueprint.metadata.roofColor ?? '#d6d3d1'}
-          opacity={blueprint.metadata.roofOpacity ?? 0.45}
-          roofStyle={roofStyle}
-          baseElevationM={stackView ? topStoryElev : 0}
-          blueprint={blueprint}
-        />
+        <HiddenFromAbove enabled={!readOnly} belowM={standRowSets.length ? venueTopM : null}>
+          <RoofMesh
+            widthM={widthM}
+            heightM={heightM}
+            wallHeightM={wallHeightM}
+            outline={blueprint.roomOutline}
+            color={blueprint.metadata.roofColor ?? '#d6d3d1'}
+            opacity={blueprint.metadata.roofOpacity ?? 0.45}
+            roofStyle={roofStyle}
+            baseElevationM={stackView ? topStoryElev : 0}
+            blueprint={blueprint}
+          />
+        </HiddenFromAbove>
       )}
 
       <group position={[0, stackView ? topStoryElev : 0, 0]}>
@@ -5079,6 +5145,26 @@ function SceneContent({
             <AmphitheaterBankRails rails={bank.rails} finish={bank.finish} />
           </group>
         ))}
+      {standRowSets.filter(({ rows }) => isStoryVisible(blueprint, rows[0].storyId)).map(({ key, rows }) => (
+        <group key={key} position={[0, worldElevationForStory(blueprint, rows[0].storyId), 0]}>
+          <StandRows
+            rows={rows}
+            widthM={widthM}
+            heightM={heightM}
+            selected={selected}
+            blockedByTable={blockedByTable}
+            hideBlocked={hideBlockedSeats}
+            castShadow={qualitySettings.rowChairShadows && !(touchScreen || isSmallScreen)}
+            light={qualitySettings.quality === 'draft' || touchScreen || isSmallScreen}
+            onSelect={onSelect}
+            onGrab={readOnly || wallEditMode ? undefined : (row, e, select) => {
+              if (select) onSelect({ kind: 'row', id: row.id }, { additive: e.shiftKey || e.metaKey || e.ctrlKey });
+              armDrag('row', row.id, row.x, row.y, e);
+            }}
+          />
+        </group>
+      ))}
+
       {blueprint.furniture.filter((item) => isStoryVisible(blueprint, item.storyId)).map((item) => {
         const storyElev = worldElevationForStory(blueprint, item.storyId);
         if (item.kind === 'zone') {
@@ -5100,10 +5186,12 @@ function SceneContent({
               onSelect={(e) => onSelect({ kind: 'zone', id: item.id }, { additive: Boolean(e?.shiftKey || e?.metaKey || e?.ctrlKey) })}
               onDragStart={wallEditMode || readOnly ? undefined : (e) => armDrag('zone', item.id, item.x, item.y, e)}
               readOnly={readOnly || wallEditMode}
-              pickable={surfacePickable || selected.some((s) => s.kind === 'zone' && s.id === item.id)}
+              pickable={surfacePickable || Boolean(item.stand) || selected.some((s) => s.kind === 'zone' && s.id === item.id)}
               hideLabels={hideLabels}
               dance={item.zoneKind === 'dance' ? item : undefined}
               plotBorder={item.plotBorder}
+              stand={item.stand}
+              sportField={item.sportField}
               ceilingM={wallHeightM}
               pricing={item.pricing}
               showPricingLabel={showPricingLabels}
@@ -5149,6 +5237,8 @@ function SceneContent({
             </group>
           );
         }
+        // Rangées posées sur un gradin : dessinées en un seul lot, plus bas.
+        if (item.kind === 'row' && item.onStand) return null;
         if (item.kind === 'row') {
           const [wx, wz] = pctToWorld(item.x, item.y, widthM, heightM);
           const count = clampRowSeatCount(item.seatCount);
@@ -5335,6 +5425,7 @@ function SceneContent({
         />
       )}
 
+      <ShiftedClickGuard />
       <DragPlane
         session={wallEditMode ? null : dragSession}
         widthM={widthM}
@@ -5643,6 +5734,11 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       case 'overview':
         pos = [0, Math.max(widthM, heightM) * 0.85, Math.max(widthM, heightM) * 0.72];
         target = [0, 0, 0];
+        // Stade : vu de trois quarts, les anneaux et la façade se lisent mieux que d’en haut.
+        if (blueprint.furniture.some((f) => f.kind === 'zone' && f.sportField)) {
+          const span = Math.max(widthM, heightM);
+          pos = [span * 0.42, span * 0.5, span * 0.72];
+        }
         if (viewAspect() < PORTRAIT_ASPECT) {
           ({ pos, target } = portraitOverviewPose({ widthM, depthM: heightM, fovDeg: qualitySettings.fov, aspect: viewAspect() }));
         }

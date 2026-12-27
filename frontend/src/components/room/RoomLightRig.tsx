@@ -143,12 +143,13 @@ function shadowsFromCeiling(light: THREE.DirectionalLight, ceilingY: number) {
 }
 
 /** Ombres du soleil : projection habituelle de three, depuis la lumière. */
-function shadowsFromSky(light: THREE.DirectionalLight, bias: number) {
+function shadowsFromSky(light: THREE.DirectionalLight, bias: number, frame: number) {
   const { shadow } = light;
   delete (shadow as { updateMatrices?: unknown }).updateMatrices;
   shadow.camera.up.set(0, 1, 0);
   shadow.camera.near = 0.5;
-  shadow.camera.far = 140;
+  // Le soleil recule avec la taille du lieu (voir `sunBack`) : la profondeur suit.
+  shadow.camera.far = Math.max(140, frame * 3.4);
   shadow.camera.updateProjectionMatrix();
   shadow.bias = bias;
 }
@@ -196,7 +197,7 @@ export function RoomLightRig({
   const [first] = useState(() => rigs[place.get()]);
   const state = useRef({ from: first, to: first, now: first, t: 1, settled: false, shadows: '' });
 
-  const props = { rigs, place, lamps, ring, ceilingY, roofed, ceiled, skyBias, environmentIntensity };
+  const props = { rigs, place, lamps, ring, ceilingY, roofed, ceiled, skyBias, environmentIntensity, shadowFrame };
   const latest = useRef(props);
 
   const apply = (rig: LightRig) => {
@@ -214,6 +215,11 @@ export function RoomLightRig({
       ref.current.intensity = set.intensity;
       ref.current.color.set(set.color);
       ref.current.position.set(...set.position);
+      // Grand lieu : les tribunes ne doivent pas se trouver derrière le soleil.
+      if (ref === key && rig.key.source === 'sky') {
+        const at = ref.current.position;
+        at.multiplyScalar(Math.max(1, (p.shadowFrame * 1.7) / Math.max(1, at.length())));
+      }
     }
     spots.current.forEach((l, i) => {
       if (l) l.intensity = (p.lamps[i]?.intensity ?? 0) * rig.lampPower;
@@ -221,11 +227,11 @@ export function RoomLightRig({
     scene.environmentIntensity = p.environmentIntensity * rig.environment;
     // Ombres : refaites seulement quand la lumière principale change de nature ou de direction.
     const shaded = rig.key.source === 'sky' && Boolean(rig.key.blocked);
-    const wanted = `${rig.key.source}|${shaded}|${p.ceilingY}|${rig.key.position}`;
+    const wanted = `${rig.key.source}|${shaded}|${p.ceilingY}|${rig.key.position}|${p.shadowFrame}`;
     if (key.current && wanted !== state.current.shadows) {
       state.current.shadows = wanted;
       if (rig.key.source === 'lamps') shadowsFromCeiling(key.current, p.ceilingY);
-      else shadowsFromSky(key.current, p.skyBias);
+      else shadowsFromSky(key.current, p.skyBias, p.shadowFrame);
       if (shade.current) shade.current.castShadow = shaded;
       gl.shadowMap.needsUpdate = true;
     }
@@ -249,7 +255,7 @@ export function RoomLightRig({
     s.t = 0;
     get().invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `apply` et `props` ne lisent que ces valeurs
-  }, [rigs, place, lamps, ring, ceilingY, roofed, ceiled, skyBias, environmentIntensity, get]);
+  }, [rigs, place, lamps, ring, ceilingY, roofed, ceiled, skyBias, environmentIntensity, shadowFrame, get]);
 
   useFrame(({ camera, scene, invalidate }, delta) => {
     const p = latest.current;

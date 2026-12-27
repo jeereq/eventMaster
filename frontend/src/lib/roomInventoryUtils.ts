@@ -12,6 +12,7 @@ import {
   seatMaterialLabels,
   tableShapeLabels,
 } from '@/lib/roomLayoutUtils';
+import { standSeats } from '@/lib/roomStands';
 
 export interface InventoryItem {
   id: string;
@@ -200,8 +201,11 @@ export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInvent
       const zHeight = Math.round(((item.h * heightM) / 100) * 10) / 10;
       const zArea = Math.round(zWidth * zHeight * 10) / 10;
       const zoneName = item.label || `Zone ${item.zoneKind || 'dédiée'}`;
-      const specs = `${zWidth}m × ${zHeight}m (${zArea} m²) · Matière : ${item.material || 'standard'}`;
-      const key = `${item.zoneKind}_${item.material || ''}`;
+      const specs = item.stand
+        ? `${item.stand.rows} rangs · ${standSeats(item) || 'fauteuils en rangées'}${standSeats(item) ? ' places' : ''}`
+        : `${zWidth}m × ${zHeight}m (${zArea} m²) · Matière : ${item.material || 'standard'}`;
+      // Chaque tribune a sa propre capacité : on ne les regroupe pas.
+      const key = item.stand ? item.id : `${item.zoneKind}_${item.material || ''}`;
       const existing = zoneCounts.get(key) ?? {
         count: 0,
         name: zoneName,
@@ -260,7 +264,8 @@ export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInvent
     });
   });
 
-  const totalCapacity = tableSeats + rowSeats + individualSeats;
+  const standTotal = blueprint.furniture.reduce((sum, item) => sum + standSeats(item), 0);
+  const totalCapacity = tableSeats + rowSeats + individualSeats + standTotal;
   const ratioM2PerSeat = totalCapacity > 0 ? Math.round((totalAreaM2 / totalCapacity) * 100) / 100 : 0;
 
   const itemsByCategory: Record<string, InventoryItem[]> = {};

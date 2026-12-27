@@ -12,6 +12,7 @@ import {
   type SeatMaterial,
   type TableSurfaceStyle,
 } from '@/lib/roomLayoutUtils';
+import { BuiltZonePlan, StandPaths } from '@/components/room/StandPlan';
 import { belongsToActiveStory } from '@/lib/roomBuildingUtils';
 import { getRoomTheme } from '@/lib/roomThemeUtils';
 import { resolveFloorTopViewStyle } from '@/lib/roomFloorUtils';
@@ -82,6 +83,33 @@ function ChairGlyph({ seat, look }: { seat: TopViewSeat; look: ChairLook }) {
     </g>
   );
 }
+
+/** Au-delà, un tracé unique par couleur : 2 000 fauteuils restent fluides sur un téléphone. */
+const DETAILED_CHAIRS_MAX = 700;
+
+const ChairGlyphs = React.memo(function ChairGlyphs({ chairs }: { chairs: ReadonlyArray<{ key: string; seat: TopViewSeat; look: ChairLook }> }) {
+  if (chairs.length <= DETAILED_CHAIRS_MAX) {
+    return <>{chairs.map(({ key, seat, look }) => <ChairGlyph key={key} seat={seat} look={look} />)}</>;
+  }
+  const seatPaths = new Map<string, string>();
+  let backs = '';
+  const f = (v: number) => v.toFixed(2);
+  for (const { seat, look } of chairs) {
+    const visual = resolveChairVisual(look.chairType, look.chairStyle, look.seatMaterial, { seat: look.chairSeatColor, frame: look.chairFrameColor });
+    const a = (seat.rotDeg * Math.PI) / 180;
+    const [ux, uy] = [Math.cos(a) * 0.23, Math.sin(a) * 0.23];
+    const [vx, vy] = [-Math.sin(a) * 0.23, Math.cos(a) * 0.23];
+    const at = (s: number, t: number) => `${f(seat.x + ux * s + vx * t)} ${f(seat.y + uy * s + vy * t)}`;
+    seatPaths.set(visual.seatColor, `${seatPaths.get(visual.seatColor) ?? ''}M${at(-1, -1)}L${at(1, -1)}L${at(1, 1)}L${at(-1, 1)}Z`);
+    backs += `M${at(-1, -1.1)}L${at(1, -1.1)}`;
+  }
+  return (
+    <>
+      {[...seatPaths].map(([color, d]) => <path key={color} d={d} fill={color} stroke={OUTLINE} strokeWidth={0.5} vectorEffect="non-scaling-stroke" />)}
+      <path d={backs} fill="none" stroke={OUTLINE} strokeWidth={0.07} />
+    </>
+  );
+});
 
 function TableTopShape({
   table,
@@ -175,6 +203,10 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
   const geometry = useMemo(() => {
     const tables: Array<{ item: Extract<typeof furniture[number], { kind: 'table' }>; top: TopViewTable }> = [];
     const chairs: Array<{ key: string; seat: TopViewSeat; look: ChairLook }> = [];
+    /** Fauteuils d’un balcon : dessinés par-dessus le parterre, sur le plancher du balcon. */
+    const upperChairs: typeof chairs = [];
+    const balconies = furniture.filter((f): f is Extract<typeof f, { kind: 'zone' }> => f.kind === 'zone' && f.stand?.suspended === true);
+    const upperGroups = new Set(balconies.map((b) => b.groupId).filter(Boolean));
     /** Places pour fauteuil roulant : marquage bleu au sol à la place du siège. */
     const pmrSpots: Array<{ key: string; seat: TopViewSeat }> = [];
     for (const item of furniture) {
@@ -189,7 +221,7 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
         const pmr = new Set(item.pmrSeatIndices ?? []);
         for (const seat of row.seats) {
           if (pmr.has(seat.index)) pmrSpots.push({ key: `${item.id}-pmr-${seat.index}`, seat });
-          else chairs.push({ key: `${item.id}-${seat.index}`, seat, look });
+          else (item.onStand && upperGroups.has(item.groupId) ? upperChairs : chairs).push({ key: `${item.id}-${seat.index}`, seat, look });
         }
       } else if (item.kind === 'chair') {
         chairs.push({
@@ -199,7 +231,7 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
         });
       }
     }
-    return { tables, chairs, pmrSpots };
+    return { tables, chairs, upperChairs, balconies, pmrSpots };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blueprint, W, H]);
 
@@ -252,7 +284,7 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
                 top: `${item.y}%`,
                 width: `${item.w}%`,
                 height: `${item.h}%`,
-                ...(item.pricing
+                ...(item.stand || item.sportField ? {} : item.pricing
                   ? {
                       // Zone tarifaire : voile de la couleur de la zone, le sol reste visible.
                       backgroundColor: `color-mix(in srgb, ${item.color ?? '#c4a35a'} 22%, transparent)`,
@@ -267,6 +299,7 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
                 transform: item.rotation ? `rotate(${planRotationScreenDeg(item.rotation)}deg)` : undefined,
               }}
             >
+              <BuiltZonePlan item={item} />
               {item.pricing && showLabels ? (
                 <span
                   className="absolute left-1 top-1 max-w-[calc(100%-8px)] truncate rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none shadow-sm"
@@ -334,9 +367,13 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
           </defs>
 
           {/* Chaises sous les plateaux, comme en 3D où elles glissent sous la table. */}
-          {geometry.chairs.map(({ key, seat, look }) => (
-            <ChairGlyph key={key} seat={seat} look={look} />
+          <ChairGlyphs chairs={geometry.chairs} />
+          {geometry.balconies.filter((b) => b.stand).map((b) => (
+            <g key={b.id} transform={`translate(${((b.x + b.w / 2) / 100) * W} ${((b.y + b.h / 2) / 100) * H}) rotate(${planRotationScreenDeg(b.rotation)})`}>
+              <StandPaths stand={b.stand!} color={b.color} solid />
+            </g>
           ))}
+          <ChairGlyphs chairs={geometry.upperChairs} />
 
           {geometry.pmrSpots.map(({ key, seat }) => (
             <g key={key} transform={`translate(${seat.x} ${seat.y}) rotate(${seat.rotDeg})`}>

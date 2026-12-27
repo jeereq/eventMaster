@@ -10,13 +10,15 @@ Tous les filtres sont périodiques : la carte boucle comme la texture.
 Chaque carte est normalisée autour de ROUGH_MEAN ; le code (roomWebGLMaterials)
 divise la rugosité du matériau par cette moyenne pour garder la brillance d’ensemble.
 
-Usage : python3 scripts/textures/generate_roughness.py  (depuis frontend/)
+Usage : python3 scripts/textures/generate_roughness.py [nom…]  (depuis frontend/ ; sans nom : toutes)
 Dépendances : numpy, pillow.
 """
 
 from __future__ import annotations
 
 import os
+import sys
+
 import numpy as np
 from PIL import Image
 
@@ -67,9 +69,11 @@ def roughness_for(name: str) -> np.ndarray:
     return r + (ROUGH_MEAN - r.mean())
 
 
-def main() -> None:
+def main(filters: list[str]) -> None:
     names = sorted(f[:-4] for f in os.listdir(GEN) if f.endswith('.jpg') and not f.endswith(('-normal.jpg', '-rough.jpg')))
     for name in names:
+        if filters and not any(f in name for f in filters):
+            continue
         if name in SKIP or not os.path.exists(os.path.join(GEN, f'{name}-normal.jpg')):
             continue
         r = np.clip(roughness_for(name), 0, 1)
@@ -79,4 +83,4 @@ def main() -> None:
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

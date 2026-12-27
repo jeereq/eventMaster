@@ -67,6 +67,8 @@ describe('murs relevés dans une vidéo', () => {
     assert.equal(importedCeilingM(draft()), 3.2);
     assert.equal(importedCeilingM({ room: undefined }), undefined);
     assert.equal(importedCeilingM({ room: { ...draft().room!, ceilingM: 40 } }), 12);
+    // Une aréna ou un théâtre peut vraiment monter à 40 m.
+    assert.equal(importedCeilingM({ room: { ...draft().room!, ceilingM: 40 }, venue: { type: 'arena' } }), 40);
   });
 });
 
@@ -102,6 +104,21 @@ describe('corrections après l’import', () => {
   it('un ancien plan sans relevé accepte aussi une taille', () => {
     const next = applyRoomVideoEdits(draft({ room: undefined }), { lengthM: 15, ceilingM: 4 });
     assert.deepEqual([next.room?.lengthM, next.room?.ceilingM, next.room?.sizeSource], [15, 4, 'user']);
+  });
+
+  it('corrige les rangs et la capacité d’un lieu importé', () => {
+    const seating = [{ name: 'Parterre', side: 'bottom' as const, arcDeg: 40, rows: 20, seatsPerRow: 30, sections: 2, firstRowM: 3, baseM: 0, rowDepthM: 0.95, riseM: 0.15 }];
+    const venue = { type: 'theatre' as const, capacity: 600, capacitySource: 'counted' as const };
+    const more = [{ ...seating[0], rows: 24 }];
+    const next = applyRoomVideoEdits(draft({ seating, venue }), { seating: more, capacity: 720 });
+    assert.equal(next.seating?.[0].rows, 24);
+    assert.deepEqual([next.venue?.capacity, next.venue?.capacitySource], [720, 'said']);
+    // Sans correction, le relevé reste celui de l’IA.
+    assert.equal(applyRoomVideoEdits(draft({ seating, venue }), {}).venue?.capacitySource, 'counted');
+  });
+
+  it('une photo sans relevé de salle n’en reçoit pas un vide', () => {
+    assert.equal(applyRoomVideoEdits(draft({ room: undefined }), {}).room, undefined);
   });
 
   it('lit une taille saisie à la française', () => {

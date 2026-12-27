@@ -437,9 +437,9 @@ export default function RoomPlanAiComposeForm({
           disabled={busy}
           onChange={(event) => onPromptChange(event.target.value)}
           placeholder={intent === 'video'
-            ? 'Ex. La salle fait 25 m sur 14, la scène est au fond, 2 portes d’entrée…'
+            ? 'Ex. Grand Théâtre de Kinshasa, 2 000 places, un balcon. Ou : la salle fait 25 m sur 14, scène au fond…'
             : intent === 'photo'
-            ? 'Ex. Garder la scène au fond, 10 tables rondes…'
+            ? 'Ex. Stade des Martyrs, tribune officielle à gauche. Ou : garder la scène au fond, 10 tables rondes…'
             : 'Ex. Mariage de 120 invités, tables rondes, piste de danse au centre, estrade d’honneur…'}
           className="w-full rounded-[var(--radius-button)] border border-border bg-surface px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 resize-y"
         />

@@ -5,6 +5,7 @@ import { concentricRowCurvePercent, rowSeatCode, seatsGrownForTier } from './roo
 import { getTableSeatPlacement3D, tablePlateSizeMeters, type TableSeatingSide } from './tablePlanUtils.ts';
 export type { TableSeatingSide } from '@/lib/tablePlanUtils';
 import { enforceRealLayoutClearances, estimateTableSizeMeters, estimateRowSizeMeters } from './roomLayoutClearance.ts';
+import { standSeats } from './roomStands.ts';
 import { MAX_SEATS_BETWEEN_AISLES, exitUnits, requiredExits, requiredPmrPlaces } from './roomSafetyNorms.ts';
 
 export { estimateAmphitheaterSeats, rowCurveFactor, rowCurvePercent, rowSeatCode } from './roomAmphitheaterGeom.ts';
@@ -354,7 +355,7 @@ import type { ColumnShape, ColumnMaterial, ColumnCapital, ColumnBase } from './r
 export type FlowerType = 'rose' | 'tulipe' | 'orchidee' | 'tournesol' | 'lavande' | 'boquet' | 'personnalise';
 
 /** Type de zone au sol (piste, VIP, moquette…). */
-export type ZoneKind = 'dance' | 'vip' | 'buffet' | 'carpet' | 'custom' | 'plot';
+export type ZoneKind = 'dance' | 'vip' | 'buffet' | 'carpet' | 'custom' | 'plot' | 'stand' | 'sport';
 /**
  * Emplacement (zoneKind « plot ») : surface délimitée sans murs ni revêtement posé,
  * pour découper un espace ouvert (stands, lots, coins). Seule la bordure change.
@@ -918,6 +919,8 @@ export interface RoomLayoutBlueprint {
         /** Point de visée en % (scène) pour orienter les sièges. */
         focusX?: number;
         focusY?: number;
+        /** Rangée posée sur une tribune du plan (zone « stand ») : pas de gradin individuel à dessiner. */
+        onStand?: boolean;
         groupId?: string;
         storyId?: string;
       }
@@ -938,6 +941,10 @@ export interface RoomLayoutBlueprint {
         danceMirrorBall?: boolean;
         /** Emplacement : façon de délimiter la surface (marquage, cordon, teinte). */
         plotBorder?: PlotBorderStyle;
+        /** Tribune ou gradin (zoneKind « stand ») : marches, escaliers, balcon, places. */
+        stand?: import('./roomStands.ts').StandSpec;
+        /** Terrain de sport (zoneKind « sport ») : dimensions et tracés officiels. */
+        sportField?: import('./roomSportField.ts').SportFieldKind;
         /**
          * Zone tarifaire de billetterie (VIP, Carré d’Or…) : voile coloré au sol et étiquette
          * « nom · prix » lisible en 3D comme en 2D. Absente pour les zones de décor.
@@ -1269,7 +1276,7 @@ export function createBlueprintZone(
   // Emplacement : pas de revêtement, le sol de la salle (ou le terrain) reste visible.
   const material =
     opts.material ??
-    (zoneKind === 'plot' ? undefined : zoneKind === 'dance' ? 'vinyl' : zoneKind === 'carpet' ? 'carpet' : zoneKind === 'vip' ? 'marble' : 'wood');
+    (zoneKind === 'plot' || zoneKind === 'stand' || zoneKind === 'sport' ? undefined : zoneKind === 'dance' ? 'vinyl' : zoneKind === 'carpet' ? 'carpet' : zoneKind === 'vip' ? 'marble' : 'wood');
   return {
     id: makeLayoutId('zone'),
     kind: 'zone',
@@ -1411,7 +1418,7 @@ export function resolveFurnitureSurfaceAt(
   for (const item of blueprint.furniture) {
     if (item.kind !== 'zone' || item.id === ignoreId) continue;
     // Emplacement : simple marquage, le mobilier reste posé sur le sol.
-    if (item.zoneKind === 'plot') continue;
+    if (item.zoneKind === 'plot' || item.zoneKind === 'stand' || item.zoneKind === 'sport') continue;
     if (!pointInLayoutRect(xPct, yPct, { x: item.x, y: item.y, w: item.w, h: item.h })) continue;
     const kind =
       item.zoneKind === 'dance' ? 'dance' :
@@ -1887,7 +1894,7 @@ export function estimateTableFootprint(
 function furnitureLayoutBox(item: RoomLayoutBlueprint['furniture'][number]): LayoutBox | null {
   if (item.kind === 'zone') {
     // Piste, tapis et emplacements se meublent : ils ne gênent pas la pose.
-    if (item.zoneKind === 'dance' || item.zoneKind === 'carpet' || item.zoneKind === 'plot') return null;
+    if (item.zoneKind === 'dance' || item.zoneKind === 'carpet' || item.zoneKind === 'plot' || item.zoneKind === 'sport' || item.zoneKind === 'stand') return null;
     return { x: item.x, y: item.y, w: item.w, h: item.h };
   }
   if (item.kind === 'table') {
@@ -2294,6 +2301,8 @@ export const zoneKindLabels: Record<ZoneKind, string> = {
   carpet: 'Moquette / tapis',
   custom: 'Zone libre',
   plot: 'Emplacement (sans murs)',
+  stand: 'Tribune / gradins',
+  sport: 'Terrain de sport',
 };
 
 export const zoneMaterialLabels: Record<ZoneMaterial, string> = {
@@ -7631,7 +7640,7 @@ export function calculateBlueprintCapacity(blueprint: RoomLayoutBlueprint): numb
     }
     if (item.kind === 'row') return sum + item.seatCount;
     if (item.kind === 'chair') return sum + 1;
-    return sum;
+    return sum + standSeats(item);
   }, 0);
 }
 

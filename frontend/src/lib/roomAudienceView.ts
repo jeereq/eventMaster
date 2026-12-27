@@ -4,6 +4,8 @@
  * Fonctions pures (sans Three.js) pour être testées.
  */
 import type { RoomLayoutBlueprint } from './roomLayoutUtils.ts';
+import { standSpotAt } from './roomImportedSeating.ts';
+import { normalizeStand, standPlanPoint, standRowY, type StandSpec } from './roomStands.ts';
 
 type Vec3 = [number, number, number];
 
@@ -19,6 +21,7 @@ interface RowLike {
   elevationM?: number;
   focusX?: number;
   focusY?: number;
+  onStand?: boolean;
 }
 
 interface FixtureLike {
@@ -44,8 +47,21 @@ function roomSize(bp: RoomLayoutBlueprint): { w: number; d: number } {
   return { w, d };
 }
 
+type StandZoneLike = { kind: string; x: number; y: number; w: number; h: number; rotation?: number; stand?: StandSpec; sportField?: string };
+
+const zonesOf = (bp: RoomLayoutBlueprint) => ((bp.furniture ?? []) as unknown as StandZoneLike[]).filter((f) => f.kind === 'zone');
+
 function rowsOf(bp: RoomLayoutBlueprint): RowLike[] {
-  return ((bp.furniture ?? []) as unknown as RowLike[]).filter((f) => f.kind === 'row');
+  const rows = ((bp.furniture ?? []) as unknown as RowLike[]).filter((f) => f.kind === 'row');
+  if (rows.length) return rows;
+  // Tribunes à placement par bloc (stade, aréna) : pas de rangées, mais des rangs quand même.
+  return zonesOf(bp).filter((z) => z.stand && z.stand.seats > 0).flatMap((z) => {
+    const s = normalizeStand(z.stand);
+    return Array.from({ length: s.rows }, (_, k) => {
+      const p = standPlanPoint(s, z, 0.5, (k + 0.6) * s.rowDepthM, bp.canvas);
+      return { kind: 'row', x: p.x, y: p.y, elevationM: standRowY(s, k) };
+    });
+  });
 }
 
 /** Salle en gradins : un amphithéâtre, ou au moins trois rangées dont le haut est surélevé. */
@@ -75,6 +91,8 @@ export function audienceFocus(bp: RoomLayoutBlueprint): { x: number; z: number; 
   }
   const stage = fixtures.find((f) => f.kind === 'stage' || f.kind === 'podium');
   if (stage) return { ...toWorld(stage.x + stage.w / 2, stage.y + stage.h / 2), y: 1.5 };
+  const field = zonesOf(bp).find((z) => z.sportField);
+  if (field) return { ...toWorld(field.x + field.w / 2, field.y + field.h / 2), y: 0 };
   const rows = rowsOf(bp).filter((r) => Number.isFinite(r.focusX) && Number.isFinite(r.focusY));
   if (rows.length > 0) {
     const fx = rows.reduce((s, r) => s + (r.focusX as number), 0) / rows.length;
@@ -82,6 +100,54 @@ export function audienceFocus(bp: RoomLayoutBlueprint): { x: number; z: number; 
     return { ...toWorld(fx, fy), y: 1.5 };
   }
   return null;
+}
+
+/**
+ * Stade ou aréna : vue de la tribune principale (grand côté du terrain), haut de l’anneau supérieur
+ * ou milieu de l’anneau bas. Le dernier rang d’un virage, plus lointain, ne montrerait qu’un but.
+ */
+function sportViewPose(bp: RoomLayoutBlueprint, spot: 'top' | 'middle', focus: { x: number; z: number }): AudienceViewPose | null {
+  if (!zonesOf(bp).some((z) => z.sportField)) return null;
+  const { w, d } = roomSize(bp);
+  const stands = zonesOf(bp).filter((z) => z.stand).map((z) => {
+    const s = normalizeStand(z.stand);
+    const k = Math.floor((s.rows - 1) * (spot === 'top' ? 0.7 : 0.45));
+    const p = standPlanPoint(s, z, 0.5, (k + 0.55) * s.rowDepthM, bp.canvas);
+    const x = (p.x / 100 - 0.5) * w;
+    const z0 = (p.y / 100 - 0.5) * d;
+    return { x, z: z0, y: standRowY(s, k), base: s.baseM, dist: Math.hypot(x - focus.x, z0 - focus.z) };
+  });
+  if (!stands.length) return null;
+  const level = spot === 'top' ? Math.max(...stands.map((s) => s.base)) : Math.min(...stands.map((s) => s.base));
+  const side = stands.filter((s) => Math.abs(s.base - level) < 1).sort((a, b) => a.dist - b.dist)[0];
+  const eye = spot === 'top' ? 1.75 : 1.3;
+  return { pos: [side.x, side.y + eye, side.z], target: [focus.x, 0, focus.z] };
+}
+
+/**
+ * Théâtre ou amphithéâtre à étages : `top` au dernier rang du balcon le plus haut, `middle` au parterre
+ * devant le balcon (assis dessous, on ne verrait que son plafond), toujours dans le bloc du milieu.
+ */
+function tierRow<R extends { x: number; z: number; dist: number; elev: number; onStand?: boolean }>(
+  bp: RoomLayoutBlueprint,
+  rows: R[],
+  spot: 'top' | 'middle',
+  focus: { x: number },
+): R | null {
+  const placed = rows.filter((r) => r.onStand);
+  if (!placed.length) return null;
+  const { w, d } = roomSize(bp);
+  const upper = zonesOf(bp).filter((z) => z.stand?.suspended).map((z) => ({ zone: z, spec: normalizeStand(z.stand) }));
+  const open = placed.filter((r) => upper.every(({ zone, spec }) => {
+    const at = standSpotAt(spec, zone, { x: (r.x / w + 0.5) * 100, y: (r.z / d + 0.5) * 100 }, bp.canvas);
+    return !at;
+  }));
+  const highest = Math.max(...placed.map((r) => r.elev));
+  const pool = spot === 'top' ? placed.filter((r) => r.elev > highest - 0.05) : open.length ? open : placed;
+  const mark = pool[spot === 'top' ? 0 : Math.floor((pool.length - 1) * 0.55)];
+  return pool
+    .filter((r) => Math.abs(r.elev - mark.elev) < 0.05)
+    .reduce((a, b) => (Math.abs(b.x - focus.x) < Math.abs(a.x - focus.x) ? b : a));
 }
 
 /**
@@ -97,11 +163,14 @@ export function audienceViewPose(
   const focus = audienceFocus(bp);
   if (!focus) return null;
   const { w, d } = roomSize(bp);
+  const sport = sportViewPose(bp, spot, focus);
+  if (sport) return sport;
   const rows = rowsOf(bp)
     .map((r) => ({
       x: (r.x / 100 - 0.5) * w,
       z: (r.y / 100 - 0.5) * d,
       elev: r.elevationM ?? 0,
+      onStand: r.onStand,
     }))
     .map((r) => ({ ...r, dist: Math.hypot(r.x - focus.x, r.z - focus.z) }))
     .sort((a, b) => a.dist - b.dist);
@@ -110,12 +179,13 @@ export function audienceViewPose(
   // Sous un plafond bas, on ne garde que les rangs où une tête passe encore (assis + 35 cm de marge).
   const fitting = ceiling != null ? rows.filter((r) => r.elev + 1.1 + 0.35 <= ceiling) : rows;
   const pool = fitting.length > 0 ? fitting : rows;
-  const row = spot === 'top' ? pool[pool.length - 1] : pool[Math.floor((pool.length - 1) * 0.55)];
+  const row = tierRow(bp, pool, spot, focus) ?? (spot === 'top' ? pool[pool.length - 1] : pool[Math.floor((pool.length - 1) * 0.55)]);
   const dirX = row.dist > 1e-3 ? (row.x - focus.x) / row.dist : 0;
   const dirZ = row.dist > 1e-3 ? (row.z - focus.z) / row.dist : 1;
   // Derrière le dernier rang (dans l'allée haute) ou juste au-dessus d'un siège du milieu.
   const back = spot === 'top' ? 0.7 : 0.15;
-  const eye = spot === 'top' ? 1.75 : 1.2;
+  // Parterre en pente douce : on se redresse pour que le dossier de devant ne cache pas la scène.
+  const eye = spot === 'top' ? 1.75 : row.onStand ? 1.6 : 1.2;
   const margin = 0.5;
   const px = Math.max(-w / 2 + margin, Math.min(w / 2 - margin, row.x + dirX * back));
   const pz = Math.max(-d / 2 + margin, Math.min(d / 2 - margin, row.z + dirZ * back));

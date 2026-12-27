@@ -18,7 +18,7 @@ Rules (non-negotiable):
 2) Write englishSceneBrief in clear English as a directorial layout narrative — NOT a keyword list.
 3) Follow: [Subject] + [Action] + [Location/context] + [Composition] + [Style].
 4) Start with a strong verb (Compose / Design / Lay out / Arrange…).
-5) Be specific about: guest count, table count/shape, rows, doors, aisle, stage/podium, dance floor, DJ/screen, buffet/bar, florals, chandeliers, materials and hex colors when given.
+5) Be specific about: guest count, seat capacity, tiers and balconies, the exact name of a known venue (theatre, stadium, congress hall), table count/shape, rows, doors, aisle, stage/podium, dance floor, DJ/screen, buffet/bar, florals, chandeliers, materials and hex colors when given.
 6) Use positive framing (describe the layout to build, not a list of prohibitions).
 7) Preserve every factual detail: dimensions, room type, colors (#hex), chair styles, aisle styles, cultural motifs.
 8) Prefer staggered / honeycomb round tables for banquets with at least 1.4m edge-to-edge clearance between tables; ceremony aisle toward honor table or stage; clear 1.2m circulation along walls; never stack or overlap chairs (keep at least 0.7m center distance).
