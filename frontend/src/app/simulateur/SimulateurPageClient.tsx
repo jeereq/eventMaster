@@ -233,6 +233,8 @@ export default function SimulateurPageClient() {
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
   const [liveDefaults, setLiveDefaults] = useState<EventPrepAiDefaults | undefined>(undefined);
   const [preferDefaults, setPreferDefaults] = useState(false);
+  /** Invités repris du budget ou du lien, pour ouvrir le plan de salle à la bonne taille. */
+  const [roomGuests, setRoomGuests] = useState<number | undefined>(undefined);
 
   const isBudgetBlocked = site?.studioVisibility?.budget === false;
   const isInviteBlocked = site?.studioVisibility?.invite === false;
@@ -295,15 +297,23 @@ export default function SimulateurPageClient() {
       const typeParam = params.get('type');
       const guestsParam = Number(params.get('guests'));
       const dateParam = params.get('date');
+      const cityParam = params.get('city');
+      const budgetParam = Number(params.get('budget'));
       const seed: EventPrepAiDefaults = {};
       if (typeParam && LISTING_EVENT_TYPES.some((t) => t.id === typeParam)) seed.eventType = typeParam as ListingEventTypeId;
-      if (Number.isFinite(guestsParam) && guestsParam > 0 && guestsParam <= 100000) seed.guestCount = Math.round(guestsParam);
+      if (Number.isFinite(guestsParam) && guestsParam > 0 && guestsParam <= 100000) {
+        seed.guestCount = Math.round(guestsParam);
+        setRoomGuests(seed.guestCount);
+      }
+      if (cityParam && marketplaceCities.some((name) => name === cityParam)) seed.city = cityParam;
+      if (Number.isFinite(budgetParam) && budgetParam > 0 && budgetParam <= 10_000_000) seed.budgetMaxUsd = Math.round(budgetParam);
       if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) seed.eventDate = dateParam;
       if (Object.keys(seed).length > 0) {
         setLiveDefaults(seed);
         setPreferDefaults(true);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lecture unique de l’adresse à l’ouverture
   }, [exchangeRate]);
 
   const handleSwitchStudio = (tab: SimulatorStudioTab) => {
@@ -465,7 +475,7 @@ export default function SimulateurPageClient() {
                       'hidden sm:inline text-xs font-medium tabular-nums',
                       blocked
                         ? (selected ? 'text-amber-700 dark:text-amber-300' : 'text-[#fcd34d]')
-                        : (selected ? 'text-primary-solid' : 'text-[#b0eed5]'),
+                        : (selected ? 'text-primary-solid dark:text-primary' : 'text-[#b0eed5]'),
                     )}
                   >
                     {blocked ? 'Bientôt' : studio.cost}
@@ -532,6 +542,11 @@ export default function SimulateurPageClient() {
                     defaults={liveDefaults}
                     preferDefaults={preferDefaults}
                     examples={examplesNode}
+                    onDrawRoom={isRoomBlocked ? undefined : (guests) => {
+                      setRoomGuests(guests);
+                      handleSwitchStudio('room');
+                      window.scrollTo({ top: 0 });
+                    }}
                   />
                 </section>
               </>
@@ -592,7 +607,7 @@ export default function SimulateurPageClient() {
                 )}
               />
             ) : (
-              <LandingRoomPlanAiStudio lockExpanded inline />
+              <LandingRoomPlanAiStudio lockExpanded inline initialGuests={roomGuests} />
             )}
           </div>
         )}
