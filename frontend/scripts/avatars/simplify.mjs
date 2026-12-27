@@ -7,7 +7,7 @@ const { MeshoptSimplifier: S } = await import(pathToFileURL(simplifierPath).href
 await S.ready;
 // Triangles visés : de près, à table, au fond de la salle.
 const TARGET = { corps: [4600, 1900, 640], tete: [5600, 1000, 300] };
-const MORE = { 'm-costume': [6600, 2700, 760], 'm-smoking': [6200, 2600, 760], 'f-tailleur': [6000, 2500, 760], 'f-tresses': [7000, 1500, 340], 'f-carre': [6400, 1300, 320], 'f-long': [6400, 1300, 320], 'f-foulard': [6400, 1300, 340], 'f-robe': [5400, 2000, 640], 'f-evasee': [5600, 2100, 700], 'f-boubou': [4800, 2100, 760], 'm-boubou': [4800, 2100, 760] };
+const MORE = { 'm-costume': [6600, 2700, 760], 'm-smoking': [6200, 2600, 760], 'f-tailleur': [6000, 2500, 760], 'f-tresses': [4400, 950, 260], 'f-carre': [6400, 1300, 320], 'f-long': [4200, 900, 240], 'f-foulard': [6400, 1300, 340], 'f-robe': [5400, 2000, 640], 'f-evasee': [5600, 2100, 700], 'f-boubou': [4800, 2100, 760], 'm-boubou': [4800, 2100, 760] };
 const names = fs.readdirSync(src).filter((f) => f.endsWith('.hi')).map((f) => f.slice(0, -3)).sort();
 const manifest = {}; const chunks = []; let offset = 0;
 const pad = (b) => { const r = b.length % 4; return r ? Buffer.concat([b, Buffer.alloc(4 - r)]) : b; };
@@ -32,10 +32,11 @@ for (const name of names) {
     const boost = meta.kind === 'tete' ? { 0: level === 0 ? 3 : 2.2, 4: 3, 3: 1.6, 5: 3, 6: 3, 7: 1.4 } : { 0: [2.4, 1.3, .9][level], 5: .8, 6: .8 };
     const share = new Map(); let sum = 0;
     for (const [z, l] of byZone) {
-      if (z >= COIL) continue; const w = Math.sqrt(area(l)) * (boost[z] ?? 1); share.set(z, w); sum += w; }
+      if (z >= COIL || meta.fixed?.[z]) continue; const w = Math.sqrt(area(l)) * (boost[z] ?? 1); share.set(z, w); sum += w; }
     const wn = [.35, .14, .06][level], wu = [.25, .16, .12][level];
     for (const [z, l] of byZone) {
       if (z >= COIL && !keepLayer(z, level)) continue;
+      if (meta.fixed?.[z]) { all.push(...meta.fixed[z][level]); continue; }      // nattes : découpées d'avance, brin par brin
       const want = z >= COIL ? Math.min(l.length, [name === 'f-chignon' ? 640 : layers > 6 ? 330 : 260, name === 'f-chignon' ? 240 : 170, 90][level] * 3) : Math.min(l.length, Math.max(z === 6 && meta.kind === 'tete' ? 0 : 24, Math.floor((target * share.get(z)) / sum) * 3));
       if (want < 12) continue;
       // Loin, les bijoux et les yeux ne se voient plus que comme une tache : on garde le minimum.

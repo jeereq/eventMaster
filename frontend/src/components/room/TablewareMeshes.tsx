@@ -62,7 +62,7 @@ function buildShared() {
       return g;
     })(),
     bead: new THREE.SphereGeometry(0.0032, 8, 6),
-    napkinRing: new THREE.TorusGeometry(0.0105, 0.0025, 8, 20),
+    napkinRing: new THREE.TorusGeometry(0.0105, 0.0025, 6, 16),
   };
 }
 

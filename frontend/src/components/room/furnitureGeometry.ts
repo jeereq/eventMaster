@@ -134,7 +134,8 @@ export function legGeometry(h: number, rTop: number, rBottom: number, profile: L
       add(rTop * 0.96, h);
       add(0, h);
     }
-    const g = new THREE.LatheGeometry(pts, 10);
+    // Un bois de moins de 3 cm d'épaisseur est rond avec huit côtés : l'écart ne dépasse pas un millimètre.
+    const g = new THREE.LatheGeometry(pts, Math.max(rTop, rBottom) < 0.015 ? 8 : 10);
     g.computeVertexNormals();
     return g;
   });

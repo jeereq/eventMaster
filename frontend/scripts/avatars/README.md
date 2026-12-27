@@ -23,12 +23,16 @@ indiquée en tête de chaque fichier avant d'ajouter une pièce.
 scripts/avatars/rebuild.sh <dossier des sources> <dossier de travail>
 ```
 
-Environ 30 secondes. Étapes :
+Moins d’une minute sur quatre cœurs. Étapes :
 
 1. `bake.py` (avec `mhlib.py`) : morphologies, tenues ajustées au corps, peau cachée retirée, têtes, coiffures,
    foulards et toques, cartes de peau et de tissu. Les cheveux crépus, le chignon et les barbes sont des couches
    superposées autour du crâne, percées par un bruit calculé à l'affichage ; les cartes `plis-*` portent le relief des tissus.
-2. `simplify.mjs` : trois niveaux de détail qui partagent les mêmes sommets.
+   Les nattes sont posées une à une sur le crâne, puis tombent le long du cou, des épaules et du dos ; dans les tresses
+   collées, la peau reste visible entre les rangs. Les ombres douces du visage (orbites, narines, cou sous les cheveux)
+   sont calculées sur le modelé et inscrites dans les cartes `tete-*`.
+2. `simplify.mjs` : trois niveaux de détail qui partagent les mêmes sommets. Les nattes ont les leurs, écrits par
+   `bake.py` : moins de points par natte, puis moins de nattes.
 3. `skeleton_ts.py` : squelette au repos et empreinte des fichiers, écrits dans `src/lib/avatarSkeleton.ts`.
    L'empreinte fait partie de l'adresse des fichiers : un visiteur déjà venu ne garde pas les anciens modèles.
 

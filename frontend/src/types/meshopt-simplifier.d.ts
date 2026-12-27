@@ -3,6 +3,14 @@ declare module 'three/examples/jsm/libs/meshopt_simplifier.module.js' {
   export const MeshoptSimplifier: {
     supported: boolean;
     ready: Promise<void>;
+    simplify(
+      indices: Uint32Array,
+      positions: Float32Array,
+      positionStride: number,
+      targetIndexCount: number,
+      targetError: number,
+      flags?: Array<'LockBorder' | 'Sparse' | 'ErrorAbsolute' | 'Prune' | 'Regularize' | 'Permissive'>,
+    ): [Uint32Array, number];
     simplifyWithAttributes(
       indices: Uint32Array,
       positions: Float32Array,
