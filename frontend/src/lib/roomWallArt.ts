@@ -238,14 +238,17 @@ export function createWallArt(
 
 /** Garde l’élément entièrement sur le mur (largeur, hauteur et position). */
 export function clampWallArt(art: RoomWallArt, wallLengthM: number, wallHeightM: number): RoomWallArt {
-  const aspect = clamp(Number.isFinite(art.aspect) && art.aspect > 0 ? art.aspect : 1.5, 0.2, 10);
-  const maxW = Math.max(0.2, wallLengthM * 0.98);
-  const maxWByHeight = Math.max(0.2, (wallHeightM - 0.1) * aspect);
+  // Peinte à même le mur : elle peut courir d’un bout à l’autre et du sol au plafond.
+  const painted = art.kind === 'image' && art.frame === 'none';
+  const gap = painted ? 0 : 0.02;
+  const aspect = clamp(Number.isFinite(art.aspect) && art.aspect > 0 ? art.aspect : 1.5, 0.2, painted ? 40 : 10);
+  const maxW = Math.max(0.2, wallLengthM * (painted ? 1 : 0.98));
+  const maxWByHeight = Math.max(0.2, (wallHeightM - (painted ? 0 : 0.1)) * aspect);
   const widthM = clamp(art.widthM, 0.2, Math.min(maxW, maxWByHeight));
   const heightM = widthM / aspect;
   const halfT = wallLengthM > 0 ? widthM / 2 / wallLengthM : 0.5;
   const t = halfT >= 0.5 ? 0.5 : clamp(art.t, halfT, 1 - halfT);
-  const yM = clamp(art.yM, heightM / 2 + 0.02, Math.max(heightM / 2 + 0.02, wallHeightM - heightM / 2 - 0.02));
+  const yM = clamp(art.yM, heightM / 2 + gap, Math.max(heightM / 2 + gap, wallHeightM - heightM / 2 - gap));
   const opacity = art.opacity === undefined ? undefined : clamp(art.opacity, 0.2, 1);
   const extra: Partial<RoomWallArt> = {};
   if (art.tiltDeg !== undefined) extra.tiltDeg = clamp(Number(art.tiltDeg) || 0, -25, 25);

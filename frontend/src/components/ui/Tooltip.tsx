@@ -107,9 +107,11 @@ export default function Tooltip({
  <span
  ref={triggerRef}
  className={cn('relative inline-flex', className)}
- onMouseEnter={show}
- onMouseLeave={hide}
- onFocusCapture={show}
+ // Au doigt, l’infobulle s’ouvrait au toucher et restait affichée par-dessus les boutons voisins.
+ onPointerEnter={(event) => { if (event.pointerType !== 'touch') show(); }}
+ onPointerLeave={hide}
+ onPointerDown={hide}
+ onFocusCapture={(event) => { if (event.target.matches(':focus-visible')) show(); }}
  onBlurCapture={hide}
  >
  {children}

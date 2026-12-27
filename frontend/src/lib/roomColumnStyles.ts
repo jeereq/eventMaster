@@ -5,7 +5,7 @@
  * Fichier sans dépendance pour rester testable avec `node --test`.
  */
 
-export type ColumnShape = 'round' | 'square' | 'fluted' | 'octagonal' | 'tapered';
+export type ColumnShape = 'round' | 'square' | 'fluted' | 'octagonal' | 'tapered' | 'truss';
 export type ColumnMaterial = 'stone' | 'marble' | 'travertine' | 'concrete' | 'plaster' | 'wood' | 'metal' | 'painted';
 export type ColumnCapital = 'classic' | 'none' | 'tiered' | 'ornate';
 export type ColumnBase = 'classic' | 'none' | 'plinth';
@@ -16,6 +16,7 @@ export const columnShapeLabels: Record<ColumnShape, string> = {
   fluted: 'Cannelée',
   octagonal: 'Octogonale',
   tapered: 'Galbée',
+  truss: 'Treillis',
 };
 
 export const columnMaterialLabels: Record<ColumnMaterial, string> = {
@@ -28,6 +29,9 @@ export const columnMaterialLabels: Record<ColumnMaterial, string> = {
   metal: 'Métal',
   painted: 'Peinte',
 };
+
+export const matchesColumnShape = (value: unknown): value is ColumnShape => typeof value === 'string' && value in columnShapeLabels;
+export const matchesColumnMaterial = (value: unknown): value is ColumnMaterial => typeof value === 'string' && value in columnMaterialLabels;
 
 export const columnCapitalLabels: Record<ColumnCapital, string> = {
   classic: 'Simple',
@@ -118,6 +122,12 @@ export const COLUMN_STYLE_PRESETS: ColumnStylePreset[] = [
     label: 'Moderne noir',
     description: 'Fût rond en métal noir mat.',
     fields: { columnShape: 'round', columnMaterial: 'metal', columnCapital: 'none', columnBase: 'none', color: '#1c1917' },
+  },
+  {
+    id: 'metal-truss',
+    label: 'Treillis métal',
+    description: 'Pylône ajouré à quatre montants.',
+    fields: { columnShape: 'truss', columnMaterial: 'metal', columnCapital: 'none', columnBase: 'none', color: '#2a2b2e' },
   },
   {
     id: 'rustic-wood',

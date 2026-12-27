@@ -352,6 +352,24 @@ function SquareCoffeeTable({ w, d, color, selected }: Props) {
   );
 }
 
+/** Table de jardin en plastique moulé : plateau à bandeau, pieds larges en haut et écartés au sol. */
+function PlasticTable({ w, d, color, selected }: Props) {
+  const h = 0.72;
+  const tone = tint(color ?? '#22b5a5', selected);
+  const plastic = <SurfaceMat color={tone} finish="plastic" roughness={0.38} />;
+  const leg = legGeometry(h - 0.03, 0.05, 0.03);
+  const lean = 0.05;
+  return (
+    <group>
+      <RoundedBox args={[w - 0.04, 0.03, d - 0.04]} radius={0.014} smoothness={3} position={[0, h - 0.015, 0]} castShadow receiveShadow>{plastic}</RoundedBox>
+      <RoundedBox args={[w - 0.08, 0.055, d - 0.08]} radius={0.012} smoothness={2} position={[0, h - 0.05, 0]} castShadow>{plastic}</RoundedBox>
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <mesh key={`${sx}${sz}`} geometry={leg} position={[sx * (w / 2 - 0.075), (h - 0.03) / 2, sz * (d / 2 - 0.075)]} rotation={[-sz * lean, 0, sx * lean]} castShadow receiveShadow>{plastic}</mesh>
+      )))}
+    </group>
+  );
+}
+
 function Rug({ w, d, color, selected }: Props) {
   return (
     <group>
@@ -526,6 +544,7 @@ export function HomeFurnitureMesh({ style, ...props }: Props & { style: HomeFurn
     case 'armchair': return <Armchair {...props} />;
     case 'coffeeTable': return <CoffeeTable {...props} />;
     case 'coffeeTableSquare': return <SquareCoffeeTable {...props} />;
+    case 'plasticTable': return <PlasticTable {...props} />;
     case 'rug': return <Rug {...props} />;
     case 'kitchenIsland': return <KitchenIsland {...props} />;
     case 'kitchenRun': return <KitchenRun {...props} />;

@@ -104,6 +104,35 @@ export function TableBase({
     );
   }
 
+  if (base === 'steelLegs') {
+    // Tubes carrés aux quatre coins, sous un cadre fin.
+    const tube = 0.038;
+    const px = round ? Math.min(w, d) * 0.32 : w / 2 - 0.03;
+    const pz = round ? Math.min(w, d) * 0.32 : d / 2 - 0.03;
+    return (
+      <group>
+        {([-1, 1] as const).flatMap((sx) =>
+          ([-1, 1] as const).map((sz) => (
+            <mesh key={`${sx}${sz}`} position={[sx * px, h / 2, sz * pz]} castShadow>
+              <boxGeometry args={[tube, h, tube]} />
+              <SurfaceMat color={c} finish="metal" metalness={0.75} roughness={0.38} />
+            </mesh>
+          )),
+        )}
+        {([-1, 1] as const).flatMap((s) => [
+          <mesh key={`x${s}`} position={[0, h - 0.02, s * pz]} castShadow>
+            <boxGeometry args={[px * 2, 0.04, tube * 0.8]} />
+            <SurfaceMat color={c} finish="metal" metalness={0.75} roughness={0.38} />
+          </mesh>,
+          <mesh key={`z${s}`} position={[s * px, h - 0.02, 0]} castShadow>
+            <boxGeometry args={[tube * 0.8, 0.04, pz * 2]} />
+            <SurfaceMat color={c} finish="metal" metalness={0.75} roughness={0.38} />
+          </mesh>,
+        ])}
+      </group>
+    );
+  }
+
   if (base === 'trestle') {
     // Deux chevalets en A le long de la longueur, reliés par une traverse.
     const alongX = w >= d;

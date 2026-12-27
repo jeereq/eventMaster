@@ -8,7 +8,7 @@
  * Le voile ne capte pas les clics : on touche toujours les tables et les chaises posées dessus.
  */
 
-import { Html } from '@react-three/drei';
+import { SceneLabel } from '@/components/room/SceneLabel';
 import { isLightHexColor } from '@/lib/ticketPricing';
 import { formatFc } from '@/config/landingPricing';
 
@@ -62,15 +62,7 @@ export function PricingZoneSurface({
   if (rows) {
     // Gradins : un voile au sol serait caché sous les marches. L’étiquette flotte dans l’allée latérale.
     return showLabel ? (
-      <Html
-        zIndexRange={[15, 0]}
-        center
-        distanceFactor={14}
-        position={[-w / 2, elevationM + 0.9, 0]}
-        style={{ pointerEvents: 'none' }}
-      >
-        {pill}
-      </Html>
+      <SceneLabel priority={selected ? 2 : 1} position={[-w / 2, elevationM + 0.9, 0]}>{pill}</SceneLabel>
     ) : null;
   }
 
@@ -94,15 +86,7 @@ export function PricingZoneSurface({
         </mesh>
       ))}
       {showLabel ? (
-        <Html
-          zIndexRange={[15, 0]}
-          center
-          distanceFactor={14}
-          position={[-w / 2, 0.02, -h / 2]}
-          style={{ pointerEvents: 'none' }}
-        >
-          {pill}
-        </Html>
+        <SceneLabel priority={selected ? 2 : 1} position={[-w / 2, 0.02, -h / 2]}>{pill}</SceneLabel>
       ) : null}
     </group>
   );

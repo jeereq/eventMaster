@@ -457,15 +457,15 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
           {artStrips.map((a) => (
             <g key={a.id}>
               <title>{`${a.label} · ${a.face === 'outside' ? 'côté extérieur' : 'côté salle'}`}</title>
-              <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="rgba(15,23,42,0.55)" strokeWidth={0.16} strokeLinecap="round" />
+              <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="rgba(15,23,42,0.55)" strokeWidth={a.painted ? 0.07 : 0.16} strokeLinecap={a.painted ? 'butt' : 'round'} />
               <line
                 x1={a.x1}
                 y1={a.y1}
                 x2={a.x2}
                 y2={a.y2}
                 stroke={a.color}
-                strokeWidth={0.1}
-                strokeLinecap="round"
+                strokeWidth={a.painted ? 0.04 : 0.1}
+                strokeLinecap={a.painted ? 'butt' : 'round'}
                 strokeDasharray={a.kind === 'graffiti' ? '0.22 0.08' : undefined}
               />
             </g>

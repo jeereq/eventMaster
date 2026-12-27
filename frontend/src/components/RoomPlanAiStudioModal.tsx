@@ -47,6 +47,7 @@ import { StudioAiTabs, type StudioAiTabId } from '@/components/StudioAiTabs';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
 import { Alert, Button, Modal } from '@/components/ui';
 import { uploadDataUrlImage, uploadImageFile, uploadVideoFile } from '@/lib/cloudinaryUpload';
+import type { VideoMural } from '@/lib/roomVideoMurals';
 import { extractRoomVideoFrames, mapWithLimit, type RoomVideoFrame } from '@/lib/roomPlanVideoFrames';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
@@ -80,6 +81,8 @@ export default function RoomPlanAiStudioModal({
     warnings: string[];
     draft: RoomPlanVisionDraft;
     selection: LayoutSelectionItem[];
+    /** Fresques filmées à peindre sur leurs murs. */
+    murals: VideoMural[];
     /** Image lue, à reprendre si la personne corrige la lecture. */
     imageUrl?: string;
   }) => void;
@@ -135,6 +138,7 @@ export default function RoomPlanAiStudioModal({
         warnings: applied.warnings,
         draft,
         selection: applied.selection,
+        murals: applied.murals,
       });
       if (typeof job.historyId === 'string') setActiveHistoryId(job.historyId);
       void fetchAiRoomPlanComposeHistoryStudio().then(setHistory);
@@ -309,6 +313,7 @@ export default function RoomPlanAiStudioModal({
         warnings: applied.warnings,
         draft: result.draft,
         selection: applied.selection,
+        murals: applied.murals,
         imageUrl,
       });
       setActiveHistoryId(typeof result.historyId === 'string' ? result.historyId : null);
@@ -339,6 +344,7 @@ export default function RoomPlanAiStudioModal({
       warnings: applied.warnings,
       draft: item.draft,
       selection: applied.selection,
+      murals: applied.murals,
       imageUrl: item.imageUrl || undefined,
     });
     onClose();

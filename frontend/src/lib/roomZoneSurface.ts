@@ -6,6 +6,7 @@
  */
 import type React from 'react';
 import type { ZoneMaterial } from '@/lib/roomLayoutUtils';
+import { surfaceMean, surfaceTintCss } from './roomSurfaceTint.ts';
 
 export const ZONE_MATERIAL_COLORS: Record<ZoneMaterial, string> = {
   wood: '#8b6914',
@@ -19,6 +20,7 @@ export const ZONE_MATERIAL_COLORS: Record<ZoneMaterial, string> = {
   grass: '#4d7c3f',
   gravel: '#78716c',
   brick: '#b45309',
+  tile: '#d6cfc0',
 };
 
 /** Textures « métriques » des zones (un motif = `tileM` mètres). */
@@ -32,6 +34,7 @@ export const ZONE_DECK_TEXTURES: Partial<Record<ZoneMaterial, { url: string; til
   gravel: { url: '/floors/gen/gravel-light.jpg', tileM: 1.2 },
   brick: { url: '/floors/gen/brick-pavers.jpg', tileM: 1.4 },
   carpet: { url: '/floors/gen/carpet-navy.jpg', tileM: 1.2 },
+  tile: { url: '/floors/gen/stone-tile.jpg', tileM: 2.4 },
 };
 
 /** Texture d’une zone sans matériau métrique (étirée une fois, teintée par la couleur). */
@@ -87,6 +90,18 @@ export function zoneTopViewStyle(
     };
   }
   const spec = material ? ZONE_DECK_TEXTURES[material] : undefined;
+  if (spec && (material === 'tile' || material === 'grass')) {
+    // Carrelage, gazon : la photo donne les joints ou les brins, la zone sa couleur, comme en 3D.
+    const tint = surfaceTintCss(zone.color, surfaceMean(spec.url));
+    const flat = (color: string) => `linear-gradient(${color}, ${color})`;
+    const size = `${pct((spec.tileM / w) * 100)} ${pct((spec.tileM / h) * 100)}`;
+    return {
+      backgroundColor: zone.color ?? ZONE_MATERIAL_COLORS[material],
+      backgroundImage: tint ? `${flat(tint.dodge)}, ${flat(tint.multiply)}, url(${spec.url})` : `url(${spec.url})`,
+      backgroundSize: tint ? `auto, auto, ${size}` : size,
+      ...(tint ? { backgroundBlendMode: 'color-dodge, multiply, normal' } : {}),
+    };
+  }
   if (spec) {
     return {
       backgroundColor: ZONE_MATERIAL_COLORS[material!],

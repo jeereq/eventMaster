@@ -19,7 +19,7 @@ export type SeatingModel = { frame: THREE.BufferGeometry; upholstery: THREE.Buff
 export type SeatingKind =
   | 'crossback' | 'folding' | 'wishbone' | 'ghost' | 'office' | 'stool' | 'barstool' | 'pouf' | 'wheelchair'
   | 'panton' | 'scandi' | 'theater' | 'classic' | 'club' | 'lounge' | 'bergere' | 'modern' | 'windsor' | 'bistro' | 'tulip' | 'acapulco'
-  | 'throne' | 'peacock' | 'egg' | 'barrel' | 'shell' | 'ladderBack' | 'parsons';
+  | 'throne' | 'peacock' | 'egg' | 'barrel' | 'shell' | 'ladderBack' | 'slatted' | 'parsons';
 
 const FLAT: Vec3 = [-Math.PI / 2, 0, 0];
 const SIDES = [-1, 1] as const;
@@ -991,6 +991,56 @@ const ladderBack: Builder = ({ sw, sd, seatH, backH }, fine) => {
   };
 };
 
+/**
+ * Fauteuil de jardin empilable en résine : cadre et lattes horizontales d'un seul moule, accoudoirs
+ * qui descendent en pieds avant, assise pleine légèrement creusée.
+ */
+const slatted: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const x = sw * 0.46;
+  const topY = seatH + backH;
+  const armY = seatH + 0.2;
+  const sides = fine ? 8 : 6;
+  // Dossier incliné vers l'arrière, à partir du bord de l'assise.
+  const zBack = (y: number) => -sd * 0.44 - Math.max(0, y - seatH) * 0.2;
+  const slats = fine ? 8 : 6;
+  const from = seatH + backH * 0.22;
+  const step = (topY - 0.045 - from) / slats;
+  const slat = (y: number): Part => ({
+    g: reshape(puffBox(x * 2 - 0.012, step * 0.76, 0.011, { radius: 0.004 }), (px, py, pz) => [px, py, pz - 0.022 * (1 - (px / x) ** 2)]),
+    pos: [0, y, zBack(y)],
+    rot: [-0.2, 0, 0],
+  });
+  return {
+    frame: [
+      // Dossier : cadre aux coins ronds, prolongé jusqu'au sol par les pieds arrière.
+      { g: rod(mirrored([
+        [-x * 1.02, 0, zBack(0) - 0.05], [-x, seatH * 0.55, zBack(0) - 0.015], [-x, seatH, zBack(seatH)], [-x, topY - 0.06, zBack(topY - 0.06)],
+        [-x * 0.93, topY - 0.012, zBack(topY)], [-x * 0.78, topY, zBack(topY) - 0.006], [0, topY + 0.004, zBack(topY) - 0.02],
+      ]), 0.0145, fine ? 54 : 34, sides) },
+      ...Array.from({ length: slats }, (_, i) => slat(from + step * (i + 0.5))),
+      ...SIDES.flatMap((s): Part[] => [
+        // Accoudoir d'un seul geste : du dossier au pied avant.
+        { g: reshape(rod([
+          [s * x, armY + 0.015, zBack(armY)], [s * x * 1.12, armY + 0.02, -sd * 0.2], [s * x * 1.17, armY + 0.008, sd * 0.2],
+          [s * x * 1.15, armY - 0.05, sd * 0.4], [s * x * 1.07, seatH * 0.82, sd * 0.47], [s * x * 1.05, 0, sd * 0.52],
+        ], 0.0155, fine ? 34 : 22, sides), (px, py, pz) => [px, py, pz]) },
+        { g: bar([s * x * 0.98, seatH - 0.018, -sd * 0.42], [s * x * 1.05, seatH - 0.022, sd * 0.44], 0.0125, 6) },
+      ]),
+      { g: bar([-x * 1.05, seatH - 0.03, sd * 0.45], [x * 1.05, seatH - 0.03, sd * 0.45], 0.0115, 6) },
+    ],
+    upholstery: [{
+      // Creusée au milieu, bord avant tombant.
+      g: reshape(puffDense(x * 2.02, sd * 0.95, 0.018), (px, py, pz) => {
+        const u = px / x;
+        const front = Math.max(0, -py / (sd * 0.475) - 0.72) / 0.28;
+        return [px, py, pz - 0.018 * (1 - u * u) * (1 - (py / (sd * 0.5)) ** 2) - 0.02 * front * front];
+      }),
+      pos: [0, seatH, 0],
+      rot: FLAT,
+    }],
+  };
+};
+
 /** Parsons : housse ajustée, dossier légèrement galbé, passepoil et pieds de bois gainés au carré. */
 const parsons: Builder = ({ sw, sd, seatH, backH }, fine) => {
   const W = sw * 1.0;
@@ -1017,7 +1067,7 @@ const parsons: Builder = ({ sw, sd, seatH, backH }, fine) => {
 
 const BUILDERS: Record<SeatingKind, Builder> = {
   crossback, folding, wishbone, ghost, office, stool, barstool, pouf, wheelchair, panton, scandi, theater, classic, club, lounge, bergere, modern, windsor, bistro, tulip, acapulco,
-  throne, peacock, egg, barrel, shell: scallop, ladderBack, parsons,
+  throne, peacock, egg, barrel, shell: scallop, ladderBack, slatted, parsons,
 };
 
 /** Modèle complet d'un siège, par matière. Une matière absente du modèle rend une géométrie vide. */

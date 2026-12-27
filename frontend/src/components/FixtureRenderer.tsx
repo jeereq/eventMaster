@@ -331,6 +331,17 @@ const SCREEN_PLAN_TAGS: Partial<Record<NonNullable<RoomLayoutBlueprint['fixtures
   inflatableScreen: 'Écran gonflable',
 };
 
+/** Poteau treillis vu de dessus : quatre montants reliés par des croisillons. */
+function trussTopStyle(color = '#2a2b2e'): React.CSSProperties {
+  const dot = (at: string) => `radial-gradient(circle at ${at}, ${color} 0 18%, transparent 19%)`;
+  return {
+    backgroundColor: 'transparent',
+    border: `1.5px solid ${color}`,
+    borderRadius: 2,
+    backgroundImage: `${dot('0% 0%')}, ${dot('100% 0%')}, ${dot('0% 100%')}, ${dot('100% 100%')}, linear-gradient(45deg, transparent 46%, ${color} 46% 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, ${color} 46% 54%, transparent 54%)`,
+  };
+}
+
 export default function FixtureRenderer({
   fixture,
   className = '',
@@ -1169,6 +1180,24 @@ export default function FixtureRenderer({
     const fabric = fixture.color ?? '#475569';
     const shade = (percent: number, toward: 'black' | 'white') => `color-mix(in srgb, ${fabric} ${percent}%, ${toward})`;
     const cushion = { backgroundColor: fabric, borderColor: shade(70, 'black') };
+    if (fixture.sofaStyle === 'metalFrame') {
+      const seats = /fauteuil/i.test(fixture.label ?? '') ? [0] : [0, 1];
+      return (
+        <div className={`${fill ? 'relative' : 'absolute'} select-none ${className}`} style={positionStyle}>
+          <div className="relative w-full h-full rounded-[3px] border-2 border-[#17181a] bg-[#17181a] flex flex-col gap-px shadow-sm overflow-hidden">
+            <div className="h-[22%] rounded-[2px]" style={{ backgroundColor: fixture.backColor ?? fabric }} />
+            <div className="flex-1 flex gap-px">
+              {seats.map((i) => <span key={i} className="flex-1 rounded-[2px]" style={{ backgroundColor: fabric }} />)}
+            </div>
+            {showLabel && (
+              <span className={`absolute inset-x-0 bottom-0.5 text-[7.5px] font-bold text-center uppercase truncate ${isLightHexColor(fabric) ? 'text-slate-900' : 'text-white'}`}>
+                {fixture.label || 'Canapé'}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={`${fill ? 'relative' : 'absolute'} select-none ${className}`} style={positionStyle}>
         <div
@@ -1378,17 +1407,18 @@ export default function FixtureRenderer({
     <div
       className={`${fill ? 'relative' : 'absolute'} border-2 text-[9px] font-bold flex items-center justify-center px-1 text-center overflow-hidden ${getFixtureClass(
         fixture.kind,
-      )} ${className} ${isColumn && colShape !== 'square' && colShape !== 'octagonal' && !hasImage ? 'rounded-full' : isColumn && !hasImage ? 'rounded-md' : 'rounded-lg'}`}
+      )} ${className} ${isColumn && colShape !== 'square' && colShape !== 'octagonal' && colShape !== 'truss' && !hasImage ? 'rounded-full' : isColumn && !hasImage ? 'rounded-md' : 'rounded-lg'}`}
       style={{
         ...positionStyle,
-        backgroundColor: materialTint ?? (!hasImage && isColumn && fixture.color ? fixture.color : undefined),
+        backgroundColor: materialTint ?? (!hasImage && isColumn && fixture.color && colShape !== 'truss' ? fixture.color : undefined),
+        ...(isColumn && colShape === 'truss' && !hasImage ? trussTopStyle(fixture.color) : {}),
         ...(isColumn && colShape === 'octagonal' ? { clipPath: 'polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%)' } : {}),
         ...imageStyle,
         ...(isStage && !hasImage && deckStyle ? deckStyle : {}),
       }}
     >
       {hasImage && <div className="absolute inset-0 bg-black/10" />}
-      {fixture.kind !== 'aisle' && showLabel && !hasImage && (fixture.label || fixture.kind)}
+      {fixture.kind !== 'aisle' && !(isColumn && colShape === 'truss') && showLabel && !hasImage && (fixture.label || fixture.kind)}
       {hasImage && isStage && fixture.label && (
         <span className="relative z-10 bg-black/50 text-white px-1.5 py-0.5 rounded text-[8px]">
           {fixture.label}
@@ -1481,6 +1511,9 @@ function HomeFurniturePlanGlyph({ style }: { style: HomeFurnitureStyle }) {
   }
   if (style === 'coffeeTable') {
     return <span className="absolute inset-[22%] rounded-full bg-[#b98d5c]/40" />;
+  }
+  if (style === 'plasticTable') {
+    return <span className="absolute inset-[6%] rounded-[3px] border border-white/50" />;
   }
   if (style === 'coffeeTableSquare') {
     return <span className="absolute inset-[12%] rounded-[2px] bg-[#2c3a47]/80" />;

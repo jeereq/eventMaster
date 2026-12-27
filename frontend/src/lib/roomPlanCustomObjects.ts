@@ -43,7 +43,7 @@ const MAX_SIDE = 768;
 /** Marge ajoutée autour du cadre donné par l’IA (souvent un peu serré). */
 const BOX_PADDING = 0.06;
 
-function loadImage(url: string, timeoutMs = 20000): Promise<HTMLImageElement> {
+export function loadCorsImage(url: string, timeoutMs = 20000): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -169,7 +169,7 @@ export async function buildCustomElementFromVideoObject(
   obj: RoomPlanVisionCustomObject,
   uploadImage: (file: File) => Promise<string>,
 ): Promise<CustomElementDefinition> {
-  const img = await loadImage(obj.frameUrl);
+  const img = await loadCorsImage(obj.frameUrl);
   const crop = paddedPixelBox(obj.box, img.naturalWidth, img.naturalHeight);
   const k = Math.min(1, MAX_SIDE / Math.max(crop.w, crop.h));
   const canvas = document.createElement('canvas');

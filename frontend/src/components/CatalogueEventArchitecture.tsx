@@ -750,9 +750,15 @@ export function EventZoneSurface({
     () => (metric ? resolveDeckSurface(material, w, h) : { normalMap: null, ...resolveZoneMaterialMap(material) }),
     [metric, material, w, h],
   );
+  // Carrelage et gazon : dans la couleur demandée, les joints et les brins viennent de la photo.
+  const tileTint = useMemo(
+    () => ((material === 'tile' || material === 'grass') && color ? tintOnMap(color, mat.map) : null),
+    [material, color, mat.map],
+  );
   const isDance = material === 'vinyl' || material === 'led' || zoneKind === 'dance';
   const isCarpet = material === 'carpet' || zoneKind === 'carpet';
   const isVip = zoneKind === 'vip';
+  const flush = material === 'tile' || material === 'grass';
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
 
   useFrame(({ clock }) => {
@@ -774,9 +780,9 @@ export function EventZoneSurface({
           color={
             selected
               ? '#c7d2fe'
-              : (isDance && material !== 'led') || metric
+              : tileTint ?? ((isDance && material !== 'led') || metric
                 ? '#ffffff'
-                : (color ?? mat.color)
+                : (color ?? mat.color))
           }
           map={mat.map ?? undefined}
           normalMap={mat.normalMap ?? undefined}
@@ -788,15 +794,15 @@ export function EventZoneSurface({
         />
       </mesh>
 
-      {/* Sous-couche / frange */}
-      <mesh position={[0, -thickness * 0.15, 0]} receiveShadow>
+      {/* Sous-couche / frange : le gazon et le carrelage affleurent le sol, sans liseré. */}
+      {flush ? null : <mesh position={[0, -thickness * 0.15, 0]} receiveShadow>
         <boxGeometry args={[w + (isCarpet ? 0.12 : 0.08), thickness * 0.45, h + (isCarpet ? 0.12 : 0.08)]} />
         <meshStandardMaterial
           color={isCarpet ? '#0f172a' : isDance ? '#1c1917' : '#44403c'}
           roughness={isDance ? 0.55 : 0.92}
           metalness={isDance ? 0.12 : 0.05}
         />
-      </mesh>
+      </mesh>}
 
       {isDance && (
         <>
