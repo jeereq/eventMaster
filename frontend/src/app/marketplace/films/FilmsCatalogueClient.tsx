@@ -11,6 +11,7 @@ function PublicFilmsPageInner({ initial }: { initial: PublicFilmCard[] | null })
   const c = useFilmsCatalogue({ initial });
   return (
     <CatalogueSearchLayout
+      activeNav="films"
       heroTitle="Au cinéma"
       heroDescription="Films à l’affiche et leurs séances à Kinshasa. Choisissez votre place, payez en Mobile Money et présentez votre billet QR à l’entrée."
       heroAside={(

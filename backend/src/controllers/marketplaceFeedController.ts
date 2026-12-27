@@ -90,6 +90,13 @@ const postInclude = {
 
 const publicFeedInclude = {
   ...postInclude,
+  // Équipe qui signe la réalisation : le nom de la fiche seul ne dit pas qui a fait le travail.
+  tenant: {
+    select: {
+      name: true,
+      vendorProfile: { select: { slug: true, displayName: true, city: true, isBlockedByAdmin: true } },
+    },
+  },
   venueListing: {
     select: {
       slug: true,
@@ -149,7 +156,32 @@ async function assertVendorOwner(userId: string, tenantId: string) {
   return prisma.vendorProfile.findUnique({ where: { tenantId } });
 }
 
+type FeedTeamTenant = {
+  name: string;
+  vendorProfile: { slug: string; displayName: string; city: string | null; isBlockedByAdmin: boolean } | null;
+};
+
+/** Équipe d'une réalisation : sa vitrine publique si elle en a une, sinon le nom de l'organisation. */
+function serializeTeam(tenant?: FeedTeamTenant | null) {
+  if (!tenant) return null;
+  const profile = tenant.vendorProfile;
+  if (!profile || profile.isBlockedByAdmin) return { name: tenant.name, city: null, href: null };
+  return { name: profile.displayName, city: profile.city, href: `/marketplace/vitrine/${profile.slug}` };
+}
+
+/** Réalisations d'une équipe : ses prestations et ses salles, hors fiches retirées du marketplace. */
+export function vendorTeamPostsWhere(profile: { id: string; tenantId: string }): Prisma.MarketplacePostWhereInput {
+  return {
+    OR: [
+      { vendorProfileId: profile.id, serviceOfferingId: null },
+      { vendorProfileId: profile.id, serviceOffering: { isPublic: true, isBlockedByAdmin: false } },
+      { tenantId: profile.tenantId, venueListing: { isPublic: true, isBlockedByAdmin: false } },
+    ],
+  };
+}
+
 function serializePublicFeedPost(post: {
+  tenant?: FeedTeamTenant | null;
   id: string;
   content: string | null;
   mediaUrls: unknown;
@@ -192,7 +224,7 @@ function serializePublicFeedPost(post: {
     isBlockedByAdmin: boolean;
   } | null;
 }) {
-  const base = serializePost(post);
+  const base = { ...serializePost(post), team: serializeTeam(post.tenant) };
   if (post.venueListingId && post.venueListing) {
     const listing = post.venueListing;
     return {
@@ -263,6 +295,8 @@ export async function getPublicMarketplaceFeed(req: Request, res: Response) {
         },
         {
           vendorProfileId: { not: null },
+          // Une fiche retirée ne revient pas par la vitrine de son équipe.
+          serviceOfferingId: null,
           vendorProfile: { isBlockedByAdmin: false },
         },
       ],
@@ -283,6 +317,8 @@ export async function getPublicMarketplaceFeed(req: Request, res: Response) {
         },
         {
           vendorProfileId: { not: null },
+          // Une fiche retirée ne revient pas par la vitrine de son équipe.
+          serviceOfferingId: null,
           vendorProfile: { isBlockedByAdmin: false },
         },
       ];
@@ -361,13 +397,13 @@ export async function getPublicVendorFeed(req: Request, res: Response) {
 
     const profile = await prisma.vendorProfile.findFirst({
       where: { slug, isBlockedByAdmin: false },
-      select: { id: true },
+      select: { id: true, tenantId: true },
     });
     if (!profile) return res.status(404).json({ error: 'Prestataire introuvable.' });
 
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
     const posts = await prisma.marketplacePost.findMany({
-      where: { vendorProfileId: profile.id, isPublished: true },
+      where: { ...vendorTeamPostsWhere(profile), isPublished: true },
       include: postInclude,
       orderBy: { createdAt: 'desc' },
       take: FEED_PAGE_SIZE + 1,

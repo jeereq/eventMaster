@@ -15,6 +15,7 @@ import { cn } from '@/lib/cn';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { enabledMarketplaceCities, enabledPublicCities, isEnabledMarketplaceCity } from '@/lib/platformCities';
 import { isVideoUrl, sizedMediaUrl } from '@/lib/marketplace';
+import type { RealisationTeam } from '@/lib/realisations';
 import ImageLightbox from '@/components/marketplace/ImageLightbox';
 import {
   Building2, Heart, Loader2, MessageCircle, Rss, Send, Sparkles,
@@ -24,7 +25,7 @@ import {
 export type GlobalFeedKind = 'all' | 'venue' | 'vendor';
 
 type FeedAuthor = {
-  kind: 'venue' | 'vendor';
+  kind: 'venue' | 'vendor' | 'service';
   name: string;
   slug: string;
   city?: string | null;
@@ -34,6 +35,8 @@ type FeedAuthor = {
 
 type GlobalFeedPost = MarketplaceFeedPost & {
   author: FeedAuthor | null;
+  /** Équipe qui signe la réalisation. */
+  team?: RealisationTeam | null;
 };
 
 function formatRelativeDate(dateStr: string) {
@@ -164,7 +167,9 @@ const GlobalFeedPostCard = React.memo(function GlobalFeedPostCard({
   const hasMedia = media.length > 0;
   const author = post.author;
   const href = authorHref(author, linkBase);
-  const isVendor = author?.kind === 'vendor';
+  // La fiche porte souvent le nom de l'offre : l'équipe est nommée à part quand elle diffère.
+  const teamName = post.team?.name && post.team.name !== author?.name ? post.team.name : null;
+  const isVendor = author != null && author.kind !== 'venue';
   const commentCount = post.comments?.length ?? 0;
   const visibleComments = commentsExpanded ? post.comments ?? [] : (post.comments ?? []).slice(0, 2);
 
@@ -208,7 +213,7 @@ const GlobalFeedPostCard = React.memo(function GlobalFeedPostCard({
   return (
     <article
       id={`post-${post.id}`}
-      className="group/card w-full rounded-xl sm:rounded-2xl border border-border/80 bg-surface shadow-xs hover:shadow-md transition-all duration-300 p-2 sm:p-2.5 space-y-2.5 [content-visibility:auto] [contain-intrinsic-size:0_480px]"
+      className="group/card w-full rounded-xl sm:rounded-2xl border border-border/80 bg-surface shadow-xs hover:shadow-md transition-all duration-300 p-2 sm:p-2.5 space-y-2.5 scroll-mt-40 [content-visibility:auto] [contain-intrinsic-size:0_480px]"
     >
       {/* ─── CAS 1 : Publication avec Médias (Carte Snapchat Spotlight) ─── */}
       {hasMedia ? (
@@ -289,6 +294,16 @@ const GlobalFeedPostCard = React.memo(function GlobalFeedPostCard({
                 <span className="text-xs text-white/85 font-medium truncate flex items-center gap-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
                   {author?.city ? `${author.city} · ` : ''}{formatRelativeDate(post.createdAt)}
                 </span>
+                {teamName ? (
+                  <span className="max-w-[180px] truncate text-xs text-white/85 sm:max-w-[240px]">
+                    Par{' '}
+                    {post.team?.href && linkBase === 'public' ? (
+                      <Link href={post.team.href} className="font-semibold text-white underline-offset-2 hover:underline">{teamName}</Link>
+                    ) : (
+                      <span className="font-semibold text-white">{teamName}</span>
+                    )}
+                  </span>
+                ) : null}
               </div>
             </div>
 
@@ -732,6 +747,15 @@ export default function MarketplaceGlobalActivityFeed({
     };
   }, [kind, search]);
 
+  // Lien direct vers une réalisation (accueil, partage) : la carte n'existe qu'une fois le fil chargé.
+  const anchoredRef = useRef(false);
+  useEffect(() => {
+    if (loading || anchoredRef.current) return;
+    anchoredRef.current = true;
+    const id = window.location.hash.slice(1);
+    if (id.startsWith('post-')) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  }, [loading]);
+
   const loadMore = async (cursor: string) => {
     setLoadingMore(true);
     setError('');
@@ -914,7 +938,7 @@ export default function MarketplaceGlobalActivityFeed({
 
           {/* Bulles suivantes : Profils des partenaires avec anneaux gradient Snapchat */}
           {storyAuthors.map(({ author }) => {
-            const isVendor = author.kind === 'vendor';
+            const isVendor = author.kind !== 'venue';
             const isSelected = search.toLowerCase() === author.name.toLowerCase();
 
             return (

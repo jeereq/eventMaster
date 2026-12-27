@@ -109,14 +109,14 @@ export default function FilmDetailClient({
   useCinemaTint(film?.posterUrl);
   // Toujours le lien public de la fiche, même depuis Explorer.
   const shareUrl = film ? filmPublicHref(film.slug) : undefined;
-  const backHref = dashboard ? '/dashboard/catalogue' : '/marketplace/evenements';
+  const backHref = dashboard ? '/dashboard/catalogue' : '/marketplace/films';
   // Libellé de la liste d'origine (Films, Événements, Explorer…), lu côté navigateur.
   const storedLabel = useSyncExternalStore(
     noopSubscribe,
     () => catalogueReturnBackLabel(getCatalogueReturn(backHref, dashboard ? '/dashboard' : '/marketplace')),
     () => null,
   );
-  const backLabel = storedLabel && storedLabel !== 'Retour' ? storedLabel : dashboard ? 'Explorer' : 'Événements et cinéma';
+  const backLabel = storedLabel && storedLabel !== 'Retour' ? storedLabel : dashboard ? 'Explorer' : 'Cinéma';
 
   const chips = film
     ? [formatDuration(film.durationMin), ...splitGenres(film.genre), film.ageRating ? `${film.ageRating} ans et +` : 'Tous publics'].filter(Boolean)

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Sparkles, Wand2, Clock, PlusCircle, Check, DollarSign, MapPin, Lightbulb } from '@/components/icons';
+import { ChevronDown, Sparkles, Wand2, Clock, PlusCircle, Check, MapPin, Lightbulb, LayoutGrid, Share2 } from '@/components/icons';
 import { api } from '@/lib/api';
 import { Alert, Button, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -36,6 +36,9 @@ import AiSimulationCounter from '@/components/AiSimulationCounter';
 import AiSimulationHistoryList from '@/components/AiSimulationHistoryList';
 import PriceSourcePicker, { type PriceSource } from '@/components/PriceSourcePicker';
 import AiSimulationPackModal from '@/components/AiSimulationPackModal';
+import BudgetSplitPreview from '@/components/BudgetSplitPreview';
+import PackComparisonTable from '@/components/PackComparisonTable';
+import { shareOrCopy } from '@/lib/share';
 import {
   claimAiSimulationHistory,
   fetchAiSimulationHistory,
@@ -101,6 +104,16 @@ export type EventPrepAiDefaults = {
   includeRentals?: boolean;
 };
 
+/** Formule du milieu : celle que l’on conseille. Les anciennes simulations portent un autre identifiant. */
+function recommendedPack(packages: EventPlanAiPackage[]): EventPlanAiPackage | undefined {
+  return packages.find((pack) => pack.id === 'balanced' || pack.id.includes('equilibre')) || packages[1] || packages[0];
+}
+
+function todayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 const GUEST_PRESETS = [50, 100, 150, 250, 500];
 const BUDGET_PRESETS_USD = [800, 1500, 3000, 5000, 10000];
 const BUDGET_PRESETS_CDF = [2500000, 5000000, 8500000, 15000000, 30000000];
@@ -119,6 +132,7 @@ export default function EventPrepAiSimulator({
   onAllowanceChange,
   examples,
   short = false,
+  onDrawRoom,
 }: {
   defaults?: EventPrepAiDefaults;
   applyLabel?: string;
@@ -135,6 +149,8 @@ export default function EventPrepAiSimulator({
   examples?: React.ReactNode;
   /** Version courte, pour la fenêtre d’un événement : le reste est rangé dans « Options ». */
   short?: boolean;
+  /** Suite logique du budget : ouvrir le plan de salle avec le même nombre d’invités. */
+  onDrawRoom?: (guests: number) => void;
 }) {
   const { user, access } = useAuth();
   const isLoggedIn = Boolean(user);
@@ -213,6 +229,7 @@ export default function EventPrepAiSimulator({
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const [shareMessage, setShareMessage] = useState('');
   const communes = useMemo(() => communesForCity(city), [city]);
   const neighborhoods = useMemo(() => neighborhoodsFor(city, commune), [city, commune]);
   const selected = result?.packages.find((pack) => pack.id === selectedId) || result?.packages[0] || null;
@@ -284,6 +301,20 @@ export default function EventPrepAiSimulator({
   }, [parsedGuestCount, budgetMaxUsdCalculated, budgetMaxFcCalculated]);
 
   const budgetValue = budgetMaxFcCalculated;
+
+  // Brief qui correspond aux formules affichées : s’il change, on le dit au lieu de laisser croire à un résultat à jour.
+  const briefKey = JSON.stringify([
+    eventType, city, commune, neighborhood, guestCount, budgetMaxFcCalculated, eventDate, prompt.trim(),
+    includeVenue, includeTrades, includeRentals, budgetScope, priceSource, ambiance, moment, setting,
+    budgetMinFcCalculated, wantedCategories, wantedBrandIds, wantedSaleUnits, wantedDrinkLines, venueAmenities,
+  ]);
+  const [resultBriefKey, setResultBriefKey] = useState('');
+  useEffect(() => {
+    setResultBriefKey(briefKey);
+    setShareMessage('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seul un nouveau résultat fixe le brief de référence
+  }, [result]);
+  const resultOutdated = Boolean(result?.packages.length) && resultBriefKey !== briefKey;
 
   const publishAllowance = (next: AiAllowance) => {
     setAllowance(next);
@@ -583,6 +614,33 @@ export default function EventPrepAiSimulator({
       setSelectedId(null);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const shareResult = async () => {
+    if (!result?.packages.length) return;
+    const params = new URLSearchParams({ studio: 'budget', type: eventType });
+    if (Number(guestCount) > 0) params.set('guests', guestCount);
+    if (city) params.set('city', city);
+    if (budgetMaxUsdCalculated > 0) params.set('budget', String(budgetMaxUsdCalculated));
+    if (eventDate) params.set('date', eventDate);
+    const heading = [
+      LISTING_EVENT_TYPES.find((item) => item.id === eventType)?.label,
+      Number(guestCount) > 0 ? `${guestCount} invités` : '',
+      city,
+    ].filter(Boolean).join(' · ');
+    const lines = result.packages.map((pack) =>
+      `${pack.label} : ${formatFc(pack.estimatedTotalFc)} (≈ ${Math.round(pack.estimatedTotalFc / exchangeRate).toLocaleString('fr-FR')} $)`);
+    try {
+      const outcome = await shareOrCopy({
+        title: `Budget ${heading}`,
+        text: [heading, ...lines].join('\n'),
+        url: `/simulateur?${params.toString()}`,
+        copyText: true,
+      });
+      setShareMessage(outcome === 'copied' ? 'Estimation copiée : collez-la dans votre message.' : '');
+    } catch {
+      setShareMessage('Partage impossible sur cet appareil.');
     }
   };
 
@@ -948,6 +1006,19 @@ export default function EventPrepAiSimulator({
           </div>
           ) : null}
     </>
+  );
+
+  const budgetSplit = budgetScope === 'drinks' ? null : (
+    <BudgetSplitPreview
+      eventType={eventType}
+      budgetFc={budgetMaxFcCalculated}
+      exchangeRate={exchangeRate}
+      currency={budgetCurrency}
+      includeVenue={includeVenue}
+      includeTrades={includeTrades}
+      includeRentals={includeRentals}
+      wantedCategories={wantedCategories}
+    />
   );
 
   const loader = (
@@ -1673,6 +1744,7 @@ export default function EventPrepAiSimulator({
               <Input
                 label="Date"
                 type="date"
+                min={todayKey()}
                 value={eventDate}
                 onChange={(e) => setEventDate(e.target.value)}
               />
@@ -1802,6 +1874,8 @@ export default function EventPrepAiSimulator({
                 </span>
               </div>
             ) : null}
+            {/* Sur ordinateur, la même répartition reste visible dans le récapitulatif. */}
+            {embedded && budgetSplit ? <div className="lg:hidden pt-1">{budgetSplit}</div> : null}
 
           </BudgetFormGroup>
 
@@ -1929,6 +2003,9 @@ export default function EventPrepAiSimulator({
                   {allowance.unlimited ? '' : `${AI_SIMULATION_TOKEN_COST} jeton par calcul · `}1 $ = {exchangeRate.toLocaleString('fr-FR')} FC
                 </p>
               </div>
+              {budgetSplit && budgetMaxFcCalculated > 0 ? (
+                <div className="rounded-[18px] border border-border bg-surface p-5">{budgetSplit}</div>
+              ) : null}
               {examples}
             </div>
           ) : null}
@@ -1964,8 +2041,7 @@ export default function EventPrepAiSimulator({
                   <Button
                     className="flex-1 min-h-[52px] text-base"
                     onClick={() => {
-                      const packs = result?.packages || [];
-                      const pick = packs.find((pack) => pack.id.includes('equilibre')) || packs[1] || packs[0];
+                      const pick = recommendedPack(result?.packages || []);
                       if (pick) setSelectedId(pick.id);
                       setPackModalOpen(true);
                     }}
@@ -2049,12 +2125,45 @@ export default function EventPrepAiSimulator({
         <div className={cn('space-y-4', embedded && 'pt-4')}>
           {/* Dashboard : les trois formules s’ouvrent dans la fenêtre dès la fin du calcul (ou depuis l’historique). */}
           {embedded ? (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-foreground">Vos 3 formules</h2>
-            <span className="text-sm text-muted">
-              {result.catalog.venues} salles · {result.catalog.trades} prestataires · {result.catalog.rentals} matériels
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div>
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-foreground">
+                {result.packages.length > 1 ? `Vos ${result.packages.length} formules` : 'Votre formule'}
+              </h2>
+              <p className="text-sm text-muted">
+                {result.catalog.venues} salles · {result.catalog.trades} prestataires · {result.catalog.rentals} matériels
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {onDrawRoom && Number(guestCount) > 0 ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-11"
+                  leftIcon={<LayoutGrid className="w-4 h-4" />}
+                  onClick={() => onDrawRoom(Number(guestCount))}
+                >
+                  Dessiner la salle
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="secondary"
+                className="min-h-11"
+                leftIcon={<Share2 className="w-4 h-4" />}
+                onClick={() => void shareResult()}
+              >
+                Partager
+              </Button>
+            </div>
+            <p role="status" className={cn('w-full text-sm text-muted', !shareMessage && 'hidden')}>{shareMessage}</p>
           </div>
+          ) : null}
+
+          {embedded && resultOutdated && !loading ? (
+            <Alert variant="info">
+              Vous avez changé votre demande depuis ce calcul. Relancez la simulation pour mettre ces formules à jour.
+            </Alert>
           ) : null}
 
           {result.catalog.widenedCommune || (result.warnings && result.warnings.length > 0) ? (
@@ -2066,7 +2175,7 @@ export default function EventPrepAiSimulator({
           {embedded ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
             {result.packages.map((pack) => {
-              const recommended = pack.id.includes('equilibre');
+              const recommended = result.packages.length > 1 && pack.id === recommendedPack(result.packages)?.id;
               const packLeftover = budgetValue > 0 ? budgetValue - pack.estimatedTotalFc : null;
               return (
                 <button
@@ -2100,10 +2209,11 @@ export default function EventPrepAiSimulator({
                     </span>
                   </span>
                   <span className="text-sm text-muted">
-                    {`${pack.venue ? '1 salle' : 'Sans salle'} · ${pack.services.length} prestataire${pack.services.length > 1 ? 's' : ''}`}
+                    {`${pack.venue ? '1 salle' : 'Sans salle'} · ${pack.services.length} poste${pack.services.length > 1 ? 's' : ''}`}
+                    {Number(guestCount) > 0 ? ` · ${formatFc(Math.round(pack.estimatedTotalFc / Number(guestCount)))} par invité` : ''}
                   </span>
                   {packLeftover != null ? (
-                    <span className={cn('text-xs font-semibold', packLeftover >= 0 ? 'text-primary-solid' : 'text-amber-700 dark:text-amber-300')}>
+                    <span className={cn('text-xs font-semibold', packLeftover >= 0 ? 'text-primary-solid dark:text-primary' : 'text-amber-700 dark:text-amber-300')}>
                       {packLeftover >= 0
                         ? `Reste ${formatFc(packLeftover)} sur le budget`
                         : `Dépasse le budget de ${formatFc(Math.abs(packLeftover))}`}
@@ -2113,6 +2223,17 @@ export default function EventPrepAiSimulator({
               );
             })}
           </div>
+          ) : null}
+          {embedded ? (
+            <PackComparisonTable
+              packages={result.packages}
+              recommendedId={recommendedPack(result.packages)?.id}
+              guestCount={Number(guestCount) || 0}
+              onOpen={(id) => {
+                setSelectedId(id);
+                setPackModalOpen(true);
+              }}
+            />
           ) : null}
         </div>
       ) : embedded && open && !loading ? (

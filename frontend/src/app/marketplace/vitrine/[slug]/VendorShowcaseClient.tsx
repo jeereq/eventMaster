@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn';
 import PublicPageShell from '@/components/PublicPageShell';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
 import MarketplaceActivityFeed from '@/components/marketplace/MarketplaceActivityFeed';
+import ListingActivityHighlights from '@/components/marketplace/ListingActivityHighlights';
 import ListingReviews from '@/components/marketplace/ListingReviews';
 import { ReviewStars } from '@/components/marketplace/ReviewStars';
 import {
@@ -19,7 +20,7 @@ import {
   splitRelatedServices,
 } from '@/components/marketplace/ListingRelatedOffers';
 import { ratingLabel, type RatingSummary } from '@/lib/marketplaceReviews';
-import type { PublicService, PublicVenue } from '@/lib/marketplace';
+import type { MarketplaceActivityPreviewItem, PublicService, PublicVenue } from '@/lib/marketplace';
 
 export type PublicVendor = {
   id: string;
@@ -29,6 +30,7 @@ export type PublicVendor = {
   bio: string | null;
   services: PublicService[];
   venues: PublicVenue[];
+  activityPreview?: MarketplaceActivityPreviewItem[] | null;
 };
 
 /** Initiales du prestataire pour son monogramme (« Studio Agenda » → « SA »). */
@@ -249,6 +251,15 @@ export default function VendorShowcaseClient({
               </ul>
             </nav>
 
+            {/* Le travail de l'équipe d'abord : ses dernières photos, puis ses offres. */}
+            <ListingActivityHighlights
+              activityPreview={vendor.activityPreview}
+              authorLabel={vendor.displayName}
+              title="Dernières réalisations"
+              prominent
+              onViewAllActivity={() => document.getElementById('realisations')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            />
+
             {offerCount ? (
               <div id="offres" className="scroll-mt-32 space-y-10">
                 {venues.length ? (
@@ -327,7 +338,7 @@ export default function VendorShowcaseClient({
               <ListingReviews kind="vendor" slug={vendor.slug} vendorName={vendor.displayName} showSubject prominent id="avis" />
               <section id="realisations" aria-labelledby="realisations-title" className="scroll-mt-32 space-y-3">
                 <h2 id="realisations-title" className="font-display text-lg font-semibold text-foreground sm:text-xl">
-                  Réalisations
+                  Toutes les réalisations
                 </h2>
                 <MarketplaceActivityFeed
                   scope={{ kind: 'vendor', slug: vendor.slug }}

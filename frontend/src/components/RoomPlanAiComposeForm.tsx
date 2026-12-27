@@ -91,6 +91,7 @@ export default function RoomPlanAiComposeForm({
   beforeBrief,
   note,
   video,
+  hideCapacity = false,
 }: {
   idPrefix: string;
   intent: RoomPlanComposeIntent;
@@ -114,6 +115,8 @@ export default function RoomPlanAiComposeForm({
   note?: React.ReactNode;
   /** Ajoute le point de départ « Vidéo » (absent du simulateur public). */
   video?: RoomPlanComposeVideo;
+  /** L’hôte demande déjà le nombre d’invités : pas de second raccourci. */
+  hideCapacity?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -444,6 +447,7 @@ export default function RoomPlanAiComposeForm({
 
       {intent === 'brief' ? (
         <div className="space-y-2">
+          {hideCapacity ? null : (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-muted font-semibold flex items-center gap-1 mr-0.5">
               <Users className="w-3.5 h-3.5 text-primary" aria-hidden />
@@ -461,6 +465,7 @@ export default function RoomPlanAiComposeForm({
               </button>
             ))}
           </div>
+          )}
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-muted font-semibold mr-0.5">Idées</span>
             {ROOM_SCENARIOS.map((sc) => (
