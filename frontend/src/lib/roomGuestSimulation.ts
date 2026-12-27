@@ -9,7 +9,7 @@
  */
 import type { RoomLayoutBlueprint } from './roomLayoutUtils.ts';
 import { getTableSeatPlacement3D, tablePlateSizeMeters } from './tablePlanUtils.ts';
-import { clampRowSeatCount, computeRowSeatPose } from './roomAmphitheaterGeom.ts';
+import { clampRowSeatCount, boltedRowFocus, computeRowSeatPose } from './roomAmphitheaterGeom.ts';
 
 export type GuestPose = 'seated' | 'standing' | 'dancing';
 /** Silhouette : costume, robe, ou boubou / grand boubou (robe longue). */
@@ -582,7 +582,9 @@ export function buildGuestSimulation(blueprint: RoomLayoutBlueprint, options: Gu
       const dx0 = fx - wx;
       const dz0 = fz - wz;
       // Même passage repère monde → repère de la rangée que la 3D.
-      const focusLocal = { x: Math.cos(rot) * dx0 - Math.sin(rot) * dz0, z: Math.sin(rot) * dx0 + Math.cos(rot) * dz0 };
+      const focusLocal = item.onStand
+        ? boltedRowFocus(item.curve)
+        : { x: Math.cos(rot) * dx0 - Math.sin(rot) * dz0, z: Math.sin(rot) * dx0 + Math.cos(rot) * dz0 };
       for (let i = 0; i < count; i += 1) {
         seats += 1;
         const key = `${item.id}:${i}`;

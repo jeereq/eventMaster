@@ -93,6 +93,7 @@ export function CorridorMesh({
             color={floorColor}
             finish="plain"
             map={deck.map}
+            trueColor
             normalMap={deck.normalMap ?? undefined}
             roughnessMap={deck.roughnessMap ?? undefined}
             normalScale={0.8}

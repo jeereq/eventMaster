@@ -35,6 +35,17 @@ import {
   type RoomPlanVideoScope,
   type RoomPlanVideoSurvey,
 } from './roomPlanVideoSurvey.ts';
+import {
+  ROOM_PLAN_SEATING_CHECK,
+  ROOM_PLAN_SEATING_FIELDS,
+  ROOM_PLAN_SEATING_RULES,
+  VENUE_SIDE_MAX_M,
+  isLargeVenue,
+  knownVenueText,
+  resolveRoomPlanVenue,
+  type RoomPlanSeatingBlock,
+  type RoomPlanVenue,
+} from './roomPlanVenueSeating.ts';
 import { requestOpenAiJson, getOpenAiApiKey, transcribeOpenAiAudio } from './openaiJsonClient.ts';
 import { isOpenAiStudioModel } from './aiStudioModels.ts';
 import {
@@ -601,10 +612,13 @@ function inferTableSeats(spanM: number | undefined, shape?: string): number {
   return 12;
 }
 
+/** Fauteuils d’une seule rangée, comme dans l’éditeur. */
+const ROW_SEATS_MAX = 60;
+
 /** Longueur de rangée en mètres → sièges (pas de 0,55 m, comme la vue 3D). */
 function inferRowSeats(spanM: number | undefined): number {
   if (spanM == null) return 10;
-  return Math.round(clamp(spanM / 0.55, 4, 40));
+  return Math.round(clamp(spanM / 0.55, 4, ROW_SEATS_MAX));
 }
 
 export type RoomPlanVisionView = 'top' | 'perspective' | 'unclear';
@@ -896,6 +910,9 @@ export interface RoomPlanVisionDraft {
   room?: RoomPlanVideoRoom;
   /** « architecture » : salle vide demandée, sans mobilier. */
   scope?: RoomPlanVideoScope;
+  /** Grand lieu et ses gradins, comptés par blocs plutôt que rang par rang. */
+  venue?: RoomPlanVenue;
+  seating?: RoomPlanSeatingBlock[];
   /** Images lues par l’IA, redressées, dans l’ordre de leurs numéros. */
   frameUrls?: string[];
 }
@@ -1162,8 +1179,8 @@ function clampPctMaybeUnit(value: unknown, fallback: number, scaleModeOrScale01:
   return clampPct(pct, fallback);
 }
 
-function clampMeters(value: unknown, fallback: number): number {
-  return Math.round(clamp(asNumber(value, fallback), ROOM_PLAN_CANVAS_MIN_M, ROOM_PLAN_CANVAS_MAX_M) * 10) / 10;
+function clampMeters(value: unknown, fallback: number, max = ROOM_PLAN_CANVAS_MAX_M): number {
+  return Math.round(clamp(asNumber(value, fallback), ROOM_PLAN_CANVAS_MIN_M, max) * 10) / 10;
 }
 
 function asString(value: unknown, max = 80): string | undefined {
@@ -1300,8 +1317,11 @@ function asRatioList(value: unknown, max = 4): number[] {
 export function parseRoomPlanVisionDraft(
   raw: unknown,
   known: { widthM: number; heightM: number },
+  /** Note ou narration : un lieu nommé apporte sa capacité publique. */
+  spoken?: string,
 ): RoomPlanVisionDraft {
   const source = unwrapVisionRoot(raw);
+  const large = resolveRoomPlanVenue(source.venue, source.seating, spoken);
   const canvasRaw = source.canvas && typeof source.canvas === 'object'
     ? (source.canvas as Record<string, unknown>)
     : {};
@@ -1317,9 +1337,13 @@ export function parseRoomPlanVisionDraft(
       .slice(0, 8)
     : [];
 
+  warnings.push(...large.warnings);
+
+  // Une taille par défaut n’est jamais agrandie ; seul un grand lieu reconnu dépasse 80 m.
+  const sideMax = isLargeVenue(large.venue) ? VENUE_SIDE_MAX_M : ROOM_PLAN_CANVAS_MAX_M;
   const canvas = {
-    widthM: clampMeters(canvasRaw.widthM, known.widthM),
-    heightM: clampMeters(canvasRaw.heightM, known.heightM),
+    widthM: clampMeters(canvasRaw.widthM, known.widthM, sideMax),
+    heightM: clampMeters(canvasRaw.heightM, known.heightM, sideMax),
   };
   const itemsRaw = collectVisionItemRows(source);
   const geometryByIndex: ItemGeometry[] = itemsRaw.map((entry) => (
@@ -1342,6 +1366,8 @@ export function parseRoomPlanVisionDraft(
     if (!entry || typeof entry !== 'object') continue;
     const row = entry as Record<string, unknown>;
     const kindRaw = normalizeRoomPlanVisionKind(row.kind ?? row.type ?? row.category ?? row.object);
+    // Un balcon garni de fauteuils est déjà compté dans les gradins.
+    if (kindRaw === 'balcony' && large.seating?.some((block) => block.balcony)) continue;
     if (!kindRaw) {
       const label = row.label ?? row.name ?? row.kind ?? row.type;
       if (typeof label === 'string' && label.trim()) unknownKinds.add(label.trim().slice(0, 40));
@@ -1378,7 +1404,7 @@ export function parseRoomPlanVisionDraft(
       ? Math.max((item.w / 100) * canvas.widthM, (item.h / 100) * canvas.heightM)
       : item.w != null ? (item.w / 100) * canvas.widthM : undefined;
     if (row.seats != null) {
-      item.seats = Math.round(clamp(asNumber(row.seats, kind === 'row' ? 10 : 8), 2, kind === 'row' ? 40 : 16));
+      item.seats = Math.round(clamp(asNumber(row.seats, kind === 'row' ? 10 : 8), 2, kind === 'row' ? ROW_SEATS_MAX : 16));
     } else if (kind === 'table') {
       item.seats = inferTableSeats(spanM, item.shape);
     } else if (kind === 'row') {
@@ -1479,7 +1505,7 @@ export function parseRoomPlanVisionDraft(
   if (unknownKinds.size > 0) {
     warnings.push(`Sans équivalent dans le catalogue, à placer à la main : ${[...unknownKinds].slice(0, 8).join(', ')}.`);
   }
-  if (items.length === 0) {
+  if (items.length === 0 && !large.seating) {
     warnings.push('Aucun objet de salle clairement visible. L’image sert de repère — placez le mobilier à la main.');
   }
   if (view === 'perspective') {
@@ -1501,6 +1527,8 @@ export function parseRoomPlanVisionDraft(
     walls,
     confidence: Math.round(clamp(asNumber(source.confidence, 0.4), 0, 1) * 100) / 100,
     warnings,
+    ...(large.venue ? { venue: large.venue } : {}),
+    ...(large.seating ? { seating: large.seating } : {}),
   };
 }
 
@@ -1509,6 +1537,7 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
 {
   "view": "top" | "perspective" | "unclear",
   "canvas": { "widthM": number, "heightM": number },
+  ${ROOM_PLAN_SEATING_FIELDS},
   "outline": { "shape": "rectangle"|"square"|"circle"|"ellipse"|"lShape"|"uShape"|"hexagon"|"octagon"|"trapezoid"|"stadium", "x":0-100, "y":0-100, "w":0-100, "h":0-100 },
   "appearance": {
     "imageRole": "plan"|"photo"|"texture",
@@ -1564,7 +1593,7 @@ const ROOM_PLAN_LOOK_RULES = `Appearance rules:
 - Chandeliers: one chandelier item per visible ceiling fixture. chandelierStyle only when recognizable: crystalCascade (crystal drops), candleCandelabra (candle arms), brassRings (metal rings/halos), bohoPampas (pampas/rattan), botanicalHalo (flowers/greenery ring), fairyCanopy (string-light canopy), lantern (lantern), modernMinimal (plain pendants). Do not invent crystal or gold.
 - bar: barStyle when the counter type is recognizable (island = counter open on all sides, lShaped = L counter, beer = tap tower, coffee = espresso machine, wine/champagne/whiskey = bottle display).
 - landscape = outdoor tree, hedge, planter, pond or swimming pool; label says which ("Piscine", "Palmier", "Haie"). For a pool, poolShape follows the visible outline (kidney = bean shape, freeform = organic).
-- Stepped / raked seating (amphitheater, gradins, auditorium): one "row" item per step with tier = 0 for the row nearest the stage, then +1 per step going up.
+- Stepped / raked seating (amphitheater, gradins, auditorium, stadium): counted by blocks in "seating", never as "row" items.
 - Table w/h = real floor footprint converted to % (cocktail ≈ 0.8 m, round 8 seats ≈ 1.8 m, long banquet ≈ 2.4–3.6 m × 0.9 m).
 - Walls: return every wall of the room outline when you can see them (a closed perimeter), with doors/windows as 0–1 positions along each segment.
 - Wall openings: also list them in walls[].openings with their real size in meters when you can estimate it (single door ≈ 0.9 × 2.1 m, double door ≈ 1.6 × 2.2 m, window sillM ≈ 0.9 m above the floor). t = centre of the opening along the wall.
@@ -1591,7 +1620,7 @@ Analyze the photo, infer every visible piece of furniture, then return ONLY vali
 
 Mission:
 - ENUMERATE each visible element (table, seating row, isolated chair, dance floor, stage, aisle, buffet, DJ booth, screen, column, florals, chandelier, door…).
-- One JSON item per floor object. 12 visible tables = 12 "table" items. 5 rows = 5 "row" items.
+- One JSON item per floor object. 12 visible tables = 12 "table" items. 5 rows of loose chairs on a flat floor = 5 "row" items; tiered or fixed seating goes in "seating".
 - Infer the closest kind from visual evidence (silhouette, tablecloth, chairs around, carpet, raised platform).
 - An empty plan is acceptable only if the photo is clearly not a venue (bare texture, selfie, document).
 - Forbidden: inventing gold, petals, lanterns, crystal chandeliers, a red aisle, doors or a phantom amphitheater when they are not visible.
@@ -1609,6 +1638,8 @@ Coordinate frame:
 ${ROOM_PLAN_JSON_FIELDS}
 
 ${ROOM_PLAN_LOOK_RULES}
+
+${ROOM_PLAN_SEATING_RULES}
 
 Item rules (inference allowed):
 - ZERO OVERLAP / ZERO STACKING: Never place multiple chairs or tables at the same or overlapping coordinates. Each chair must have its own distinct physical floor location. Maintain realistic real-world clearances: minimum 0.7m center-to-center between chairs, minimum 1.4m edge-to-edge between tables for pulled-back chairs, minimum 1.2m along perimeter walls.
@@ -1653,19 +1684,22 @@ Composition logic (in this order):
 8) Colors and materials. Coherent palette from the brief (ivory + light oak wedding; linen + walnut gala; grey carpet conference). floorColor, wallColor, tableColor, curtainColor, aisle/flower colors as real #rrggbb — not EventMaster green.
 
 Counting mission:
-- N tables requested = N "table" items. N rows = N "row" items.
+- N tables requested = N "table" items. N rows of loose chairs on a flat floor = N "row" items.
 - Respect room type and meters for canvas.widthM / heightM.
 - Gold, petals, red aisle, crystal chandelier: only if the brief or event type (wedding, gala) justifies them.
 - view="top", appearance.imageRole="plan".
 - Tent: roofStyle="tentSwag" (or "pagoda" for peaked tents), canvas = real size. No gazebo item for the tent itself.
-- Amphitheater / auditorium: rows curved toward the stage, tier = 0 nearest the stage then +1 per step. Chandeliers carry chandelierStyle from the mood; a pool (kind="landscape", label="Piscine") carries poolShape.
+- Theatre, amphitheater, arena, stadium: put the seats in "seating" (never as "row" items), sized for the requested capacity, with staircases every 20 to 30 seats and at least 2 m between the stage and the first row; canvas = the real size this capacity needs. Chandeliers carry chandelierStyle from the mood; a pool (kind="landscape", label="Piscine") carries poolShape.
 - w/h = real floor footprint in % of canvas width / length: w% = meters / widthM × 100, h% = meters / heightM × 100 (round 8 seats ≈ 1.8 m, cocktail ≈ 0.8 m, long banquet ≈ 2.4–3.6 m × 0.9 m).
 - x,y,w,h describe the footprint as drawn (axis-aligned): a bar, stage or door along a left/right wall has h > w; rotation only for oblique items.
+
+${ROOM_PLAN_SEATING_RULES}
 
 JSON schema:
 {
   "view": "top",
   "canvas": { "widthM": number, "heightM": number },
+  ${ROOM_PLAN_SEATING_FIELDS},
   "outline": { "shape": "rectangle"|"square"|"circle"|"ellipse"|"lShape"|"uShape"|"hexagon"|"octagon"|"trapezoid"|"stadium", "x":0-100, "y":0-100, "w":0-100, "h":0-100 },
   "appearance": {
     "imageRole": "plan",
@@ -1790,6 +1824,8 @@ async function requestRoomPlanJson(input: {
   heightM: number;
   failMessage: string;
   model?: string;
+  /** Texte de la personne : un lieu nommé y apporte sa capacité. */
+  spoken?: string;
 }): Promise<RoomPlanVisionDraft> {
   // Sans clé Gemini, OpenAI prend le relais même si le modèle choisi est Gemini.
   const preferOpenAi = isOpenAiStudioModel(input.model) || (!getGeminiApiKey() && Boolean(getOpenAiApiKey()));
@@ -1829,7 +1865,7 @@ async function requestRoomPlanJson(input: {
     parsed = await askGemini();
   }
 
-  return parseRoomPlanVisionDraft(parsed, { widthM: input.widthM, heightM: input.heightM });
+  return parseRoomPlanVisionDraft(parsed, { widthM: input.widthM, heightM: input.heightM }, input.spoken);
 }
 
 export async function analyzeRoomPlanPhoto(input: {
@@ -1854,7 +1890,8 @@ export async function analyzeRoomPlanPhoto(input: {
     englishNote = reformed.englishSceneBrief;
   }
   const userText = `User-declared room (hint only — the PHOTO wins): type=${roomType}, width=${input.widthM} m, length=${input.heightM} m.
-Use THESE meters for canvas.widthM / heightM. Change scale only if a readable dimension on the image clearly contradicts them.
+Use THESE meters for canvas.widthM / heightM. Change scale only if a readable dimension on the image clearly contradicts them, or when the image shows a large venue (theatre, amphitheatre, arena, stadium): then measure it with its rows and seats.
+${knownVenueText(rawBrief)}
 ${
   englishNote
     ? `ORIGINAL USER NOTE:
@@ -1879,6 +1916,7 @@ Analyze the image, infer every visible element, then produce the import JSON.`;
     heightM: input.heightM,
     failMessage: 'Impossible d’analyser la photo de la salle.',
     model: input.model,
+    spoken: rawBrief,
   });
 }
 
@@ -1942,7 +1980,7 @@ ${surveyed
     ? `
 THE ROOM IS ALREADY MEASURED AND DRAWN (see ROOM in the message): the canvas is the room, wall to wall.
 - Copy its canvas. Return "walls": [] and "outline": { "shape": "rectangle", "x": 0, "y": 0, "w": 100, "h": 100 }.
-- Do NOT return doors, entrances, columns, stairs, balconies, partitions or chandeliers, in "inventory" nor in "items": they are drawn.
+- Do NOT return doors, entrances, columns, stairs, balconies, partitions or chandeliers, in "inventory" nor in "items": they are drawn. The same goes for tiered seating listed in the message: "venue" and "seating" stay empty here.
 - Use the camera list to know which side of the room each frame shows, then place every object from the walls, columns and lamps already drawn.
 - Furniture never crosses a wall and never stands in front of a door.`
     : `
@@ -1989,7 +2027,9 @@ JSON:
   "warnings": ["short French notes about what could not be checked"]
 }
 
-${ROOM_PLAN_VIDEO_ROOM_CHECK}`;
+${ROOM_PLAN_VIDEO_ROOM_CHECK}
+
+${ROOM_PLAN_SEATING_CHECK}`;
 
 function roomPlanVideoUserText(input: {
   roomType: string;
@@ -3121,12 +3161,13 @@ export async function analyzeRoomPlanVideo(input: {
         failMessage,
       });
       const raw = unwrapVisionRoot(answer);
-      if (raw.canvas || raw.rulers || (Array.isArray(raw.walls) && raw.walls.length > 0)) {
-        const parsed = parseRoomPlanVisionDraft({ ...raw, view: 'perspective' }, fallbackSize);
+      if (raw.canvas || raw.rulers || raw.seating || (Array.isArray(raw.walls) && raw.walls.length > 0)) {
+        const parsed = parseRoomPlanVisionDraft({ ...raw, view: 'perspective' }, fallbackSize, `${rawBrief} ${transcript}`);
         const notes = Array.isArray(raw.warnings)
           ? raw.warnings.filter((w): w is string => typeof w === 'string' && w.trim().length > 0).map((w) => w.trim().slice(0, 180)).slice(0, 4)
           : [];
-        survey = readRoomPlanVideoSurvey(raw, { ...parsed, warnings: notes }, {
+        const seatingNotes = resolveRoomPlanVenue(raw.venue, raw.seating, `${rawBrief} ${transcript}`).warnings;
+        survey = readRoomPlanVideoSurvey(raw, { ...parsed, warnings: [...seatingNotes, ...notes].slice(0, 4) }, {
           frames: byFrame ? sentFrameUrls.length : undefined,
           known,
         });
@@ -3177,7 +3218,7 @@ export async function analyzeRoomPlanVideo(input: {
         timeoutMs: 180_000,
         failMessage,
       });
-      draft = parseRoomPlanVisionDraft(answer, base?.canvas ?? fallbackSize);
+      draft = parseRoomPlanVisionDraft(answer, base?.canvas ?? fallbackSize, survey ? undefined : `${rawBrief} ${transcript}`);
       if (!byFrame) draft = { ...draft, items: draft.items.map((item) => ({ ...item, frames: undefined })) };
       const root = unwrapVisionRoot(answer);
       customObjects = parseRoomPlanCustomObjects(
@@ -3230,7 +3271,7 @@ export async function analyzeRoomPlanVideo(input: {
       });
       const root = unwrapVisionRoot(review);
       const result = applyRoomPlanVideoReview(draft, customObjects, review, sentFrameUrls);
-      const checkedRoom = applyVideoRoomCheck(result.draft, result.customObjects, root.room, parseWallOpenings);
+      const checkedRoom = applyVideoRoomCheck(result.draft, result.customObjects, root.room, parseWallOpenings, root.seating);
       const reviewNotes = Array.isArray(root.warnings)
         ? (root.warnings as unknown[])
           .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
@@ -3340,7 +3381,8 @@ ${reformed.englishSceneBrief.slice(0, 1600)}
 """
 
 Room: type=${roomType}, width=${input.widthM} m, length=${input.heightM} m.
-Use THESE meters for canvas.widthM / heightM.
+Use THESE meters for canvas.widthM / heightM, unless the brief asks for a capacity of tiered seats that does not fit: then use the size it needs.
+${knownVenueText(brief)}
 Compose as a reception architect: doors and exits, podium/stage with sightlines, staggered round tables (not a straight file), florals at thresholds and honor, chandeliers above activity nodes, color palette from the brief.
 Produce the import JSON.`;
 
@@ -3352,6 +3394,7 @@ Produce the import JSON.`;
     heightM: input.heightM,
     failMessage: 'Impossible de composer le plan de salle.',
     model: input.model,
+    spoken: brief,
   });
 }
 

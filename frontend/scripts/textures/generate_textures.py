@@ -181,6 +181,25 @@ def grain_field(size: int, seed: int, rings: float, along: str = 'x') -> np.ndar
     return np.clip(0.5 * ring + 0.38 * fibers + 0.12 * pores, 0, 1)
 
 
+def ring_grain(size: int, seed: int, rings: int, bend: float) -> tuple[np.ndarray, np.ndarray]:
+    """Fil du bois le long de x : (bois d'été, fibre), chacun dans [0, 1].
+
+    Un vrai cerne fonce peu à peu puis s'arrête net au cerne suivant : c'est cette arête
+    d'un seul côté qui fait lire du bois, là où une ondulation douce fait lire un tissu.
+    """
+    yy = np.mgrid[0:size, 0:size][0].astype(np.float64) / size
+    wave = spectral_noise(size, seed, beta=3.8, sx=5.0, sy=0.6)
+    phase = (yy * rings + (wave - 0.5) * bend) % 1.0
+    late = np.where(phase < 0.9, (phase / 0.9) ** 4, (1 - phase) / 0.1)
+    return late, spectral_noise(size, seed + 1, beta=1.5, sx=14.0, sy=1.0)
+
+
+def wood_pores(size: int, seed: int) -> np.ndarray:
+    """Pores : petits traits sombres dans le sens du fil (le long de x)."""
+    pores = band_noise(size, seed, 110, 420, sx=9.0, sy=1.0)
+    return np.clip((pores - np.percentile(pores, 82)) / 0.12, 0, 1)
+
+
 def plank_layout(size: int, plank_w: int, lengths_px: list[int], seed: int):
     """Lames à joints décalés ; chaque rangée boucle exactement sur `size`."""
     rng = np.random.default_rng(seed)
@@ -215,19 +234,23 @@ def plank_layout(size: int, plank_w: int, lengths_px: list[int], seed: int):
     return ids, local_u, gap, pid
 
 
-def wood_planks(name: str, palette: list[tuple[float, str]], seed: int, plank_w: int = 128, lengths=(512, 768, 1024, 384), rings: float = 9.0, tone_var: float = 0.18, knots: int = 0, gap_dark: float = 0.45, saw_marks: bool = False):
+def wood_planks(name: str, palette: list[tuple[float, str]], seed: int, plank_w: int = 128, lengths=(512, 768, 1024, 384), rings: float = 9.0, tone_var: float = 0.18, knots: int = 0, gap_dark: float = 0.45, saw_marks: bool = False, late_dark: float = 0.24, pore_dark: float = 0.16):
     size = SIZE
     ids, local_u, gap, count = plank_layout(size, plank_w * PX, [length * PX for length in lengths], seed)
     rng = np.random.default_rng(seed + 7)
-    grains = [grain_field(size, seed + 11 * k, rings) for k in range(3)]
+    # Deux lames sur quartier (cernes serrés, presque droits) pour une lame sur dosse (large, ondulée).
+    grains = [ring_grain(size, seed + 11 * k, int(rings * f), bend) for k, (f, bend) in enumerate(((6.0, 2.2), (9.0, 2.2), (2.6, 5.5)))]
+    slow = spectral_noise(size, seed + 5, beta=3.2)
+    late = np.zeros((size, size))
     t = np.zeros((size, size))
     tone = np.zeros((size, size))
     for p in range(count):
         m = ids == p
-        g = grains[p % 3]
+        ring, fibre = grains[p % 3]
         dy = int(pick_offset(rng, size))
         dx = int(pick_offset(rng, size))
-        t[m] = np.roll(np.roll(g, dy, axis=0), dx, axis=1)[m]
+        late[m] = np.roll(np.roll(ring, dy, axis=0), dx, axis=1)[m]
+        t[m] = 0.3 + 0.45 * np.roll(slow, dy, axis=0)[m] + 0.3 * (np.roll(np.roll(fibre, dy, axis=0), dx, axis=1)[m] - 0.5)
         tone[m] = rng.uniform(-tone_var, tone_var)
     if knots:
         yy, xx = np.mgrid[0:size, 0:size].astype(np.float64)
@@ -240,16 +263,21 @@ def wood_planks(name: str, palette: list[tuple[float, str]], seed: int, plank_w:
             k = np.exp(-(d / r) ** 2)
             ringk = 0.5 + 0.5 * np.sin(d / PX * 0.9)
             t = t * (1 - k) + (0.1 + 0.25 * ringk) * k
+    pore = wood_pores(size, seed + 98)
     base = colorize(np.clip(t, 0, 1), palette)
     base *= (1 + tone)[..., None]
+    base *= (1 - late_dark * late)[..., None]
+    base *= (1 - pore_dark * pore)[..., None]
     fine = spectral_noise(size, seed + 99, beta=1.0)
     base *= (0.94 + 0.12 * fine)[..., None]
     if saw_marks:
         yy, xx = np.mgrid[0:size, 0:size].astype(np.float64)
         marks = 0.5 + 0.5 * np.sin(2 * np.pi * xx / size * 48 + spectral_noise(size, seed + 5, beta=3) * 6)
-        base *= (0.93 + 0.07 * marks)[..., None]
+        # Traits de scie par plaques : partout et réguliers, ils quadrillent le bois comme un tissu.
+        patch = smoothstep(0.5, 0.8, spectral_noise(size, seed + 6, beta=3.4))
+        base *= (1 - 0.06 * marks * patch)[..., None]
     base *= (1 - gap * gap_dark)[..., None]
-    height = 0.75 + 0.2 * t - gap * 0.7
+    height = 0.75 + 0.1 * (1 - late) - 0.06 * pore - gap * 0.7
     return base, height
 
 
@@ -500,11 +528,14 @@ TABLE_WOOD_PALETTES = {
 
 
 def table_wood(name: str = 'table-wood', seed: int = 91):
-    size = 512
-    g = grain_field(size, seed, 6)
-    albedo = colorize(g, TABLE_WOOD_PALETTES[name])
-    albedo *= (0.95 + 0.1 * spectral_noise(size, seed + 1, beta=1.0))[..., None]
-    return albedo, 0.8 + 0.2 * g
+    size = 1024
+    late, fibre = ring_grain(size, seed, 30, 7.0)
+    slow = spectral_noise(size, seed + 3, beta=3.2, sx=3.0)
+    pore = wood_pores(size, seed + 4)
+    albedo = colorize(np.clip(0.3 + 0.45 * slow + 0.35 * (fibre - 0.5) + 0.08, 0, 1), TABLE_WOOD_PALETTES[name])
+    albedo *= (1 - 0.28 * late)[..., None]
+    albedo *= (1 - 0.16 * pore)[..., None]
+    return albedo, 0.8 + 0.12 * (1 - late) - 0.06 * pore
 
 
 def table_linen():

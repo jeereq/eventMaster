@@ -211,6 +211,7 @@ export function RowSeatsLOD({
           picked={gone.size ? picked.filter((i) => toKept.has(i)).map((i) => toKept.get(i) as number) : picked}
           blocked={gone.size ? new Set([...blocked].filter((i) => toKept.has(i)).map((i) => toKept.get(i) as number)) : blocked}
           castShadow={castShadow}
+          seatMaterial={seatMaterial}
           onSeat={(i, e) => emitSeat(gone.size ? kept[i] : i, e)}
         />
         {pmrSpots}

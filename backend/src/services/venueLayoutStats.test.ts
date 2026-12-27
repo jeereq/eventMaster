@@ -20,6 +20,18 @@ describe('capacité d’une disposition', () => {
     assert.equal(capacity, 8 + 8 + 12 + 1);
   });
 
+  it('compte les places d’une tribune de stade, pas celles d’un gradin à rangées', () => {
+    const capacity = computeLayoutCapacity({
+      furniture: [
+        { kind: 'zone', stand: { seats: 3000 } },
+        { kind: 'zone', stand: { seats: 0 } },
+        { kind: 'zone', stand: { seats: 'beaucoup' } },
+        { kind: 'row', seatCount: 20 },
+      ],
+    });
+    assert.equal(capacity, 3020);
+  });
+
   it('ne descend jamais sous zéro', () => {
     assert.equal(
       computeLayoutCapacity({ furniture: [{ kind: 'table', capacity: 2, hiddenSeatIndices: [0, 1, 2, 3] }] }),

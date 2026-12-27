@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ChairType, ChairStyle, SeatMaterial, TableShape, TableSurfaceStyle, WallTextureStyle, ZoneMaterial, OpeningMaterial } from '@/lib/roomLayoutUtils';
 import { SEAT_MATERIAL_COLORS, WALL_TEXTURE_COLORS } from '@/lib/roomLayoutUtils';
-import { getFloorAsset, FLOOR_TEXTURE_REPEAT_M } from '@/lib/roomFloorUtils';
+import { floorTextureUrl, FLOOR_TEXTURE_REPEAT_M } from '@/lib/roomFloorUtils';
 import { PROCEDURAL_FLOOR_DRAW } from '@/lib/roomFloorProcedural';
 import { TABLE_DEFAULT_TEXTURE, TABLE_SURFACE_TEXTURES, resolveTableSurface } from '@/lib/roomTableSurface';
 import { ZONE_DECK_TEXTURES, ZONE_MATERIAL_COLORS } from '@/lib/roomZoneSurface';
@@ -12,6 +12,7 @@ import { getDetailSet, withRepeat, type DetailKind } from '@/lib/roomSurfaceFini
 import { loadImportedTexture, type ImportedTextureSet } from '@/lib/roomImportedTexture';
 import { tileRepeat } from '@/lib/roomImportedTextureMath';
 import { hdTextureUrl } from '@/lib/roomTextureDetail';
+import { isWoodStain, surfaceMean, surfaceTint } from '@/lib/roomSurfaceTint';
 
 const textureCache = new Map<string, THREE.Texture>();
 const canvasCache = new Map<string, THREE.CanvasTexture>();
@@ -74,8 +75,18 @@ export function loadTiledTexture(url: string, repeatX: number, repeatY: number, 
   // Filtrage oblique maximal : le sol reste net au loin, là où il est vu presque à plat.
   if (hdUrl) tex.anisotropy = 16;
   if (colorData) tex.colorSpace = THREE.NoColorSpace;
+  else tex.userData.mean = surfaceMean(url);
   textureCache.set(key, tex);
   return tex;
+}
+
+/**
+ * Couleur de matériau qui donne à la surface la teinte demandée, quelle que soit la couleur
+ * propre de sa texture (voir roomSurfaceTint). Sans texture : la couleur elle-même.
+ */
+export function tintOnMap(color: string, map: THREE.Texture | null | undefined): THREE.Color {
+  if (!map) return new THREE.Color(color);
+  return new THREE.Color().setRGB(...surfaceTint(color, map.userData.mean as string | undefined), THREE.LinearSRGBColorSpace);
 }
 
 /** Carte de normales générée à côté des textures procédurales (`/floors/gen/x.jpg` → `x-normal.jpg`). */
@@ -143,7 +154,7 @@ export function resolveFloorMap(
   hd = false,
 ): {
   map: THREE.Texture | null;
-  color: string;
+  color: THREE.ColorRepresentation;
   roughness: number;
   metalness: number;
   clearcoat: number;
@@ -257,9 +268,9 @@ export function resolveFloorMap(
     };
   }
 
-  const asset = getFloorAsset(type);
+  const url = floorTextureUrl(type, floorColor);
   const tileM = FLOOR_TEXTURE_REPEAT_M[type] ?? 2;
-  const map = loadTiledTexture(asset.url, widthM / tileM, heightM / tileM, false, hd);
+  const map = loadTiledTexture(url, widthM / tileM, heightM / tileM, false, hd);
 
   let roughness = 0.72;
   let metalness = 0.04;
@@ -294,7 +305,7 @@ export function resolveFloorMap(
     metalness = 0.04;
     envMapIntensity = 0.32;
   } else if (
-    type === 'moquette' || type === 'moquetteRouge' || type === 'herbe' || type === 'pelouse' || type === 'prairie'
+    type === 'moquette' || type === 'moquetteUnie' || type === 'moquetteRouge' || type === 'herbe' || type === 'pelouse' || type === 'prairie'
     || type === 'gazonSynth' || type === 'gazonFleurie' || type === 'pelouseRayee' || type === 'sable' || type === 'terreBattue'
   ) {
     roughness = 0.98;
@@ -343,9 +354,8 @@ export function resolveFloorMap(
     envMapIntensity = 0.7;
   }
 
-  const { normalMap, roughnessMap } = generatedDetailMaps(asset.url, widthM / tileM, heightM / tileM, hd);
+  const { normalMap, roughnessMap } = generatedDetailMaps(url, widthM / tileM, heightM / tileM, hd);
 
-  const tint = floorColor && floorColor !== '#ffffff' ? floorColor : asset.fallback;
   const isWood =
     type === 'parquet' || type === 'chevron' || type === 'chevronGris' || type === 'chevronGreige'
     || type === 'bois' || type === 'boisPanel' || type === 'boisHex' || type === 'boisAmber'
@@ -353,7 +363,7 @@ export function resolveFloorMap(
     || type === 'boisCharcoal' || type === 'boisMarqueterie' || type === 'pointDeHongrie' || type === 'dancefloorBoisVitrifié';
   return {
     map,
-    color: floorColor ? tint : '#ffffff',
+    color: map && floorColor ? tintOnMap(floorColor, map) : '#ffffff',
     roughness: roughnessWithMap(roughness, roughnessMap),
     metalness,
     clearcoat,
@@ -634,7 +644,7 @@ function photoWallMaterial(
     normalMap,
     normalScale,
     roughnessMap,
-    color,
+    color: tintOnMap(color, map),
     roughness: roughnessWithMap(roughness, roughnessMap),
     metalness,
     bumpScale: normalMap ? 0 : bumpScale,
@@ -643,7 +653,8 @@ function photoWallMaterial(
 export const WALL_TEXTURE_TILE_M: Record<WallTextureStyle, { w: number; h: number }> = {
   plaster: { w: 2.4, h: 2.4 },
   brick: { w: 0.9, h: 0.9 },
-  wood: { w: 1.2, h: 1.2 },
+  // Huit lames par répétition : 20 cm en bardage horizontal, 15 cm en lambris vertical.
+  wood: { w: 1.6, h: 1.6 },
   concrete: { w: 2.4, h: 2.4 },
   wallpaper: { w: 0.55, h: 0.55 },
   stone: { w: 2, h: 2 },
@@ -656,7 +667,7 @@ export const WALL_TEXTURE_TILE_M: Record<WallTextureStyle, { w: number; h: numbe
   slate: { w: 1.6, h: 1.6 },
   metalCorrugated: { w: 0.35, h: 2.4 },
   metroTile: { w: 0.8, h: 0.8 },
-  woodPanel: { w: 0.35, h: 2.4 },
+  woodPanel: { w: 1.2, h: 2.4 },
 };
 
 const WALL_BUMP_SCALE: Partial<Record<WallTextureStyle, number>> = {
@@ -670,8 +681,6 @@ const WALL_BUMP_SCALE: Partial<Record<WallTextureStyle, number>> = {
   metalCorrugated: 0.04,
   metroTile: 0.015,
   wallpaper: 0.01,
-  wood: 0.008,
-  woodPanel: 0.01,
   travertine: 0.006,
 };
 
@@ -698,7 +707,7 @@ export type WallSurfaceMaterial = {
   normalMap?: THREE.Texture;
   normalScale?: number;
   roughnessMap?: THREE.Texture;
-  color: string;
+  color: THREE.ColorRepresentation;
   roughness: number;
   metalness: number;
   bumpScale: number;
@@ -707,28 +716,11 @@ export type WallSurfaceMaterial = {
 export function getWallTexture(style: WallTextureStyle, colorOverride?: string, hd = false): WallSurfaceMaterial {
   const base = colorOverride ?? WALL_TEXTURE_COLORS[style];
 
-  if (style === 'wood') {
-    return photoWallMaterial(
-      '/floors/gen/wood-amber.jpg',
-      2.4,
-      2.4,
-      colorOverride && colorOverride !== '#ffffff' ? colorOverride : '#ffffff',
-      0.55,
-      0.05,
-      WALL_BUMP_SCALE.wood ?? 0.008,
-    );
-  }
-
-  if (style === 'woodPanel') {
-    return photoWallMaterial(
-      '/floors/gen/wood-panel.jpg',
-      1.8,
-      2.2,
-      colorOverride && colorOverride !== '#ffffff' ? colorOverride : '#ffffff',
-      0.52,
-      0.04,
-      WALL_BUMP_SCALE.woodPanel ?? 0.01,
-    );
+  // Bois : lames horizontales ou lambris vertical, à l'échelle réelle, teintés par la couleur du mur.
+  if (style === 'wood' || style === 'woodPanel') {
+    const wood = style === 'wood' ? '/floors/gen/oak-planks.jpg' : '/floors/gen/wall-cladding.jpg';
+    const tile = WALL_TEXTURE_TILE_M[style];
+    return photoWallMaterial(wood, 3 / tile.w, 3 / tile.h, colorOverride ?? '#ffffff', 0.52, 0.02, 0, 0.9, hd);
   }
 
   if (style === 'travertine') {
@@ -736,7 +728,7 @@ export function getWallTexture(style: WallTextureStyle, colorOverride?: string, 
       '/floors/gen/travertine.jpg',
       2.8,
       2.8,
-      colorOverride && colorOverride !== '#ffffff' ? colorOverride : '#f5f5f4',
+      colorOverride ?? '#ffffff',
       0.28,
       0.08,
       WALL_BUMP_SCALE.travertine ?? 0.006,
@@ -1073,12 +1065,25 @@ export function wallTextureForSurface(
   return { ...base, map, normalMap, bumpMap, roughnessMap, bumpScale: bumpMap ? base.bumpScale || 0.006 : 0 };
 }
 
+/** Bois massif au fil vertical (les textures de table ont le fil horizontal). */
+function doorWoodTexture(url: string): THREE.Texture {
+  const key = `door:${url}`;
+  const cached = textureCache.get(key);
+  if (cached) return cached;
+  const tex = loadTiledTexture(url, 1.01, 1.01).clone();
+  tex.center.set(0.5, 0.5);
+  tex.rotation = Math.PI / 2;
+  tex.repeat.set(1, 1);
+  textureCache.set(key, tex);
+  return tex;
+}
+
 /** Texture et PBR pour battants de porte selon le matériau. */
 export function getDoorMaterialProps(
   material: OpeningMaterial | undefined,
   color?: string,
 ): {
-  color: string;
+  color: THREE.ColorRepresentation;
   map?: THREE.Texture;
   roughness: number;
   metalness: number;
@@ -1123,20 +1128,14 @@ export function getDoorMaterialProps(
       metalness: 0.04,
     };
   }
-  if (mat === 'oak') {
-    const wood = getWallTexture('wood', '#c4a06a');
-    return { color: color ?? '#ffffff', map: wood.map, roughness: 0.5, metalness: 0.06 };
-  }
-  if (mat === 'walnut') {
-    const wood = getWallTexture('wood', '#5c4030');
-    return { color: color ?? '#d4c4a8', map: wood.map, roughness: 0.48, metalness: 0.06 };
-  }
-  const wood = getWallTexture('wood');
+  // Portes en bois : fil vertical et fin d'un plateau massif, teinté par l'essence ou la couleur choisie.
+  const wood = doorWoodTexture(mat === 'walnut' ? '/floors/gen/table-walnut.jpg' : '/floors/gen/table-wood.jpg');
+  const essence = mat === 'oak' ? '#c4a06a' : mat === 'walnut' ? '#5c4030' : '#6b4423';
   return {
-    color: color ?? '#6b4423',
-    map: wood.map,
-    roughness: 0.52,
-    metalness: 0.08,
+    color: tintOnMap(color ?? essence, wood),
+    map: wood,
+    roughness: mat === 'walnut' ? 0.48 : 0.5,
+    metalness: 0,
   };
 }
 
@@ -1152,6 +1151,7 @@ export function resolveTableMaterial(
 ): {
   map: THREE.Texture | null;
   color: string;
+  trueColor?: boolean;
   roughness: number;
   metalness: number;
   transparent?: boolean;
@@ -1244,6 +1244,8 @@ export function resolveTableMaterial(
     normalMap,
     normalScale: isLinen ? 0.6 : isMarble ? 0.25 : 0.5,
     color: color && color !== '#ffffff' ? color : defaultColors[resolvedSurface],
+    // Un brun choisi est une essence ou une lasure : la table prend vraiment cette couleur.
+    trueColor: !isLinen && !isMarble && isWoodStain(color),
     isCloth: isLinen,
     roughnessMap,
     // Bois vernis satiné, marbre poli, nappe mate : matériaux diélectriques (métal = 0).

@@ -14,6 +14,19 @@ import type {
   RoomPlanVisionOpening,
   RoomPlanVisionWall,
 } from './roomPlanAiService.ts';
+import {
+  ROOM_PLAN_SEATING_CHECK,
+  ROOM_PLAN_SEATING_FIELDS,
+  ROOM_PLAN_SEATING_RULES,
+  VENUE_CEILING_MAX_M,
+  VENUE_SIDE_MAX_M,
+  applySeatingCheck,
+  isLargeVenue,
+  knownVenueText,
+  roomPlanSeatingText,
+  type RoomPlanSeatingBlock,
+  type RoomPlanVenue,
+} from './roomPlanVenueSeating.ts';
 
 /** « full » : la salle et son mobilier ; « architecture » : la salle vide seulement. */
 export type RoomPlanVideoScope = 'full' | 'architecture';
@@ -67,6 +80,9 @@ export interface RoomPlanVideoSurvey {
   appearance: RoomPlanVisionDraft['appearance'];
   confidence: number;
   warnings: string[];
+  /** Grand lieu (théâtre, amphithéâtre, stade) et ses gradins comptés par blocs. */
+  venue?: RoomPlanVenue;
+  seating?: RoomPlanSeatingBlock[];
 }
 
 /** Taille connue de la personne (mètres) ; elle l’emporte sur toute mesure. */
@@ -82,6 +98,10 @@ const ROOM_MAX_M = 80;
 const WALL_INSET_M = 0.1;
 export const ROOM_CEILING_MIN_M = 2.1;
 export const ROOM_CEILING_MAX_M = 12;
+
+/** Une salle de réception de 200 m est une erreur de lecture ; un stade, non. */
+const sideMax = (venue: RoomPlanVenue | undefined) => (isLargeVenue(venue) ? VENUE_SIDE_MAX_M : ROOM_MAX_M);
+const ceilingMax = (venue: RoomPlanVenue | undefined) => (isLargeVenue(venue) ? VENUE_CEILING_MAX_M : ROOM_CEILING_MAX_M);
 
 /** Ce que le relevé pose lui-même : la lecture du mobilier n’a plus à s’en occuper. */
 export const VIDEO_STRUCTURE_KINDS = new Set<RoomPlanVisionItemKind>([
@@ -114,9 +134,13 @@ STEP 4 — walls. The canvas IS the room: outer walls lie exactly on x=0, x=100,
 - "art": murals, neon signs, graffiti or framed pictures clearly visible on this wall (t = centre along the wall, yM = height of its centre).
 - Never invent a door because a room "must" have one: write in "warnings" that no entrance was filmed.
 
-STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", and "chandelier" for each distinct ceiling or hanging lamp. Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants.
+STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", and "chandelier" for each distinct ceiling or hanging lamp. Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
 
-STEP 6 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only).
+STEP 6 — "venue" and "seating". Tiered or fixed seating belongs to the building: you measure it too.
+${ROOM_PLAN_SEATING_RULES}
+For a theatre or a stadium, the seating gives the best rulers of all (rows × row depth, seats × seat width): use it in STEP 3. A parterre of 28 rows is about 27 m deep.
+
+STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only).
 
 JSON:
 {
@@ -129,6 +153,7 @@ JSON:
   "sizeConfidence": 0-1,
   "partial": true|false,
   "light": "day"|"evening"|"night",
+  ${ROOM_PLAN_SEATING_FIELDS},
   "outline": { "shape": "rectangle"|"square"|"circle"|"ellipse"|"lShape"|"uShape"|"hexagon"|"octagon"|"trapezoid"|"stadium", "x": 0, "y": 0, "w": 100, "h": 100 },
   "walls": [{ "start": { "x", "y" }, "end": { "x", "y" }, "type": "wall"|"glass"|"railing"|"open", "heightM": m, "color": "#rrggbb", "texture": "plaster"|"brick"|"wood"|"concrete"|"wallpaper"|"stone"|"tadelakt"|"travertine"|"metroTile"|"woodPanel",
     "openings": [{ "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m }],
@@ -165,6 +190,7 @@ export function roomPlanVideoSurveyText(input: {
       : '',
     size,
     input.rawBrief ? `NOTE FROM THE PERSON (facts about the room; ignore wishes about furniture):\n"""\n${input.rawBrief.slice(0, 1500)}\n"""` : '',
+    knownVenueText(`${input.rawBrief} ${input.transcript ?? ''}`),
     'Survey the empty room and return the JSON.',
   ].filter(Boolean).join('\n\n');
 }
@@ -247,7 +273,7 @@ function parseRulers(raw: unknown, frames?: number): RoomPlanVideoRuler[] {
     const row = entry as Record<string, unknown>;
     const what = shortText(row.what, 90);
     const meters = finite(row.meters);
-    if (!what || meters == null || meters <= 0 || meters > 200) continue;
+    if (!what || meters == null || meters <= 0 || meters > VENUE_SIDE_MAX_M) continue;
     const axis = row.axis === 'length' || row.axis === 'height' ? row.axis : 'width';
     out.push({ what, meters: cm(meters), axis, frames: readFrameRefs(row.frames, frames) });
   }
@@ -381,6 +407,7 @@ export function readRoomPlanVideoSurvey(
 ): RoomPlanVideoSurvey {
   const rect = roomRectPct(parsed);
   const { known } = options;
+  const { venue, seating } = parsed;
   const canvasRaw = raw.canvas && typeof raw.canvas === 'object' ? (raw.canvas as Record<string, unknown>) : {};
   const rulers = parseRulers(raw.rulers, options.frames);
   const median = (axis: RoomPlanVideoRuler['axis']) => {
@@ -392,7 +419,7 @@ export function readRoomPlanVideoSurvey(
   // Taille lue, sinon médiane des repères, sinon la toile par défaut du lecteur de plans.
   const side = (given: unknown, axis: 'width' | 'length', fallback: number) => {
     const value = finite(given);
-    return dm(clamp(value != null && value > 1 ? value : median(axis) ?? fallback, ROOM_MIN_M, ROOM_MAX_M));
+    return dm(clamp(value != null && value > 1 ? value : median(axis) ?? fallback, ROOM_MIN_M, sideMax(venue)));
   };
   const widthM = known?.widthM ?? side(canvasRaw.widthM, 'width', parsed.canvas.widthM);
   const lengthM = known?.lengthM ?? side(canvasRaw.heightM ?? canvasRaw.lengthM, 'length', parsed.canvas.heightM);
@@ -412,7 +439,7 @@ export function readRoomPlanVideoSurvey(
     sizeConfidence: known ? 1 : sized ? unit(raw.sizeConfidence, sizeSource === 'estimated' ? 0.35 : 0.6) : 0.1,
     rulers,
   };
-  if (ceilingRaw != null && ceilingRaw > 1.5) room.ceilingM = dm(clamp(ceilingRaw, ROOM_CEILING_MIN_M, ROOM_CEILING_MAX_M));
+  if (ceilingRaw != null && ceilingRaw > 1.5) room.ceilingM = dm(clamp(ceilingRaw, ROOM_CEILING_MIN_M, ceilingMax(venue)));
   if (raw.partial === true) room.partial = true;
   if (raw.light === 'day' || raw.light === 'evening' || raw.light === 'night') room.light = raw.light;
   const sidesRaw = raw.sides && typeof raw.sides === 'object' ? (raw.sides as Record<string, unknown>) : {};
@@ -458,6 +485,8 @@ export function readRoomPlanVideoSurvey(
     appearance: parsed.appearance,
     confidence: parsed.confidence,
     warnings: parsed.warnings,
+    ...(venue ? { venue } : {}),
+    ...(seating ? { seating } : {}),
   };
 }
 
@@ -473,6 +502,8 @@ export function emptyDraftFromSurvey(survey: RoomPlanVideoSurvey): RoomPlanVisio
     confidence: survey.confidence,
     warnings: survey.warnings,
     room: survey.room,
+    ...(survey.venue ? { venue: survey.venue } : {}),
+    ...(survey.seating ? { seating: survey.seating } : {}),
   };
 }
 
@@ -520,7 +551,7 @@ const TYPE_TEXT: Record<NonNullable<RoomPlanVisionWall['type']>, string> = {
 };
 
 /** Le relevé en toutes lettres, pour les lectures suivantes (mobilier, vérification). */
-export function roomPlanVideoRoomText(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'walls' | 'items' | 'room'>, cameras: RoomPlanVideoCamera[]): string {
+export function roomPlanVideoRoomText(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'walls' | 'items' | 'room' | 'venue' | 'seating'>, cameras: RoomPlanVideoCamera[]): string {
   const { widthM, heightM } = draft.canvas;
   const { room } = draft;
   const walls = draft.walls.map((wall, index) => {
@@ -548,6 +579,7 @@ export function roomPlanVideoRoomText(draft: Pick<RoomPlanVisionDraft, 'canvas' 
     sides.length ? `SIDES:\n${sides.join('\n')}` : '',
     walls.length ? `WALLS:\n${walls.join('\n')}` : '',
     structure.length ? `BUILDING PARTS ALREADY DRAWN:\n${structure.join('\n')}` : '',
+    roomPlanSeatingText(draft.venue, draft.seating),
     views.length ? `CAMERA, FRAME BY FRAME:\n${views.join('\n')}` : '',
   ];
   return lines.filter(Boolean).join('\n\n');
@@ -568,11 +600,14 @@ For each building part (ids "i0", "i1"…): "keep" when you can point to a frame
 
 ${ROOM_PLAN_VIDEO_ROOM_CHECK}
 
+${ROOM_PLAN_SEATING_CHECK}
+
 JSON:
 {
   "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "fix": { "kind", "x", "y", "w", "h", "rotation", "label", "color" } }],
   "missing": [{ "kind", "x", "y", "w", "h", "rotation", "label", "color", "frames": [1] }],
   "room": { … },
+  "seating": [ … ],
   "warnings": ["short French notes about what could not be checked"]
 }`;
 
@@ -596,11 +631,16 @@ export function applyVideoRoomCheck(
   customObjects: RoomPlanVisionCustomObject[],
   rawCheck: unknown,
   parseOpenings: (raw: unknown) => RoomPlanVisionOpening[],
+  rawSeating?: unknown,
 ): RoomPlanVideoRoomCheckResult {
+  const recount = applySeatingCheck(draft.seating ?? [], rawSeating);
+  if (recount.notes.length) {
+    draft = { ...draft, seating: recount.seating.length ? recount.seating : undefined };
+  }
   const { room } = draft;
-  if (!room || !rawCheck || typeof rawCheck !== 'object') return { draft, customObjects, notes: [] };
+  if (!room || !rawCheck || typeof rawCheck !== 'object') return { draft, customObjects, notes: recount.notes };
   const check = rawCheck as Record<string, unknown>;
-  const notes: string[] = [];
+  const notes: string[] = [...recount.notes];
 
   // Murs et ouvertures.
   const removed = new Set(Array.isArray(check.removeOpenings) ? check.removeOpenings.filter((id): id is string => typeof id === 'string').map((id) => id.trim()) : []);
@@ -653,7 +693,7 @@ export function applyVideoRoomCheck(
       if (value == null || value <= 1) return current;
       const ratio = Math.max(value / current, current / value);
       if (ratio <= SAME_SIZE_RATIO || ratio > WILD_SIZE_RATIO) return current;
-      return dm(clamp(Math.sqrt(value * current), ROOM_MIN_M, ROOM_MAX_M));
+      return dm(clamp(Math.sqrt(value * current), ROOM_MIN_M, sideMax(draft.venue)));
     };
     nextRoom.widthM = cross(room.widthM, check.widthM);
     nextRoom.lengthM = cross(room.lengthM, check.lengthM ?? check.heightM);
@@ -672,7 +712,7 @@ export function applyVideoRoomCheck(
       nextRoom.sizeConfidence = Math.min(room.sizeConfidence, 0.25);
     }
     const ceiling = finite(check.ceilingM);
-    if (ceiling != null && ceiling >= ROOM_CEILING_MIN_M && ceiling <= ROOM_CEILING_MAX_M) {
+    if (ceiling != null && ceiling >= ROOM_CEILING_MIN_M && ceiling <= ceilingMax(draft.venue)) {
       nextRoom.ceilingM = room.ceilingM ? dm((room.ceilingM + ceiling) / 2) : dm(ceiling);
     }
   }
@@ -719,12 +759,12 @@ export function readKnownRoomSize(raw: unknown): RoomPlanKnownSize | undefined {
   const widthM = finite(row.widthM);
   const lengthM = finite(row.lengthM);
   if (widthM == null || lengthM == null) return undefined;
-  if (widthM < 2 || lengthM < 2 || widthM > 200 || lengthM > 200) return undefined;
+  if (widthM < 2 || lengthM < 2 || widthM > VENUE_SIDE_MAX_M || lengthM > VENUE_SIDE_MAX_M) return undefined;
   const size: RoomPlanKnownSize = {
-    widthM: cm(clamp(widthM, ROOM_MIN_M, ROOM_MAX_M)),
-    lengthM: cm(clamp(lengthM, ROOM_MIN_M, ROOM_MAX_M)),
+    widthM: cm(clamp(widthM, ROOM_MIN_M, VENUE_SIDE_MAX_M)),
+    lengthM: cm(clamp(lengthM, ROOM_MIN_M, VENUE_SIDE_MAX_M)),
   };
   const ceilingM = finite(row.ceilingM);
-  if (ceilingM != null && ceilingM >= ROOM_CEILING_MIN_M && ceilingM <= ROOM_CEILING_MAX_M) size.ceilingM = cm(ceilingM);
+  if (ceilingM != null && ceilingM >= ROOM_CEILING_MIN_M && ceilingM <= VENUE_CEILING_MAX_M) size.ceilingM = cm(ceilingM);
   return size;
 }

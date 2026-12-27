@@ -23,6 +23,8 @@ import { cachedGeometry, drapedRectSkirtGeometry, drapedSkirtGeometry, legGeomet
 type MatProps = {
   color: string;
   map?: THREE.Texture | null;
+  /** La couleur remplace la teinte de la texture (voir SurfaceMat). */
+  trueColor?: boolean;
   roughness?: number;
   metalness?: number;
   transparent?: boolean;
@@ -78,6 +80,7 @@ function isWoodTone(hex: string): boolean {
 function Mat({
   color,
   map,
+  trueColor,
   roughness = 0.6,
   metalness = 0.05,
   transparent,
@@ -112,6 +115,7 @@ function Mat({
       color={color}
       finish={resolvedFinish}
       map={map}
+      trueColor={trueColor}
       normalMap={normalMap}
       normalScale={normalScale}
       roughnessMap={roughnessMap}
@@ -463,6 +467,7 @@ export function CatalogueTableStructure({
   const topColor = mat.color;
   const topMat = {
     map: mat.map,
+    trueColor: mat.trueColor,
     roughness: mat.roughness,
     metalness: mat.metalness,
     transparent: mat.transparent,
@@ -820,17 +825,17 @@ export function CatalogueColumn({
       {base === 'classic' ? (
         <mesh position={[0, baseH / 2, 0]} castShadow receiveShadow raycast={raycast}>
           {boxLike ? <boxGeometry args={[r * 2.2, baseH, r * 2.2]} /> : <cylinderGeometry args={[r * 1.25, r * 1.35, baseH, segs]} />}
-          <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+          <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
         </mesh>
       ) : base === 'plinth' ? (
         <>
           <mesh position={[0, baseH * 0.4, 0]} castShadow receiveShadow raycast={raycast}>
             <boxGeometry args={[r * 2.5, baseH * 0.8, r * 2.5]} />
-            <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+            <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
           </mesh>
           <mesh position={[0, baseH * 0.9, 0]} castShadow raycast={raycast}>
             {boxLike ? <boxGeometry args={[r * 2.15, baseH * 0.2, r * 2.15]} /> : <cylinderGeometry args={[r * 1.12, r * 1.25, baseH * 0.2, segs]} />}
-            <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+            <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
           </mesh>
         </>
       ) : null}
@@ -839,7 +844,7 @@ export function CatalogueColumn({
         {boxLike
           ? <boxGeometry args={[r * 1.7, shaftH, r * 1.7]} />
           : <cylinderGeometry args={[topR, r, shaftH, segs]} />}
-        <Mat color={body} map={map} roughness={roughness} metalness={metalness} />
+        <Mat trueColor color={body} map={map} roughness={roughness} metalness={metalness} />
       </mesh>
       {fluted
         ? Array.from({ length: 12 }).map((_, i) => {
@@ -847,7 +852,7 @@ export function CatalogueColumn({
             return (
               <mesh key={i} position={[Math.cos(a) * r * 0.9, shaftY, Math.sin(a) * r * 0.9]} castShadow raycast={raycast}>
                 <cylinderGeometry args={[r * 0.07, r * 0.075, shaftH * 0.94, 8]} />
-                <Mat color={body} map={map} roughness={Math.max(0.2, roughness - 0.1)} metalness={metalness} />
+                <Mat trueColor color={body} map={map} roughness={Math.max(0.2, roughness - 0.1)} metalness={metalness} />
               </mesh>
             );
           })
@@ -856,17 +861,17 @@ export function CatalogueColumn({
       {capital === 'classic' ? (
         <mesh position={[0, height - capH / 2, 0]} castShadow raycast={raycast}>
           {boxLike ? <boxGeometry args={[r * 2.15, capH, r * 2.15]} /> : <cylinderGeometry args={[r * 1.3, topR * 1.2, capH, segs]} />}
-          <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+          <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
         </mesh>
       ) : capital === 'tiered' ? (
         <>
           <mesh position={[0, height - capH * 0.8, 0]} castShadow raycast={raycast}>
             {boxLike ? <boxGeometry args={[r * 1.95, capH * 0.4, r * 1.95]} /> : <cylinderGeometry args={[r * 1.15, topR * 1.08, capH * 0.4, segs]} />}
-            <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+            <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
           </mesh>
           <mesh position={[0, height - capH * 0.3, 0]} castShadow raycast={raycast}>
             {boxLike ? <boxGeometry args={[r * 2.35, capH * 0.6, r * 2.35]} /> : <cylinderGeometry args={[r * 1.38, r * 1.2, capH * 0.6, segs]} />}
-            <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+            <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
           </mesh>
         </>
       ) : capital === 'ornate' ? (
@@ -874,7 +879,7 @@ export function CatalogueColumn({
           {/* Corbeille évasée, couronne de feuilles et tailloir carré. */}
           <mesh position={[0, height - capH * 0.55, 0]} castShadow raycast={raycast}>
             <cylinderGeometry args={[r * 1.22, topR * 1.02, capH * 0.7, 24]} />
-            <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+            <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
           </mesh>
           {Array.from({ length: 10 }).map((_, i) => {
             const a = (i / 10) * Math.PI * 2;
@@ -888,13 +893,13 @@ export function CatalogueColumn({
                 raycast={raycast}
               >
                 <sphereGeometry args={[Math.max(0.03, capH * 0.28), 8, 6]} />
-                <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+                <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
               </mesh>
             );
           })}
           <mesh position={[0, height - capH * 0.1, 0]} castShadow raycast={raycast}>
             <boxGeometry args={[r * 2.6, capH * 0.2, r * 2.6]} />
-            <Mat color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
+            <Mat trueColor color={trim} map={trimMap} roughness={trimRough} metalness={trimMetal} />
           </mesh>
         </>
       ) : null}

@@ -4,7 +4,7 @@
  * Textures importées par l’utilisateur (sol, plateau, assise, tapis d’allée…) :
  * chaque image est traitée une seule fois dans le navigateur pour se comporter
  * comme une vraie matière (voir `roomImportedTextureMath.ts`) :
- * recadrée en carré de 2 048 px, bouclable sans quadrillage, avec une carte de normales
+ * recadrée en carré de 2 048 px, débarrassée de l'éclairage de la prise de vue, bouclable sans quadrillage, avec une carte de normales
  * (relief du grain) et une carte de rugosité (creux mats, reliefs brillants).
  *
  * Les textures rendues sont des copies qui partagent la même image : une seule
@@ -13,6 +13,8 @@
 
 import * as THREE from 'three';
 import {
+  evenLighting,
+  fillTransparent,
   makeSeamless,
   normalMapFromHeight,
   reliefFromRgba,
@@ -97,7 +99,8 @@ function processImage(entry: Entry, img: HTMLImageElement, seamless: boolean, sp
     refresh(entry);
     return;
   }
-  if (seamless) putPixels(colorCanvas, makeSeamless(colorPixels, COLOR_PX, COLOR_PX));
+  // Une matière répétée : sans l'éclairage de la photo, puis bords fondus. Une image posée une fois reste telle quelle.
+  if (seamless) putPixels(colorCanvas, makeSeamless(evenLighting(colorPixels, COLOR_PX, COLOR_PX), COLOR_PX, COLOR_PX));
 
   // Relief et rugosité à 1 024 px : le détail fin n’a pas besoin de la pleine résolution.
   const detailCanvas = document.createElement('canvas');
@@ -171,4 +174,55 @@ export function loadImportedTexture(url: string, options: ImportedTextureOptions
   }, {} as ImportedTextureSet);
   views.set(key, view);
   return view;
+}
+
+export interface ImportedObjectRelief {
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  /** La photo remplit son cadre : ses bords peuvent se prolonger sur les côtés de l'objet. */
+  edgesOpaque: boolean;
+}
+
+const OBJECT_RELIEF_PX = 512;
+const objectReliefs = new WeakMap<object, ImportedObjectRelief | null>();
+
+/**
+ * Relief et rugosité d'un objet importé (photo ou image de vidéo), tirés de sa propre image :
+ * moulures, tissu, planches et boutons accrochent la lumière de la salle au lieu de rester un
+ * autocollant plat. `null` si l'image est illisible (autre domaine sans autorisation).
+ */
+export function importedObjectRelief(texture: THREE.Texture | null): ImportedObjectRelief | null {
+  const image = texture?.image as (CanvasImageSource & { width?: number; height?: number }) | undefined;
+  if (typeof document === 'undefined' || !texture || !image?.width) return null;
+  const known = objectReliefs.get(texture);
+  if (known !== undefined) return known;
+  let relief: ImportedObjectRelief | null = null;
+  const size = OBJECT_RELIEF_PX;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (ctx) {
+    try {
+      ctx.drawImage(image, 0, 0, size, size);
+      const { rgba, edgesOpaque } = fillTransparent(ctx.getImageData(0, 0, size, size).data, size, size);
+      const height = reliefFromRgba(rgba, size, size);
+      const load = (pixels: Uint8ClampedArray) => {
+        const target = filledCanvas(size, '#ffffff');
+        putPixels(target, pixels);
+        const tex = prepare(new THREE.CanvasTexture(target), true);
+        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        return tex;
+      };
+      relief = {
+        normalMap: load(normalMapFromHeight(height, size, size, 2)),
+        roughnessMap: load(roughnessFromRelief(height, size, size, 0.3)),
+        edgesOpaque,
+      };
+    } catch {
+      relief = null;
+    }
+  }
+  objectReliefs.set(texture, relief);
+  return relief;
 }

@@ -1,3 +1,5 @@
+import { standSeatCount } from './venueLayoutStats.ts';
+
 export type RoomType = 'SIMPLE' | 'BANQUET' | 'CONFERENCE' | 'AMPHITHEATER' | 'TENT' | 'CUSTOM';
 export type ChairType =
   | 'BANQUET'
@@ -117,6 +119,8 @@ export interface RoomLayoutBlueprint {
         aisleWidthPct?: number;
         rowName?: string;
         rotation?: number;
+        /** Rang posé sur un gradin : fauteuils boulonnés face au centre de la courbe. */
+        onStand?: boolean;
       }
     | {
         id: string;
@@ -126,6 +130,8 @@ export interface RoomLayoutBlueprint {
         y: number;
         w: number;
         h: number;
+        /** Tribune : places vendues par bloc. */
+        stand?: { seats?: number };
       }
   >;
   metadata: {
@@ -235,6 +241,7 @@ function furnitureToPlanTable(item: Extract<RoomLayoutBlueprint['furniture'][num
       focusX: item.focusX,
       focusY: item.focusY,
       rowName: item.rowName || item.label,
+      ...(item.onStand ? { onStand: true } : {}),
       seatCodes: Array.from({ length: item.seatCount }, (_, i) => rowSeatCode(item.rowName || item.label, i)),
     },
   };
@@ -262,7 +269,7 @@ export function calculateBlueprintCapacity(blueprint: RoomLayoutBlueprint): numb
     }
     if (item.kind === 'row') return sum + item.seatCount;
     if (item.kind === 'chair') return sum + 1;
-    return sum;
+    return sum + standSeatCount(item);
   }, 0);
 }
 

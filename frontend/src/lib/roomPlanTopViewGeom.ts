@@ -12,7 +12,7 @@
 import type { RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
 import { getTableSeatPlacement3D, tablePlateSizeMeters } from './tablePlanUtils.ts';
 import type { TableShape } from './tablePlanUtils.ts';
-import { clampRowSeatCount, computeRowSeatPose } from './roomAmphitheaterGeom.ts';
+import { boltedRowFocus, clampRowSeatCount, computeRowSeatPose } from './roomAmphitheaterGeom.ts';
 
 type FurnitureItem = RoomLayoutBlueprint['furniture'][number];
 type TableItem = Extract<FurnitureItem, { kind: 'table' }>;
@@ -128,7 +128,7 @@ export function topViewRow(
   const dx = fx - cx;
   const dz = fy - cy;
   // Rotation inverse R_y(-rowRot) : vecteur vers le foyer dans le repère de la rangée.
-  const focusLocal = {
+  const focusLocal = item.onStand ? boltedRowFocus(item.curve) : {
     x: Math.cos(rowRot) * dx - Math.sin(rowRot) * dz,
     z: Math.sin(rowRot) * dx + Math.cos(rowRot) * dz,
   };

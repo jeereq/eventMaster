@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { getDetailSet, withRepeat, type DetailKind } from '@/lib/roomSurfaceFinish';
+import { tintOnMap } from '@/lib/roomWebGLMaterials';
 
 /** Finitions réalistes partagées par le mobilier 3D (chaises, tables, bar, instruments, lustres). */
 export type SurfaceFinish =
@@ -76,6 +77,8 @@ export type SurfaceMatProps = {
   /** Veinage / trame tourné d'un quart de tour (lames et montants verticaux). */
   vertical?: boolean;
   map?: THREE.Texture | null;
+  /** La couleur remplace la teinte de `map` (texture maison déjà colorée) au lieu de la multiplier. */
+  trueColor?: boolean;
   normalMap?: THREE.Texture | null;
   normalScale?: number;
   /** Rugosité variable (canal vert) : remplace celle de la finition. */
@@ -116,6 +119,7 @@ export function SurfaceMat({
   repeat,
   vertical = false,
   map,
+  trueColor = false,
   normalMap,
   normalScale,
   roughnessMap,
@@ -154,6 +158,7 @@ export function SurfaceMat({
   // Métaux : brossé = variation de rugosité + micro-relief ; aucune albédo ajoutée (la teinte reste exacte).
   // Bois et tissus : albédo neutre multiplié par la couleur choisie.
   const colorMap = map ?? (resolved === 'metal' || resolved === 'brass' ? null : detail?.map ?? null);
+  const tint = useMemo(() => (trueColor && map ? tintOnMap(color, map) : color), [trueColor, color, map]);
   const nMap = normalMap ?? detail?.normalMap ?? null;
   const rMap = roughnessMap ?? detail?.roughnessMap ?? null;
 
@@ -210,7 +215,7 @@ export function SurfaceMat({
     // que la seule rugosité d'un matériau standard ne restitue pas (rendu « plastique mat »).
     return (
       <meshPhysicalMaterial
-        color={color}
+        color={tint}
         map={colorMap ?? undefined}
         normalMap={nMap ?? undefined}
         normalScale={nMap ? normalScaleVec : undefined}
@@ -237,7 +242,7 @@ export function SurfaceMat({
   if (physical) {
     return (
       <meshPhysicalMaterial
-        color={color}
+        color={tint}
         map={colorMap ?? undefined}
         normalMap={nMap ?? undefined}
         normalScale={nMap ? normalScaleVec : undefined}
@@ -262,7 +267,7 @@ export function SurfaceMat({
   const isMetal = resolved === 'metal' || resolved === 'brass' || resolved === 'chrome';
   return (
     <meshStandardMaterial
-      color={color}
+      color={tint}
       map={colorMap ?? undefined}
       normalMap={nMap ?? undefined}
       normalScale={nMap ? normalScaleVec : undefined}

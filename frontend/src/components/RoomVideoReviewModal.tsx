@@ -2,6 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Minus, Plus, Ruler } from '@/components/icons';
+import ImportedSeatingReview from '@/components/room/ImportedSeatingReview';
+import { seatingTotal, type RoomPlanSeatingBlock } from '@/lib/roomImportedSeating';
 import RoomPlanTopView from '@/components/RoomPlanTopView';
 import { Button, Input, Modal } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -76,6 +78,16 @@ export default function RoomVideoReviewModal({
   const [emptyRoom, setEmptyRoom] = useState(false);
   const [kept, setKept] = useState<Record<string, number>>({});
   const [frame, setFrame] = useState<string | null>(null);
+  const [blocks, setBlocks] = useState<RoomPlanSeatingBlock[]>(draft.seating ?? []);
+  const startSeats = draft.venue?.capacity ?? seatingTotal(draft.seating);
+  const [seats, setSeats] = useState(startSeats ? String(startSeats) : '');
+  const capacity = /^\s*[\d\s]+$/.test(seats) ? Math.min(200_000, Number(seats.replace(/\s/g, ''))) : undefined;
+  /** Un rang ajouté ajoute ses places au total : sinon la capacité annoncée annulerait la correction. */
+  const recount = (next: RoomPlanSeatingBlock[]) => {
+    const before = seatingTotal(blocks);
+    if (before > 0 && capacity) setSeats(String(Math.max(1, Math.round((capacity * seatingTotal(next)) / before))));
+    setBlocks(next);
+  };
 
   const findings = useMemo(() => roomVideoFindings(draft, (item) => KIND_NAMES[item.kind] ?? 'Élément'), [draft]);
   const shown = emptyRoom ? findings.filter((finding) => finding.structure) : findings;
@@ -85,6 +97,8 @@ export default function RoomVideoReviewModal({
     lengthM: parseMeters(length, ROOM_SIZE_MIN_M, ROOM_SIZE_MAX_M),
     ceilingM: parseMeters(ceiling, ROOM_CEILING_MIN_M, ROOM_CEILING_MAX_M),
     emptyRoom,
+    ...(blocks.length && blocks !== draft.seating && JSON.stringify(blocks) !== JSON.stringify(draft.seating) ? { seating: blocks } : {}),
+    ...(blocks.length && capacity && capacity !== startSeats ? { capacity } : {}),
     removedItems: findings.filter((f) => !f.custom).flatMap((f) => f.members.slice(kept[f.key] ?? f.members.length)),
     removedCustom: findings.filter((f) => f.custom).flatMap((f) => f.members.slice(kept[f.key] ?? f.members.length)),
   };
@@ -107,21 +121,22 @@ export default function RoomVideoReviewModal({
       }
     : planBase;
   const changed = emptyRoom
+    || Boolean(edits.seating) || edits.capacity != null
     || Boolean(edits.removedItems?.length || edits.removedCustom?.length)
     || edited.canvas.widthM !== draft.canvas.widthM
     || edited.canvas.heightM !== draft.canvas.heightM
     || (edits.ceilingM ?? room?.ceilingM) !== room?.ceilingM;
-  const unsure = !room || room.sizeSource === 'estimated' || room.sizeConfidence < 0.5;
+  const unsure = !room || (blocks.length > 0 && Boolean(draft.venue?.exteriorOnly)) || room.sizeSource === 'estimated' || room.sizeConfidence < 0.5;
 
   return (
     <Modal
       open
       onClose={onClose}
       size="xl"
-      title="Ce que l’IA a vu dans la vidéo"
+      title={draft.source === 'video' ? 'Ce que l’IA a vu dans la vidéo' : 'Ce que l’IA a compté sur la photo'}
       description={reopened
         ? 'Appliquer une correction repart du plan importé : vos changements faits à la main depuis seront remplacés (Ctrl+Z les rétablit).'
-        : 'Corrigez la taille ou retirez un objet : le plan se met à jour sans utiliser de jetons.'}
+        : `Corrigez la taille${blocks.length ? ', les rangs' : ''} ou retirez un objet : le plan se met à jour sans utiliser de jetons.`}
       footer={(
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <Button type="button" variant="secondary" className="min-h-11" onClick={onClose}>
@@ -142,7 +157,7 @@ export default function RoomVideoReviewModal({
             </div>
           </div>
           <p className="text-xs text-muted tabular-nums" role="status" aria-live="polite">
-            {inMeters(plan.canvas.widthM)} × {inMeters(plan.canvas.heightM)} m · {edited.items.length + (edited.customObjects?.length ?? 0)} éléments
+            {inMeters(plan.canvas.widthM)} × {inMeters(plan.canvas.heightM)} m · {blocks.length ? `${(plan.metadata.totalSeats ?? 0).toLocaleString('fr-FR')} places · ` : ''}{edited.items.length + (edited.customObjects?.length ?? 0)} éléments
           </p>
           {draft.frameUrls?.length ? (
             <div className="space-y-2">
@@ -188,8 +203,15 @@ export default function RoomVideoReviewModal({
               {roomVideoSizeSource(room)}
               {room?.partial ? ' Une partie de la salle n’a pas été filmée.' : ''}
               {' '}Les meubles gardent leur vraie taille quand vous la changez.
+              {plan.canvas.widthM - edited.canvas.widthM > 0.5 || plan.canvas.heightM - edited.canvas.heightM > 0.5
+                ? ` Le plan passe à ${inMeters(plan.canvas.widthM)} × ${inMeters(plan.canvas.heightM)} m pour loger tous les rangs et leurs passages.`
+                : ''}
             </p>
           </section>
+
+          {blocks.length ? (
+            <ImportedSeatingReview venue={draft.venue} blocks={blocks} capacity={seats} onBlocks={recount} onCapacity={setSeats} />
+          ) : null}
 
           {onlyRoom ? null : <ViewChoice emptyRoom={emptyRoom} onChange={setEmptyRoom} />}
 

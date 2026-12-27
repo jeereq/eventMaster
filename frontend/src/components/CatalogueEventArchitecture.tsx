@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { PodiumStyle, ZoneKind, ZoneMaterial } from '@/lib/roomLayoutUtils';
-import { deckUsesSkirt, getStairWoodMap, loadTiledTexture, resolveDeckSurface, resolveZoneMaterialMap } from '@/lib/roomWebGLMaterials';
+import { deckUsesSkirt, getStairWoodMap, loadTiledTexture, resolveDeckSurface, resolveZoneMaterialMap, tintOnMap } from '@/lib/roomWebGLMaterials';
 import { rowArcZ, rowCurveFactor, rowSeatLocalX } from '@/lib/roomAmphitheaterGeom';
 import { BloomDome } from '@/components/room/BotanyMeshes';
 import { PleatedDrape, StageStairs, usePleatMap } from '@/components/room/StageDressing';
@@ -209,7 +209,7 @@ export function AmphitheaterRiser({
   ) : isCarpet ? (
     <meshStandardMaterial color={selectedTint ?? '#2b2730'} roughness={0.98} metalness={0} />
   ) : (
-    <meshStandardMaterial color={selectedTint ?? '#4a3d33'} map={wood} roughness={0.72} metalness={0.06} />
+    <meshStandardMaterial color={selectedTint ?? tintOnMap('#4a3d33', wood)} map={wood} roughness={0.72} metalness={0.06} />
   );
 
   return (

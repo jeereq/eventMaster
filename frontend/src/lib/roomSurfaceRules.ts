@@ -135,7 +135,7 @@ export function collectFloorRules(bp: RuleInput): SurfaceRule[] {
       target: 'floor',
       tone: 'partial',
       title: 'Teinte appliquée au sol',
-      detail: 'Elle se mélange à chaque sol choisi : un parquet clair peut paraître foncé. Une ambiance pose sa propre teinte.',
+      detail: 'Elle recolore chaque sol choisi ; une couleur très claire laisse la matière telle quelle. Une ambiance pose sa propre teinte.',
       action: { id: 'clearFloorTint', label: 'Retirer la teinte' },
     });
   }

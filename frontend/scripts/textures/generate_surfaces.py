@@ -35,11 +35,13 @@ from generate_textures import (
     pick_offset,
     pixel_random,
     rgb,
+    ring_grain,
     save,
     smoothstep,
     spectral_noise,
     warp,
     wood_planks,
+    wood_pores,
 )
 
 
@@ -1054,6 +1056,38 @@ def fluted_panel(seed: int = 781, flutes: int = 7, cols=('#d9d4ca', '#e7e3db', '
     return albedo, height
 
 
+def wood_cladding(seed: int = 841, boards: int = 8, cols=((0, '#8f653c'), (0.4, '#ae8152'), (0.75, '#c39a68'), (1, '#d5b182'))):
+    """Lambris mural : lames verticales sur toute la hauteur, joint creux en V, fil du bois
+    dans la longueur et nuances d'une lame à l'autre. Sans joint de bout : boucle en hauteur."""
+    size = SIZE
+    rng = np.random.default_rng(seed)
+    bw = size // boards
+    t = np.zeros((size, size))
+    late = np.zeros((size, size))
+    tone = np.zeros((size, size))
+    for b in range(boards):
+        # Cernes serrés sur les lames sur quartier, larges et ondulés sur les lames sur dosse.
+        rings = int(rng.integers(38, 90)) if b % 3 else int(rng.integers(16, 30))
+        ring, fibre = ring_grain(size, seed + 13 * b, rings, 2.2 if b % 3 else 5.5)
+        m = slice(b * bw, (b + 1) * bw)
+        late[:, m] = ring.T[:, m]
+        t[:, m] = fibre.T[:, m]
+        tone[:, m] = rng.uniform(-0.07, 0.07)
+    x = np.arange(size) % bw
+    edge = np.minimum(x + 0.5, bw - x - 0.5) / PX
+    # Chanfrein de 5 px de chaque côté, fond de rainure de 2 px.
+    bevel = np.clip((edge - 1.5) / 5.0, 0, 1)[None, :]
+    slow = spectral_noise(size, seed + 5, beta=3.2)
+    base = colorize(np.clip(0.35 + 0.45 * slow + 0.25 * t, 0, 1), list(cols))
+    base *= (1 - 0.26 * late)[..., None]
+    base *= (1 + tone)[..., None]
+    pore = wood_pores(size, seed + 99).T
+    base *= (1 - 0.2 * pore)[..., None]
+    base *= (0.42 + 0.58 * bevel ** 0.7)[..., None]
+    height = 0.12 + 0.7 * bevel + 0.1 * (1 - late) - 0.06 * pore
+    return base, height
+
+
 def corrugated_metal(seed: int = 791, waves: int = 5):
     """Tôle ondulée galvanisée : ondes sinusoïdales, fleurs de zinc, coulures et légère oxydation."""
     size = SIZE
@@ -1132,6 +1166,7 @@ JOBS = {
     'wall-wallpaper': lambda: (wallpaper_damask(), 3),
     'wall-tadelakt': lambda: (tadelakt(), 1.5),
     'wall-fluted': lambda: (fluted_panel(), 6),
+    'wall-cladding': lambda: (wood_cladding(), 6),
     'wall-corrugated': lambda: (corrugated_metal(), 7),
     # Toitures, toiles de tente, bassins
     'roof-tiles': lambda: (roof_tiles(), 8),

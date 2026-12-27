@@ -80,6 +80,8 @@ export default function RoomPlanAiStudioModal({
     warnings: string[];
     draft: RoomPlanVisionDraft;
     selection: LayoutSelectionItem[];
+    /** Image lue, à reprendre si la personne corrige la lecture. */
+    imageUrl?: string;
   }) => void;
 }) {
   const { site } = usePlatformSite();
@@ -307,6 +309,7 @@ export default function RoomPlanAiStudioModal({
         warnings: applied.warnings,
         draft: result.draft,
         selection: applied.selection,
+        imageUrl,
       });
       setActiveHistoryId(typeof result.historyId === 'string' ? result.historyId : null);
       void fetchAiRoomPlanComposeHistoryStudio().then(setHistory);
@@ -336,6 +339,7 @@ export default function RoomPlanAiStudioModal({
       warnings: applied.warnings,
       draft: item.draft,
       selection: applied.selection,
+      imageUrl: item.imageUrl || undefined,
     });
     onClose();
   };

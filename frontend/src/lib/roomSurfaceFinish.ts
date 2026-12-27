@@ -196,16 +196,24 @@ function buildDetail(kind: DetailKind): DetailSet {
       const warp = fbm(size, 1, 3, 3, 12);
       const pores = fbm(size, 8, 160, 2, 13);
       const h = new Float32Array(size * size);
+      const tone = new Float32Array(size * size);
       for (let i = 0; i < h.length; i += 1) {
         const y = Math.floor(i / size) / size;
-        const ring = 0.5 + 0.5 * Math.sin(2 * Math.PI * (y * 12 + (warp[i] - 0.5) * 0.9));
-        h[i] = 0.34 * ring ** 2 + 0.5 * fibers[i] + 0.16 * pores[i];
+        // Un cerne fonce peu à peu puis s'arrête net : sans cette arête, le veinage lit comme un tissu.
+        const phase = (((y * 14 + (warp[i] - 0.5) * 2.4) % 1) + 1) % 1;
+        const late = phase < 0.9 ? (phase / 0.9) ** 4 : (1 - phase) / 0.1;
+        h[i] = 0.45 * (1 - late) + 0.4 * fibers[i] + 0.15 * pores[i];
+        tone[i] = 0.5 * (1 - late) + 0.32 * fibers[i] + 0.18 * Math.min(1, pores[i] * 1.6);
       }
       normalize(h);
+      normalize(tone);
       return {
-        // Contraste modéré : veinage lisible sans effet « zébrano » sur les grands panneaux.
-        map: grayTexture(size, h, 0.8, 1),
-        normalMap: normalTexture(size, h, 2.2),
+        // Contraste modéré, veines un peu plus chaudes que le fond : lisible sans effet « zébrano ».
+        map: fieldToTexture(size, (i) => {
+          const v = 0.78 + 0.22 * tone[i];
+          return [v ** 0.82, v, v ** 1.2];
+        }, true),
+        normalMap: normalTexture(size, h, 2),
         roughnessMap: grayTexture(size, h, 1, 0.82, false),
         normalScale: 0.35,
       };

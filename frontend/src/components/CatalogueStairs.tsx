@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
-import { getStairWoodMap } from '@/lib/roomWebGLMaterials';
+import { getStairWoodMap, tintOnMap } from '@/lib/roomWebGLMaterials';
 import type { StairStyle } from '@/lib/roomStairsUtils';
 
 /** Escalier d’étage : marches, limons, garde-corps et palier haut avec rendu réaliste. */
@@ -436,7 +436,7 @@ export function CatalogueInterstoryStairs({
             {/* Contremarche avec léger retrait */}
             <mesh position={[0, stepH / 2, -tread * 0.42]} castShadow receiveShadow>
               <boxGeometry args={[w * 0.96, stepH, Math.max(0.04, tread * 0.28)]} />
-              <meshStandardMaterial color={selectedTint ?? '#71717a'} map={wood} roughness={0.75} />
+              <meshStandardMaterial color={selectedTint ?? tintOnMap('#71717a', wood)} map={wood} roughness={0.75} />
             </mesh>
             {/* Marche en chêne avec chanfrein */}
             <mesh position={[0, stepH + 0.018, tread * 0.05]} castShadow receiveShadow>

@@ -43,6 +43,7 @@ export type FloorType =
   | 'parquetVersailles'
   | 'betonCire'
   | 'travertin'
+  | 'moquetteUnie'
   | 'moquetteRouge'
   | 'dancefloorLed'
   | 'terrazzoVenitien'

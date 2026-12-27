@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boxBlurWrap,
+  evenLighting,
+  fillTransparent,
   makeSeamless,
   normalMapFromHeight,
   reliefFromRgba,
@@ -97,5 +99,54 @@ describe('tileRepeat', () => {
     assert.equal(tileRepeat(12, 0.6), 20);
     assert.equal(tileRepeat(0, 1), 1);
     assert.equal(tileRepeat(0.1, 2), 0.25);
+  });
+});
+
+describe('evenLighting', () => {
+  const w = 192;
+  /** Carrelage 6 × 6 éclairé par une fenêtre à gauche, coin bas droit sombre. */
+  const photo = (light: (x: number, y: number) => number) => {
+    const px = new Uint8ClampedArray(w * w * 4);
+    for (let y = 0; y < w; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const tile = (Math.floor(x / 32) + Math.floor(y / 32)) % 2 ? 150 : 110;
+        const v = tile * light(x / w, y / w);
+        px.set([v, v * 0.9, v * 0.8, 255], (y * w + x) * 4);
+      }
+    }
+    return px;
+  };
+  const mean = (px: Uint8ClampedArray, x0: number, y0: number, size = 64) => {
+    let sum = 0;
+    for (let y = y0; y < y0 + size; y += 1) for (let x = x0; x < x0 + size; x += 1) sum += px[(y * w + x) * 4];
+    return sum / (size * size);
+  };
+
+  it('égalise les coins d’une photo prise près d’une fenêtre', () => {
+    const src = photo((x, y) => 1.35 - 0.6 * x - 0.25 * y);
+    const out = evenLighting(src, w, w);
+    const before = mean(src, 0, 0) / mean(src, 128, 128);
+    const after = mean(out, 0, 0) / mean(out, 128, 128);
+    assert.ok(before > 1.8, `avant ${before}`);
+    assert.ok(after < 1.12 && after > 0.9, `après ${after}`);
+  });
+
+  it('garde le motif d’une photo bien éclairée', () => {
+    const src = photo(() => 1);
+    const out = evenLighting(src, w, w);
+    let worst = 0;
+    for (let i = 0; i < src.length; i += 1) worst = Math.max(worst, Math.abs(src[i] - out[i]));
+    assert.ok(worst <= 8, `écart ${worst}`);
+  });
+});
+
+describe('fillTransparent', () => {
+  it('bouche le vide d’un objet détouré avec sa couleur, et reconnaît une photo pleine', () => {
+    const px = new Uint8ClampedArray(16 * 16 * 4);
+    for (let y = 0; y < 16; y += 1) for (let x = 4; x < 12; x += 1) px.set([200, 100, 50, 255], (y * 16 + x) * 4);
+    const cut = fillTransparent(px, 16, 16);
+    assert.deepEqual([...cut.rgba.slice(0, 4)], [200, 100, 50, 255]);
+    assert.equal(cut.edgesOpaque, false);
+    assert.equal(fillTransparent(gradientImage(16, 16), 16, 16).edgesOpaque, true);
   });
 });

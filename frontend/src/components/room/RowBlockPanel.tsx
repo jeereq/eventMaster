@@ -74,7 +74,7 @@ export default function RowBlockPanel({ blueprint, rowId, maxRows, readOnly, onC
 
   const selected = block.find((r) => r.id === rowId);
   if (!selected) return null;
-  const totalRows = blueprint.furniture.filter((f) => f.kind === 'row').length;
+  const totalRows = blueprint.furniture.filter((f) => f.kind === 'row' && !f.onStand).length;
 
   /** Applique des modifications par rangée en un seul pas d’historique. */
   const patchRows = (patches: Map<string, Partial<Row>>, message: string, extra?: { add?: Row[]; remove?: string; kind?: 'edit' | 'add' | 'delete' }) => {

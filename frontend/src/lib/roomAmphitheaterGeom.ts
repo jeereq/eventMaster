@@ -55,6 +55,15 @@ export function rowArcZ(localX: number, spacing: number, curveFactor: number): n
   return depth === 0 ? 0 : -depth;
 }
 
+/**
+ * Rang posé sur un gradin : les fauteuils sont boulonnés face au centre de la courbe, et non tournés
+ * un à un vers la scène. Renvoie ce centre dans le repère de la rangée.
+ */
+export function boltedRowFocus(curve: number | undefined): { x: number; z: number } {
+  const a = Math.abs(rowArcZ(1, 0.55, rowCurveFactor(curve)));
+  return { x: 0, z: -(a > 1e-4 ? 1 / (2 * a) : 1000) };
+}
+
 /** Courbure (en %) qui rend une rangée concentrique à un foyer situé à `radiusM` mètres. */
 export function concentricRowCurvePercent(radiusM: number, spacing = 0.55, concentricity = 1): number {
   if (!(radiusM > 0) || !(spacing > 0)) return 0;

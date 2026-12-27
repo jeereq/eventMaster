@@ -9,7 +9,7 @@
  *
  * Module pur : seules des importations de types pointent vers '@/'.
  */
-import { computeRowSeatPose, rowLabelPrefix, rowSeatCode } from './roomAmphitheaterGeom.ts';
+import { boltedRowFocus, computeRowSeatPose, rowLabelPrefix, rowSeatCode } from './roomAmphitheaterGeom.ts';
 import { pctToPlanMeters, rotateY, rotYToSvgDeg, TOP_VIEW_ROW_SPACING_M } from './roomPlanTopViewGeom.ts';
 import type { SeatRowMeta } from './seatSelectionLayout.ts';
 
@@ -67,7 +67,7 @@ export function planRowSeats(
   const rowRot = ((row.rotation ?? 0) * Math.PI) / 180;
   const dx = fx - cx;
   const dz = fy - cy;
-  const focusLocal = {
+  const focusLocal = meta.onStand ? boltedRowFocus(meta.curve) : {
     x: Math.cos(rowRot) * dx - Math.sin(rowRot) * dz,
     z: Math.sin(rowRot) * dx + Math.cos(rowRot) * dz,
   };

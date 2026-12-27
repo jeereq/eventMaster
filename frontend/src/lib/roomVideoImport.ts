@@ -10,6 +10,7 @@ import {
   type RoomWallSegment,
   type WallTextureStyle,
 } from './roomLayoutUtils.ts';
+import type { RoomPlanSeatingBlock } from './roomImportedSeating.ts';
 import type { LightingPreset } from './roomRenderQuality.ts';
 import type { RoomPlanVisionDraft, RoomPlanVisionItem, RoomPlanVisionRoom } from './roomPlanAi.ts';
 
@@ -17,15 +18,17 @@ type ImportedWall = RoomPlanVisionDraft['walls'][number];
 type PlanSize = { widthM: number; heightM: number };
 
 export const ROOM_CEILING_MIN_M = 2.1;
-export const ROOM_CEILING_MAX_M = 12;
+/** Cage de scène ou voûte d’aréna comprises : la lecture garde 12 m pour une salle ordinaire. */
+export const ROOM_CEILING_MAX_M = 60;
 export const ROOM_SIZE_MIN_M = 5;
-export const ROOM_SIZE_MAX_M = 80;
+export const ROOM_SIZE_MAX_M = 320;
 
 /** Hauteur de plafond relevée dans la vidéo, dans les limites d’une vraie salle. */
-export function importedCeilingM(draft: Pick<RoomPlanVisionDraft, 'room'>): number | undefined {
+export function importedCeilingM(draft: Pick<RoomPlanVisionDraft, 'room' | 'venue'>): number | undefined {
   const ceiling = draft.room?.ceilingM;
+  const venue = draft.venue && draft.venue.type !== 'room';
   return typeof ceiling === 'number' && Number.isFinite(ceiling)
-    ? Math.min(ROOM_CEILING_MAX_M, Math.max(ROOM_CEILING_MIN_M, ceiling))
+    ? Math.min(venue ? ROOM_CEILING_MAX_M : 12, Math.max(ROOM_CEILING_MIN_M, ceiling))
     : undefined;
 }
 
@@ -174,6 +177,9 @@ export interface RoomVideoEdits {
   removedCustom?: number[];
   /** Garder seulement la salle : murs, ouvertures, colonnes et luminaires. */
   emptyRoom?: boolean;
+  /** Gradins recomptés à la main, et places de tout le lieu. */
+  seating?: RoomPlanSeatingBlock[];
+  capacity?: number;
 }
 
 /** Taille saisie dans un champ (« 12,5 »), bornée ; `undefined` si elle est vide ou illisible. */
@@ -218,13 +224,16 @@ export function applyRoomVideoEdits(draft: RoomPlanVisionDraft, edits: RoomVideo
     items,
     customObjects: customObjects.length ? customObjects : undefined,
     scope: edits.emptyRoom ? 'architecture' : draft.scope,
-    room: {
+    // Une photo n’a pas de relevé de salle : on n’en crée un que si la taille a été corrigée.
+    ...(draft.room || touched ? { room: {
       ...(draft.room ?? { sizeSource: 'estimated' as const, sizeConfidence: 0.3, rulers: [] }),
       widthM: to.widthM,
       lengthM: to.heightM,
       ...(ceilingM != null ? { ceilingM } : {}),
       ...(touched ? { sizeSource: 'user' as const, sizeConfidence: 1 } : {}),
-    },
+    } } : {}),
+    ...(edits.seating ? { seating: edits.seating } : {}),
+    ...(edits.capacity != null && draft.venue ? { venue: { ...draft.venue, capacity: edits.capacity, capacitySource: 'said' as const } } : {}),
   };
 }
 

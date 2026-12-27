@@ -7,6 +7,7 @@
  * monde 3D est centré sur la salle : x ∈ [-w/2, w/2], z ∈ [-d/2, d/2].
  */
 import type { RoomLayoutBlueprint, RoomFixtureKind } from './roomLayoutUtils';
+import { normalizeStand, standSeats, standTopM } from './roomStands.ts';
 
 export type RoomSpaceIcon =
   | 'stage'
@@ -71,6 +72,8 @@ const ZONE_SPACES: Record<string, { icon: RoomSpaceIcon; title: string }> = {
   buffet: { icon: 'buffet', title: 'Buffet' },
   custom: { icon: 'zone', title: 'Zone' },
   plot: { icon: 'zone', title: 'Emplacement' },
+  stand: { icon: 'rows', title: 'Tribune' },
+  sport: { icon: 'zone', title: 'Terrain' },
 };
 
 /** Ordre d’affichage : ce que l’on veut voir en premier dans une salle. */
@@ -155,16 +158,19 @@ export function listRoomSpaces(blueprint: RoomLayoutBlueprint, maxSpaces = 14): 
       const w = (finite(item.w, 0) / 100) * widthM;
       const d = (finite(item.h, 0) / 100) * depthM;
       if (w <= 0.05 || d <= 0.05) continue;
-      const useLabel = item.zoneKind === 'custom' || item.zoneKind === 'plot' || !item.zoneKind;
+      const useLabel = item.zoneKind === 'custom' || item.zoneKind === 'plot' || item.zoneKind === 'stand' || item.zoneKind === 'sport' || !item.zoneKind;
+      const places = standSeats(item);
       spaces.push({
         id: item.id,
         icon: meta.icon,
         title: cleanLabel(useLabel ? item.label : undefined, meta.title),
-        details: `${round1(w)} × ${round1(d)} m · ${Math.round(w * d)} m²`,
+        details: item.stand
+          ? [places ? plural(places, 'place', 'places') : '', plural(item.stand.rows, 'rang', 'rangs')].filter(Boolean).join(' · ')
+          : `${round1(w)} × ${round1(d)} m · ${Math.round(w * d)} m²`,
         center: pctCenterToWorld(finite(item.x, 0) + finite(item.w, 0) / 2, finite(item.y, 0) + finite(item.h, 0) / 2, widthM, depthM),
         size: { w, d },
         rotationDeg: finite(item.rotation, 0),
-        focusHeightM: 0.4,
+        focusHeightM: item.stand ? standTopM(normalizeStand(item.stand)) * 0.6 : 0.4,
         selection: { kind: 'zone', id: item.id },
       });
     } else if (item.kind === 'table') {
