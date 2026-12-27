@@ -239,6 +239,7 @@ export default function SceneCommandBar({
     >
       <div
         ref={barRef}
+        data-scene-bar=""
         className={cn('pointer-events-auto relative rounded-2xl p-1', SCENE_BAR_SURFACE, layout.full && 'w-full')}
         style={layout.maxWidth ? { maxWidth: layout.maxWidth } : undefined}
       >

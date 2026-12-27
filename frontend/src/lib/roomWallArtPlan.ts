@@ -17,6 +17,8 @@ export interface WallArtPlanStrip {
   y2: number;
   color: string;
   label: string;
+  /** Peint à même le mur : simple filet, sans l’épaisseur d’un cadre. */
+  painted?: boolean;
 }
 
 /**
@@ -59,9 +61,11 @@ export function wallArtPlanStrips(walls: RoomWallSegment[], widthM: number, heig
     // Normale côté salle (voir le repère du mur en 3D : rotation de -angle autour de la verticale).
     const nx = -Math.sin(angle) * inSide;
     const ny = Math.cos(angle) * inSide;
-    const half = (wall.thicknessM ?? 0.2) / 2 + 0.07;
+    const faceM = (wall.thicknessM ?? 0.2) / 2;
     for (const a of art) {
       const face = wallArtFace(a);
+      const painted = a.kind === 'image' && a.frame === 'none';
+      const half = faceM + (painted ? 0 : 0.07);
       const k = face === 'inside' ? half : -half;
       const c = a.t * len;
       const h = Math.min(len / 2, a.widthM / 2);
@@ -75,6 +79,7 @@ export function wallArtPlanStrips(walls: RoomWallSegment[], widthM: number, heig
         y2: sy + uy * (c + h) + ny * k,
         color: artColor(a),
         label: a.kind === 'graffiti' ? `Graffiti « ${a.text ?? ''} »` : 'Image',
+        ...(painted ? { painted } : {}),
       });
     }
   }

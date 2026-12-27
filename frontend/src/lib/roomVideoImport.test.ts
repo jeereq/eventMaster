@@ -146,3 +146,12 @@ describe('liste de ce que l’IA a vu', () => {
     assert.match(roomVideoSizeSource(undefined), /vérifiez-la/);
   });
 });
+
+describe('lieu peint et carrelé', () => {
+  it('un mur garde ses bandes peintes, sans plinthe ni corniche par-dessus', () => {
+    const segment = importedWallSegment({ ...wall(), bands: [{ fromM: 0, toM: 0.8, color: '#7d3b36' }, { fromM: 3, toM: 9, color: '#1c93c4' }] }, [], canvas, look);
+    assert.deepEqual(segment.bands?.map((b) => [b.fromM, b.toM]), [[0, 0.8], [3, 3.4]]);
+    assert.equal(segment.trim, 'none');
+    assert.equal(importedWallSegment(wall(), [], canvas, look).bands, undefined);
+  });
+});

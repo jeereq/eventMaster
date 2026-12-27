@@ -35,6 +35,7 @@ import {
   type RoomPlanVideoScope,
   type RoomPlanVideoSurvey,
 } from './roomPlanVideoSurvey.ts';
+import { placeVideoScreens, realVideoSizes, resolveMuralFrames, uprightVideoSofas } from './roomPlanVideoObjects.ts';
 import {
   ROOM_PLAN_SEATING_CHECK,
   ROOM_PLAN_SEATING_FIELDS,
@@ -89,15 +90,19 @@ const FLOOR_TYPES = new Set([
   'gravier', 'gravierFonce', 'pelouse', 'chevron', 'marbreCalacatta',
 ]);
 const TABLE_SURFACES = new Set(['wood', 'linen', 'walnut', 'marble', 'darkWood', 'whiteLacquer', 'glass']);
-const ZONE_MATERIALS = new Set(['wood', 'carpet', 'vinyl', 'led', 'marble', 'concrete', 'parquet', 'epoxy', 'grass', 'gravel', 'brick']);
+const ZONE_MATERIALS = new Set(['wood', 'carpet', 'vinyl', 'led', 'marble', 'concrete', 'parquet', 'epoxy', 'grass', 'gravel', 'brick', 'tile', 'metal', 'plastic']);
 const WALL_TEXTURES = new Set([
   'plaster', 'brick', 'wood', 'concrete', 'wallpaper', 'stone',
   'tadelakt', 'travertine', 'metroTile', 'woodPanel',
 ]);
+const TABLE_LEGS = new Set(['steel', 'wood', 'pedestal', 'hairpin', 'trestle']);
 const CHAIR_STYLES = new Set([
   'classic', 'chiavari', 'napoleon', 'ghost', 'lounge', 'crossback', 'louis', 'ovalBack',
   'throne', 'peacock', 'egg', 'tulip', 'ladderBack', 'barrel', 'shell', 'acapulco', 'parsons',
+  'slatted',
 ]);
+const COLUMN_SHAPES = new Set(['round', 'square', 'octagonal', 'truss']);
+const COLUMN_MATERIALS = new Set(['stone', 'marble', 'concrete', 'plaster', 'wood', 'metal', 'painted']);
 const SEAT_MATERIALS = new Set(['velvet', 'wood', 'fabric', 'leather', 'plastic', 'linen']);
 const AISLE_STYLES = new Set([
   'royalRed', 'whiteMirror', 'botanicalRunner', 'rusticWood', 'damaskGold', 'ledRunway', 'blackVelvet',
@@ -682,8 +687,15 @@ export interface RoomPlanVisionItem {
   color?: string;
   surface?: string;
   material?: string;
+  /** Dossier d’un canapé, quand il n’a pas la couleur de l’assise. */
+  backColor?: string;
   chairStyle?: string;
+  /** Piètement de la table. */
+  tableLegs?: string;
   seatMaterial?: string;
+  /** Colonne ou poteau : section et matière vues. */
+  columnShape?: string;
+  columnMaterial?: string;
   aisleStyle?: string;
   hasCenterpiece?: boolean;
   hasPetals?: boolean;
@@ -717,6 +729,9 @@ export interface RoomPlanVisionOpening {
   widthM?: number;
   heightM?: number;
   sillM?: number;
+  /** Porte ou portail : couleur et matière du vantail. */
+  color?: string;
+  material?: 'wood' | 'metal' | 'glass';
 }
 
 export const WALL_ART_GRAFFITI_STYLES = new Set([
@@ -734,6 +749,20 @@ export interface RoomPlanVisionWallArt {
   style?: string;
   fillColor?: string;
   outlineColor?: string;
+  /** Fresque : hauteur peinte, et `coversWall` quand elle occupe tout le mur. */
+  heightM?: number;
+  coversWall?: boolean;
+  /** Image de la vidéo où elle est la plus nette, et ses quatre coins dedans (0 → 1, sens horaire depuis le haut gauche). */
+  frame?: number;
+  frameUrl?: string;
+  corners?: Array<[number, number]>;
+}
+
+/** Bande peinte sur toute la longueur d’un mur (soubassement, liseré), du sol vers le haut. */
+export interface RoomPlanVisionWallBand {
+  fromM: number;
+  toM: number;
+  color: string;
 }
 
 /** Mur plein, paroi vitrée, garde-corps bas ou côté sans mur. */
@@ -753,6 +782,8 @@ export interface RoomPlanVisionWall {
   /** Matière et couleur propres à ce mur, quand il diffère des autres. */
   texture?: string;
   color?: string;
+  /** Bandes de couleur peintes sur ce mur. */
+  bands?: RoomPlanVisionWallBand[];
 }
 
 export interface RoomPlanVisionAppearance {
@@ -854,7 +885,7 @@ export function parseRoomPlanCustomObjects(
     };
     if (row.w != null) obj.w = clampPct(row.w, 5);
     if (row.h != null) obj.h = clampPct(row.h, 5);
-    if (row.rotation != null) obj.rotation = Math.round(clamp(asNumber(row.rotation, 0), -180, 180));
+    if (row.rotation != null) obj.rotation = Math.round(halfTurn(asNumber(row.rotation, 0)));
     if (row.elevationM != null) {
       const elevation = clamp(asNumber(row.elevationM, 0), 0, 10);
       if (elevation > 0) obj.elevationM = Math.round(elevation * 100) / 100;
@@ -964,6 +995,12 @@ function asNumber(value: unknown, fallback: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** Angle ramené entre −180° et 180° : borner 270° à 180° retournait un canapé qui regarde à gauche. */
+function halfTurn(deg: number): number {
+  const turn = ((deg % 360) + 360) % 360;
+  return turn > 180 ? turn - 360 : turn;
 }
 
 function clampPct(value: unknown, fallback: number): number {
@@ -1253,6 +1290,9 @@ export function parseWallOpenings(value: unknown): RoomPlanVisionOpening[] {
     if (widthM !== undefined) opening.widthM = widthM;
     if (heightM !== undefined) opening.heightM = heightM;
     if (sillM !== undefined) opening.sillM = kind === 'door' ? 0 : sillM;
+    const color = kind === 'door' ? parseHexColor(row.color) : undefined;
+    if (color) opening.color = color;
+    if (kind === 'door' && (row.material === 'wood' || row.material === 'metal' || row.material === 'glass')) opening.material = row.material;
     out.push(opening);
   }
   return out;
@@ -1260,13 +1300,37 @@ export function parseWallOpenings(value: unknown): RoomPlanVisionOpening[] {
 
 const WALL_TYPES = new Set(['wall', 'glass', 'railing', 'open']);
 
+/** Bandes peintes d’un mur, du sol vers le haut, sans celles qui sont vides ou à l’envers. */
+export function parseWallBands(value: unknown): RoomPlanVisionWallBand[] {
+  if (!Array.isArray(value)) return [];
+  const out: RoomPlanVisionWallBand[] = [];
+  for (const entry of value.slice(0, 5)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const fromM = optionalMeters(row.fromM, 0, 12);
+    const toM = optionalMeters(row.toM, 0, 12);
+    const color = parseHexColor(row.color);
+    if (fromM === undefined || toM === undefined || !color || toM - fromM < 0.02) continue;
+    out.push({ fromM, toM, color });
+  }
+  return out.sort((a, b) => a.fromM - b.fromM);
+}
+
+/** Quatre coins d’une fresque dans une image (fractions ou %), sinon rien. */
+function parseMuralCorners(value: unknown): Array<[number, number]> | undefined {
+  const points = Array.isArray(value) && value.length === 4 ? parseCustomObjectOutline(value) : undefined;
+  return points?.length === 4 ? points : undefined;
+}
+
 /** Nature du mur : vitré, garde-corps, ouvert, et sa matière quand elle diffère des autres. */
-function parseWallNature(row: Record<string, unknown>): Pick<RoomPlanVisionWall, 'type' | 'heightM' | 'texture' | 'color'> {
+function parseWallNature(row: Record<string, unknown>): Pick<RoomPlanVisionWall, 'type' | 'heightM' | 'texture' | 'color' | 'bands'> {
   const type = asKnown(row.type, WALL_TYPES) as RoomPlanVisionWallType | undefined;
   const heightM = optionalMeters(row.heightM, 0.5, 12);
   const texture = asKnown(row.texture, WALL_TEXTURES);
   const color = parseHexColor(row.color);
+  const bands = parseWallBands(row.bands);
   return {
+    ...(bands.length ? { bands } : {}),
     ...(type && type !== 'wall' ? { type } : {}),
     ...(heightM !== undefined ? { heightM } : {}),
     ...(texture ? { texture } : {}),
@@ -1292,6 +1356,17 @@ export function parseWallArt(value: unknown): RoomPlanVisionWallArt[] {
     const widthM = optionalMeters(row.widthM, 0.2, 12);
     if (yM !== undefined) art.yM = yM;
     if (widthM !== undefined) art.widthM = widthM;
+    if (kind === 'image') {
+      const heightM = optionalMeters(row.heightM, 0.2, 12);
+      const [frame] = readFrameRefs([row.frame]);
+      const corners = parseMuralCorners(row.corners);
+      if (heightM !== undefined) art.heightM = heightM;
+      if (row.coversWall === true) art.coversWall = true;
+      if (frame != null && corners) {
+        art.frame = frame;
+        art.corners = corners;
+      }
+    }
     if (kind === 'graffiti') {
       const text = typeof row.text === 'string' ? row.text.replace(/\s+/g, ' ').trim().slice(0, 24) : '';
       if (text) art.text = text;
@@ -1386,7 +1461,7 @@ export function parseRoomPlanVisionDraft(
     if (w != null) item.w = w;
     if (h != null) item.h = h;
     if (row.rotation != null) {
-      const rawRot = clamp(asNumber(row.rotation, 0), -180, 180);
+      const rawRot = halfTurn(asNumber(row.rotation, 0));
       item.rotation = (kind === 'door' || kind === 'entrance')
         ? ((Math.round(rawRot / 90) * 90) % 360 + 360) % 360
         : Math.round(rawRot);
@@ -1423,8 +1498,16 @@ export function parseRoomPlanVisionDraft(
     if (surface) item.surface = surface;
     const material = asKnown(row.material, ZONE_MATERIALS);
     if (material) item.material = material;
+    const backColor = kind === 'loungeSofa' ? parseHexColor(row.backColor) : undefined;
+    if (backColor && backColor !== color) item.backColor = backColor;
+    const columnShape = kind === 'column' ? asKnown(row.columnShape ?? row.shape, COLUMN_SHAPES) : undefined;
+    if (columnShape) item.columnShape = columnShape;
+    const columnMaterial = kind === 'column' ? asKnown(row.columnMaterial ?? row.material, COLUMN_MATERIALS) : undefined;
+    if (columnMaterial) item.columnMaterial = columnMaterial;
     const chairStyle = asKnown(row.chairStyle, CHAIR_STYLES);
     if (chairStyle) item.chairStyle = chairStyle;
+    const tableLegs = kind === 'table' ? asKnown(row.tableLegs, TABLE_LEGS) : undefined;
+    if (tableLegs) item.tableLegs = tableLegs;
     const seatMaterial = asKnown(row.seatMaterial, SEAT_MATERIALS);
     if (seatMaterial) item.seatMaterial = seatMaterial;
     const aisleStyle = asKnown(row.aisleStyle, AISLE_STYLES);
@@ -1559,8 +1642,11 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
     "stageShape": "rect"|"semiCircle",
     "label": string, "zoneKind": "dance"|"vip"|"buffet"|"carpet"|"custom"|"plot",
     "color": "#rrggbb", "surface": "wood"|"linen"|"walnut"|"marble"|"darkWood"|"whiteLacquer"|"glass",
-    "material": "wood"|"carpet"|"vinyl"|"led"|"marble"|"concrete"|"parquet"|"epoxy",
-    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons",
+    "material": "wood"|"carpet"|"vinyl"|"led"|"marble"|"concrete"|"parquet"|"epoxy"|"grass"|"tile"|"gravel"|"brick"|"metal"|"plastic",
+    "backColor": "#rrggbb" (sofa whose back differs from its seat),
+    "columnShape": "round"|"square"|"octagonal"|"truss", "columnMaterial": "stone"|"marble"|"concrete"|"plaster"|"wood"|"metal"|"painted",
+    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons"|"slatted",
+    "tableLegs": "steel"|"wood"|"pedestal"|"hairpin"|"trestle",
     "seatMaterial": "velvet"|"wood"|"fabric"|"leather"|"plastic"|"linen",
     "aisleStyle": "royalRed"|"whiteMirror"|"botanicalRunner"|"rusticWood"|"damaskGold"|"ledRunway"|"blackVelvet",
     "hasPetals": true,
@@ -1721,8 +1807,11 @@ JSON schema:
     "stageShape": "rect"|"semiCircle",
     "label": string, "zoneKind": "dance"|"vip"|"buffet"|"carpet"|"custom"|"plot",
     "color": "#rrggbb", "surface": "wood"|"linen"|"walnut"|"marble"|"darkWood"|"whiteLacquer"|"glass",
-    "material": "wood"|"carpet"|"vinyl"|"led"|"marble"|"concrete"|"parquet"|"epoxy",
-    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons",
+    "material": "wood"|"carpet"|"vinyl"|"led"|"marble"|"concrete"|"parquet"|"epoxy"|"grass"|"tile"|"gravel"|"brick"|"metal"|"plastic",
+    "backColor": "#rrggbb" (sofa whose back differs from its seat),
+    "columnShape": "round"|"square"|"octagonal"|"truss", "columnMaterial": "stone"|"marble"|"concrete"|"plaster"|"wood"|"metal"|"painted",
+    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons"|"slatted",
+    "tableLegs": "steel"|"wood"|"pedestal"|"hairpin"|"trestle",
     "seatMaterial": "velvet"|"wood"|"fabric"|"leather"|"plastic"|"linen",
     "aisleStyle": "royalRed"|"whiteMirror"|"botanicalRunner"|"rusticWood"|"damaskGold"|"ledRunway"|"blackVelvet",
     "podiumStyle": "speaker"|"lectern"|"couple"|"circular"|"runway"|"bandRiser"|"honor"|"steps",
@@ -1934,12 +2023,14 @@ const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
   · Restaurant rows: tables along a banquette sit right in front of it (0.05–0.2 m); tables of one row share the same line and the same spacing as in the video (count the tables between two landmarks — column, lamp, window — to get the pitch). Keep the walkway between rows at its real width (usually 0.8–2 m), and never close it.
   · Long rooms filmed while walking: the camera moves forward about 0.7 m per step; use the order objects pass by and the ceiling bays to place them along the length, and keep both sides of the room (left wall, right wall) on the correct side.
   · No overlaps: two pieces of furniture never share floor space (except chairs tucked under their own table).
-- Colors and materials: take them from the frames (blue velvet sofa → its blue as "color", light wood → "#c9a273"), never from the venue type. Identical units (the same model of sofa) get the SAME color. A sofa or banquette that sits on a wooden plinth or base instead of legs gets "material": "wood".
+- Colors and materials: take them from the frames (blue velvet sofa → its blue as "color", light wood → "#c9a273"), never from the venue type. Identical units (the same model of sofa) get the SAME color. A sofa or banquette that sits on a wooden plinth or base instead of legs gets "material": "wood"; one held in a visible metal tube frame (legs and arms in black or grey metal, loose cushions) gets "material": "metal". "color" = its seat; when the back has another color, give it in "backColor".
 - Low tables between sofas are "coffeeTable" (no chairs), never "table": only a dining table with real chairs around it is a "table", and its "seats" = the chairs you actually see.
 - CATEGORY GUIDE for look-alikes:
   · sofa with back and arms for 2+ people → "loungeSofa"; continuous bench / booth seat fixed to a wall → "row".
   · upholstered ONE-person lounge armchair (fauteuil, often the same model as the sofas) → "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil"; a dining chair or a bar stool → "chair".
   · COUNT SEAT MODULES: two armchairs placed side by side are TWO items, not one sofa. Look at the backs and the seat cushions: one back + one seat cushion per person with a gap or seam between the backs = separate armchairs; one continuous back over several cushions = one sofa.
+  · chair with a slatted back and arms in moulded plastic or metal (garden, terrace or bar chair) → "chairStyle": "slatted"; "ladderBack" is only a wooden chair with a straw seat, "chiavari" only a thin gilded reception chair. For a "table" with chairs around it, "chairStyle" and "color" of those chairs matter as much as the table: read them from the frames, and leave chairStyle out rather than guess a reception chair. "tableLegs" says what carries the top: "steel" (metal legs at the corners), "wood" (four wooden legs), "pedestal" (one central foot), "hairpin" (thin bent rods) or "trestle".
+  · moulded plastic garden table (one piece, four splayed legs) → "coffeeTable" with "material": "plastic" when sofas or armchairs surround it, "table" when chairs do.
   · low table (knee height) between sofas → "coffeeTable"; dining-height table with chairs → "table"; high bar table → "table" shape "highTop".
   · counter where drinks are served → "bar"; food laid out for self-service → "buffet"; reception / cashier desk → "podium".
   · TV or projection screen → "screen" (a mirror, window or glass railing is NOT a screen); structural post → "column"; low divider wall or screen panel → "partition".
@@ -1953,7 +2044,7 @@ Reading the frames:
 - Build ONE merged top-view plan from all viewpoints. Track the camera path to place walls, railings, doors and furniture relative to each other (left/right turns, distance walked).
 - Frames can be rotated 90° or upside down (phone turned while filming), dark or blurred: mentally straighten each frame before reading it. Frames that show only the ceiling help for the room's extent and lighting, not as floor objects. Skip frames that are too blurred to read.
 - Use the audio track or transcript: dimensions, counts or names of areas said by the person are facts that beat visual estimates.
-- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, chair or sofa seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
+- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, 200 L barrel or drum ≈ 0.58 m wide × 0.9 m high, wall TV ≈ 1–1.5 m wide, steel post ≈ 0.1 m, lattice (truss) post ≈ 0.25 m, chair or sofa seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
 - A restaurant, bar, terrace, rooftop or lounge is a valid venue: sofas and banquettes → "loungeSofa", low tables → "coffeeTable", dining tables → "table", TVs → "screen", the counter → "bar".
 - OBJECTS WITH NO CATALOG KIND (billiard table, aquarium, arcade machine, statue, hookah / shisha, floor lamp, large sign, vending machine…): do NOT force them into a kind and do NOT put them in "items". List them in "customObjects" instead (max 8, only objects ≥ 0.4 m that belong to the venue, never people, never anything a catalog kind covers):
   "customObjects": [{ "name": "Billard" (short French name), "frame": number of the labelled image where the object is the SHARPEST, fully in view and not hidden by people (0 = "Image 0") — or "timeS": seconds into the video when you watch the video itself, "box": { "x": 0-1, "y": 0-1, "w": 0-1, "h": 0-1 } TIGHT box around that object only, no people and no other furniture in it (top-left origin, fractions of the frame, in the frame's own orientation), "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100 (floor footprint on the plan, same frame as items), "rotation": deg, "widthM": m, "depthM": m, "heightM": m, "elevationM": m if hung on a wall, "shape": "box" (cuboid furniture) | "cylinder" (a bulky round volume: barrel, column) | "panel" (flat on a wall: sign, painting, neon) | "cutout" (irregular or thin silhouette: hookah, statue, plant, lamp), "outline": [[x, y], …] 8 to 24 points tracing the object's silhouette in that frame (same 0-1 frame coordinates as "box", clockwise) — required for "cutout" }]
@@ -2333,7 +2424,7 @@ export function applyRoomPlanVideoReview(
       if (fix.h != null || box.h != null) next.h = clampPct(fix.h, box.h ?? 5);
       next.anchor = 'box';
     }
-    if (fix.rotation != null) next.rotation = Math.round(clamp(asNumber(fix.rotation, 0), -180, 180));
+    if (fix.rotation != null) next.rotation = Math.round(halfTurn(asNumber(fix.rotation, 0)));
     if (fix.seats != null) next.seats = Math.round(clamp(asNumber(fix.seats, next.seats ?? 4), 1, 40));
     const label = asString(fix.label, 40);
     if (label) next.label = label;
@@ -2498,6 +2589,9 @@ export function arrangeVideoLounge(
     const rb = next[b].rotation;
     return ra != null && rb != null && Math.abs((((ra - rb) % 360) + 360) % 360 - 180) < 30;
   };
+  // Une rangée suit le long côté de ses canapés : deux rangs l’un derrière l’autre ou un angle n’en sont pas une.
+  const flat = (box: MeterBox) => box.x1 - box.x0 > (box.y1 - box.y0) * 1.2;
+  const tall = (box: MeterBox) => box.y1 - box.y0 > (box.x1 - box.x0) * 1.2;
   for (const a of seats) {
     for (const b of seats) {
       if (b <= a || backToBack(a, b)) continue;
@@ -2506,7 +2600,7 @@ export function arrangeVideoLounge(
       if (meterGap(A, B) > LOUNGE_SEAT_JOIN_M) continue;
       // Côte à côte le long de x (mêmes y) ou le long de y (mêmes x).
       const axis = overlapShare(A.y0, A.y1, B.y0, B.y1) >= 0.5 ? 'x' : overlapShare(A.x0, A.x1, B.x0, B.x1) >= 0.5 ? 'y' : null;
-      if (!axis) continue;
+      if (!axis || (axis === 'y' ? flat(A) || flat(B) : tall(A) || tall(B))) continue;
       const ra = root(a);
       const rb = root(b);
       const known = axisOf.get(ra) ?? axisOf.get(rb);
@@ -2612,6 +2706,30 @@ export function arrangeVideoLounge(
     if (meterGap(box, table) > 1.5) continue;
     // Face avant = +y local : au-dessus de la table 0°, en dessous 180°, à gauche 90°, à droite 270°.
     const rotation = side === 'above' ? 0 : side === 'below' ? 180 : side === 'left' ? 90 : 270;
+    const sideways = side === 'left' || side === 'right';
+    if (members.some((i) => (sideways ? flat(boxes[i]!) : tall(boxes[i]!)))) {
+      // Emprise en travers de son orientation : le canapé pivote, long côté vers la table, sans s’en éloigner.
+      const order = [...members].sort((a, b) => (sideways ? boxes[a]!.y0 - boxes[b]!.y0 : boxes[a]!.x0 - boxes[b]!.x0));
+      const sizes = order.map((i) => {
+        const b = boxes[i]!;
+        const [u, v] = [b.x1 - b.x0, b.y1 - b.y0];
+        return { long: Math.max(u, v), deep: Math.min(u, v) };
+      });
+      const total = sizes.reduce((sum, size) => sum + size.long, 0);
+      let cursor = (sideways ? (box.y0 + box.y1) / 2 : (box.x0 + box.x1) / 2) - total / 2;
+      const pivoted = sizes.map(({ long, deep }) => {
+        const from = cursor;
+        cursor += long;
+        if (side === 'left') return { x0: box.x1 - deep, x1: box.x1, y0: from, y1: from + long };
+        if (side === 'right') return { x0: box.x0, x1: box.x0 + deep, y0: from, y1: from + long };
+        return side === 'above'
+          ? { x0: from, x1: from + long, y0: box.y1 - deep, y1: box.y1 }
+          : { x0: from, x1: from + long, y0: box.y0, y1: box.y0 + deep };
+      });
+      // Pas la place de pivoter : il garde l’emprise et le sens lus dans la vidéo.
+      if (collidesOutside(members, pivoted)) continue;
+      order.forEach((i, k) => writeBox(i, pivoted[k]));
+    }
     for (const i of members) {
       if (next[i].rotation === rotation) continue;
       next[i] = { ...next[i], rotation };
@@ -2692,6 +2810,25 @@ const VIDEO_ROW_MAX_GAP_M = 3.5;
 
 type RoomRect = { x0: number; y0: number; x1: number; y1: number };
 
+/** Demi-épaisseur d’un mur plein dans l’éditeur (20 cm). */
+const HALF_WALL_M = 0.1;
+
+/** Un mur est tracé par son axe : un canapé adossé s’arrête à sa face, pas au milieu de la maçonnerie. */
+function insideWallFaces(rect: RoomRect, draft: Pick<RoomPlanVisionDraft, 'canvas' | 'walls'>): RoomRect {
+  const next = { ...rect };
+  for (const wall of draft.walls) {
+    if (wall.type && wall.type !== 'wall') continue;
+    const a = { x: (wall.start.x / 100) * draft.canvas.widthM, y: (wall.start.y / 100) * draft.canvas.heightM };
+    const b = { x: (wall.end.x / 100) * draft.canvas.widthM, y: (wall.end.y / 100) * draft.canvas.heightM };
+    const onLine = (p: number, q: number, line: number) => Math.abs(p - line) < 0.05 && Math.abs(q - line) < 0.05;
+    if (onLine(a.x, b.x, rect.x0)) next.x0 = rect.x0 + HALF_WALL_M;
+    if (onLine(a.x, b.x, rect.x1)) next.x1 = rect.x1 - HALF_WALL_M;
+    if (onLine(a.y, b.y, rect.y0)) next.y0 = rect.y0 + HALF_WALL_M;
+    if (onLine(a.y, b.y, rect.y1)) next.y1 = rect.y1 - HALF_WALL_M;
+  }
+  return next;
+}
+
 /** Murs de la salle en mètres : enveloppe des murs dessinés, sinon contour de la pièce. */
 function videoRoomRect(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'outline' | 'walls'>): RoomRect {
   const { widthM, heightM } = draft.canvas;
@@ -2702,7 +2839,7 @@ function videoRoomRect(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'outline' | '
       x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)),
       x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)),
     };
-    if (rect.x1 - rect.x0 >= 2 && rect.y1 - rect.y0 >= 2) return rect;
+    if (rect.x1 - rect.x0 >= 2 && rect.y1 - rect.y0 >= 2) return insideWallFaces(rect, draft);
   }
   const o = draft.outline;
   if (o && o.w >= 5 && o.h >= 5) {
@@ -2905,6 +3042,27 @@ export function arrangeVideoSpacing(
   return { items: next, inside, walled, aligned, separated };
 }
 
+/** Objets hors catalogue posés au sol : ils prennent place comme les autres, sans traverser un poteau ni un meuble. */
+function customObjectsAsItems(objects: RoomPlanVisionCustomObject[], canvas: { widthM: number; heightM: number }): RoomPlanVisionItem[] {
+  return objects.map((obj) => ({
+    // Un objet accroché ou plat ne prend pas de place au sol.
+    kind: obj.elevationM || obj.shape === 'panel' ? 'decal' : 'pedestal',
+    x: obj.x,
+    y: obj.y,
+    w: obj.w ?? round1((obj.widthM / canvas.widthM) * 100),
+    h: obj.h ?? round1((obj.depthM / canvas.heightM) * 100),
+    anchor: 'box',
+  }));
+}
+
+function customObjectsFromItems(objects: RoomPlanVisionCustomObject[], items: RoomPlanVisionItem[]): RoomPlanVisionCustomObject[] {
+  const placed = items.slice(items.length - objects.length);
+  return objects.map((obj, i) => {
+    const item = placed[i];
+    return item && (item.x !== obj.x || item.y !== obj.y) ? { ...obj, x: item.x, y: item.y, w: item.w, h: item.h } : obj;
+  });
+}
+
 /** Nom français par défaut de chaque catégorie, quand l’IA n’en donne pas. */
 const VIDEO_DEFAULT_NAMES: Partial<Record<RoomPlanVisionItemKind, string>> = {
   loungeSofa: 'Canapé',
@@ -2973,6 +3131,8 @@ export function nameVideoObjects(
     return label ? { ...item, label } : { ...item };
   });
   const objects = customObjects.map((obj) => ({ ...obj, name: cleanVideoObjectName(obj.name) ?? obj.name }));
+  // « Canapé 2 places 3 » se lit mal : le numéro s’annonce quand le nom contient déjà un chiffre.
+  const numbered = (name: string, n: number) => `${name}${/\d/.test(name) ? ' n°' : ''} ${n}`.slice(0, 40);
   // Numérotation de haut en bas puis de gauche à droite, quand un nom se répète.
   type Member = { name: string; x: number; y: number; order: number; set: (name: string) => void };
   const groups = new Map<string, Member[]>();
@@ -2988,7 +3148,7 @@ export function nameVideoObjects(
     if (members.length < 2) continue;
     members
       .sort((a, b) => (Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x) || a.order - b.order)
-      .forEach((member, i) => member.set(`${member.name} ${i + 1}`.slice(0, 40)));
+      .forEach((member, i) => member.set(numbered(member.name, i + 1)));
   }
   const doubtful = named
     .filter((item) => item.certainty != null && item.certainty < VIDEO_DOUBT_THRESHOLD)
@@ -3171,7 +3331,11 @@ export async function analyzeRoomPlanVideo(input: {
           frames: byFrame ? sentFrameUrls.length : undefined,
           known,
         });
-        if (!byFrame) survey.cameras = [];
+        if (!byFrame) {
+          survey.cameras = [];
+          // Sans numéro d’image, on ne sait pas où découper les fresques.
+          survey.walls = resolveMuralFrames(survey.walls, [], [], []);
+        }
       }
     } catch (error) {
       if (emptyRoom) throw error;
@@ -3180,6 +3344,7 @@ export async function analyzeRoomPlanVideo(input: {
     }
 
     // Les images filmées téléphone tourné sont redressées : les objets s’y lisent et s’y découpent debout.
+    const originalFrameUrls = sentFrameUrls;
     const turned = (survey?.cameras ?? []).filter((camera) => camera.turn && turnedFrameUrl(sentFrameUrls[camera.frame], camera.turn) !== sentFrameUrls[camera.frame]);
     if (turned.length) {
       const upright = await Promise.all(turned.map(async (camera) => {
@@ -3195,6 +3360,8 @@ export async function analyzeRoomPlanVideo(input: {
         if (openAiFrames) openAiFrames[frame.index] = frame.dataUrl;
       }
     }
+
+    if (survey) survey.walls = resolveMuralFrames(survey.walls, sentFrameUrls, originalFrameUrls, survey.cameras);
 
     if (emptyRoom) {
       if (!survey) fail(502, 'La salle n’a pas pu être relevée dans cette vidéo. Filmez les murs et le sol en marchant lentement.');
@@ -3305,7 +3472,15 @@ export async function analyzeRoomPlanVideo(input: {
     return { ...draft, items: named.items };
   }
 
-  // 4) Coin salon : table basse sans chaises, canapés à leur vraie distance de la table.
+  // 4) Emprises justes d’abord : canapés tournés du bon côté, objets courants à leur vraie taille.
+  const sized = realVideoSizes(uprightVideoSofas(draft.items, draft.canvas), customObjects, draft.canvas);
+  customObjects = sized.customObjects;
+  draft = { ...draft, items: sized.items };
+  if (sized.resized) {
+    draft = { ...draft, warnings: [...draft.warnings, `Tailles : ${sized.resized} objet${sized.resized > 1 ? 's' : ''} ramené${sized.resized > 1 ? 's' : ''} à ${sized.resized > 1 ? 'leur' : 'sa'} taille réelle.`] };
+  }
+
+  // Coin salon : table basse sans chaises, canapés à leur vraie distance de la table.
   const lounge = arrangeVideoLounge(draft.items, draft.canvas);
   // Les sièges simplement tournés vers la table comptent aussi : le plan prend toujours ce résultat.
   draft = { ...draft, items: lounge.items };
@@ -3320,8 +3495,10 @@ export async function analyzeRoomPlanVideo(input: {
   draft = { ...draft, items: banquettes.items };
 
   // 4 ter) Espacements réels : dans les murs, adossés au mur, rangées régulières, sans chevauchement.
-  const spacing = arrangeVideoSpacing(draft);
-  draft = { ...draft, items: spacing.items };
+  draft = { ...draft, items: placeVideoScreens(draft, videoRoomRect(draft)).items };
+  const spacing = arrangeVideoSpacing({ ...draft, items: [...draft.items, ...customObjectsAsItems(customObjects, draft.canvas)] });
+  customObjects = customObjectsFromItems(customObjects, spacing.items);
+  draft = { ...draft, items: spacing.items.slice(0, draft.items.length) };
   const spaced: string[] = [];
   const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
   if (spacing.inside) spaced.push(`${plural(spacing.inside, 'objet ramené', 'objets ramenés')} dans la salle`);

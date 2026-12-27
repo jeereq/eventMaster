@@ -55,6 +55,8 @@ export interface RoomPlanVideoRoom {
   /** Une partie de la salle n’a pas été filmée. */
   partial?: boolean;
   light?: RoomPlanVideoLight;
+  /** Cour, terrasse : rien au-dessus de la plus grande partie du lieu. */
+  openSky?: boolean;
   /** Ce qui se trouve le long de chaque côté du plan, en français. */
   sides?: { top?: string; right?: string; bottom?: string; left?: string };
 }
@@ -107,6 +109,8 @@ const ceilingMax = (venue: RoomPlanVenue | undefined) => (isLargeVenue(venue) ? 
 export const VIDEO_STRUCTURE_KINDS = new Set<RoomPlanVisionItemKind>([
   'door', 'entrance', 'column', 'stairs', 'balcony', 'partition', 'chandelier',
 ]);
+/** Le relevé donne aussi les parties du sol qui changent de matière. */
+const isSurveyed = (item: RoomPlanVisionItem) => VIDEO_STRUCTURE_KINDS.has(item.kind) || (item.kind === 'zone' && Boolean(item.material));
 
 export const ROOM_PLAN_VIDEO_SURVEY_SYSTEM = `You are a building surveyor. From the frames of a phone video filmed in ONE venue, you draw the EMPTY ROOM: its real size, walls, openings, columns, ceiling and light. Return ONLY valid JSON.
 Ignore all furniture and people, except as rulers to measure distances. Furniture is drawn later by someone else inside the room you measure, so a wrong size ruins the whole plan.
@@ -129,18 +133,21 @@ STEP 3 — "rulers": MEASURE the room, never guess a round number and never reus
 
 STEP 4 — walls. The canvas IS the room: outer walls lie exactly on x=0, x=100, y=0 or y=100. Return the closed perimeter, one segment per straight wall, clockwise from the top-left corner. Recesses and inner walls are extra segments with their real coordinates.
 - "type": "wall" (solid), "glass" (glazed from floor to ceiling), "railing" (balustrade or low glass rail, nothing above it), "open" (no wall: the room continues or opens onto a terrace). A side that was never filmed is "wall", without any opening, and is named in "warnings".
-- "heightM" for a railing or a low wall. "color" and "texture" when this wall differs from the others.
-- "openings": only doors and windows you can point at in a frame. t = centre along the segment from start (0) to end (1), with real sizes in meters. Do not list windows for a "glass" wall, only its doors.
-- "art": murals, neon signs, graffiti or framed pictures clearly visible on this wall (t = centre along the wall, yM = height of its centre).
+- A yard, a terrace, a garden bar or a covered courtyard also has walls: boundary walls, the façade of the building, a metal gate (a "door" with its real width, 3–5 m for a car gate). Only sides that really continue are "open". Say in "appearance.roofStyle" what covers it, and nothing when it is open to the sky.
+- "heightM" for a railing or a low wall. "color" and "texture" of EACH wall as painted: two walls of a yard rarely have the same color. "color" is the main color of the wall.
+- "bands": horizontal strips painted along a wall in other colors (dark base, white or black stripe, colored top), from the floor up, in meters.
+- "openings": only doors and windows you can point at in a frame. t = centre along the segment from start (0) to end (1), with real sizes in meters, and for a door or a gate the "color" and "material" ("wood", "metal" or "glass") of its leaf. Do not list windows for a "glass" wall, only its doors.
+- "art": murals, neon signs, graffiti or framed pictures clearly visible on this wall (t = centre along the wall, yM = height of its centre, widthM, heightM). For a painted wall or a picture ("kind": "image"), also give "frame" = the image where it is the sharpest and least hidden, and "corners" = the four corners of a clean part of it in that image, with no person, furniture, TV or post in front ([x, y] fractions of the image, clockwise from its top-left corner as painted). "coversWall": true when the same painting goes on along the whole wall.
 - Never invent a door because a room "must" have one: write in "warnings" that no entrance was filmed.
 
-STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", and "chandelier" for each distinct ceiling or hanging lamp. Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
+STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", "chandelier" for each distinct ceiling or hanging lamp, and "zone" for each part of the floor covered with another material than the main floor (artificial grass, tiles, wood deck, concrete), with "material" and "color". Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
+- A post or column has its real thickness (steel post ≈ 0.1 m, lattice post ≈ 0.25 m, masonry 0.25–0.5 m), "columnShape" ("truss" = open lattice of thin bars, like a scaffolding or stage tower) and "columnMaterial" with its "color". A thin black post is "metal", never stone.
 
 STEP 6 — "venue" and "seating". Tiered or fixed seating belongs to the building: you measure it too.
 ${ROOM_PLAN_SEATING_RULES}
 For a theatre or a stadium, the seating gives the best rulers of all (rows × row depth, seats × seat width): use it in STEP 3. A parterre of 28 rows is about 27 m deep.
 
-STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only).
+STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only). "openSky": true only when most of the venue has nothing above it (courtyard, terrace, garden).
 
 JSON:
 {
@@ -153,12 +160,14 @@ JSON:
   "sizeConfidence": 0-1,
   "partial": true|false,
   "light": "day"|"evening"|"night",
+  "openSky": true|false,
   ${ROOM_PLAN_SEATING_FIELDS},
   "outline": { "shape": "rectangle"|"square"|"circle"|"ellipse"|"lShape"|"uShape"|"hexagon"|"octagon"|"trapezoid"|"stadium", "x": 0, "y": 0, "w": 100, "h": 100 },
   "walls": [{ "start": { "x", "y" }, "end": { "x", "y" }, "type": "wall"|"glass"|"railing"|"open", "heightM": m, "color": "#rrggbb", "texture": "plaster"|"brick"|"wood"|"concrete"|"wallpaper"|"stone"|"tadelakt"|"travertine"|"metroTile"|"woodPanel",
-    "openings": [{ "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m }],
-    "art": [{ "kind": "image"|"graffiti", "t": 0-1, "yM": m, "widthM": m, "text": "...", "style": "bubble"|"drip"|"neon"|"stencil"|"wild"|"chrome"|"retro"|"tag"|"throwup"|"comic", "fillColor": "#rrggbb" }] }],
-  "items": [{ "kind": "column"|"stairs"|"balcony"|"partition"|"entrance"|"chandelier", "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100, "rotation": deg, "label": "short French name", "color": "#rrggbb", "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern", "frames": [1, 4] }],
+    "openings": [{ "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m, "color": hex, "material": "wood"|"metal"|"glass" }],
+    "bands": [{ "fromM": 0, "toM": 0.9, "color": "#rrggbb" }],
+    "art": [{ "kind": "image"|"graffiti", "t": 0-1, "yM": m, "widthM": m, "heightM": m, "coversWall": true, "frame": 2, "corners": [[x, y], [x, y], [x, y], [x, y]], "text": "...", "style": "bubble"|"drip"|"neon"|"stencil"|"wild"|"chrome"|"retro"|"tag"|"throwup"|"comic", "fillColor": "#rrggbb" }] }],
+  "items": [{ "kind": "column"|"stairs"|"balcony"|"partition"|"entrance"|"chandelier"|"zone", "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100, "rotation": deg, "label": "short French name", "color": "#rrggbb", "columnShape": "round"|"square"|"octagonal"|"truss", "columnMaterial": "stone"|"marble"|"concrete"|"plaster"|"wood"|"metal"|"painted", "material": "grass"|"tile"|"wood"|"concrete"|"gravel"|"brick"|"carpet"|"marble" (zones only), "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern", "frames": [1, 4] }],
   "appearance": {
     "floorType": "parquet"|"chevron"|"marbre"|"marbreCalacatta"|"moquette"|"carrelage"|"beton"|"herbe"|"pelouse"|"gravier"|"gravierFonce"|"damier"|"terrazzo"|"sable"|"brique"|"bois"|"pierre"|"epoxy", "floorColor": "#rrggbb",
     "wallTexture": "plaster"|"brick"|"wood"|"concrete"|"wallpaper"|"stone"|"tadelakt"|"travertine"|"metroTile"|"woodPanel", "wallColor": "#rrggbb",
@@ -441,6 +450,7 @@ export function readRoomPlanVideoSurvey(
   };
   if (ceilingRaw != null && ceilingRaw > 1.5) room.ceilingM = dm(clamp(ceilingRaw, ROOM_CEILING_MIN_M, ceilingMax(venue)));
   if (raw.partial === true) room.partial = true;
+  if (typeof raw.openSky === 'boolean') room.openSky = raw.openSky;
   if (raw.light === 'day' || raw.light === 'evening' || raw.light === 'night') room.light = raw.light;
   const sidesRaw = raw.sides && typeof raw.sides === 'object' ? (raw.sides as Record<string, unknown>) : {};
   const sides: NonNullable<RoomPlanVideoRoom['sides']> = {};
@@ -461,7 +471,7 @@ export function readRoomPlanVideoSurvey(
     end: { x: onEdge(mx(wall.end.x), ix), y: onEdge(my(wall.end.y), iy) },
   }));
   const structure = parsed.items
-    .filter((item) => VIDEO_STRUCTURE_KINDS.has(item.kind))
+    .filter(isSurveyed)
     .map((item) => {
       const box = topLeft(item);
       const next: RoomPlanVisionItem = { ...item, x: pct(mx(box.x)), y: pct(my(box.y)), anchor: 'box' };
@@ -518,7 +528,8 @@ export function mergeFurnitureIntoSurvey(
 ): { draft: RoomPlanVisionDraft; customObjects: RoomPlanVisionCustomObject[] } {
   const base = emptyDraftFromSurvey(survey);
   const refit = resizeVideoRoom(
-    furniture.items.filter((item) => !VIDEO_STRUCTURE_KINDS.has(item.kind)),
+    // Les sols déjà relevés ne sont pas dessinés une seconde fois par la lecture du mobilier.
+    furniture.items.filter((item) => !VIDEO_STRUCTURE_KINDS.has(item.kind) && !(item.material && item.kind === 'zone' && survey.structure.some((part) => part.kind === 'zone'))),
     customObjects,
     furniture.canvas,
     base.canvas,
@@ -561,7 +572,7 @@ export function roomPlanVideoRoomText(draft: Pick<RoomPlanVisionDraft, 'canvas' 
     return `w${index} ${TYPE_TEXT[wall.type ?? 'wall']} from (${wall.start.x}, ${wall.start.y}) to (${wall.end.x}, ${wall.end.y})${openings.length ? ` — ${openings.join('; ')}` : ''}`;
   });
   const structure = draft.items
-    .filter((item) => VIDEO_STRUCTURE_KINDS.has(item.kind))
+    .filter(isSurveyed)
     .map((item) => `${item.kind}${item.label ? ` "${item.label}"` : ''} x=${pct(item.x)} y=${pct(item.y)}`);
   const sides = room?.sides
     ? (['top', 'right', 'bottom', 'left'] as const)

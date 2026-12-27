@@ -69,6 +69,10 @@ import { resolveDepthAmount } from '@/lib/roomFloorUtils';
 import { ceilingChandelierCount, resolveChandelierType } from '@/lib/roomCeilingUtils';
 import { wallArtHeightM } from '@/lib/roomWallArt';
 import { WallArtLayer } from '@/components/room/WallArtMeshes';
+import { cleanWallBands, clipToWallPieces } from '@/lib/roomWallPaint';
+import { SceneLabel, SceneLabelSorter } from '@/components/room/SceneLabel';
+import { SeeThroughWall } from '@/components/room/SeeThroughWall';
+import { wallScreen } from '@/lib/roomSeeThroughWalls';
 import { PricingZoneSurface } from '@/components/room/PricingZoneMeshes';
 import { LedShowLights, type LedWallFace } from '@/components/room/LedShowMeshes';
 import { isLedShowOn, resolveLedShow } from '@/lib/roomLedShow';
@@ -241,6 +245,7 @@ type SurfaceDecor = Pick<
   | 'aisleColor' | 'aisleBorderColor' | 'petalColor' | 'petalDensity' | 'lanternSpacingM' | 'surfaceImageTileM'
   | 'corridorWalls' | 'corridorWallHeightM' | 'corridorWallColor' | 'corridorPlinths' | 'corridorSconces' | 'corridorSconceSpacingM'
   | 'hardwareFinish' | 'stringLightStyle' | 'stringLightLayout' | 'stringLightMount' | 'stageRig' | 'stageStairs'
+  | 'sofaStyle' | 'backColor'
   | 'columnMaterial' | 'columnCapital' | 'columnBase' | 'columnHeightM' | 'columnToCeiling' | 'columnTrimColor'
 >;
 import { CustomElementMesh } from '@/components/room/CustomElementMesh';
@@ -340,6 +345,8 @@ interface RoomWebGLViewerProps {
   sceneControls?: SceneControls;
   /** Bloque orbit / pan pour déplacer le mobilier sans changer la perspective. */
   lockOrbit?: boolean;
+  /** La vue s’éloigne de la vue du dessus, ou y revient (l’utilisateur l’a fait tourner). */
+  onTiltChange?: (tilted: boolean) => void;
   /** Mode aperçu (marketplace / fiches) : pas de hints d’édition, orbit libre. */
   previewMode?: boolean;
   /** Override qualité (sinon metadata / défaut). */
@@ -678,7 +685,7 @@ function ScenicLights({
       {lighting.showSky && !isNight && !hasSurroundings ? (
         <mesh position={[0, -0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <circleGeometry args={[extent * 2.2, 64]} />
-          <meshStandardMaterial color={lighting.hemiGround} roughness={0.96} metalness={0} />
+          <meshStandardMaterial color={lighting.hemiGround} roughness={0.96} metalness={0} polygonOffset polygonOffsetFactor={4} polygonOffsetUnits={4} />
         </mesh>
       ) : null}
 
@@ -1574,11 +1581,9 @@ function StoryStackDecks({
             ) : null}
 
             {!hideLabels ? (
-              <Html
-                zIndexRange={[20, 0]}
+              <SceneLabel
+                priority={active ? 2 : 1}
                 position={[-widthM / 2 - 0.15, Math.min(1.2, storyClear * 0.35), -heightM / 2]}
-                style={{ pointerEvents: 'none', userSelect: 'none' }}
-                distanceFactor={14}
               >
                 <div
                   style={{
@@ -1597,7 +1602,7 @@ function StoryStackDecks({
                     {elev.toFixed(1)} m
                   </span>
                 </div>
-              </Html>
+              </SceneLabel>
             ) : null}
           </group>
         );
@@ -1713,6 +1718,8 @@ function OpeningMesh({
 
   const hardware: HomeMetalFinish = opening.hardwareFinish ?? 'brass';
 
+  /** Vantail d’une porte double : les deux se touchent au milieu, quelle que soit la largeur. */
+  const leafW = Math.max(w * 0.46, w / 2 - 0.05);
   const leafMatProps = (() => {
     if (material === 'glass' || style === 'glass') {
       return {
@@ -1854,21 +1861,21 @@ function OpeningMesh({
       {isDoor && (style === 'double' || style === 'frenchDoor') && (
         <>
           {([-1, 1] as const).map((side) => (
-            <group key={side} position={[side * (w * 0.25 + 0.01), -h / 2 + leafH / 2, leafZ]}>
+            <group key={side} position={[side * (leafW / 2 + 0.006), -h / 2 + leafH / 2, leafZ]}>
               {style === 'double' && material === 'glass' ? (
-                renderGlassLeaf(w * 0.46, leafH * 0.98)
+                renderGlassLeaf(leafW, leafH * 0.98)
               ) : (
                 <mesh castShadow>
-                  <boxGeometry args={[w * 0.46, leafH * 0.98, 0.055]} />
+                  <boxGeometry args={[leafW, leafH * 0.98, 0.055]} />
                   <meshStandardMaterial {...leafMatProps} />
                 </mesh>
               )}
-              {style === 'frenchDoor' && renderFrenchPanes(w * 0.46, leafH, 0.035)}
+              {style === 'frenchDoor' && renderFrenchPanes(leafW, leafH, 0.035)}
               {(style === 'double') && (material === 'wood' || material === 'oak' || material === 'walnut') && (
-                renderDoorPanels(w * 0.46, leafH)
+                renderDoorPanels(leafW, leafH)
               )}
-              <DoorHandles x={-side * (w * 0.23 - 0.07)} y={handleY(leafH)} t={0.055} toward={side as 1 | -1} finish={hardware} />
-              <Hinges x={side * (w * 0.23 - 0.01)} leafH={leafH * 0.98} t={0.055} finish={hardware} />
+              <DoorHandles x={-side * (leafW / 2 - 0.07)} y={handleY(leafH)} t={0.055} toward={side as 1 | -1} finish={hardware} />
+              <Hinges x={side * (leafW / 2 - 0.01)} leafH={leafH * 0.98} t={0.055} finish={hardware} />
             </group>
           ))}
         </>
@@ -2051,6 +2058,20 @@ function WallMesh({
   );
   useEffect(() => () => brickGeometries.forEach((geo) => geo.dispose()), [brickGeometries]);
 
+  /** Bandes peintes, arrêtées aux ouvertures. */
+  const bands = useMemo(
+    () => cleanWallBands(wall.bands, wall.heightM).map((band) => {
+      const parts = clipToWallPieces({ x0: -length / 2, x1: length / 2, y0: band.fromM, y1: band.toM }, bricks);
+      return {
+        key: `${band.fromM}-${band.color}`,
+        look: wallTextureForSurface(wall.texture, length, wallH, band.color, hdTextures),
+        pieces: parts.map((part) => ({ part, geometry: wallPieceGeometry(part, length, wallH, 0.005) })),
+      };
+    }),
+    [wall.bands, wall.heightM, wall.texture, length, wallH, bricks, hdTextures],
+  );
+  useEffect(() => () => bands.forEach((band) => band.pieces.forEach((p) => p.geometry.dispose())), [bands]);
+
   /**
    * Face côté pièce : la normale locale +Z du mur pointe vers (−sin a, cos a) ; on garde
    * celle qui regarde le centre de la salle (plinthes, corniche, rideaux, crémones).
@@ -2093,6 +2114,10 @@ function WallMesh({
     };
   }, [decor, cutaway, wallH]);
   const trimColor = wall.trimColor ?? TRIM_DEFAULT_COLOR;
+  const shownArt = useMemo(
+    () => (wall.art ?? []).filter((a) => !cutaway || a.frame === 'none' || a.yM + wallArtHeightM(a) / 2 <= wallH),
+    [wall.art, cutaway, wallH],
+  );
 
   if (length < 0.05) return null;
 
@@ -2160,6 +2185,24 @@ function WallMesh({
           </mesh>
         );
       })}
+      {/* Bandes peintes : même enduit que le mur, dans leur couleur. */}
+      {bands.flatMap((band) => band.pieces.map(({ part, geometry }, idx) => (
+        <mesh key={`${band.key}-${idx}`} geometry={geometry} position={[(part.x0 + part.x1) / 2, (part.y0 + part.y1) / 2 - wallH / 2, inSide * (thick / 2)]} receiveShadow>
+          <meshStandardMaterial
+            // Mur sélectionné : ses bandes gardent leur teinte, c’est là qu’on les règle.
+            color={band.look.color}
+            emissive={selected ? '#312e81' : '#000000'}
+            emissiveIntensity={selected ? 0.12 : 0}
+            map={band.look.map}
+            normalMap={band.look.normalMap}
+            normalScale={band.look.normalMap ? new THREE.Vector2(band.look.normalScale ?? 0.6, band.look.normalScale ?? 0.6) : undefined}
+            roughnessMap={band.look.roughnessMap}
+            roughness={band.look.roughness}
+            metalness={band.look.metalness}
+            envMapIntensity={0.45}
+          />
+        </mesh>
+      )))}
       {/* Plinthes moulurées côté pièce, coupées aux portes */}
       {baseAndCornice
         ? plinthRuns.map(([a, b]) => (
@@ -2202,10 +2245,11 @@ function WallMesh({
           plainWall={trimStyle === 'none'}
         />
       ))}
-      {/* Images et graffitis ; en vue maquette, seulement ceux qui tiennent sous la coupe. */}
-      {wall.art?.length ? (
+      {/* Images et graffitis ; en vue maquette, ceux qui tiennent sous la coupe et les fresques, coupées net. */}
+      {shownArt.length ? (
         <WallArtLayer
-          art={cutaway ? wall.art.filter((a) => a.yM + wallArtHeightM(a) / 2 <= wallH) : wall.art}
+          art={shownArt}
+          pieces={bricks}
           lengthM={length}
           wallHeightM={wallH}
           thicknessM={thick}
@@ -2594,7 +2638,7 @@ function TableMesh({
                 </mesh>
 
                 {/* 3. Badge flottant 3D avec flèche pointant sur l'assise */}
-                <Html zIndexRange={[20, 0]} center distanceFactor={7} style={{ pointerEvents: 'none' }} position={[0, 1.05, 0]}>
+                <SceneLabel priority={3} position={[0, 1.05, 0]}>
                   <div className="flex flex-col items-center em-seat-float select-none drop-shadow-xl">
                     <div className="px-3 py-1.5 rounded-full bg-primary-solid text-primary-foreground text-xs font-black whitespace-nowrap shadow-xl border-2 border-white flex items-center gap-1.5 ring-4 ring-primary/40">
                       <span className="relative flex h-2 w-2">
@@ -2605,14 +2649,14 @@ function TableMesh({
                     </div>
                     <div className="w-2.5 h-2.5 rotate-45 bg-primary-solid -mt-1 border-r-2 border-b-2 border-white shadow-xs" />
                   </div>
-                </Html>
+                </SceneLabel>
               </group>
             )}
           </group>
         );
       })}
       {selected && !hideLabels && (
-        <Html zIndexRange={[20, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }} position={[0, topY + 0.35, 0]}>
+        <SceneLabel priority={2} position={[0, topY + 0.35, 0]}>
           <div className="px-2.5 py-1 rounded-md bg-foreground/90 text-white text-xs font-bold whitespace-nowrap shadow-md border border-white/20 flex items-center gap-1.5">
             <span className="text-primary-solid font-black">{name}</span>
             {seatPicked ? (
@@ -2621,7 +2665,7 @@ function TableMesh({
               <span className="text-white/80">· {capacity} pl.</span>
             )}
           </div>
-        </Html>
+        </SceneLabel>
       )}
     </group>
   );
@@ -2760,16 +2804,16 @@ function ZoneMesh({
         />
       ) : null}
       {/* Repère d’orientation : utile en édition, masqué en aperçu et en visite. */}
-      {!hideLabels && !isPlot && !built && (
+      {!hideLabels && !isPlot && !built && !material && (
         <mesh position={[0, thickness + 0.04, -h * 0.35]} rotation={[-Math.PI / 2, 0, Math.PI]}>
           <coneGeometry args={[Math.min(w, h) * 0.06, Math.min(w, h) * 0.14, 3]} />
           <meshStandardMaterial color="#fef3c7" emissive="#f59e0b" emissiveIntensity={0.45} />
         </mesh>
       )}
       {!hideLabels && !isPlot && (
-        <Html zIndexRange={[20, 0]} center distanceFactor={12} style={{ pointerEvents: 'none' }} position={[0, (stand ? standTopM(stand) + 1.4 : thickness) + 0.22, 0]}>
+        <SceneLabel position={[0, (stand ? standTopM(stand) + 1.4 : thickness) + 0.22, 0]}>
           <span className="block whitespace-nowrap text-xs font-bold text-background bg-foreground/85 px-1.5 py-0.5 rounded shadow-sm">{label}</span>
-        </Html>
+        </SceneLabel>
       )}
     </group>
   );
@@ -2850,9 +2894,9 @@ function FreeChairMesh({
         selected={selected}
       />
       {selected && !hideLabels && (
-        <Html zIndexRange={[20, 0]} center distanceFactor={9} style={{ pointerEvents: 'none' }} position={[0, 1.05, 0]}>
+        <SceneLabel priority={2} position={[0, 1.05, 0]}>
           <span className="block whitespace-nowrap text-xs font-bold bg-primary-solid text-primary-foreground px-1.5 py-0.5 rounded">{label || 'Chaise'}</span>
-        </Html>
+        </SceneLabel>
       )}
     </group>
   );
@@ -2869,6 +2913,8 @@ type DragSession = {
 };
 
 const DRAG_THRESHOLD_PX = 8;
+/** Pente (tangente) au-delà de laquelle la vue n’est plus un plan vu du dessus : environ 14°. */
+const TILTED_FROM = 0.25;
 
 const RESIZE_MIN_M = 0.2;
 const RESIZE_SNAP_M = 0.05;
@@ -3471,7 +3517,7 @@ function FixtureMesh({
       ) : kind === 'homeFurniture' ? (
         <HomeFurnitureMesh style={homeStyle ?? 'bed'} w={w} d={d} color={color} selected={selected} metalFinish={homeMetalFinish} />
       ) : isVenueEquipmentKind(kind) ? (
-        <VenueEquipmentMesh kind={kind} w={w} d={d} color={color} selected={selected} material={material} />
+        <VenueEquipmentMesh kind={kind} w={w} d={d} color={color} selected={selected} material={material} sofaStyle={surfaceDecor?.sofaStyle} backColor={surfaceDecor?.backColor} />
       ) : kind === 'instrument' ? (
         <ConcertInstrumentMesh style={instrumentStyle ?? 'piano'} w={w} d={d} selected={selected} finish={instrumentFinish} />
       ) : kind === 'bar' ? (
@@ -3703,11 +3749,11 @@ function FixtureMesh({
         </mesh>
       )}
       {(selected || label) && !hideLabels && (
-        <Html zIndexRange={[20, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }} position={[0, height + 0.35, 0]}>
+        <SceneLabel priority={selected ? 2 : kind === 'column' ? -1 : 0} position={[0, height + 0.35, 0]}>
           <span className="block whitespace-nowrap text-xs font-bold bg-foreground/85 text-background px-1.5 py-0.5 rounded">
             {label || kind}
           </span>
-        </Html>
+        </SceneLabel>
       )}
     </group>
   );
@@ -4136,6 +4182,7 @@ function SceneContent({
   avatarLookRef,
   avatarWalk = null,
   onPickGuest,
+  onTiltChange,
   danceTimeRef,
   slowLevel,
   onSlow,
@@ -4457,6 +4504,7 @@ function SceneContent({
     }
   }, [camera, depthAmount, widthM, heightM, qualitySettings.fov, walkthroughActive, stackView, focusY, topStoryElev, wallHeightM, viewportAspect, orbitControlsRef, introFlyIn, reduceMotion, dollhouseFraming, introView, introReplayKey]);
 
+  const tiltedRef = useRef<boolean | null>(null);
   // Le déplacement latéral (deux doigts) reste libre mais la cible ne quitte pas les abords de la salle :
   // on ne peut pas « perdre » la salle hors du cadre.
   const clampOrbitTarget = useCallback((event?: { target?: unknown }) => {
@@ -4464,6 +4512,12 @@ function SceneContent({
     const target = ctrl?.target;
     const orbitCamera = ctrl?.object;
     if (!target || !orbitCamera) return;
+    const across = Math.hypot(orbitCamera.position.x - target.x, orbitCamera.position.z - target.z);
+    const tilted = across > Math.max(0, orbitCamera.position.y - target.y) * TILTED_FROM;
+    if (tilted !== tiltedRef.current) {
+      tiltedRef.current = tilted;
+      onTiltChange?.(tilted);
+    }
     const halfW = widthM / 2 + 2;
     const halfD = heightM / 2 + 2;
     const topY = focusY + wallHeightM + topStoryElev + 6;
@@ -4478,7 +4532,7 @@ function SceneContent({
     orbitCamera.position.x += dx;
     orbitCamera.position.y += dy;
     orbitCamera.position.z += dz;
-  }, [widthM, heightM, focusY, wallHeightM, topStoryElev]);
+  }, [widthM, heightM, focusY, wallHeightM, topStoryElev, onTiltChange]);
 
   const [dragSession, setDragSession] = React.useState<DragSession | null>(null);
 
@@ -4679,6 +4733,21 @@ function SceneContent({
   const environmentIntensity = lighting.environmentIntensity * (qualitySettings.environment ? qualitySettings.environmentIntensity / 0.28 : 0.8);
   const roofShown = !dollhouse && isBlueprintRoofVisible(blueprint.metadata);
   const roofStyle = blueprint.metadata.roofStyle ?? 'flat';
+  /** Murs vus de la caméra : ceux qui cachent la salle s’effacent dans l’éditeur, et aucun ne laisse voir une étiquette au travers. */
+  const wallScreens = useMemo(() => {
+    if (stackView || dollhouse || !isBlueprintWallsVisible(blueprint.metadata)) return [];
+    const outline = (blueprint.roomOutline ? outlinePolygonPoints(blueprint.roomOutline) : []).map((p) => {
+      const [x, z] = pctToWorld(p.x, p.y, widthM, heightM);
+      return { x, z };
+    });
+    return walls.filter((wall) => isStoryVisible(blueprint, wall.storyId)).map((wall) => {
+      const [x0, z0] = pctToWorld(wall.start.x, wall.start.y, widthM, heightM);
+      const [x1, z1] = pctToWorld(wall.end.x, wall.end.y, widthM, heightM);
+      return wallScreen({ id: wall.id, x0, z0, x1, z1, topM: worldElevationForStory(blueprint, wall.storyId) + (wall.heightM ?? 3) }, outline);
+    });
+  }, [blueprint, walls, widthM, heightM, stackView, dollhouse]);
+  // Avec un toit, la salle se regarde aussi du dehors : la façade reste entière.
+  const openWalls = !readOnly && !wallEditMode && !roofShown && !presentationMode;
   /** Ce qui éclaire la salle : le jour, arrêté par le toit ou le plafond, et ses luminaires. */
   const lightRoom = useMemo(() => {
     const floors = resolveStories(blueprint);
@@ -4692,7 +4761,9 @@ function SceneContent({
     const wallsShown = isBlueprintWallsVisible(blueprint.metadata) ? resolveBlueprintWalls(blueprint).filter((w) => isStoryVisible(blueprint, w.storyId)) : [];
     const walled = wallsShown.length > 0;
     const roofed = roofShown && !isRoofOpenToSky(roofStyle);
-    const ceiled = !dollhouse && !stackView && !roofShown && floors.length <= 1 && walled;
+    // Cour à ciel ouvert : des murs, mais pas de plafond à poser dessus.
+    const openSky = blueprint.metadata.openSky === true && !roofShown;
+    const ceiled = !dollhouse && !stackView && !roofShown && !openSky && floors.length <= 1 && walled;
     const covered = roofed || ceiled;
     const ceilingY = (stackView ? topStoryElev : floors.length <= 1 ? floors[0]?.elevationM ?? 0 : worldElevationForStory(blueprint, resolveActiveStoryId(blueprint))) + wallHeightM;
     const roofShare = roofShown ? roofDaylightShare(roofStyle) : 0;
@@ -4709,7 +4780,7 @@ function SceneContent({
     const floorM2 = Math.abs(polygonArea(outline));
     const placed = ceiling.length > 0;
     const fabric = isTentVenue(blueprint) || roofShare >= 0.25;
-    const downlights = !placed && walled && !fabric ? ceilingDownlights(outline, ceilingY) : [];
+    const downlights = !placed && walled && !fabric && !openSky ? ceilingDownlights(outline, ceilingY) : [];
     // Tente ou plein air la nuit, sans luminaire posé : une lueur chaude (bougies, lanternes) au-dessus des tables.
     const glow: RoomLamp[] = !placed && !downlights.length && lighting.preset === 'night'
       ? [1, -1].map((s) => ({ x: s * widthM * 0.22, y: 2.9, z: s * heightM * 0.16, color: '#ffce82', intensity: walled || covered ? 9 : 1.3, reach: Math.max(widthM, heightM) * 1.1 }))
@@ -4926,6 +4997,10 @@ function SceneContent({
                 color={foundation.color ?? '#78716c'}
                 roughness={0.92}
                 metalness={0.05}
+                // Le sol de la salle, 8 mm plus haut, est lui-même reculé : sans marge ils se disputaient l’image en vue rasante.
+                polygonOffset
+                polygonOffsetFactor={3}
+                polygonOffsetUnits={3}
                 visible={!(face === 2 && groundPoolHoles.length > 0)}
               />
             ))}
@@ -5005,6 +5080,7 @@ function SceneContent({
       {isBlueprintWallsVisible(blueprint.metadata)
         ? walls.filter((wall) => isStoryVisible(blueprint, wall.storyId)).map((wall) => (
         <group key={wall.id} position={[0, worldElevationForStory(blueprint, wall.storyId), 0]}>
+          <SeeThroughWall enabled={openWalls} screen={wallScreens.find((w) => w.id === wall.id)}>
           <WallMesh
             wall={wall}
             widthM={widthM}
@@ -5016,6 +5092,7 @@ function SceneContent({
             selected={selected.some((s) => s.kind === 'wall' && s.id === wall.id)}
             onSelect={(e) => onSelect({ kind: 'wall', id: wall.id }, { additive: Boolean(e?.shiftKey || e?.metaKey || e?.ctrlKey) })}
           />
+          </SeeThroughWall>
         </group>
       ))
         : null}
@@ -5337,9 +5414,9 @@ function SceneContent({
                 );
               })()}
               {!hideLabels && (
-                <Html zIndexRange={[20, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }} position={[0, elevation + 1.1, 0]}>
+                <SceneLabel position={[0, elevation + 1.1, 0]}>
                   <span className="block whitespace-nowrap text-xs font-bold bg-foreground/85 text-background px-1.5 py-0.5 rounded shadow-sm">{item.label}</span>
-                </Html>
+                </SceneLabel>
               )}
             </group>
           );
@@ -5474,6 +5551,7 @@ function SceneContent({
         orbitControlsRef={orbitControlsRef}
         onRunningChange={setIntroRunning}
       />
+      <SceneLabelSorter walls={wallScreens} openWalls={openWalls} />
       <CinematicCameraController
         targetPose={cameraTargetPose ?? null}
         onArrival={onCameraTargetArrived}
@@ -5537,6 +5615,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   hostTopInset = false,
   sceneControls,
   lockOrbit = false,
+  onTiltChange,
   previewMode = false,
   renderQuality: renderQualityProp,
   lightingPreset: lightingPresetProp,
@@ -6539,6 +6618,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
             readOnly={readOnly || previewMode || avatarActive}
             wallEditMode={wallEditMode}
             lockOrbit={orbitLocked}
+            onTiltChange={onTiltChange}
             qualitySettings={qualitySettings}
             lighting={lighting}
             captureApiRef={captureApiRef}

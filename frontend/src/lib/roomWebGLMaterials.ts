@@ -1406,6 +1406,15 @@ export function resolveZoneMaterialMap(material: ZoneMaterial | undefined): {
       thicknessM: 0.04,
     };
   }
+  if (mat === 'tile') {
+    return {
+      map: loadTiledTexture('/floors/gen/stone-tile.jpg', 1, 1),
+      color: '#ffffff',
+      roughness: 0.32,
+      metalness: 0.02,
+      thicknessM: 0.02,
+    };
+  }
   // led — bandeau piste (ambre / club), pas cyan piscine
   return {
     map: null,
@@ -1429,6 +1438,7 @@ const DECK_FINISH: Partial<Record<ZoneMaterial, { roughness: number; metalness: 
   gravel: { roughness: 0.92, metalness: 0 },
   brick: { roughness: 0.8, metalness: 0 },
   carpet: { roughness: 0.95, metalness: 0 },
+  tile: { roughness: 0.32, metalness: 0.02 },
 };
 const DECK_SURFACES: Partial<Record<ZoneMaterial, { url: string; tileM: number; roughness: number; metalness: number }>> = Object.fromEntries(
   Object.entries(ZONE_DECK_TEXTURES).map(([mat, tex]) => [mat, { ...tex!, ...DECK_FINISH[mat as ZoneMaterial]! }]),

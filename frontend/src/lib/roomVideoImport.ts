@@ -10,6 +10,7 @@ import {
   type RoomWallSegment,
   type WallTextureStyle,
 } from './roomLayoutUtils.ts';
+import { cleanWallBands } from './roomWallPaint.ts';
 import type { RoomPlanSeatingBlock } from './roomImportedSeating.ts';
 import type { LightingPreset } from './roomRenderQuality.ts';
 import type { RoomPlanVisionDraft, RoomPlanVisionItem, RoomPlanVisionRoom } from './roomPlanAi.ts';
@@ -94,7 +95,11 @@ export function importedWallSegment(
     openings,
     ...(glass ? { thicknessM: 0.12 } : railing ? { thicknessM: 0.06 } : {}),
   });
-  if (!glass && !railing) return segment;
+  if (!glass && !railing) {
+    const bands = cleanWallBands(wall.bands, segment.heightM);
+    // Soubassement et frise peints : pas de plinthe ni de corniche blanches par-dessus.
+    return bands.length ? { ...segment, bands, trim: 'none' } : segment;
+  }
   const lengthM = wallLengthMeters(segment, canvas);
   const doors = glass
     ? openings
@@ -114,8 +119,9 @@ const STRUCTURE_KINDS = new Set<RoomPlanVisionItem['kind']>([
 /** Surfaces et passages : ils ne relient pas entre eux les meubles posés dessus. */
 const FLAT_KINDS = new Set<RoomPlanVisionItem['kind']>(['zone', 'carpet', 'aisle', 'corridor', 'perimeter', 'decal']);
 
-export function isRoomStructure(item: Pick<RoomPlanVisionItem, 'kind'>): boolean {
-  return STRUCTURE_KINDS.has(item.kind);
+/** Un sol différent (gazon, carrelage, béton) fait partie du lieu, même vide. */
+export function isRoomStructure(item: Pick<RoomPlanVisionItem, 'kind' | 'material'>): boolean {
+  return STRUCTURE_KINDS.has(item.kind) || (item.kind === 'zone' && Boolean(item.material));
 }
 
 type PlanBox = { x: number; y: number; w: number; h: number };

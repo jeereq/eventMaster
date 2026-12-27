@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn';
 import type { LayoutActionEntry } from '@/lib/layoutActionLog';
 import { wallLengthMeters, type RoomLayoutBlueprint, type RoomWallOpening, type RoomWallSegment } from '@/lib/roomLayoutUtils';
 import { WALL_ART_FACE_LABELS, clampWallArt, wallArtFace, wallArtHeightM, type RoomWallArt, type WallArtFace } from '@/lib/roomWallArt';
+import { cleanWallBands } from '@/lib/roomWallPaint';
 import { graffitiPreviewUrl } from './graffitiDraw';
 
 type ItemType = 'opening' | 'art';
@@ -370,6 +371,11 @@ export default function WallElevationEditor({
           >
             {/* Mur et sol */}
             <rect x={0} y={0} width={lengthM * pxPerM} height={svgH} fill={wall.color ?? '#e9e2d6'} stroke="#b9ad99" />
+            {face === 'inside'
+              ? cleanWallBands(wall.bands, heightM).map((band) => (
+                  <rect key={band.fromM} x={0} y={(heightM - band.toM) * pxPerM} width={lengthM * pxPerM} height={(band.toM - band.fromM) * pxPerM} fill={band.color} />
+                ))
+              : null}
             <line x1={0} y1={svgH} x2={lengthM * pxPerM} y2={svgH} stroke="#6b5b45" strokeWidth={2} />
             {/* Repères tous les mètres */}
             {Array.from({ length: Math.floor(lengthM) + 1 }, (_, m) => (

@@ -64,6 +64,12 @@ function texturedMat(
   return mat;
 }
 
+/**
+ * Terrain autour de la salle : passe toujours derrière le sol du plan. Trois centimètres d’écart ne
+ * suffisaient pas en vue rasante, et le gazon traversait le béton par plaques.
+ */
+const BELOW_FLOOR = { polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 };
+
 const foliageMat = (tint = '#ffffff', repeat: number | [number, number] = 2) =>
   texturedMat('foliage', '/floors/gen/foliage.jpg', repeat, { color: tint, roughness: 0.82, normalScale: 1.2 });
 const barkMat = (tint = '#8f7d69') =>
@@ -1171,7 +1177,7 @@ function Dunes({ radius, inner }: { radius: number; inner: number }) {
     g.computeVertexNormals();
     return g;
   }, [radius, inner]);
-  const mat = useMemo(() => texturedMat('dune', '/floors/gen/sand.jpg', Math.round(radius / 4), { roughness: 0.95, normalScale: 0.8 }), [radius]);
+  const mat = useMemo(() => texturedMat('dune', '/floors/gen/sand.jpg', Math.round(radius / 4), { roughness: 0.95, normalScale: 0.8, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 }), [radius]);
   return <mesh geometry={geo} material={mat} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow />;
 }
 
@@ -1226,6 +1232,7 @@ export function OutdoorSurroundingsScene({
     return texturedMat('ground', groundUrl, Math.round((radius * 2) / groundTileM), {
       roughness: 0.95,
       normalScale: 0.9,
+      ...BELOW_FLOOR,
       ...(env.groundTint ? { color: env.groundTint } : {}),
     });
   }, [groundUrl, groundTileM, radius, env.groundTint]);

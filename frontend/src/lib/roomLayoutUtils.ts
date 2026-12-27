@@ -25,13 +25,14 @@ export type ChairType =
   | 'POUF';
 export type TableShape = 'round' | 'rectangular' | 'square' | 'oval' | 'cocktail' | 'highTop' | 'arc';
 /** Piètement de table (banquet, rectangulaire, ovale). */
-export type TableBaseStyle = 'pedestal' | 'fourLegs' | 'trestle' | 'hairpin' | 'cross';
+export type TableBaseStyle = 'pedestal' | 'fourLegs' | 'trestle' | 'hairpin' | 'cross' | 'steelLegs';
 export const tableBaseLabels: Record<TableBaseStyle, string> = {
   pedestal: 'Pied central',
   fourLegs: '4 pieds bois',
   trestle: 'Tréteaux',
   hairpin: 'Pieds épingle (métal)',
   cross: 'Croisillon',
+  steelLegs: '4 pieds acier (carrés)',
 };
 /** Teinte par défaut de chaque piètement. */
 export const tableBaseDefaultColor: Record<TableBaseStyle, string> = {
@@ -40,6 +41,7 @@ export const tableBaseDefaultColor: Record<TableBaseStyle, string> = {
   trestle: '#9a7552',
   hairpin: '#1f1f1f',
   cross: '#b08d57',
+  steelLegs: '#8b8f95',
 };
 /** Les formes qui acceptent un piètement au choix. */
 export function tableAcceptsBase(shape: TableShape): boolean {
@@ -74,6 +76,7 @@ export type ChairStyle =
   | 'egg'
   | 'tulip'
   | 'ladderBack'
+  | 'slatted'
   | 'barrel'
   | 'shell'
   | 'acapulco'
@@ -367,7 +370,14 @@ export const plotBorderLabels: Record<PlotBorderStyle, string> = {
   none: 'Teinte seule',
 };
 /** Matériau de surface pour zones / moquettes. */
-export type ZoneMaterial = 'wood' | 'carpet' | 'vinyl' | 'led' | 'marble' | 'concrete' | 'parquet' | 'epoxy' | 'grass' | 'gravel' | 'brick';
+export type SofaStyle = 'upholstered' | 'metalFrame';
+
+export const sofaStyleLabels: Record<SofaStyle, string> = {
+  upholstered: 'Rembourré',
+  metalFrame: 'Cadre métallique',
+};
+
+export type ZoneMaterial = 'wood' | 'carpet' | 'vinyl' | 'led' | 'marble' | 'concrete' | 'parquet' | 'epoxy' | 'grass' | 'gravel' | 'brick' | 'tile';
 
 /** Styles de texture murale pour le rendu WebGL. */
 export type WallTextureStyle =
@@ -588,6 +598,8 @@ export interface RoomWallSegment {
   openings?: RoomWallOpening[];
   /** Images et graffitis posés sur la face intérieure. */
   art?: RoomWallArt[];
+  /** Bandes peintes côté salle : soubassement, filets, frise. */
+  bands?: import('./roomWallPaint.ts').RoomWallBand[];
   /** Menuiserie décorative côté salle (plinthe et corniche par défaut). */
   trim?: import('./roomWallTrim.ts').WallTrimStyle;
   /** Teinte des moulures (blanc cassé par défaut). */
@@ -654,6 +666,10 @@ export interface RoomLayoutBlueprint {
     h: number;
     rotation?: number;
     label?: string;
+    /** Canapé : salon rembourré (par défaut) ou structure en tube d’acier apparent. */
+    sofaStyle?: SofaStyle;
+    /** Canapé : tissu du dossier s’il diffère de l’assise (`color`). */
+    backColor?: string;
     columnShape?: ColumnShape;
     /** Colonne : matière du fût (pierre, marbre, bois, métal…). Absente = pierre d’origine non teintée. */
     columnMaterial?: ColumnMaterial;
@@ -989,6 +1005,8 @@ export interface RoomLayoutBlueprint {
     floorColor?: string;
     /** Afficher le toit / plafond en 3D. */
     showRoof?: boolean; 
+    /** Cour ou terrasse close : des murs, mais ni toit ni plafond au-dessus. */
+    openSky?: boolean;
     /** Afficher les murs en 3D / 2D (masquer sans les supprimer). Défaut : visibles. */
     showWalls?: boolean;
     /** Opacité du toit (0–1). */
@@ -2264,6 +2282,7 @@ export const chairStyleLabels: Record<ChairStyle, string> = {
   egg: 'Fauteuil œuf (cocon)',
   tulip: 'Chaise tulipe (pied central)',
   ladderBack: 'Paillée champêtre (échelle)',
+  slatted: 'Fauteuil de jardin à lattes',
   barrel: 'Fauteuil tonneau',
   shell: 'Fauteuil coquillage (cannelé)',
   acapulco: 'Acapulco (cordage tressé)',
@@ -2314,6 +2333,7 @@ export const zoneMaterialLabels: Record<ZoneMaterial, string> = {
   led: 'Piste LED',
   marble: 'Marbre',
   concrete: 'Béton',
+  tile: 'Carrelage',
     parquet: 'Parquet',
     epoxy: 'Résine',
     grass: 'Gazon',
@@ -3035,6 +3055,7 @@ export function resolveZonePreviewBackground(
       grass: 'rgba(77,124,63,0.6)',
       gravel: 'rgba(120,113,108,0.65)',
       brick: 'rgba(180,83,9,0.6)',
+      tile: 'rgba(214,207,192,0.75)',
     };
     return tones[zone.material];
   }
@@ -7483,7 +7504,12 @@ export function applyFixtureStyleToSameKind(
         material: source.material,
       };
     }
-    return { ...item, color: source.color, material: source.material };
+    return {
+      ...item,
+      color: source.color,
+      material: source.material,
+      ...(item.kind === 'loungeSofa' ? { sofaStyle: source.sofaStyle, backColor: source.backColor } : {}),
+    };
   });
   return refreshBlueprintMetadata({ ...blueprint, fixtures });
 }

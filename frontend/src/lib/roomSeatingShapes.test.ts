@@ -6,7 +6,7 @@ import { seatingModel, type SeatingKind } from '../components/room/seatingGeomet
 const KINDS: SeatingKind[] = [
   'crossback', 'folding', 'wishbone', 'ghost', 'office', 'stool', 'barstool', 'pouf', 'wheelchair', 'panton',
   'scandi', 'theater', 'classic', 'club', 'lounge', 'bergere', 'modern', 'windsor', 'bistro', 'tulip', 'acapulco',
-  'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'parsons',
+  'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'slatted', 'parsons',
 ];
 /** Pièces d'apparat, posées à l'unité : plus grandes ou plus détaillées que les chaises de rangée. */
 const LARGE: Partial<Record<SeatingKind, { width?: number; height?: number; triangles?: number }>> = {

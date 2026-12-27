@@ -14,6 +14,7 @@ import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { cachedGeometry, legGeometry } from '@/components/room/furnitureGeometry';
 import { joineryBox, pillowGeometry, sofaGeometries } from '@/components/room/upholsteryGeometry';
 import { loadTiledTexture } from '@/lib/roomWebGLMaterials';
+import type { SofaStyle } from '@/lib/roomLayoutUtils';
 
 export type VenueEquipmentKind =
   | 'orderCounter'
@@ -58,6 +59,10 @@ type Props = {
   selected?: boolean;
   /** Matière du piètement quand l’élément en a plusieurs (canapé : socle bois au lieu des pieds laiton). */
   material?: string;
+  /** Canapé : salon rembourré, ou banquette à structure en tube d’acier apparent. */
+  sofaStyle?: SofaStyle;
+  /** Canapé : tissu du dossier s’il n’est pas de la couleur de l’assise. */
+  backColor?: string;
 };
 
 const SEL = '#c7d2fe';
@@ -506,7 +511,64 @@ function WashBasin({ w, d, selected }: Props) {
 
 // ───────────────────────── salon & abords ─────────────────────────
 
-function LoungeSofa({ w, d, color, selected, material }: Props) {
+const SOFA_FRAME = '#17181a';
+
+/** Canapé ou fauteuil à cadre en tube carré noir : assise et dossier plats, garnis chacun de leur tissu. */
+function MetalFrameSofa({ w, d, color, backColor, selected }: Props) {
+  const depth = Math.min(d, 0.9);
+  const seatColor = tint(color ?? '#475569', selected);
+  const back = tint(backColor ?? color ?? '#475569', selected);
+  const tube = 0.035;
+  const inner = w - tube * 2 - 0.02;
+  const seats = Math.max(1, Math.min(6, Math.round(inner / 0.85)));
+  const seatW = inner / seats;
+  const armY = 0.62;
+  const x = w / 2 - tube / 2;
+  const zF = depth / 2 - tube / 2;
+  const zB = -depth / 2 + tube / 2;
+  const cushion = joineryBox(seatW - 0.006, 0.13, depth - 0.16, 0.03);
+  const pad = joineryBox(seatW - 0.006, 0.44, 0.1, 0.03);
+  const bars: Array<{ at: [number, number, number]; size: [number, number, number] }> = [
+    ...([-1, 1] as const).flatMap((s) => [
+      { at: [s * x, armY / 2, zF] as [number, number, number], size: [tube, armY, tube] as [number, number, number] },
+      { at: [s * x, 0.4, zB] as [number, number, number], size: [tube, 0.8, tube] as [number, number, number] },
+      { at: [s * x, armY, 0] as [number, number, number], size: [tube * 1.25, tube * 0.8, depth] as [number, number, number] },
+      { at: [s * x, 0.28, 0] as [number, number, number], size: [tube, tube, depth - tube] as [number, number, number] },
+    ]),
+    { at: [0, 0.28, zF], size: [w - tube, tube, tube] },
+    { at: [0, 0.28, zB], size: [w - tube, tube, tube] },
+    { at: [0, 0.79, zB], size: [w, tube, tube] },
+  ];
+  return (
+    <group>
+      {bars.map((bar, i) => (
+        <mesh key={i} position={bar.at} castShadow receiveShadow>
+          <boxGeometry args={bar.size} />
+          <SurfaceMat color={tint(SOFA_FRAME, selected)} finish="metal" roughness={0.5} metalness={0.4} />
+        </mesh>
+      ))}
+      {Array.from({ length: seats }, (_, i) => {
+        const cx = -inner / 2 + seatW * (i + 0.5);
+        return (
+          <group key={i}>
+            <mesh position={[cx, 0.365, 0.05]} geometry={cushion} castShadow receiveShadow>
+              <SurfaceMat color={seatColor} finish="velvet" repeat={1.2} />
+            </mesh>
+            <mesh position={[cx, 0.6, zB + 0.1]} rotation={[-0.14, 0, 0]} geometry={pad} castShadow receiveShadow>
+              <SurfaceMat color={back} finish="velvet" repeat={1.2} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function LoungeSofa(props: Props) {
+  return props.sofaStyle === 'metalFrame' ? <MetalFrameSofa {...props} /> : <UpholsteredSofa {...props} />;
+}
+
+function UpholsteredSofa({ w, d, color, selected, material }: Props) {
   const fabric = tint(color ?? '#475569', selected);
   const arm = Math.min(0.2, w * 0.1);
   const seats = Math.max(1, Math.min(8, Math.round((w - arm * 2) / 0.72)));

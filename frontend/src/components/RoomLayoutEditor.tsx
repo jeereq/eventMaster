@@ -145,6 +145,8 @@ import {
   aisleStyleLabels,
   aisleStyleHints,
   zoneMaterialLabels,
+  sofaStyleLabels,
+  type SofaStyle,
   tableBaseLabels,
   tableBaseDefaultColor,
   tableAcceptsBase,
@@ -242,6 +244,7 @@ import QuickAddPalette, { type QuickAddAction } from '@/components/room/QuickAdd
 import EditorTour from '@/components/room/EditorTour';
 import EditorAssistant from '@/components/room/EditorAssistant';
 import WallArtPanel from '@/components/room/WallArtPanel';
+import WallBandsPanel from '@/components/room/WallBandsPanel';
 import WallElevationEditor from '@/components/room/WallElevationEditor';
 import { ItemPlacementFields } from '@/components/room/ItemPlacementFields';
 import LedShowControls from '@/components/room/LedShowControls';
@@ -322,6 +325,8 @@ import { readImageFile } from '@/lib/imageCropUtils';
 import { uploadImageFile, uploadVideoFile } from '@/lib/cloudinaryUpload';
 import { buildCustomElementFromVideoObject, type RoomPlanVisionCustomObject } from '@/lib/roomPlanCustomObjects';
 import { mapWithLimit } from '@/lib/roomPlanVideoFrames';
+import { buildVideoMuralImage } from '@/lib/roomMuralImage';
+import type { VideoMural } from '@/lib/roomVideoMurals';
 import { RoomEnvironmentPanel } from '@/components/room/RoomEnvironmentPanel';
 import { LEGACY_CORRIDOR_GREY } from '@/lib/roomAisleLayout';
 import { instrumentFinishPresets } from '@/lib/roomInstrumentFinish';
@@ -1369,6 +1374,8 @@ export default function RoomLayoutEditor({
   /** Objets de la vidéo déjà découpés : une correction ne les redécoupe pas. */
   const videoObjectCacheRef = useRef(new Map<string, CustomElementDefinition>());
   const videoObjectRunRef = useRef(0);
+  const videoMuralCacheRef = useRef(new Map<string, string>());
+  const videoMuralRunRef = useRef(0);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [hudAlignOpen, setHudAlignOpen] = useState(false);
   const [hudColorOpen, setHudColorOpen] = useState(false);
@@ -2742,12 +2749,45 @@ export default function RoomLayoutEditor({
     }
   };
 
+  /** Fresques filmées : redressées depuis l’image de la vidéo puis peintes sur leur mur. */
+  const addVideoMurals = async (murals: VideoMural[]) => {
+    const run = videoMuralRunRef.current + 1;
+    videoMuralRunRef.current = run;
+    if (!murals.length) return;
+    const cache = videoMuralCacheRef.current;
+    const urls = await mapWithLimit(murals, 2, async (mural) => {
+      const key = JSON.stringify([mural.frameUrl, mural.corners, mural.repeat, mural.art.aspect]);
+      const known = cache.get(key);
+      if (known) return known;
+      const url = await buildVideoMuralImage(mural, uploadElementImage).catch(() => null);
+      if (url) cache.set(key, url);
+      return url;
+    });
+    if (videoMuralRunRef.current !== run) return;
+    const current = latestBlueprintRef.current;
+    const done = murals.map((mural, i) => ({ mural, url: urls[i] })).filter(({ mural, url }) => url && current.walls?.some((wall) => wall.id === mural.wallId));
+    if (done.length) {
+      updateBlueprint({
+        ...current,
+        walls: current.walls?.map((wall) => {
+          const own = done.filter(({ mural }) => mural.wallId === wall.id).map(({ mural, url }) => ({ ...mural.art, imageUrl: url! }));
+          return own.length ? { ...wall, art: [...(wall.art ?? []), ...own] } : wall;
+        }),
+      }, { message: `${done.length} mur${done.length > 1 ? 's' : ''} peint${done.length > 1 ? 's' : ''} repris de la vidéo`, kind: 'edit' });
+    }
+    const missed = urls.filter((url) => !url).length;
+    if (missed) {
+      setAiPlanWarnings((prev) => [...prev, `${missed} fresque${missed > 1 ? 's' : ''} non reprise${missed > 1 ? 's' : ''} (image trop floue ou trop petite) : ajoutez une photo depuis « Images et graffitis » du mur.`]);
+    }
+  };
+
   /** Pose un plan composé par le Studio IA (ou corrigé après l’import d’une vidéo). */
-  const applyStudioPlan = ({ blueprint: nextRaw, warnings, selection: nextSelection, draft }: {
+  const applyStudioPlan = ({ blueprint: nextRaw, warnings, selection: nextSelection, draft, murals }: {
     blueprint: RoomLayoutBlueprint;
     warnings: string[];
     selection: LayoutSelectionItem[];
     draft: RoomPlanVisionDraft;
+    murals?: VideoMural[];
   }) => {
     const next = sanitizeBlueprintLayout(nextRaw);
     updateBlueprint(next, {
@@ -2773,7 +2813,8 @@ export default function RoomLayoutEditor({
         : 'Plan composé depuis le studio IA.',
       'info',
     );
-    void addVideoCustomObjects(draft.customObjects ?? []);
+    // L’une après l’autre : chacune part du plan laissé par la précédente.
+    void addVideoCustomObjects(draft.customObjects ?? []).then(() => addVideoMurals(murals ?? []));
   };
 
   const openElementLibrary = () => {
@@ -3252,6 +3293,10 @@ export default function RoomLayoutEditor({
   const availableThemes = listAvailableThemes(blueprint);
   const themesByCategory = groupThemesByCategory(availableThemes);
   const depthAmount = resolveDepthAmount(blueprint.metadata);
+  // Un plan 2D que l’on fait tourner n’est plus vu du dessus : le bouton « 2D » ramène alors à plat.
+  const [viewTilted, setViewTilted] = useState(false);
+  const flatView = depthAmount === 0 && !viewTilted;
+  const showFlatView = () => (depthAmount === 0 ? webglRef.current?.resetCamera?.() : setDepthAmount(0));
 
   const applyArrange = (preset: TableArrangePreset) => {
     const tables = blueprint.furniture.filter((item) => item.kind === 'table' && !item.locked);
@@ -3268,7 +3313,7 @@ export default function RoomLayoutEditor({
   // Raccourcis V et C : toujours la version à jour du plan (n'écrase pas une modification récente).
   useEffect(() => {
     viewShortcutsRef.current = {
-      toggleView: () => setDepthAmount(depthAmount > 0 ? 0 : 60),
+      toggleView: () => (flatView ? setDepthAmount(60) : showFlatView()),
       recenter: () => webglRef.current?.resetCamera?.(),
     };
   });
@@ -3795,6 +3840,7 @@ export default function RoomLayoutEditor({
         readOnly={readOnly}
         wallEditMode={wallEditMode}
         lockOrbit={lockOrbit}
+        onTiltChange={setViewTilted}
         renderQuality={renderQuality}
         lightingPreset={lightingPreset}
         presentationMode={blueprint.metadata.presentationMode === true}
@@ -3804,7 +3850,7 @@ export default function RoomLayoutEditor({
         paused={paused}
         className="w-full h-full"
       />
-      {depthAmount === 0 && (
+      {flatView && (
         <Room2DScaleCompass
           widthM={blueprint.canvas.widthM}
           heightM={blueprint.canvas.heightM}
@@ -3824,23 +3870,23 @@ export default function RoomLayoutEditor({
             <IconButton
               label="Afficher le plan 2D"
               caption="2D"
-              className={cn(SCENE_TOOL, depthAmount === 0 && SCENE_TOOL_ON)}
+              className={cn(SCENE_TOOL, flatView && SCENE_TOOL_ON)}
               icon={LayoutGrid}
               shortcut={['V']}
               tooltipSide="bottom"
-              active={depthAmount === 0}
-              aria-pressed={depthAmount === 0}
-              onClick={() => setDepthAmount(0)}
+              active={flatView}
+              aria-pressed={flatView}
+              onClick={showFlatView}
             />
             <IconButton
               label="Afficher la perspective 3D"
               caption="3D"
-              className={cn(SCENE_TOOL, depthAmount > 0 && SCENE_TOOL_ON)}
+              className={cn(SCENE_TOOL, !flatView && SCENE_TOOL_ON)}
               icon={Box}
               shortcut={['V']}
               tooltipSide="bottom"
-              active={depthAmount > 0}
-              aria-pressed={depthAmount > 0}
+              active={!flatView}
+              aria-pressed={!flatView}
               onClick={() => {
                 if (depthAmount === 0) setDepthAmount(60);
               }}
@@ -5447,6 +5493,20 @@ export default function RoomLayoutEditor({
                     />
                     Afficher les murs
                   </label>
+                  {wallsVisible && !roofVisible ? (
+                    <label className="flex items-center gap-2 min-h-11 text-sm font-semibold text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={blueprint.metadata.openSky === true}
+                        onChange={(e) => updateBlueprint({
+                          ...blueprint,
+                          metadata: { ...blueprint.metadata, openSky: e.target.checked || undefined },
+                        }, { message: e.target.checked ? 'Cour à ciel ouvert' : 'Salle fermée par un plafond', kind: 'settings' })}
+                        className="rounded border-border size-4"
+                      />
+                      À ciel ouvert (cour, terrasse)
+                    </label>
+                  ) : null}
                   {roofVisible && (
                     <div className="grid grid-cols-2 gap-3 pl-1">
                       <div className="col-span-2 space-y-1.5">
@@ -6293,6 +6353,7 @@ export default function RoomLayoutEditor({
               onChange={(next, action) => updateBlueprint(next, action)}
               readOnly={readOnly}
             />
+            {!readOnly ? <WallBandsPanel blueprint={blueprint} wallId={selected.id} onChange={(next, action) => updateBlueprint(next, action)} /> : null}
             {!readOnly ? (
               <WallArtPanel
                 blueprint={blueprint}
@@ -7495,6 +7556,34 @@ export default function RoomLayoutEditor({
                 </>
               );
             })()}
+
+            {selectedFixture.kind === 'loungeSofa' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs space-y-1">
+                  <span className="font-semibold text-muted">Structure</span>
+                  <select
+                    value={selectedFixture.sofaStyle ?? 'upholstered'}
+                    onChange={(e) => updateFixture(selectedFixture.id, { sofaStyle: e.target.value as SofaStyle }, 'Structure du canapé')}
+                    className={EDITOR_FIELD}
+                  >
+                    {(Object.keys(sofaStyleLabels) as SofaStyle[]).map((id) => (
+                      <option key={id} value={id}>{sofaStyleLabels[id]}</option>
+                    ))}
+                  </select>
+                </label>
+                {selectedFixture.sofaStyle === 'metalFrame' ? (
+                  <label className="block text-xs space-y-1">
+                    <span className="font-semibold text-muted">Couleur du dossier</span>
+                    <input
+                      type="color"
+                      value={selectedFixture.backColor ?? selectedFixture.color ?? '#475569'}
+                      onChange={(e) => updateFixture(selectedFixture.id, { backColor: e.target.value }, 'Couleur du dossier')}
+                      className="w-full h-9 rounded border border-border"
+                    />
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
 
             {isLandscape && (() => {
               const style = (selectedFixture.landscapeStyle ?? 'oak') as LandscapeStyle;
@@ -9982,7 +10071,7 @@ export default function RoomLayoutEditor({
   const runTourAction = (kind: EditorTourAction) => {
     if (kind === 'openQuickAdd') openQuickAdd();
     else if (kind === 'addTable') addTable();
-    else if (kind === 'toggle3d') setDepthAmount(depthAmount > 0 ? 0 : 60);
+    else if (kind === 'toggle3d') viewShortcutsRef.current.toggleView();
     else if (kind === 'openTemplates') setTemplatesOpen(true);
     else if (kind === 'openShortcuts') setShortcutsModalOpen(true);
     else if (kind === 'openStudio') setStudioOpen(true);
@@ -12009,7 +12098,7 @@ export default function RoomLayoutEditor({
             { amount: 0, label: '2D', title: 'Afficher le plan 2D', icon: LayoutGrid },
             { amount: 60, label: '3D', title: 'Afficher la perspective 3D', icon: Box },
           ] as const).map((mode) => {
-            const active = mode.amount === 0 ? depthAmount === 0 : depthAmount > 0;
+            const active = mode.amount === 0 ? flatView : !flatView;
             const Icon = mode.icon;
             return (
               <button
@@ -12018,7 +12107,9 @@ export default function RoomLayoutEditor({
                 title={mode.title}
                 aria-pressed={active}
                 onClick={() => {
-                  if (!active) setDepthAmount(mode.amount);
+                  if (active) return;
+                  if (mode.amount === 0) showFlatView();
+                  else setDepthAmount(mode.amount);
                 }}
                 className={cn(
                   'inline-flex items-center gap-1 min-h-11 px-2.5 rounded-[var(--radius-button)] text-xs font-bold transition-colors',

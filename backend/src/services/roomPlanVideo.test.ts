@@ -780,7 +780,8 @@ describe('espacements et emplacements', () => {
       { start: { x: 10, y: 90 }, end: { x: 10, y: 10 }, doors: [], windows: [] },
     ];
     const out = arrangeVideoSpacing(room([box('bar', 30, 13, 20, 8)], { walls }));
-    assert.equal(out.items[0].y, 10);
+    // Contre la face du mur, à 10 cm de son axe.
+    assert.equal(out.items[0].y, 11);
   });
 
   it('ramène dans la salle un objet qui dépasse du mur', () => {

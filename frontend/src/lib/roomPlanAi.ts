@@ -7,8 +7,11 @@ import { roomEditorCapabilities, type RoomEditorCapabilities } from '@/lib/roomE
 import { normalizeDoorOrthogonal } from '@/lib/roomLayoutClearance';
 import { isOpenSpace } from '@/lib/roomPlots';
 import { tidyImportedFloorLayout, type LayoutSelectionItem } from '@/lib/roomSelectionUtils';
+import { cleanWallBands, type RoomWallBand } from '@/lib/roomWallPaint';
+import { planVideoMural, type VideoMural } from '@/lib/roomVideoMurals';
 import { GRAFFITI_STYLE_LABELS, clampWallArt, createWallArt, type GraffitiStyle, type RoomWallArt } from '@/lib/roomWallArt';
 import type { FloorType } from '@/lib/roomThemeUtils';
+import { clipFloorsToRoom, IMPORTED_TABLE_LEGS, importedColumnLook, importedDoorLeaf, standFreeScreens } from '@/lib/roomVideoLooks';
 import { IMPORTED_LIGHT, importedCeilingM, importedWallSegment } from '@/lib/roomVideoImport';
 import {
   VENUE_SIDE_MAX_M,
@@ -183,10 +186,17 @@ export interface RoomPlanVisionItem {
   label?: string;
   zoneKind?: string;
   color?: string;
+  /** Dossier d’un canapé bicolore (`color` = assise). */
+  backColor?: string;
+  /** Poteau : forme et matière vues. */
+  columnShape?: string;
+  columnMaterial?: string;
   surface?: string;
   material?: string;
   chairStyle?: string;
   seatMaterial?: string;
+  /** Piètement de la table. */
+  tableLegs?: string;
   aisleStyle?: string;
   hasCenterpiece?: boolean;
   hasPetals?: boolean;
@@ -217,6 +227,9 @@ export interface RoomPlanVisionOpening {
   widthM?: number;
   heightM?: number;
   sillM?: number;
+  /** Porte ou portail : couleur et matière du vantail. */
+  color?: string;
+  material?: 'wood' | 'metal' | 'glass';
 }
 
 export interface RoomPlanVisionWallArt {
@@ -224,6 +237,12 @@ export interface RoomPlanVisionWallArt {
   t: number;
   yM?: number;
   widthM?: number;
+  heightM?: number;
+  /** Fresque d’un bout à l’autre du mur : la partie décrite sert de motif. */
+  coversWall?: boolean;
+  /** Image de la vidéo où elle est la plus nette, et ses quatre coins (0 → 1). */
+  frameUrl?: string;
+  corners?: Array<[number, number]>;
   face?: 'inside' | 'outside';
   text?: string;
   style?: string;
@@ -260,6 +279,8 @@ export interface RoomPlanVisionDraft {
     openings?: RoomPlanVisionOpening[];
     /** Images et graffitis vus sur le mur, côté salle ou extérieur. */
     art?: RoomPlanVisionWallArt[];
+    /** Bandes peintes : soubassement, filets, frise. */
+    bands?: RoomWallBand[];
     /** Paroi vitrée, garde-corps bas ou côté sans mur ; absent : mur plein. */
     type?: 'wall' | 'glass' | 'railing' | 'open';
     /** Hauteur propre à ce mur (garde-corps, muret). */
@@ -294,6 +315,8 @@ export interface RoomPlanVisionRoom {
   rulers: Array<{ what: string; meters: number; axis: 'width' | 'length' | 'height'; frames: number[] }>;
   partial?: boolean;
   light?: 'day' | 'evening' | 'night';
+  /** Cour, terrasse : rien au-dessus. */
+  openSky?: boolean;
   sides?: { top?: string; right?: string; bottom?: string; left?: string };
 }
 
@@ -387,7 +410,7 @@ const TABLE_SURFACES = new Set<TableSurfaceStyle>([
   'wood', 'linen', 'walnut', 'marble', 'darkWood', 'whiteLacquer', 'glass',
 ]);
 const ZONE_MATERIALS = new Set<ZoneMaterial>([
-  'wood', 'carpet', 'vinyl', 'led', 'marble', 'concrete', 'parquet', 'epoxy', 'grass', 'gravel', 'brick',
+  'wood', 'carpet', 'vinyl', 'led', 'marble', 'concrete', 'parquet', 'epoxy', 'grass', 'gravel', 'brick', 'tile',
 ]);
 const WALL_TEXTURES = new Set<WallTextureStyle>([
   'plaster', 'brick', 'wood', 'concrete', 'wallpaper', 'stone',
@@ -397,7 +420,7 @@ const CHAIR_STYLES = new Set<ChairStyle>([
   'classic', 'chiavari', 'napoleon', 'ghost', 'lounge', 'crossback', 'louis', 'ovalBack',
   'wishbone', 'tiffany', 'phoenix', 'panton', 'tolix', 'club', 'bergere', 'modern',
   'windsor', 'bistro', 'scandi',
-  'throne', 'peacock', 'egg', 'tulip', 'ladderBack', 'barrel', 'shell', 'acapulco', 'parsons',
+  'throne', 'peacock', 'egg', 'tulip', 'ladderBack', 'slatted', 'barrel', 'shell', 'acapulco', 'parsons',
 ]);
 const SEAT_MATERIALS = new Set<SeatMaterial>([
   'velvet', 'wood', 'fabric', 'leather', 'plastic', 'linen',
@@ -1305,6 +1328,15 @@ function applyFixtureLook(
   if (item.kind === 'aisle') {
     next = neutralizeAisle(next, item);
   }
+  if (item.kind === 'column') {
+    next = { ...next, ...importedColumnLook(item) };
+  }
+  if (item.kind === 'loungeSofa' && item.material === 'metal') {
+    next = { ...next, sofaStyle: 'metalFrame' };
+  }
+  if (item.kind === 'loungeSofa' && item.backColor) {
+    next = { ...next, backColor: item.backColor };
+  }
   if ((item.kind === 'flower' || item.kind === 'arch' || item.kind === 'pedestal') && item.color) {
     next = { ...next, flowerColor: item.color };
   }
@@ -1379,6 +1411,7 @@ export function importedWallOpenings(wall: ImportedWall, project: (t: number) =>
           style: (o.widthM ?? 0) >= 1.4 ? 'double' : 'single',
           ...(o.widthM ? { widthM: o.widthM } : {}),
           ...(o.heightM ? { heightM: o.heightM } : {}),
+          ...importedDoorLeaf(o),
         })
       : createWallOpening('window', {
           t: project(o.t),
@@ -1396,20 +1429,25 @@ export function importedWallOpenings(wall: ImportedWall, project: (t: number) =>
 const IMPORT_GRAFFITI_STYLES = new Set<string>(Object.keys(GRAFFITI_STYLE_LABELS));
 
 /**
- * Graffitis vus par l'IA, posés à leur place et sur la bonne face. Les images (sans fichier)
- * ne sont pas recréées : on les compte pour le signaler.
+ * Graffitis vus par l'IA, posés à leur place et sur la bonne face. Les fresques filmées sont placées
+ * sans leur image (`murals`) ; les autres images, sans fichier, sont comptées pour le signaler.
  */
 export function importedWallArt(
   wall: ImportedWall,
   lengthM: number,
   heightM: number,
   project: (t: number) => number = (t) => t,
-): { art: RoomWallArt[]; skippedImages: number } {
+  target?: { id: string; color?: string; bands?: RoomWallBand[] },
+): { art: RoomWallArt[]; murals: VideoMural[]; skippedImages: number } {
   const art: RoomWallArt[] = [];
+  const murals: VideoMural[] = [];
   let skippedImages = 0;
   for (const a of wall.art ?? []) {
     if (a.kind === 'image') {
-      skippedImages += 1;
+      // Fresque filmée : son image sera redressée et posée juste après l’import.
+      const mural = target ? planVideoMural({ ...a, t: project(a.t) }, { ...target, lengthM, heightM }) : null;
+      if (mural) murals.push(mural);
+      else skippedImages += 1;
       continue;
     }
     const style = a.style && IMPORT_GRAFFITI_STYLES.has(a.style) ? (a.style as GraffitiStyle) : 'bubble';
@@ -1424,7 +1462,7 @@ export function importedWallArt(
       face: a.face === 'outside' ? 'outside' : 'inside',
     }, lengthM, heightM));
   }
-  return { art, skippedImages };
+  return { art, murals, skippedImages };
 }
 
 /** Reporte les ouvertures de murs partiels sur le mur du contour le plus proche et parallèle. */
@@ -1433,6 +1471,7 @@ function mergeOpeningsOntoOutlineWalls(
   partial: ImportedWall[],
   canvas: { widthM: number; heightM: number },
   onSkippedImages?: (n: number) => void,
+  onMurals?: (murals: VideoMural[]) => void,
 ): NonNullable<RoomLayoutBlueprint['walls']> {
   const result = (outlineWalls ?? []).map((wall) => ({ ...wall, openings: [...(wall.openings ?? [])], art: [...(wall.art ?? [])] }));
   for (const wall of partial) {
@@ -1466,8 +1505,12 @@ function mergeOpeningsOntoOutlineWalls(
       return Math.round(Math.min(0.92, Math.max(0.08, u)) * 100) / 100;
     };
     target.openings.push(...importedWallOpenings(wall, project));
-    const decor = importedWallArt(wall, wallLengthMeters(target, canvas), target.heightM, project);
+    if (wall.color) target.color = wall.color;
+    const bands = cleanWallBands(wall.bands, target.heightM);
+    if (bands.length) target.bands = bands;
+    const decor = importedWallArt(wall, wallLengthMeters(target, canvas), target.heightM, project, target);
     target.art.push(...decor.art);
+    if (decor.murals.length) onMurals?.(decor.murals);
     if (decor.skippedImages) onSkippedImages?.(decor.skippedImages);
   }
   return result.map((wall) => (wall.art.length ? wall : { ...wall, art: undefined }));
@@ -1755,8 +1798,9 @@ export function applyRoomPlanVisionDraft(
   draft: RoomPlanVisionDraft,
   caps: RoomEditorCapabilities,
   options: { imageUrl?: string } = {},
-): { blueprint: RoomLayoutBlueprint; warnings: string[]; selection: LayoutSelectionItem[] } {
+): { blueprint: RoomLayoutBlueprint; warnings: string[]; selection: LayoutSelectionItem[]; murals: VideoMural[] } {
   const warnings = [...(draft.warnings || [])];
+  const murals: VideoMural[] = [];
   const existingCount = (current.furniture?.length ?? 0) + (current.fixtures?.length ?? 0);
   if (existingCount > 0) {
     warnings.push(
@@ -1853,7 +1897,9 @@ export function applyRoomPlanVisionDraft(
         created = { ...created, ...importedScreenLook(item, canvas) };
       }
       if (kind === 'coffeeTable') {
-        const style: HomeFurnitureStyle = item.shape === 'round' || item.shape === 'oval' ? 'coffeeTable' : 'coffeeTableSquare';
+        const style: HomeFurnitureStyle = item.material === 'plastic'
+          ? 'plasticTable'
+          : item.shape === 'round' || item.shape === 'oval' ? 'coffeeTable' : 'coffeeTableSquare';
         const meta = HOME_FURNITURE_META[style];
         created = { ...created, homeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
       }
@@ -1902,6 +1948,7 @@ export function applyRoomPlanVisionDraft(
         tableSurface: asTableSurface(item.surface) ?? defaultSurface,
         ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
         ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
+        ...(item.tableLegs && IMPORTED_TABLE_LEGS[item.tableLegs] ? { tableBase: IMPORTED_TABLE_LEGS[item.tableLegs] } : {}),
         hasCenterpiece: item.hasCenterpiece === true,
         hasParasol: Boolean((item as any).hasParasol || item.label?.toLowerCase().includes('parasol') || item.label?.toLowerCase().includes('umbrella')),
         groupId: `${AI_ROOM_IMPORT_GROUP_ID}-table`,
@@ -2029,7 +2076,14 @@ export function applyRoomPlanVisionDraft(
   let skippedWallImages = 0;
   // Espace ouvert (plein air) : on ne reproduit ni murs, ni portes, ni balcons ; seuls les éléments sont importés.
   // Un stade est à ciel ouvert : ses tribunes ferment l’espace, pas des murs de salle.
-  const openSpace = isOpenSpace(current.metadata) || Boolean(draft.venue?.openAir && venueSeating);
+  const wasOpen = isOpenSpace(current.metadata);
+  // Une cour filmée a de vrais murs, même si le plan de départ n’en avait pas : on les garde, sans toit.
+  const filmedWalls = draft.source === 'video' && !venueSeating
+    && (scaledDraft.walls ?? []).some((wall) => wall.type !== 'open' && wall.type !== 'railing');
+  const openSpace = (wasOpen && !filmedWalls) || Boolean(draft.venue?.openAir && venueSeating);
+  // Rien au-dessus de la cour : ni plafond ni toit, sauf si la vidéo en montre un.
+  const openSky = filmedWalls && (draft.room?.openSky ?? wasOpen) && !appearance?.roofStyle;
+  if (wasOpen && filmedWalls) warnings.push('Espace ouvert : les murs filmés ont été posés, sans toit.');
   if (openSpace) {
     if (venueSeating) walls = [];
     const before = fixtures.length;
@@ -2053,7 +2107,8 @@ export function applyRoomPlanVisionDraft(
       scaledDraft.walls,
       canvas,
       (n) => { skippedWallImages += n; },
-    ).map((wall) => ({ ...wall, color: wallColor, storyId }));
+      (list) => { murals.push(...list); },
+    ).map((wall) => ({ ...wall, color: wall.color ?? wallColor, storyId }));
     walls.forEach((wall) => selection.push({ kind: 'wall', id: wall.id }));
   } else if (scaledDraft.walls && scaledDraft.walls.length > 0) {
     walls = scaledDraft.walls.filter((wall) => wall.type !== 'open').map((wall) => {
@@ -2062,8 +2117,9 @@ export function applyRoomPlanVisionDraft(
         texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
         color: wallColor,
       });
-      const decor = importedWallArt(wall, wallLengthMeters(segment, canvas), segment.heightM);
+      const decor = importedWallArt(wall, wallLengthMeters(segment, canvas), segment.heightM, undefined, segment);
       skippedWallImages += decor.skippedImages;
+      murals.push(...decor.murals);
       return { ...segment, ...(decor.art.length ? { art: decor.art } : {}), storyId };
     });
     walls.forEach((wall) => selection.push({ kind: 'wall', id: wall.id }));
@@ -2081,9 +2137,14 @@ export function applyRoomPlanVisionDraft(
     }
   }
 
+  if (draft.source === 'video') standFreeScreens(fixtures, openSpace ? [] : walls, canvas);
+
   if (skippedWallImages > 0) {
     warnings.push(`${skippedWallImages} image${skippedWallImages > 1 ? 's' : ''} murale${skippedWallImages > 1 ? 's' : ''} repérée${skippedWallImages > 1 ? 's' : ''} : ajoutez vos photos depuis « Images et graffitis » du mur.`);
   }
+
+  // Un mur de cour n’a ni plinthe ni corniche.
+  if (openSky) walls = walls.map((wall) => ({ ...wall, trim: 'none' as const }));
 
   assignImportedTiers(furniture, fixtures, current.roomType);
 
@@ -2112,7 +2173,7 @@ export function applyRoomPlanVisionDraft(
     ...current,
     roomOutline: outline,
     walls,
-    furniture,
+    furniture: draft.source === 'video' && !openSpace ? clipFloorsToRoom(furniture, outline) : furniture,
     fixtures,
     canvas,
     metadata: {
@@ -2125,8 +2186,9 @@ export function applyRoomPlanVisionDraft(
       floorType: observedFloor ?? current.metadata.floorType,
       floorImageFit: keepExistingFloor ? current.metadata.floorImageFit : undefined,
       roofStyle: roof.roofStyle,
-      showRoof: openSpace ? false : roof.showRoof,
-      ...(openSpace && venueSeating ? { showWalls: false } : {}),
+      showRoof: openSpace || openSky ? false : roof.showRoof,
+      ...(openSpace && venueSeating ? { showWalls: false } : wasOpen && filmedWalls ? { showWalls: true } : {}),
+      openSky: openSky || undefined,
       // Tente vue par l’IA : parois en toile et éclairage de tente, sans changer le type de salle.
       tentVenue: current.roomType !== 'TENT'
         && !openSpace
@@ -2151,5 +2213,6 @@ export function applyRoomPlanVisionDraft(
     blueprint: refreshBlueprintMetadata(aligned),
     warnings: warnings.filter((item, index, all) => all.indexOf(item) === index),
     selection,
+    murals,
   };
 }

@@ -17,6 +17,8 @@ import { withRepeat } from '@/lib/roomSurfaceFinish';
 import { banquetChairGeometries, chiavariChairGeometries, medallionChairGeometries, mergeParts } from '@/components/room/chairGeometry';
 import { BloomDome, OrchidStems, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
 import { seatingModel, type SeatingKind } from '@/components/room/seatingGeometry';
+import { trussGeometry } from '@/components/room/trussGeometry';
+import type { ColumnShape } from '@/lib/roomColumnStyles';
 import { GOLDEN_ANGLE, lavenderGeometry, leafGeometry, rayFlowerGeometry, tulipGeometry } from '@/components/room/botanyGeometry';
 import { cachedGeometry, drapedRectSkirtGeometry, drapedSkirtGeometry, legGeometry, moldedDiscGeometry, softBoxGeometry } from '@/components/room/furnitureGeometry';
 
@@ -221,7 +223,7 @@ export function ChairPickVolume() {
 }
 
 /** Styles qui l'emportent sur le type de chaise (pliante, résille…), sauf tabourets, poufs, gradins et fauteuil roulant. */
-const ADDED_STYLES = ['tulip', 'acapulco', 'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'parsons'] as const satisfies readonly (ChairStyle & SeatingKind)[];
+const ADDED_STYLES = ['tulip', 'acapulco', 'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'slatted', 'parsons'] as const satisfies readonly (ChairStyle & SeatingKind)[];
 const FIXED_TYPES: ReadonlySet<ChairType> = new Set<ChairType>(['STOOL', 'THEATER', 'WHEELCHAIR', 'POUF', 'BARSTOOL']);
 
 /** Forme dédiée d'un siège ; `null` = modèles garnis (banquet, Chiavari, médaillon). */
@@ -304,8 +306,9 @@ export function CatalogueChairMesh({
   if (kind) {
     const model = seatingModel(kind, { sw, sh, sd, seatH, backH }, fineDetail);
     const gold = isGoldTone(visual.frameColor);
-    const plastic = kind === 'panton' || kind === 'scandi';
-    const shellMat = <Mat finish={imported ? 'plain' : 'plastic'} color={imported ? '#ffffff' : seatTint} map={imported?.map ?? null} roughness={0.34} metalness={0} clearcoat={0.3} />;
+    const resin = kind === 'slatted';
+    const plastic = kind === 'panton' || kind === 'scandi' || resin;
+    const shellMat = <Mat finish={imported ? 'plain' : 'plastic'} color={imported ? '#ffffff' : seatTint} map={imported?.map ?? null} roughness={resin ? 0.58 : 0.34} metalness={0} clearcoat={resin ? 0.05 : 0.3} />;
     const seatMat = <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />;
     const frameMat = kind === 'ghost'
       ? <GhostMat />
@@ -313,6 +316,8 @@ export function CatalogueChairMesh({
         ? <Mat finish="plastic" color={visual.frameColor} roughness={0.3} metalness={0} clearcoat={0.4} side={THREE.DoubleSide} />
         : kind === 'panton'
         ? shellMat
+        : resin
+        ? <Mat finish="plastic" color={visual.frameColor} roughness={0.58} metalness={0} clearcoat={0.05} />
         : kind === 'peacock'
         ? <Mat finish="rattan" color={visual.frameColor} roughness={0.72} metalness={0} />
         : WOOD_SEATS.has(kind)
@@ -791,7 +796,7 @@ export function CatalogueColumn({
   map: THREE.Texture | null;
   selected: boolean;
   pickable: boolean;
-  shape?: 'round' | 'square' | 'fluted' | 'octagonal' | 'tapered';
+  shape?: ColumnShape;
   capital?: 'classic' | 'none' | 'tiered' | 'ornate';
   base?: 'classic' | 'none' | 'plinth';
   color?: string;
@@ -801,6 +806,30 @@ export function CatalogueColumn({
 }) {
   const r = Math.min(w, d) / 2;
   const raycast = pickable ? undefined : () => null;
+  if (shape === 'truss') {
+    const size = Math.max(0.08, Math.min(0.6, r * 1.8));
+    const chordR = Math.max(0.008, Math.min(0.024, size * 0.075));
+    return (
+      <group>
+        <mesh
+          geometry={cachedGeometry(`columnTruss:${Math.round(size * 1000)}:${Math.round(height * 1000)}`, () => trussGeometry(height, size, { chordR, strutR: chordR * 0.5, rungs: true }))}
+          castShadow
+          raycast={() => null}
+        >
+          <Mat color={selected ? '#c7d2fe' : color ?? '#2a2b2e'} finish="metal" roughness={0.45} metalness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.006, 0]} receiveShadow raycast={() => null}>
+          <boxGeometry args={[size * 1.5, 0.012, size * 1.5]} />
+          <Mat color={selected ? '#c7d2fe' : color ?? '#2a2b2e'} finish="metal" roughness={0.5} metalness={0.6} />
+        </mesh>
+        {/* Volume de prise : on attrape le poteau sans viser une barrette. */}
+        <mesh position={[0, height / 2, 0]} raycast={raycast}>
+          <boxGeometry args={[Math.max(size, 0.2), height, Math.max(size, 0.2)]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      </group>
+    );
+  }
   const square = shape === 'square';
   const fluted = shape === 'fluted';
   const sel = '#c7d2fe';

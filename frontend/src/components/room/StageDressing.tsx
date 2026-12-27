@@ -12,6 +12,7 @@ import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
+import { trussGeometry } from '@/components/room/trussGeometry';
 import type { StageRig, ZoneMaterial } from '@/lib/roomLayoutUtils';
 import { resolveDeckSurface } from '@/lib/roomWebGLMaterials';
 
@@ -344,40 +345,6 @@ export function stageStairsRun(height: number): number {
 
 const TRUSS = 0.29;
 
-/** Poutre treillis carrée (4 membrures + diagonales) le long de +Y, de longueur `len`. */
-function trussGeometry(len: number): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const h = TRUSS / 2;
-  const corners: Array<[number, number]> = [[-h, -h], [h, -h], [h, h], [-h, h]];
-  for (const [x, z] of corners) {
-    const c = new THREE.CylinderGeometry(0.024, 0.024, len, 8, 1);
-    c.translate(x, len / 2, z);
-    parts.push(c);
-  }
-  const strut = (a: THREE.Vector3, b: THREE.Vector3) => {
-    const d = new THREE.Vector3().subVectors(b, a);
-    const l = d.length();
-    const c = new THREE.CylinderGeometry(0.011, 0.011, l, 5, 1);
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-    c.applyMatrix4(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
-    parts.push(c);
-  };
-  const n = Math.max(1, Math.floor(len / TRUSS));
-  const step = len / n;
-  for (let f = 0; f < 4; f += 1) {
-    const [ax, az] = corners[f];
-    const [bx, bz] = corners[(f + 1) % 4];
-    for (let k = 0; k < n; k += 1) {
-      const y0 = k * step;
-      const flip = k % 2 === 0;
-      strut(new THREE.Vector3(flip ? ax : bx, y0, flip ? az : bz), new THREE.Vector3(flip ? bx : ax, y0 + step, flip ? bz : az));
-    }
-  }
-  const merged = mergeGeometries(parts) ?? new THREE.BufferGeometry();
-  parts.forEach((p) => p.dispose());
-  return merged;
-}
-
 const trussMaterial = new THREE.MeshStandardMaterial({ color: '#c8ccd2', metalness: 0.7, roughness: 0.35 });
 
 /** Tronçon de truss tendu de `a` à `b`. */
@@ -388,7 +355,7 @@ function Truss({ a, b }: { a: [number, number, number]; b: [number, number, numb
     const dir = new THREE.Vector3().subVectors(vb, va);
     const len = dir.length();
     return {
-      geo: trussGeometry(len),
+      geo: trussGeometry(len, TRUSS),
       pos: va,
       quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()),
     };
