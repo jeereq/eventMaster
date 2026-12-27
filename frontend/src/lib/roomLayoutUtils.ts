@@ -5,6 +5,7 @@ import { concentricRowCurvePercent, rowSeatCode, seatsGrownForTier } from './roo
 import { getTableSeatPlacement3D, tablePlateSizeMeters, type TableSeatingSide } from './tablePlanUtils.ts';
 export type { TableSeatingSide } from '@/lib/tablePlanUtils';
 import { enforceRealLayoutClearances, estimateTableSizeMeters, estimateRowSizeMeters } from './roomLayoutClearance.ts';
+import { releaseImportedGroups } from './roomImportGroups.ts';
 import { loungeSeats } from './roomLoungeSeats.ts';
 import { standSeats } from './roomStands.ts';
 import { MAX_SEATS_BETWEEN_AISLES, exitUnits, requiredExits, requiredPmrPlaces } from './roomSafetyNorms.ts';
@@ -3270,8 +3271,8 @@ export function ensureBlueprintDefaults(blueprint: RoomLayoutBlueprint): RoomLay
     ...blueprint,
     canvas: safeCanvas,
     roomOutline: outline,
-    fixtures: Array.isArray(blueprint.fixtures) ? blueprint.fixtures : [],
-    furniture: Array.isArray(blueprint.furniture) ? blueprint.furniture : [],
+    fixtures: Array.isArray(blueprint.fixtures) ? releaseImportedGroups(blueprint.fixtures) : [],
+    furniture: Array.isArray(blueprint.furniture) ? releaseImportedGroups(blueprint.furniture) : [],
     walls: Array.isArray(blueprint.walls)
       ? blueprint.walls
       : resolveBlueprintWalls({ ...blueprint, roomOutline: outline, walls: [] }),

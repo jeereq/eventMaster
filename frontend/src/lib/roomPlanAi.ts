@@ -5,6 +5,7 @@ import { isStudioJobAccepted, type StudioJobAccepted } from '@/lib/studioJobs';
 import { applyServerAllowance, getOrCreateDeviceId, AI_ROOM_PLAN_TOKEN_COST, type AiAllowance } from '@/lib/aiTokens';
 import { roomEditorCapabilities, type RoomEditorCapabilities } from '@/lib/roomEditorAccess';
 import { normalizeDoorOrthogonal } from '@/lib/roomLayoutClearance';
+import { importedBankGroups } from '@/lib/roomImportGroups';
 import { isOpenSpace } from '@/lib/roomPlots';
 import { tidyImportedFloorLayout, type LayoutSelectionItem } from '@/lib/roomSelectionUtils';
 import { cleanWallBands, type RoomWallBand } from '@/lib/roomWallPaint';
@@ -1877,7 +1878,6 @@ export function applyRoomPlanVisionDraft(
           x: box.x,
           y: box.y,
           rotation: item.rotation,
-          groupId: `${AI_ROOM_IMPORT_GROUP_ID}-zone`,
           storyId,
         };
         zoneCount += 1;
@@ -1915,7 +1915,6 @@ export function applyRoomPlanVisionDraft(
         h: box.h,
         rotation: rot,
         label: item.label || created.label,
-        groupId: `${AI_ROOM_IMPORT_GROUP_ID}-${fixtureKind}`,
         storyId,
       };
       fixtures.push(fixture);
@@ -1951,7 +1950,6 @@ export function applyRoomPlanVisionDraft(
         ...(item.tableLegs && IMPORTED_TABLE_LEGS[item.tableLegs] ? { tableBase: IMPORTED_TABLE_LEGS[item.tableLegs] } : {}),
         hasCenterpiece: item.hasCenterpiece === true,
         hasParasol: Boolean((item as any).hasParasol || item.label?.toLowerCase().includes('parasol') || item.label?.toLowerCase().includes('umbrella')),
-        groupId: `${AI_ROOM_IMPORT_GROUP_ID}-table`,
         storyId,
       };
       furniture.push(table);
@@ -1974,7 +1972,6 @@ export function applyRoomPlanVisionDraft(
           x: box.cx,
           y: box.cy,
           label: item.label,
-          groupId: `${AI_ROOM_IMPORT_GROUP_ID}-row`,
         }),
         rotation: seatingRotation(item, canvas, true),
         ...(item.color ? { chairSeatColor: item.color } : {}),
@@ -2020,7 +2017,6 @@ export function applyRoomPlanVisionDraft(
         }),
         ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
         ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
-        groupId: `${AI_ROOM_IMPORT_GROUP_ID}-chair`,
         storyId,
       };
       furniture.push(chair);
@@ -2045,7 +2041,6 @@ export function applyRoomPlanVisionDraft(
         x: box.x,
         y: box.y,
         rotation: item.rotation,
-        groupId: `${AI_ROOM_IMPORT_GROUP_ID}-zone`,
         storyId,
       };
       furniture.push(zone);
@@ -2147,6 +2142,11 @@ export function applyRoomPlanVisionDraft(
   if (openSky) walls = walls.map((wall) => ({ ...wall, trim: 'none' as const }));
 
   assignImportedTiers(furniture, fixtures, current.roomType);
+  // Chaque objet importé se déplace seul ; seules les rangées d’un même gradin restent ensemble.
+  const banks = importedBankGroups(furniture);
+  for (const item of furniture) {
+    if (banks.has(item.id)) item.groupId = banks.get(item.id);
+  }
 
   const imageRole = resolveImageRole(draft);
   const seenFloor = asFloorType(appearance?.floorType);
