@@ -435,6 +435,48 @@ export interface GuestSimulationResult {
   portraits: number;
 }
 
+/** Distance (m) sous laquelle deux danseurs se toucheraient des coudes. */
+export const DANCER_SPACING_M = 1.1;
+
+/**
+ * Répartit les danseurs sur la piste sans qu'ils se traversent : chaque nouveau venu choisit,
+ * parmi plusieurs endroits, le plus dégagé. Les premiers ne bougent pas quand la piste se remplit.
+ */
+export function spreadDancers(count: number, widthM: number, depthM: number, random: () => number): { x: number; z: number }[] {
+  const spots: { x: number; z: number }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    let best: { x: number; z: number } | null = null;
+    let room = -1;
+    for (let k = 0; k < 60; k += 1) {
+      const spot = { x: (random() - 0.5) * widthM, z: (random() - 0.5) * depthM };
+      const gap = spots.reduce((min, o) => Math.min(min, Math.hypot(o.x - spot.x, o.z - spot.z)), Infinity);
+      // Assez de place : on s'arrête là, pour garder des petits groupes plutôt qu'un quadrillage.
+      if (gap > room) {
+        room = gap;
+        best = spot;
+      }
+      if (gap >= DANCER_SPACING_M * 1.15 && k >= 5) break;
+    }
+    // Piste trop petite pour une personne de plus.
+    if (!best || room < DANCER_SPACING_M * 0.8) break;
+    spots.push(best);
+  }
+  return spots;
+}
+
+function nearestSpot(spots: readonly { x: number; z: number }[], i: number): { x: number; z: number } | null {
+  let best: { x: number; z: number } | null = null;
+  let room = 2.4;
+  spots.forEach((o, j) => {
+    const d = Math.hypot(o.x - spots[i].x, o.z - spots[i].z);
+    if (j !== i && d < room) {
+      room = d;
+      best = o;
+    }
+  });
+  return best;
+}
+
 /**
  * Place les invités simulés. `fill` règle la part des places occupées ; les
  * danseurs (si `dancing`) occupent environ une personne pour 2 m² de piste.
@@ -569,14 +611,15 @@ export function buildGuestSimulation(blueprint: RoomLayoutBlueprint, options: Gu
       const [cx, cz] = pctToWorld(item.x + item.w / 2, item.y + item.h / 2, widthM, depthM);
       const rot = ((item.rotation ?? 0) * Math.PI) / 180;
       const r = rng(`dance:${item.id}`);
-      for (let i = 0; i < n; i += 1) {
+      const spots = spreadDancers(n, Math.max(0, wM - 0.9), Math.max(0, dM - 0.9), r);
+      for (let i = 0; i < spots.length; i += 1) {
         if (full()) break;
-        // Un peu de marge pour ne pas danser sur le bord de la piste.
-        const lx = (r() - 0.5) * Math.max(0, wM - 0.8);
-        const lz = (r() - 0.5) * Math.max(0, dM - 0.8);
+        const { x: lx, z: lz } = spots[i];
         const [dx, dz] = rotateY(lx, lz, rot);
-        // Les danseurs se tournent vers le centre de la piste (ou au hasard s'ils y sont).
-        const face = Math.hypot(lx, lz) > 0.6 ? Math.atan2(-dx, -dz) : r() * Math.PI * 2;
+        // On danse avec quelqu'un : chacun se tourne vers son voisin le plus proche, sans le fixer.
+        const mate = nearestSpot(spots, i);
+        const [mx, mz] = mate ? rotateY(mate.x - lx, mate.z - lz, rot) : [-dx, -dz];
+        const face = (mate || Math.hypot(lx, lz) > 0.6 ? Math.atan2(mx, mz) : r() * Math.PI * 2) + (rng(`face:${item.id}:${i}`)() - 0.5) * 0.9;
         guests.push(dressGuest(`${item.id}:d${i}`, 'dancing', cx + dx, floorY + 0.03, cz + dz, face, undefined, palette));
         dancers += 1;
       }

@@ -610,7 +610,22 @@ def uncovered(v, faces, cloths, reach, tris=None):
     TUCK[0] = hid
     return [f for f in faces if not (all(hid[p[0]] for p in f) and not any(near[p[0]] for p in f))]
 
-def make_body(name, sex, pieces, kw=None, shoes=None, shoezone=Z_LEATHER, extra=None, lift=.0, bare=None, cover=.5, vest=None, folds=None, unwrap=None):
+def supple(p, t, W, v, rounds=26, hem=None, wide=1):
+    """Emmanchures, coudes et bas de veste : l'influence des os passe en fondu d'une maille à l'autre.
+    Celle reprise du corps saute du bras au buste sous l'aisselle, et la manche s'y déchirait bras levé."""
+    H, _, _ = m.skeleton(v); e = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0); W = W.copy()
+    k = np.zeros(len(p))
+    for s in 'lr':
+        A, B = H[m.bi[f'upperarm_{s}']], H[m.bi[f'lowerarm_{s}']]; pit = A + (0, -.75, 0)
+        for c, r0, r1 in ((A, 1.0, 1.9), (pit, 1.2, 2.2), (B, .7, 1.35)): k = np.maximum(k, 1 - smooth(r0 * wide, r1 * wide, np.linalg.norm(p - c, axis=1)))
+    k *= smooth(1.0, 1.8, abs(p[:, 0]))      # le devant suit la poitrine : rien ne doit la laisser voir
+    if hem is not None: k = np.maximum(k, .8 * (1 - smooth(hem - .6, hem, p[:, 1])))
+    deg = np.maximum(np.bincount(e.ravel(), minlength=len(p)), 1)[:, None]
+    for _ in range(rounds):
+        a = np.zeros_like(W); np.add.at(a, e[:, 0], W[e[:, 1]]); np.add.at(a, e[:, 1], W[e[:, 0]]); W += (a / deg - W) * (k * .8 * (deg[:, 0] > 1))[:, None]
+    return W / W.sum(1, keepdims=True)
+
+def make_body(name, sex, pieces, kw=None, shoes=None, shoezone=Z_LEATHER, extra=None, lift=.0, bare=None, cover=.5, vest=None, folds=None, unwrap=None, soft=None):
     """pieces : (dossier, zone(c, p) -> zones par sommet, filtre des faces)."""
     v = v0 = body_variant(sex, **(kw or {})); M = Mesh(); dele = set(); L = []
     for path, zone, keep in pieces + ([(shoes, lambda c, p: shoezone, None)] if shoes else []):
@@ -638,6 +653,7 @@ def make_body(name, sex, pieces, kw=None, shoes=None, shoezone=Z_LEATHER, extra=
             low = z[t[:, 0, 0]] == Z_BOT; under = {tuple(q[:, 0]) for q in triangulate(uncovered(p, [[tuple(k) for k in q] for q in t[low]], [(p, t[~low][:, :, 0])], .35, t[:, :, 0]))}
             t = np.array([q for q, l in zip(t, low) if not l or tuple(q[:, 0]) in under])
         if extra and c is L[0][0]: p, W = extra(c, p, W, v)
+        if soft and c is L[0][0]: up = np.isin(t[:, 0, 0], np.flatnonzero(zone(c, p) != Z_BOT)) if soft == 'veste' else np.ones(len(t), bool); W = supple(p, t[up][:, :, 0], W, v, **({'hem': 2.6} if soft == 'veste' else {'wide': 1.35, 'rounds': 40}))
         nn = vertex_normals(p, t[:, :, 0]); M.add(p + nn * lift, nn, vt, t, z, W)
     M.write(name, sex, {'kind': 'corps', 'mapA': 'peau-corps', 'mapB': 'tenue-' + name, 'mapC': 'plis-' + (folds or name)})
 
@@ -654,7 +670,7 @@ def slim_sleeves(k, cap=.2):
     return f
 def suit(c, p, W, v):
     """Costume : manches ajustées, cravate posée devant la chemise."""
-    q, W = slim_sleeves(.26)(c, p, W, v); ids = comp_ids(c); H, _, _ = m.skeleton(v)
+    q, W = slim_sleeves(.26, .34)(c, p, W, v); ids = comp_ids(c); H, _, _ = m.skeleton(v)
     for i in np.unique(ids):
         s = ids == i; lo, hi = p[s].min(0), p[s].max(0)
         if hi[0] - lo[0] < .7 and hi[1] - lo[1] > 1.5: q[s, 2] += .05
@@ -697,16 +713,16 @@ def suit_maps(name, tex, norm=None, tie='red', contrast=.55):
 if __name__ == '__main__':
     D = R + '/dress01/clothes/'; SU = R + '/suits01/clothes/'
     out = lambda c, p: Z_OUT
-    make_body('m-costume', 'M', [('suits01/clothes/toigo_male_suit_3', suit_zone, SMALL)], shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < .58 and q[1] > 6.8 and q[2] > .3, extra=suit, unwrap=white_shirt(SU + 'toigo_male_suit_3/NewSuit3.png'))
-    make_body('m-smoking', 'M', [('suits01/clothes/toigo_suit_with_jacket', suit_zone, SMALL)], kw={'weight': .58}, shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < .58 and q[1] > 6.8 and q[2] > .3, extra=slim_sleeves(.18))
+    make_body('m-costume', 'M', [('suits01/clothes/toigo_male_suit_3', suit_zone, SMALL)], shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < .58 and q[1] > 6.8 and q[2] > .3, extra=suit, unwrap=white_shirt(SU + 'toigo_male_suit_3/NewSuit3.png'), soft='veste')
+    make_body('m-smoking', 'M', [('suits01/clothes/toigo_suit_with_jacket', suit_zone, SMALL)], kw={'weight': .58}, shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < .58 and q[1] > 6.8 and q[2] > .3, extra=slim_sleeves(.2, .36), soft='veste')
     nobelt = drop_comp(lambda lo, hi, n: hi[0] - lo[0] < 4 and hi[1] < 3.6)
     trousers = drop_comp(lambda lo, hi, n: not (hi[1] < 3.4 and lo[1] < -6))
-    make_body('m-boubou', 'M', [('dress01/clothes/mindfront_kimono', out, nobelt), ('suits01/clothes/toigo_male_suit_3', out, trousers)], kw={'weight': .64}, extra=slim_sleeves(.12), shoes='sys/clothes/shoes03', vest=5.35, folds='boubou', bare=lambda q: abs(q[0]) < 1.5 and q[1] > 3.2 and q[2] > -.2)
+    make_body('m-boubou', 'M', [('dress01/clothes/mindfront_kimono', out, nobelt), ('suits01/clothes/toigo_male_suit_3', out, trousers)], kw={'weight': .64}, extra=slim_sleeves(.12), shoes='sys/clothes/shoes03', vest=5.35, folds='boubou', bare=lambda q: abs(q[0]) < 1.5 and q[1] > 3.2 and q[2] > -.2, soft='boubou')
     make_body('f-robe', 'F', [('dress01/clothes/toigo_halter_dress_midi', out, None)], lift=.035, cover=2.2, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
     make_body('f-evasee', 'F', [('dress01/clothes/toigo_camisole', out, None)], lift=.05, cover=2.6, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
     make_body('f-tunique', 'F', [('dress01/clothes/wdg', out, None)], lift=.03, cover=1.6, kw={'weight': .58}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
-    make_body('f-tailleur', 'F', [('suits01/clothes/toigo_female_suit_2', suit_zone, SMALL)], bare=lambda q: abs(q[0]) < .8 and q[1] > 5.6 and q[2] > .1, extra=slim_sleeves(.12), shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_LEATHER)
-    make_body('f-boubou', 'F', [('dress01/clothes/mindfront_kimono', out, None)], kw={'weight': .64}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC, vest=5.0, folds='boubou')
+    make_body('f-tailleur', 'F', [('suits01/clothes/toigo_female_suit_2', suit_zone, SMALL)], bare=lambda q: abs(q[0]) < .8 and q[1] > 5.6 and q[2] > .1, extra=slim_sleeves(.12), shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_LEATHER, soft='veste')
+    make_body('f-boubou', 'F', [('dress01/clothes/mindfront_kimono', out, None)], kw={'weight': .64}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC, vest=5.0, folds='boubou', soft='boubou')
 
     # Relief des tenues : plis du vêtement d'origine, ou plis tombants calculés.
     def folds(name, height, k=1.0, size=640):
@@ -735,7 +751,11 @@ if __name__ == '__main__':
     if want('f-tailleur'): suit_maps('f-tailleur', SU + 'toigo_female_suit_2/Fsuit2.png', SU + 'toigo_female_suit_2/Fsuit2-norm.png', 'female')
     k = load(D + 'mindfront_kimono/F_Kimono_COL.png', N)[..., :3]; sh = relief(D + 'mindfront_kimono/F_Kimono_NRM.png', N, .25)
     band = ((k[..., 1] > .69) & (k[..., 0] > .8)).astype(float)
-    y, x = np.mgrid[0:N, 0:N] / N; w = band * (1 - .8 * wax_at(x * 34, y * 34)); want_map('m-boubou', np.ones_like(k) * .6, 1 - w, w, shade=sh)      # col brodé
+    galon = band
+    if want('m-boubou'):   # Sans ceinture, le galon s'arrête net sous le col au lieu de se déchiqueter jusqu'au sol.
+        c = Clothes(glob.glob(D + 'mindfront_kimono/*.mhclo')[0]); t = triangulate(c.faces); pos, ok = raster(np.stack([c.vt[t[:, :, 1]][:, :, 0] * N, (1 - c.vt[t[:, :, 1]][:, :, 1]) * N], -1), c.fit(base['M'])[t[:, :, 0]], N, N)
+        bas = blur((ok & (pos[..., 1] < 3.45) & (abs(pos[..., 0]) < 1.9)).astype(float), 3) > .02; galon = np.where(bas & ~(ok & (pos[..., 1] >= 3.45)), 0, band)
+    y, x = np.mgrid[0:N, 0:N] / N; w = galon * (1 - .8 * wax_at(x * 34, y * 34)); want_map('m-boubou', np.ones_like(k) * .6, 1 - w, w, shade=sh)      # col brodé
     w = wax(N, 1, 14); w = np.where(band > .5, 1 - w, w); want_map('f-boubou', np.ones_like(k) * .6, 1 - w, w, shade=sh)
     y, x = np.mgrid[0:N, 0:N] / N
     d = load(D + 'toigo_halter_dress_midi/DressClothUV.png', N)[..., :3]

@@ -31,6 +31,8 @@ Moins d’une minute sur quatre cœurs. Étapes :
    Les nattes sont posées une à une sur le crâne, puis tombent le long du cou, des épaules et du dos ; dans les tresses
    collées, la peau reste visible entre les rangs. Les ombres douces du visage (orbites, narines, cou sous les cheveux)
    sont calculées sur le modelé et inscrites dans les cartes `tete-*`.
+   Aux emmanchures, aux coudes et au bas des vestes, l'influence des os est adoucie d'une maille à l'autre (`supple`) :
+   reprise telle quelle du corps, elle sautait sous l'aisselle et la manche s'y déchirait, bras levé.
 2. `simplify.mjs` : trois niveaux de détail qui partagent les mêmes sommets. Les nattes ont les leurs, écrits par
    `bake.py` : moins de points par natte, puis moins de nattes.
 3. `skeleton_ts.py` : squelette au repos et empreinte des fichiers, écrits dans `src/lib/avatarSkeleton.ts`.

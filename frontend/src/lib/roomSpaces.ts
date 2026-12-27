@@ -329,6 +329,42 @@ export function dollhouseOverviewPose(room: { widthM: number; depthM: number; fo
   };
 }
 
+/** En dessous de ce format (largeur / hauteur), l’écran est tenu debout. */
+export const PORTRAIT_ASPECT = 0.85;
+
+/**
+ * Vue d’ensemble sur un écran tenu debout : une salle plus large que profonde y serait minuscule
+ * vue de face. On tourne autour d’elle jusqu’à l’angle où elle remplit le mieux l’écran, sans que
+ * rien ne dépasse ni ne passe sous les barres du haut et du bas.
+ */
+export function portraitOverviewPose(room: { widthM: number; depthM: number; heightM?: number; focusY?: number; fovDeg: number; aspect: number }): CameraPoseLite {
+  const halfTan = Math.tan((room.fovDeg * Math.PI) / 360);
+  const focusY = room.focusY ?? 0.4;
+  const pitch = (58 * Math.PI) / 180;
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sz) => [0, room.heightM ?? 3].map(
+    (y) => [(sx * room.widthM) / 2, y - focusY, (sz * room.depthM) / 2] as const,
+  )));
+  let best = { dist: Infinity, yaw: 0 };
+  for (const yawDeg of [0, 30, 45, 60, 75, 90]) {
+    const yaw = (yawDeg * Math.PI) / 180;
+    // Repère de la caméra : vers elle, vers la droite de l’écran, vers le haut de l’écran.
+    const to = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+    const on = (axis: number[], c: readonly number[]) => axis[0] * c[0] + axis[1] * c[1] + axis[2] * c[2];
+    const dist = Math.max(6, ...corners.map((c) => on(to, c) + Math.max(
+      Math.abs(on(right, c)) / (halfTan * room.aspect * 0.96),
+      Math.abs(on(up, c)) / (halfTan * 0.8),
+    )));
+    if (dist < best.dist - 0.01) best = { dist, yaw };
+  }
+  const horiz = Math.cos(pitch) * best.dist;
+  return {
+    pos: [Math.sin(best.yaw) * horiz, focusY + Math.sin(pitch) * best.dist, Math.cos(best.yaw) * horiz],
+    target: [0, focusY, 0],
+  };
+}
+
 /** Hauteur de coupe des murs en vue maquette (m). */
 export const DOLLHOUSE_WALL_CUT_M = 1.25;
 
