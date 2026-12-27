@@ -244,6 +244,16 @@ export default function AiSimulationPackModal({
                 );
               })}
             </ul>
+            {selected.missing?.length ? (
+              <div className="rounded-[var(--radius-card)] border border-border p-3">
+                <p className="text-sm font-semibold text-foreground">Pas dans cette formule</p>
+                <ul className="mt-1 space-y-1 text-sm text-muted">
+                  {selected.missing.map((line) => (
+                    <li key={line.category}><span className="font-medium text-foreground">{line.label}</span> : {line.reason}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <p className="text-xs text-muted">Touchez un élément pour l’ouvrir — la fiche complète n’est pas quittée.</p>
           </div>
         ) : null}

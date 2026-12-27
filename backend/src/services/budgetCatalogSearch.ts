@@ -99,6 +99,34 @@ export function tokenize(value: unknown): string[] {
   return folded ? folded.split(' ').map(stemWord) : [];
 }
 
+/** Clé d’orthographe : « fotographe » et « photographe », « vaiselle » et « vaisselle » se rejoignent. */
+function spellingKey(word: string): string {
+  return word.replace(/ph/g, 'f').replace(/(.)\1+/g, '$1');
+}
+
+/** Vrai si les deux mots sont égaux à une lettre près (ajoutée, oubliée ou remplacée). */
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < short.length && short[i] === long[i]) i += 1;
+  return short.length === long.length
+    ? short.slice(i + 1) === long.slice(i + 1)
+    : short.slice(i) === long.slice(i + 1);
+}
+
+/** Mots assez longs pour tolérer une faute de frappe sans confondre deux métiers. */
+const SPELLING: Array<{ category: string; key: string }> = PHRASES
+  .filter((phrase) => phrase.words.length === 1 && phrase.words[0].length >= 7)
+  .map((phrase) => ({ category: phrase.category, key: spellingKey(phrase.words[0]) }));
+
+function misspelledCategory(word: string): string | null {
+  if (word.length < 6 || STOPWORDS.has(word)) return null;
+  const key = spellingKey(word);
+  return SPELLING.find((entry) => withinOneEdit(entry.key, key))?.category ?? null;
+}
+
 const NEGATIONS = new Set(['sans', 'aucun', 'aucune', 'jamais']);
 
 /** Vrai si l’expression qui commence à `index` est précédée de « sans », « pas de », « pas d’ », « aucun »… */
@@ -138,6 +166,13 @@ export function parseBudgetWishes(prompt: unknown): BudgetWishes {
       if (!bucket.includes(phrase.category)) bucket.push(phrase.category);
     }
   }
+  words.forEach((word, index) => {
+    const category = used.has(index) ? null : misspelledCategory(word);
+    if (!category) return;
+    used.add(index);
+    const bucket = isNegated(words, index) ? excluded : categories;
+    if (!bucket.includes(category)) bucket.push(category);
+  });
   const keywords: string[] = [];
   words.forEach((word, index) => {
     if (used.has(index) || word.length < 4 || STOPWORDS.has(word) || /^\d+$/.test(word)) return;
