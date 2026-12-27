@@ -1,0 +1,7 @@
+LUMIÈRES D'AMBIANCE (*.hdr)
+Panoramas de Poly Haven (https://polyhaven.com/hdris), publiés sous licence CC0 1.0 (domaine
+public) : usage commercial autorisé, sans mention obligatoire. Réduits à 512 × 256 points par
+`scripts/lumieres/lumieres.py`.
+
+potsdamer_platz, venice_sunset, dikhololo_night, st_fagans_interior, empty_warehouse_01,
+kiara_1_dawn, lebombo

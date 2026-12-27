@@ -82,6 +82,7 @@ class Piece {
     this.shared = Object.keys(shape.attributes);
     for (const name of this.shared) geometry.setAttribute(name, shape.attributes[name]);
     geometry.setIndex(shape.index);
+    geometry.setDrawRange(shape.drawRange.start, shape.drawRange.count);
     this.clip = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     geometry.setAttribute('iClip', this.clip);
     if (tinted) {
@@ -98,6 +99,11 @@ class Piece {
     this.mesh.raycast = noRaycast;
     if (depth) this.mesh.customDepthMaterial = depth;
     this.mesh.castShadow = depth !== null;
+    const shadow = shape.userData.shadowRange as [number, number] | undefined;
+    if (shadow) {
+      this.mesh.onBeforeShadow = () => geometry.setDrawRange(...shadow);
+      this.mesh.onAfterShadow = () => geometry.setDrawRange(shape.drawRange.start, shape.drawRange.count);
+    }
     this.mesh.receiveShadow = true;
   }
 

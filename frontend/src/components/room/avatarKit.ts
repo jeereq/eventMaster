@@ -83,7 +83,7 @@ function grainTexture(): THREE.Texture {
 
 function buildKit(manifest: Manifest, buffer: ArrayBuffer): AvatarKit {
   const geometries = new Map<string, THREE.BufferGeometry>();
-  const bases = new Map<string, { attributes: Record<string, THREE.BufferAttribute>; indices: Uint16Array }>();
+  const bases = new Map<string, { attributes: Record<string, THREE.BufferAttribute>; index: THREE.BufferAttribute }>();
   const base = (name: string) => {
     const cached = bases.get(name);
     if (cached) return cached;
@@ -115,7 +115,7 @@ function buildKit(manifest: Manifest, buffer: ArrayBuffer): AvatarKit {
         aWeight: new THREE.BufferAttribute(weight, 4, true),
     };
     if (morph) attributes.aMorph = new THREE.BufferAttribute(morph, 4, true);
-    const made = { attributes, indices };
+    const made = { attributes, index: new THREE.BufferAttribute(indices, 1) };
     bases.set(name, made);
     return made;
   };
@@ -147,11 +147,15 @@ function buildKit(manifest: Manifest, buffer: ArrayBuffer): AvatarKit {
       const key = `${name}|${lod}`;
       let g = geometries.get(key);
       if (!g) {
-        const { attributes, indices } = base(name);
-        const [start, count] = manifest[name].niveaux[Math.min(lod, manifest[name].niveaux.length - 1)];
+        const { attributes, index } = base(name);
+        const ranges = manifest[name].niveaux;
+        const at = Math.min(lod, ranges.length - 1);
         g = new THREE.BufferGeometry();
         for (const [k, a] of Object.entries(attributes)) g.setAttribute(k, a);
-        g.setIndex(new THREE.BufferAttribute(indices.slice(start, start + count), 1));
+        g.setIndex(index);
+        g.setDrawRange(...ranges[at]);
+        // L'ombre se contente du niveau suivant : son contour suffit, pour bien moins de triangles.
+        g.userData.shadowRange = ranges[Math.min(at + 1, ranges.length - 1)];
         geometries.set(key, g);
       }
       return g;
@@ -300,7 +304,7 @@ void avTint() {
   if (z == 0) { vAvTint = avLinear(iTint0.xyz); vAvKind = vec3(0.0, 0.6, 0.0); }
   else if (z == 1) { vAvTint = avLinear(iTint1.xyz); vAvKind = vec3(1.0, uGloss, 0.0); }
   else if (z == 2) { vAvTint = avLinear(iTint2.xyz); vAvKind = vec3(1.0, 0.86, 0.0); }
-  else if (z == 3) { vAvTint = avLinear(iTint1.xyz); vAvKind = vec3(2.0, 0.5, 0.0); }
+  else if (z == 3) { vAvTint = avLinear(iTint1.xyz); vAvKind = vec3(2.0, uGloss, 0.0); }
   else if (z == 4) {
     vAvTint = vec3(1.0); vAvKind = vec3(0.0, 0.1, 0.0);
     // Regard : de petits sauts, comme un œil qui parcourt la salle.
@@ -381,7 +385,8 @@ if (vAvKind.x < 0.5) {
 } else if (vAvKind.x < 2.5) {
   vec4 c = texture2D(uCloth, vAvUv);
   if (c.a < 0.45) discard;
-  diffuseColor.rgb = c.r * c.r * 2.2 * vAvTint;
+  // Même noir, un cheveu renvoie un peu de lumière : sans elle, le tressage disparaît.
+  diffuseColor.rgb = c.r * c.r * 2.2 * max(vAvTint, vec3(0.019, 0.0155, 0.0135));
   avMat = 0.2 + (0.5 - c.r) * 0.5;
 #ifdef AV_HEAD
 } else if (vAvKind.x > 3.5) {
@@ -450,22 +455,37 @@ const SKIN_LIGHT = /* glsl */ `
 if (vAvKind.x < 0.5 && vAvKind.y > 0.3) {
   float lit = dot(reflectedLight.directDiffuse, vec3(0.33)) / (dot(diffuseColor.rgb, vec3(0.33)) + 0.001);
   reflectedLight.directDiffuse *= mix(vec3(1.35, 1.0, 0.9), vec3(1.0), smoothstep(0.0, 0.75, lit));
+  // Les nappes, le sol et les murs clairs éclairent aussi les visages, de côté et par en dessous.
+  // Et une peau foncée se lit surtout par ses reflets : front, pommettes, arête du nez.
+  float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+  float base = dot(diffuseColor.rgb, vec3(0.33)) + 0.001;
+  float dark = 1.0 - smoothstep(0.02, 0.22, base);
+  // Seulement là où la lumière manque : en plein jour, la peau deviendrait crayeuse.
+  float dim = 1.0 - smoothstep(0.3, 0.8, dot(reflectedLight.indirectDiffuse, vec3(0.33)) / base);
+  reflectedLight.indirectDiffuse *= 1.0 + dim * (0.5 + 0.7 * dark) * (1.0 - 0.6 * max(up, 0.0));
+  reflectedLight.indirectSpecular *= 1.0 + dim * (0.4 + 0.8 * dark);
+  reflectedLight.directSpecular *= 1.0 + 0.5 * dark * dim;
+  // En plein soleil, une peau claire garde sa couleur au lieu de virer au blanc.
+  float strong = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3(0.33));
+  float held = strong > 0.45 ? (0.45 + 0.22 * (1.0 - exp((0.45 - strong) / 0.22))) / strong : 1.0;
+  reflectedLight.directDiffuse *= held;
+  reflectedLight.indirectDiffuse *= held;
 }
 `;
 
-/** Cheveux crépus et barbes : une matière qui retient la lumière, sans voile gris sous un lustre. */
+/** Cheveux crépus, nattes et barbes : une matière qui retient la lumière, sans voile gris sous un lustre. */
 const HAIR_LIGHT = /* glsl */ `
 #include <lights_physical_fragment>
 {
-  float dry = 1.0 - 0.8 * max(avPoil, step(3.5, vAvKind.x));
+  float dry = 1.0 - 0.8 * max(avPoil, step(3.5, vAvKind.x)) - step(1.5, vAvKind.x) * step(vAvKind.x, 2.5) * smoothstep(0.2, 0.75, vAvKind.y) * 0.78;
   material.specularColor *= dry;
   material.specularColorBlended *= dry;
   material.specularF90 *= dry;
 }
 `;
 
-/** Brillant des tissus : satin d'une robe du soir, coton d'un pagne, laine d'un costume. */
-const GLOSS: Record<string, number> = { 'f-robe': 0.6, 'm-smoking': 0.7, 'm-costume': 0.8, 'f-tailleur': 0.8 };
+/** Brillant des tissus et des cheveux : satin d'une robe du soir, coton d'un pagne, laine d'un costume, carré lisse, nattes mates. */
+const GLOSS: Record<string, number> = { 'f-robe': 0.6, 'm-smoking': 0.7, 'm-costume': 0.8, 'f-tailleur': 0.8, 'f-carre': 0.5, 'f-long': 0.72, 'f-tresses': 0.72 };
 
 export interface AvatarPhoto {
   texture: THREE.Texture;

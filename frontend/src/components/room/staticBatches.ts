@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { materialSignature } from '@/lib/roomRenderLoad';
-import { simplifyGeometry } from './simplifyGeometry';
+import { shadowTriangles, simplifyGeometry } from './simplifyGeometry';
 
 /** Couche des originaux remplacés : plus dessinés, toujours cliquables. */
 export const BATCHED_LAYER = 30;
@@ -8,7 +8,12 @@ export const BATCHED_LAYER = 30;
 const MAX_SOURCE_VERTICES = 12000;
 const MAX_BATCH_VERTICES = 160000;
 
-type Group = { material: THREE.Material; textured: boolean; meshes: THREE.Mesh[]; shapes: THREE.BufferGeometry[]; vertices: number };
+/** Écart admis pour l'ombre d'un objet, en mètres : moins qu'un point de la carte d'ombre d'une salle. */
+const SHADOW_TOLERANCE = 0.005;
+
+/** Une forme allégée, et les triangles qui suffisent à son ombre (`null` : tous). */
+type Shape = { geometry: THREE.BufferGeometry; shadow?: Uint32Array | null; rows?: THREE.BufferGeometry };
+type Group = { material: THREE.Material; textured: boolean; meshes: THREE.Mesh[]; shapes: Shape[]; vertices: number };
 
 /** Un objet dessiné à la place de plusieurs autres (ou d'un seul, trop détaillé). */
 export type StaticBatch = { drawn: THREE.Mesh; sources: THREE.Mesh[]; release: () => void };
@@ -41,22 +46,33 @@ function groupKey(mesh: THREE.Mesh): { key: string; textured: boolean } | null {
   return { textured: signature.textured, key: `${signature.key}|${mesh.castShadow}|${mesh.receiveShadow}|${mesh.renderOrder}` };
 }
 
+/** L'image et l'ombre se partagent les mêmes sommets : chacune lit sa part de la liste de triangles. */
+function drawShadowPart(mesh: THREE.Mesh, imageCount: number, shadowCount: number) {
+  const { geometry } = mesh;
+  geometry.setDrawRange(0, imageCount);
+  mesh.onBeforeShadow = () => geometry.setDrawRange(imageCount, shadowCount);
+  mesh.onAfterShadow = () => geometry.setDrawRange(0, imageCount);
+}
+
 const vector = new THREE.Vector3();
 const normalMatrix = new THREE.Matrix3();
 
 function* mergeGroup(group: Group): Generator<void, StaticBatch> {
   const { meshes, shapes, textured, vertices } = group;
-  let indices = 0;
-  for (const g of shapes) indices += g.index?.count ?? g.attributes.position.count;
+  const imageSize = ({ geometry: g }: Shape) => g.index?.count ?? g.attributes.position.count;
+  const imageCount = shapes.reduce((sum, s) => sum + imageSize(s), 0);
+  const lighterShadow = meshes[0].castShadow && shapes.some((s) => s.shadow);
+  const shadowCount = lighterShadow ? shapes.reduce((sum, s) => sum + (s.shadow?.length ?? imageSize(s)), 0) : 0;
   const position = new Float32Array(vertices * 3);
   const normal = new Float32Array(vertices * 3);
   const uv = textured ? new Float32Array(vertices * 2) : null;
-  const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+  const index = vertices > 65535 ? new Uint32Array(imageCount + shadowCount) : new Uint16Array(imageCount + shadowCount);
   let v = 0;
   let k = 0;
+  let shadowAt = imageCount;
   for (let n = 0; n < meshes.length; n += 1) {
     const { matrixWorld } = meshes[n];
-    const { attributes, index: source } = shapes[n];
+    const { geometry: { attributes, index: source }, shadow } = shapes[n];
     const count = attributes.position.count;
     normalMatrix.getNormalMatrix(matrixWorld);
     for (let i = 0; i < count; i += 1) {
@@ -69,14 +85,17 @@ function* mergeGroup(group: Group): Generator<void, StaticBatch> {
     }
     // Échelle négative (objet en miroir) : les faces changent de sens.
     const mirrored = matrixWorld.determinant() < 0;
-    const total = source?.count ?? count;
-    for (let i = 0; i < total; i += 3) {
-      const at = (j: number) => v + (source ? source.getX(i + j) : i + j);
-      index[k] = at(0);
-      index[k + 1] = at(mirrored ? 2 : 1);
-      index[k + 2] = at(mirrored ? 1 : 2);
-      k += 3;
-    }
+    const write = (to: number, total: number, vertex: (i: number) => number) => {
+      for (let i = 0; i < total; i += 3) {
+        index[to + i] = v + vertex(i);
+        index[to + i + 1] = v + vertex(i + (mirrored ? 2 : 1));
+        index[to + i + 2] = v + vertex(i + (mirrored ? 1 : 2));
+      }
+      return to + total;
+    };
+    const fromSource = (i: number) => (source ? source.getX(i) : i);
+    k = write(k, source?.count ?? count, fromSource);
+    if (lighterShadow) shadowAt = shadow ? write(shadowAt, shadow.length, (i) => shadow[i]) : write(shadowAt, source?.count ?? count, fromSource);
     v += count;
     yield;
   }
@@ -93,6 +112,7 @@ function* mergeGroup(group: Group): Generator<void, StaticBatch> {
     material.forceSinglePass = true;
   }
   const drawn = new THREE.Mesh(geometry, material);
+  if (lighterShadow) drawShadowPart(drawn, imageCount, shadowCount);
   return finish(drawn, meshes, () => {
     geometry.dispose();
     if (material !== group.material) material.dispose();
@@ -119,15 +139,28 @@ function finish(drawn: THREE.Mesh, sources: THREE.Mesh[], dispose: () => void): 
 }
 
 /** Rangée de sièges, feuillage : mêmes positions et mêmes couleurs, forme allégée. */
-function lighterInstances(mesh: THREE.InstancedMesh, shape: THREE.BufferGeometry): StaticBatch {
-  const drawn = new THREE.InstancedMesh(shape, mesh.material, 0);
+function lighterInstances(mesh: THREE.InstancedMesh, shape: Shape): StaticBatch {
+  const { index } = shape.geometry;
+  const shadow = mesh.castShadow && index ? shape.shadow : null;
+  if (shadow && index && !shape.rows) {
+    // Un seul exemplaire pour toutes les rangées de cette forme, avec les triangles de l'ombre à la suite.
+    const both = new (index.array.constructor as typeof Uint32Array)(index.count + shadow.length);
+    both.set(index.array);
+    both.set(shadow, index.count);
+    shape.rows = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(shape.geometry.attributes)) shape.rows.setAttribute(name, attribute);
+    shape.rows.setIndex(new THREE.BufferAttribute(both, 1));
+  }
+  const geometry = (shadow && shape.rows) || shape.geometry;
+  const drawn = new THREE.InstancedMesh(geometry, mesh.material, 0);
+  if (shadow && index) drawShadowPart(drawn, index.count, shadow.length);
   drawn.instanceMatrix = mesh.instanceMatrix;
   drawn.instanceColor = mesh.instanceColor;
   drawn.count = mesh.count;
   drawn.matrix.copy(mesh.matrixWorld);
   drawn.matrixWorld.copy(mesh.matrixWorld);
   drawn.computeBoundingSphere();
-  return finish(drawn, [mesh], () => shape.dispose());
+  return finish(drawn, [mesh], () => geometry.dispose());
 }
 
 const largestScale = (mesh: THREE.Mesh) => mesh.matrixWorld.getMaxScaleOnAxis() || 1;
@@ -138,14 +171,15 @@ const largestScale = (mesh: THREE.Mesh) => mesh.matrixWorld.getMaxScaleOnAxis() 
  */
 export function* buildStaticBatches(meshes: readonly THREE.Mesh[], tolerance: number): Generator<void, StaticBatch[]> {
   // Les couverts partagent leurs formes : chacune n'est allégée qu'une fois par échelle.
-  const shapes = new Map<string, THREE.BufferGeometry>();
+  const shapes = new Map<string, Shape>();
   const shapeFor = (mesh: THREE.Mesh, scale: number) => {
     const key = `${mesh.geometry.uuid}|${Math.round(Math.log2(scale) * 4)}`;
     let shape = shapes.get(key);
     if (!shape) {
-      shape = simplifyGeometry(mesh.geometry, tolerance / scale);
+      shape = { geometry: simplifyGeometry(mesh.geometry, tolerance / scale) };
       shapes.set(key, shape);
     }
+    if (mesh.castShadow && shape.shadow === undefined) shape.shadow = shadowTriangles(shape.geometry, SHADOW_TOLERANCE / scale);
     return shape;
   };
 
@@ -163,7 +197,7 @@ export function* buildStaticBatches(meshes: readonly THREE.Mesh[], tolerance: nu
           scale = Math.max(scale, matrix.getMaxScaleOnAxis());
         }
         const shape = shapeFor(rows, (scale || 1) * largestScale(rows));
-        if (shape !== rows.geometry) batches.push(lighterInstances(rows, shape));
+        if (shape.geometry !== rows.geometry) batches.push(lighterInstances(rows, shape));
       }
       yield;
       continue;
@@ -171,7 +205,7 @@ export function* buildStaticBatches(meshes: readonly THREE.Mesh[], tolerance: nu
     const found = groupKey(mesh);
     if (!found) continue;
     const shape = shapeFor(mesh, largestScale(mesh));
-    const count = shape.attributes.position.count;
+    const count = shape.geometry.attributes.position.count;
     let group = open.get(found.key);
     if (!group || group.vertices + count > MAX_BATCH_VERTICES) {
       group = { material: mesh.material as THREE.Material, textured: found.textured, meshes: [], shapes: [], vertices: 0 };
@@ -184,7 +218,7 @@ export function* buildStaticBatches(meshes: readonly THREE.Mesh[], tolerance: nu
     yield;
   }
   for (const group of groups) {
-    if (group.meshes.length < 2 && group.shapes[0] === group.meshes[0].geometry) continue;
+    if (group.meshes.length < 2 && group.shapes[0].geometry === group.meshes[0].geometry) continue;
     batches.push(yield* mergeGroup(group));
   }
   return batches;

@@ -94,3 +94,20 @@ export function simplifyGeometry(source: THREE.BufferGeometry, maxTolerance: num
   result.setIndex(new THREE.BufferAttribute(next, 1));
   return result;
 }
+
+/**
+ * Triangles qui suffisent à l'ombre de cette forme : seul son contour compte, à `tolerance` près.
+ * Ils désignent les mêmes sommets. Renvoie `null` si le gain est faible.
+ */
+export function shadowTriangles(geometry: THREE.BufferGeometry, tolerance: number): Uint32Array | null {
+  const { index, attributes: { position } } = geometry;
+  if (!simplifier || !index || index.count / 3 < MIN_TRIANGLES) return null;
+  const positions = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    positions[i * 3] = position.getX(i);
+    positions[i * 3 + 1] = position.getY(i);
+    positions[i * 3 + 2] = position.getZ(i);
+  }
+  const [kept] = simplifier.simplify(Uint32Array.from(index.array), positions, 3, 0, tolerance, ['ErrorAbsolute']);
+  return kept.length > 0 && kept.length < index.count * 0.75 ? kept : null;
+}

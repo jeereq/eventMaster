@@ -274,6 +274,7 @@ import {
   type LightingPreset,
   type RenderQuality,
 } from '@/lib/roomRenderQuality';
+import { environmentMapUrl } from '@/lib/roomEnvironmentMaps';
 
 export type WebGLSelectableKind = 'table' | 'row' | 'zone' | 'fixture' | 'wall' | 'chair';
 
@@ -4742,7 +4743,7 @@ function SceneContent({
           fallback={<LocalRoomEnvironment intensity={environmentIntensity} />}
         >
           <Environment
-            preset={lighting.environmentPreset}
+            files={environmentMapUrl(lighting.environmentPreset)}
             environmentIntensity={environmentIntensity}
           />
         </Room3DSubErrorBoundary>
