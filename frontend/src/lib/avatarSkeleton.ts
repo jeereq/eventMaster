@@ -6,6 +6,9 @@ import type { Vec3 } from './avatarMath.ts';
 
 export type AvatarSex = 'female' | 'male';
 
+/** Empreinte des fichiers de `public/avatars`, ajoutée à leur adresse pour qu'aucun cache ne mélange deux versions. */
+export const AVATAR_FILES_VERSION = '931de192c2';
+
 export const AVATAR_BONES = ['pelvis', 'spine_01', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'spine_02', 'foot_l', 'foot_r', 'spine_03', 'ball_l', 'ball_r', 'clavicle_l', 'clavicle_r', 'neck_01', 'head', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'index_01_l', 'index_01_r', 'middle_01_l', 'middle_01_r', 'pinky_01_l', 'pinky_01_r', 'ring_01_l', 'ring_01_r', 'thumb_01_l', 'thumb_01_r', 'index_02_l', 'index_02_r', 'middle_02_l', 'middle_02_r', 'pinky_02_l', 'pinky_02_r', 'ring_02_l', 'ring_02_r', 'thumb_02_l', 'thumb_02_r', 'index_03_l', 'index_03_r', 'middle_03_l', 'middle_03_r', 'pinky_03_l', 'pinky_03_r', 'ring_03_l', 'ring_03_r', 'thumb_03_l', 'thumb_03_r'] as const;
 export type AvatarBone = (typeof AVATAR_BONES)[number];
 export const AVATAR_BONE_PARENTS: readonly number[] = [-1, 0, 0, 0, 2, 3, 1, 4, 5, 6, 7, 8, 9, 9, 9, 14, 12, 13, 16, 17, 18, 19, 20, 21, 20, 21, 20, 21, 20, 21, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41];

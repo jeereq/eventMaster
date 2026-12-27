@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { CLIPS_BY_SITUATION } from './avatarPoses.ts';
 import { castGuest, clipMoment } from './avatarCasting.ts';
+import { AVATAR_FILES_VERSION } from './avatarSkeleton.ts';
 import { buildGuestSimulation } from './roomGuestSimulation.ts';
 import type { RoomLayoutBlueprint } from './roomLayoutUtils.ts';
 
@@ -72,4 +74,13 @@ test('chaque tenue et chaque tête distribuée existe dans les modèles publiés
   }
   assert.ok(maps.length > 0);
   for (const m of new Set(maps)) assert.ok(existsSync(new URL(`../../public/avatars/${m.slice(1, -1)}.webp`, import.meta.url)), m);
+});
+
+test('l’adresse des modèles change avec leur contenu', () => {
+  const dir = new URL('../../public/avatars/', import.meta.url);
+  const hash = createHash('sha256');
+  for (const name of readdirSync(dir).sort()) {
+    if (name === 'avatars.bin' || name === 'avatars.json' || name.endsWith('.webp')) hash.update(readFileSync(new URL(name, dir)));
+  }
+  assert.equal(AVATAR_FILES_VERSION, hash.digest('hex').slice(0, 10));
 });

@@ -29,7 +29,8 @@ Environ 30 secondes. Étapes :
    foulards et toques, cartes de peau et de tissu. Les cheveux crépus, le chignon et les barbes sont des couches
    superposées autour du crâne, percées par un bruit calculé à l'affichage ; les cartes `plis-*` portent le relief des tissus.
 2. `simplify.mjs` : trois niveaux de détail qui partagent les mêmes sommets.
-3. `skeleton_ts.py` : squelette au repos, écrit dans `src/lib/avatarSkeleton.ts`.
+3. `skeleton_ts.py` : squelette au repos et empreinte des fichiers, écrits dans `src/lib/avatarSkeleton.ts`.
+   L'empreinte fait partie de l'adresse des fichiers : un visiteur déjà venu ne garde pas les anciens modèles.
 
 Les peaux d'origine couvrent le corps entier : seules les têtes et la peau visible (bras, mains, jambes)
 sont exportées. Ne jamais publier les textures brutes.

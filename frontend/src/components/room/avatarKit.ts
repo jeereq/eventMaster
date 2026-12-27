@@ -6,9 +6,10 @@
  */
 import * as THREE from 'three';
 import { avatarClip, buildAvatarPoseTable, type AvatarClipId, type AvatarPoseTable } from '../../lib/avatarPoses.ts';
-import { AVATAR_SKELETONS, type AvatarSex } from '../../lib/avatarSkeleton.ts';
+import { AVATAR_FILES_VERSION, AVATAR_SKELETONS, type AvatarSex } from '../../lib/avatarSkeleton.ts';
 
-const BASE = '/avatars/';
+/** Adresse d'un fichier d'avatars : elle change avec le contenu, le cache du site sert d'abord sa copie. */
+const fileUrl = (name: string) => `/avatars/${name}?v=${AVATAR_FILES_VERSION}`;
 /** Niveaux de détail : de près, dans la salle, au fond. */
 export const AVATAR_LODS = 3;
 /** Échelle des positions compactées (mètres). */
@@ -129,7 +130,7 @@ function buildKit(manifest: Manifest, buffer: ArrayBuffer): AvatarKit {
     if (!file) return blank;
     const cached = textures.get(file);
     if (cached) return cached;
-    const t = loader.load(`${BASE}${file}.webp`);
+    const t = loader.load(fileUrl(`${file}.webp`));
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 4;
     textures.set(file, t);
@@ -167,8 +168,8 @@ let kitPromise: Promise<AvatarKit> | null = null;
 /** Charge les avatars une seule fois ; un échec (réseau) sera retenté au prochain affichage. */
 export function loadAvatarKit(): Promise<AvatarKit> {
   kitPromise ??= Promise.all([
-    fetch(`${BASE}avatars.json`).then((r) => (r.ok ? (r.json() as Promise<Manifest>) : Promise.reject(new Error(`avatars.json ${r.status}`)))),
-    fetch(`${BASE}avatars.bin`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`avatars.bin ${r.status}`)))),
+    fetch(fileUrl('avatars.json')).then((r) => (r.ok ? (r.json() as Promise<Manifest>) : Promise.reject(new Error(`avatars.json ${r.status}`)))),
+    fetch(fileUrl('avatars.bin')).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`avatars.bin ${r.status}`)))),
   ]).then(([manifest, buffer]) => buildKit(manifest, buffer)).catch((error: unknown) => {
     kitPromise = null;
     throw error;

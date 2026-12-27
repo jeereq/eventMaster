@@ -7,5 +7,5 @@ PARTS=(m-costume,m-smoking,m-boubou f-robe,f-evasee,f-tunique,f-tailleur f-boubo
 for p in "${PARTS[@]}"; do python3 "$HERE/bake.py" "$SRC" "$OUT" "$p" & done; wait
 node "$HERE/simplify.mjs" "$FRONT/node_modules/three/examples/jsm/libs/meshopt_simplifier.module.js" "$OUT" "$OUT/pub"
 rm -f "$OUT"/pub/*.webp; cp "$OUT"/tex/*.webp "$OUT/pub/"
-cp "$OUT"/pub/* "$FRONT/public/avatars/"
-python3 "$HERE/skeleton_ts.py" "$OUT/squelette.json" "$FRONT/src/lib/avatarSkeleton.ts"
+rm -f "$FRONT"/public/avatars/*.webp; cp "$OUT"/pub/* "$FRONT/public/avatars/"
+python3 "$HERE/skeleton_ts.py" "$OUT/squelette.json" "$FRONT/src/lib/avatarSkeleton.ts" "$FRONT/public/avatars"
