@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RoomLayoutBlueprint } from './roomLayoutUtils.ts';
-import { buildGuestSimulation, detectDressCode, dressCodePalette, firstFreeGuestSeat, listGuestSeats } from './roomGuestSimulation.ts';
+import { GUEST_DRESS_CODES, buildGuestSimulation, detectDressCode, dressCodePalette, dressCodeSwatches, firstFreeGuestSeat, listGuestSeats } from './roomGuestSimulation.ts';
 
 function blueprint(furniture: unknown[], extra: Partial<RoomLayoutBlueprint> = {}): RoomLayoutBlueprint {
   return {
@@ -146,6 +146,16 @@ describe('buildGuestSimulation', () => {
     assert.deepEqual(white.guests.map((g) => g.id), colors.guests.map((g) => g.id));
     // Couleurs absentes : on retombe sur les tenues variées.
     assert.deepEqual(dressCodePalette({ id: 'couleurs', colors: [] }), dressCodePalette(null));
+  });
+
+  it('résume chaque thème en quelques couleurs distinctes', () => {
+    for (const { id } of GUEST_DRESS_CODES) {
+      const dots = dressCodeSwatches({ id });
+      assert.ok(dots.length === 3 && new Set(dots).size === 3, `${id} : ${dots.join(' ')}`);
+      assert.ok(dots.every((hex) => dressCodePalette({ id }).outfits.includes(hex)));
+    }
+    assert.deepEqual(dressCodeSwatches({ id: 'couleurs', colors: ['#c1121f', '#c8a24a'] }), ['#c1121f', '#c8a24a']);
+    assert.deepEqual(dressCodeSwatches(null), dressCodeSwatches({ id: 'mixte' }));
   });
 
   it('devine le thème de la soirée à partir de la description', () => {

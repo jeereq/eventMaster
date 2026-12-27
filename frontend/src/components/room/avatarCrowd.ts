@@ -105,7 +105,7 @@ class Piece {
     this.mesh.count = 0;
   }
 
-  add(matrix: THREE.Matrix4, clip: readonly number[], tints: ReadonlyArray<readonly [number, number, number]> | null) {
+  add(matrix: THREE.Matrix4, clip: readonly number[], tints: readonly Tint[] | null) {
     const i = this.mesh.count;
     this.mesh.setMatrixAt(i, matrix);
     this.clip.setXYZW(i, clip[0], clip[1], clip[2], clip[3]);
@@ -130,14 +130,18 @@ class Piece {
   }
 }
 
+/** Rouge, vert, bleu, puis une valeur libre. */
+type Tint = [number, number, number, number];
+
 interface Member {
   guest: SimulatedGuest;
   casting: AvatarCasting;
   matrix: THREE.Matrix4;
   center: THREE.Vector3;
   clip: [number, number, number, number];
-  bodyTints: Array<[number, number, number]>;
-  headTints: Array<[number, number, number]>;
+  /** Teintes, avec le gabarit de la personne en quatrième valeur (voir `avatarKit`). */
+  bodyTints: Tint[];
+  headTints: Tint[];
   level: number;
 }
 
@@ -181,19 +185,24 @@ export class AvatarCrowd {
   constructor(private readonly kit: AvatarKit, guests: readonly SimulatedGuest[], private readonly shadows: boolean) {
     this.members = guests.map((guest) => {
       const casting = castGuest(guest);
+      const [face, jaw, girth] = casting.build.map((v) => Math.round(v * 255));
+      const extra = [face, jaw, girth, casting.talking ? 255 : 0];
+      const tint = (hex: string, k: number): Tint => [...tintBytes(hex), extra[k]];
       return {
         guest,
         casting,
         matrix: guestMatrix(guest),
         center: new THREE.Vector3(guest.x, guest.y + (guest.pose === 'seated' ? 0.85 : 1), guest.z),
         clip: clipAttribute(kit, guest.sex, casting.clip, casting.phase),
-        bodyTints: casting.bodyTints.map(tintBytes),
-        headTints: casting.headTints.map(tintBytes),
+        bodyTints: casting.bodyTints.map(tint),
+        headTints: casting.headTints.map(tint),
         level: -1,
       };
     });
     this.dancing = this.members.some((m) => m.guest.pose === 'dancing');
-    const depth = shadows ? this.keep(createAvatarDepthMaterial(kit, this.clock)) : null;
+    this.depth = shadows
+      ? { female: this.keep(createAvatarDepthMaterial(kit, this.clock, 'female')), male: this.keep(createAvatarDepthMaterial(kit, this.clock, 'male')) }
+      : null;
     const counts = new Map<string, number>();
     for (const m of this.members) {
       counts.set(m.casting.body, (counts.get(m.casting.body) ?? 0) + 1);
@@ -201,8 +210,7 @@ export class AvatarCrowd {
     }
     const bodies = new Set<string>(this.members.map((m) => m.casting.body));
     for (const [name, count] of counts) {
-      const material = this.keep(createAvatarMaterial(kit, name, bodies.has(name) ? 'corps' : 'tete', this.clock));
-      this.pieces.set(name, this.build(name, material, depth, count));
+      this.pieces.set(name, this.build(name, bodies.has(name) ? 'corps' : 'tete', count));
     }
     for (const sex of ['female', 'male'] as const) {
       const count = this.members.filter((m) => m.guest.sex === sex && HOLDS_GLASS.has(m.casting.clip)).length;
@@ -211,19 +219,22 @@ export class AvatarCrowd {
       this.flutes.set(sex, piece);
       this.group.add(piece.mesh);
     }
-    this.depth = depth;
   }
 
-  private readonly depth: THREE.Material | null;
+  private readonly depth: Record<AvatarSex, THREE.Material> | null;
 
   private keep<T extends THREE.Material>(material: T): T {
     this.materials.push(material);
     return material;
   }
 
-  private build(name: string, material: THREE.Material, depth: THREE.Material | null, capacity: number): Piece[] {
+  private build(name: string, kind: 'corps' | 'tete', capacity: number, photo?: AvatarPhoto): Piece[] {
+    // Pores et trame des tissus : seulement pour les invités vus de près.
+    const near = this.keep(createAvatarMaterial(this.kit, name, kind, this.clock, true, photo));
+    const far = this.keep(createAvatarMaterial(this.kit, name, kind, this.clock, false, photo));
+    const depth = this.depth?.[this.kit.sex(name)] ?? null;
     return Array.from({ length: AVATAR_LODS }, (_, lod) => {
-      const piece = new Piece(this.kit.geometry(name, lod), material, depth, capacity, true);
+      const piece = new Piece(this.kit.geometry(name, lod), lod === 0 ? near : far, depth, capacity, true);
       this.group.add(piece.mesh);
       return piece;
     });
@@ -233,12 +244,11 @@ export class AvatarCrowd {
   setPhoto(guestId: string, texture: THREE.Texture, skin: [number, number, number] | null) {
     const member = this.members.find((m) => m.guest.id === guestId);
     if (!member || this.portraits.has(guestId)) return;
-    const material = this.keep(createAvatarMaterial(this.kit, member.casting.head, 'tete', this.clock, photoPlacement(member.guest.sex, texture)));
     if (skin) {
-      member.bodyTints[0] = skin;
-      member.headTints[0] = skin;
+      member.bodyTints[0] = [...skin, member.bodyTints[0][3]];
+      member.headTints[0] = [...skin, member.headTints[0][3]];
     }
-    this.portraits.set(guestId, { piece: this.build(member.casting.head, material, this.depth, 1), member });
+    this.portraits.set(guestId, { piece: this.build(member.casting.head, 'tete', 1, photoPlacement(member.guest.sex, texture)), member });
     this.write();
   }
 

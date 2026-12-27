@@ -2437,7 +2437,8 @@ body[data-em-ai-fab-muted] .em-ai-fab,
     border-color: var(--border) !important;
   }
 
-  :is(input, textarea, select):not(.em-light-island, .em-light-island *) {
+  /* `bg-transparent` : champ déjà posé sur un cadre coloré, un second fond y dessinerait un rectangle noir. */
+  :is(input, textarea, select):not(.bg-transparent, .em-light-island, .em-light-island *) {
     background-color: var(--background) !important;
     color: var(--foreground) !important;
     border-color: var(--border) !important;
@@ -2445,7 +2446,11 @@ body[data-em-ai-fab-muted] .em-ai-fab,
   :is(input, textarea)::placeholder {
     color: #7b8c85 !important;
   }
-  :is(input, textarea, select):focus:not(.em-light-island, .em-light-island *) {
+  select.bg-transparent:not(.em-light-island, .em-light-island *) option {
+    background-color: var(--surface);
+    color: var(--foreground);
+  }
+  :is(input, textarea, select):focus:not(.bg-transparent, .em-light-island, .em-light-island *) {
     border-color: var(--primary) !important;
     background-color: var(--background) !important;
   }

@@ -11,14 +11,20 @@ m = MH(R)
 CUT = 6.3
 SMILE = {'expression/units/african/mouth-corner-puller': .8, 'expression/units/african/eyebrows-left-inner-up': .35, 'expression/units/african/eyebrows-right-inner-up': .35, 'expression/units/african/eyebrows-left-up': .25, 'expression/units/african/eyebrows-right-up': .25}
 def lr(p, x): a, b = p; return {f'{k[0]}/{s}-{k[1]}': x for k in [(p[0], p[1])] for s in 'lr'}
-FACE_F = {'expression/units/african/mouth-corner-puller': .75, **lr(('eyes', 'eye-scale-incr'), .7), 'chin/chin-width-decr': .7, 'chin/chin-height-decr': .35, 'head/head-oval': .6, 'nose/nose-scale-horiz-decr': .45, 'nose/nose-scale-vert-decr': .3,
-          'chin/chin-jaw-drop-decr': .5, 'chin/chin-bones-decr': .8, 'mouth/mouth-upperlip-volume-incr': .35, 'mouth/mouth-lowerlip-volume-incr': .35, 'forehead/forehead-nubian-decr': .3, 'eyebrows/eyebrows-trans-up': .3, 'nose/nose-width1-decr': .4}
+FACE_F = {'expression/units/african/mouth-corner-puller': .75, 'expression/units/african/eyebrows-left-inner-up': .25, 'expression/units/african/eyebrows-right-inner-up': .25, 'mouth/mouth-scale-horiz-decr': .35, 'expression/units/african/eye-left-slit': .12, 'expression/units/african/eye-right-slit': .12, **lr(('eyes', 'eye-scale-incr'), .7), 'chin/chin-width-decr': .7, 'chin/chin-height-decr': .35, 'head/head-oval': .6, 'nose/nose-scale-horiz-decr': .45, 'nose/nose-scale-vert-decr': .3,
+          'chin/chin-jaw-drop-decr': .5, 'chin/chin-bones-decr': .8, 'mouth/mouth-upperlip-volume-incr': .15, 'mouth/mouth-lowerlip-volume-incr': .1, 'forehead/forehead-nubian-decr': .3, 'eyebrows/eyebrows-trans-up': .3, 'nose/nose-width1-decr': .4}
 FACE_M = {**SMILE}
 def smooth(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
-base = {'F': m.shape('female', weight=.5, muscle=.42, extra={'torso/measure-shoulder-dist-decr': .45, 'neck/measure-neck-circ-decr': .35, 'arms/l-upperarm-fat-decr': .3, 'arms/r-upperarm-fat-decr': .3}), 'M': m.shape('male', weight=.5, muscle=.55)}
-BASE_EXTRA = {'F': {'torso/measure-shoulder-dist-decr': .45, 'neck/measure-neck-circ-decr': .35, 'arms/l-upperarm-fat-decr': .3, 'arms/r-upperarm-fat-decr': .3}, 'M': {}}
+# Carrures : la silhouette moyenne de MakeHuman est très large d'épaules.
+BASE_EXTRA = {
+    'F': {'torso/measure-shoulder-dist-decr': .95, 'neck/measure-neck-circ-decr': .5, 'arms/measure-upperarm-circ-decr': .45, **lr(('arms', 'upperarm-shoulder-muscle-decr'), .7), **lr(('arms', 'upperarm-fat-decr'), .4),
+          'torso/measure-waist-circ-decr': .35, 'torso/torso-vshape-decr': .45, 'torso/torso-muscle-dorsi-decr': .5, 'breast/breast-point-decr': .6},
+    'M': {'torso/measure-shoulder-dist-decr': .6, 'arms/measure-upperarm-circ-decr': .45, **lr(('arms', 'upperarm-shoulder-muscle-decr'), .8), 'torso/torso-vshape-decr': .35, 'torso/torso-muscle-dorsi-decr': .4},
+}
+MUSCLE = {'F': .36, 'M': .47}
 SEX = {'F': 'female', 'M': 'male'}
+base = {s: m.shape(SEX[s], weight=.5, muscle=MUSCLE[s], extra=BASE_EXTRA[s]) for s in 'FM'}
 canonY = m.shape('female')[:, 1]                 # repère commun aux deux sexes (même topologie)
 FLOOR = {s: v[:13380, 1].min() - .12 for s, v in base.items()}   # semelle
 bodyfaces = m.faces()
@@ -35,13 +41,13 @@ canonN = {s: vertex_normals(v, bodyTris) for s, v in base.items()}
 def body_variant(sex, **kw):
     """Corps plus rond ou plus mince sous le cou ; la jonction avec la tête ne bouge pas."""
     if not kw: return base[sex]
-    v = m.shape(SEX[sex], extra=BASE_EXTRA[sex], **{'weight': .5, 'muscle': .55 if sex == 'M' else .42, **kw})
+    v = m.shape(SEX[sex], extra=BASE_EXTRA[sex], **{'weight': .5, 'muscle': MUSCLE[sex], **kw})
     k = 1 - smooth(5.7, 6.2, canonY)[:, None]
     return base[sex] + (v - base[sex]) * k
 
 def head_variant(sex, extra, **kw):
-    v = m.shape(SEX[sex], extra={**BASE_EXTRA[sex], **extra}, **{'weight': .5, 'muscle': .55 if sex == 'M' else .42, **kw})
-    k = smooth(6.3, 6.95, canonY)[:, None]
+    v = m.shape(SEX[sex], extra={**BASE_EXTRA[sex], **extra}, **{'weight': .5, 'muscle': MUSCLE[sex], **kw})
+    k = smooth(6.3, 6.7, canonY)[:, None]
     k[13380:] = (canonY[13380:, None] > 6.6)
     return base[sex] + (v - base[sex]) * k
 
@@ -59,7 +65,7 @@ def blur(a, r):
     return np.stack(ch, -1) if a.ndim == 3 else ch[0]
 def save(name, a, q=82):
     im = Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype('uint8'))
-    im.save(f'{OUT}/tex/{name}.webp', quality=q, method=6)
+    im.save(f'{OUT}/tex/{name}.webp', quality=q, method=6, exact=True, alpha_quality=80)
 
 def raster(px, attr, W, H):
     """Projette des attributs de triangles dans une image (px : n×3×2 en pixels)."""
@@ -88,12 +94,19 @@ inwin = np.all((m.vt[headtris[:, :, 1]][:, :, 0] > HU[0] - .002) & (m.vt[headtri
 low = canonY[headtris[:, :, 0]].mean(1) < 6.85   # bas du cou, sur d'autres îlots : peau unie
 FLAT = len(m.vt); m.vt = np.vstack([m.vt, [[HU[0] + (HU[1] - HU[0]) * .985, HV[0] + (HV[1] - HV[0]) * .985]]])
 lowtris = headtris[~inwin & low].copy(); lowtris[:, :, 1] = FLAT
+neck = triangulate([f for f, h in zip(bodyfaces, isHead) if not h and np.mean([canonY[q[0]] for q in f]) > 6.05]); neck[:, :, 1] = FLAT
 headtris = headtris[inwin]                # sans l'intérieur de la bouche ni des orbites
 def head_uv(uv): return np.stack([(uv[..., 0] - HU[0]) / (HU[1] - HU[0]), (uv[..., 1] - HV[0]) / (HV[1] - HV[0])], -1)
 def head_px(uv): q = head_uv(uv); return np.stack([q[..., 0] * HW, (1 - q[..., 1]) * HH], -1)
 
 def eye_texture():
     a = load(R + '/sys/eyes/materials/brown_eye.png', EYE * 2)[..., :3]
+    # L'iris d'origine tire sur le rouge : brun profond, et un blanc de l'œil ivoire, plus sombre sur les bords.
+    y, x = (np.mgrid[0:EYE * 2, 0:EYE * 2] + .5) / (EYE * 2); lum = a.mean(-1, keepdims=True)
+    r = np.minimum(np.hypot(x - .708, y - .298), np.hypot(x - .292, y - .710)); iris = (1 - smooth(.108, .118, r))[..., None]
+    white = np.clip(lum * .95, 0, .84) * np.array([1, .95, .90]) * (1 - .45 * smooth(.13, .27, r))[..., None]
+    brown = np.clip(.05 + lum * 1.25, 0, .55) * np.array([1.0, .66, .42]) * (.55 + .45 * (1 - smooth(.085, .112, r)))[..., None] * smooth(.036, .044, r)[..., None]
+    a = white * (1 - iris) + brown * iris
     return np.asarray(Image.fromarray((a * 255).astype('uint8')).resize((EYE, EYE), Image.LANCZOS), float) / 255
 
 def brow_alpha(v, brow, W=700, dens=1.0):
@@ -114,7 +127,7 @@ def uvmask(n):
         _um[n] = np.asarray(im.crop((int(HU[0] * N), int((1 - HV[1]) * N), int(HU[1] * N), int((1 - HV[0]) * N))).resize((HW, HH), Image.LANCZOS), float) / 255
     return _um[n]
 
-def skin_head(name, src, v, sex, brow, lips=None, lipk=.6, lids=0., write=True, grey=0., beard=0., bald=0., soften=.0):
+def skin_head(name, src, v, sex, brow, lips=None, lipk=.6, lids=0., write=True, beard=0., soften=.0, liner=0.):
     """Carte de peau relative : 1 = teinte moyenne de la personne (la couleur vient de l'invité)."""
     im = Image.open(glob.glob(f'{R}/sys/skins/{src}/*.png')[0]).convert('RGB'); N = im.size[0]
     box = (int(HU[0] * N), int((1 - HV[1]) * N), int(HU[1] * N), int((1 - HV[0]) * N))
@@ -129,46 +142,39 @@ def skin_head(name, src, v, sex, brow, lips=None, lipk=.6, lids=0., write=True, 
     rel = lin / mean
     hair = smooth(.62, .3, rel @ [.2126, .7152, .0722]) if False else 1 - smooth(.28, .62, blur(np.repeat((rel @ [.2126, .7152, .0722])[..., None], 1, 2) * .5, 2)[..., 0] * 2)
     hair = hair * ok * ((Y > 8.0) | (Z < .75)) * (Y > 6.5) * (1 - uvmask('ears'))
-    # Trous de la chevelure peinte (sommet du crâne) : même teinte que les cheveux autour.
-    dense = ok & (Y > 7.4) & (blur(hair, 14) / np.maximum(blur(ok.astype(float), 14), .05) > .7); lr = rel @ [.2126, .7152, .0722]
-    if dense.any():
-        tone = np.median(rel[dense], 0); lt = np.median(lr[dense]); hole = blur((dense & (lr > lt * 1.22)).astype(float), 3); hole = np.clip(hole * 3, 0, 1) * dense
-        rel = rel * (1 - hole[..., None]) + tone * (1 + (np.random.default_rng(4).random((HH, HW, 1)) - .5) * .35) * hole[..., None]; hair = np.maximum(hair, hole)
+    # Racine des cheveux : on garde la forme peinte, bord semé de poils au lieu d'un trait net.
+    near = lambda a, r: blur(a, r) / np.maximum(blur(ok.astype(float), r), .05)
+    rng = np.random.default_rng(3); grain = blur(rng.random((HH, HW))[..., None], .7)[..., 0]; grain = np.clip(.5 + (grain - .5) * 2.6, 0, 1)
+    hair = smooth(.30, .70, near(hair, 9) + (grain - .5) * .42) * ok * (1 - uvmask('ears'))
     # Teintes : un peu moins de contraste, jamais plus de deux fois la moyenne.
     rel = np.where(hair[..., None] > .5, rel, 1 + (rel - 1) * (1 - soften))
-    if grey > 0:
-        g = np.clip(.55 + (rel @ [.2126, .7152, .0722])[..., None] * 1.2, 0, 1.6) * np.array([.8, 1.05, 1.35])
-        rel = rel * (1 - hair[..., None] * grey) + g * hair[..., None] * grey
-    if bald > 0:
-        rel = rel * (1 - hair[..., None] * bald) + np.array([1.02, 1, 1]) * hair[..., None] * bald
+    under = np.clip(near(hair, 12) * 1.5, 0, 1)[..., None]; rel = rel * (1 - under) + np.array([.86, .82, .82]) * under
     # Sourcils
     a, lo, s = brow_alpha(v, brow)
-    ix = np.clip(((X - lo[0]) * s).astype(int), 0, a.shape[1] - 1); iy = np.clip(((pos[..., 1] - lo[1]) * s).astype(int), 0, a.shape[0] - 1)
-    inb = ok & (X > lo[0]) & (X < lo[0] + a.shape[1] / s) & (pos[..., 1] > lo[1]) & (pos[..., 1] < lo[1] + a.shape[0] / s) & (Z > .8)
-    ba = a[iy, ix] * inb * .92
-    browc = np.array([.16, .15, .15]) if grey < .5 else np.array([.7, .8, 1.])
-    rel = rel * (1 - ba[..., None]) + browc * ba[..., None]
+    # Le bout intérieur est remonté : tombant, il donne l'air fâché.
+    By = pos[..., 1] - (.06 if sex == 'F' else .03) * (1 - smooth(.10, .38, abs(X)))
+    ix = np.clip(((X - lo[0]) * s).astype(int), 0, a.shape[1] - 1); iy = np.clip(((By - lo[1]) * s).astype(int), 0, a.shape[0] - 1)
+    inb = ok & (X > lo[0]) & (X < lo[0] + a.shape[1] / s) & (By > lo[1]) & (By < lo[1] + a.shape[0] / s) & (Z > .8)
+    poil = np.maximum(hair, a[iy, ix] * inb * (.62 + .25 * smooth(.12, .34, abs(X))))
     # Lèvres : la bouche est l'endroit le plus rouge du visage, on l'accentue.
     if lips is not None:
         k = uvmask('lips')[..., None] * lipk; l = (rel @ [.2126, .7152, .0722])[..., None]
         rel = rel * (1 - k) + np.array(lips) * np.clip(.55 + .45 * l, 0, 1.5) * k
     if lids > 0:
-        k = uvmask('eyelids')[..., None] * lids * ok[..., None]; rel = rel * (1 - k * np.array([.45, .55, .5]))
+        k = uvmask('eyelids')[..., None] * lids * ok[..., None]; rel = rel * (1 - k * np.array([.30, .42, .40]))
     if beard > 0:
-        rng = np.random.default_rng(3)
         L = ok & (uvmask('lips') > .5); lw = np.percentile(abs(X[L]), 99); mid = L & (abs(X) < .12); top = np.percentile(Y[mid], 98); bot = np.percentile(Y[mid], 2); cy = (top + bot) / 2
         ax = abs(X) / lw
-        line = np.interp(ax, [0, .7, 1.1, 1.5, 1.8, 2.2], [bot - .06, bot - .03, cy + .02, cy + .28, cy + .6, cy + .75])
+        line = np.interp(ax, [0, .7, 1.1, 1.5, 1.9, 2.2, 2.5], [bot - .05, bot - .02, cy, cy + .10, cy + .24, cy + .46, cy + .8])
         b = 1 - smooth(line - .05, line + .06, Y)
         goat = (1 - smooth(1.12, 1.3, ax)) * smooth(.95, 1.08, ax) * smooth(bot - .1, bot, Y) * (1 - smooth(top + .12, top + .2, Y))
         mus = (1 - smooth(1.0, 1.25, ax)) * smooth(top - .01, top + .03, Y) * (1 - smooth(top + .13 - .05 * ax, top + .2 - .05 * ax, Y))
         b = np.maximum(b, goat)
-        b = np.maximum(b, mus) * smooth(6.6, 6.72, Y) * smooth(.12, .34, Z) * ok * (1 - uvmask('ears')) * (1 - uvmask('lips'))
-        n = blur(rng.random((HH, HW))[..., None], .7)[..., 0]
-        b = b * beard * np.clip(.75 + (n - .5) * 2.4, 0, 1)
-        rel = rel * (1 - b[..., None]) + np.array([.17, .16, .16]) * b[..., None]
+        b = np.maximum(b, mus) * smooth(6.33, 6.42, Y - .22 * (1 - smooth(.3, 1.1, Z))) * smooth(.12, .34, Z) * ok * (1 - uvmask('ears')) * (1 - uvmask('lips'))
+        # Barbe courte : dense au menton, clairsemée en montant vers la joue.
+        b = near(b * ok, 7) * ok * (1 - uvmask('lips')); poil = np.maximum(poil, beard * smooth(.34, .80, b + (grain - .5) * .75))
     # Jonction avec le corps : la peau redevient unie.
-    j = 1 - smooth(6.45, 6.95, Y); rel = rel * (1 - j[..., None] * ok[..., None]) + j[..., None] * ok[..., None]
+    j = 1 - smooth(6.32, 6.62, Y); rel = rel * (1 - j[..., None] * ok[..., None]) + j[..., None] * ok[..., None]
     rel[~ok] = np.array([1., 1, 1])
     # Débord : les bords des îlots reprennent la couleur voisine.
     enc = lin2srgb(np.clip(rel, 0, 2) / 2)
@@ -177,28 +183,30 @@ def skin_head(name, src, v, sex, brow, lips=None, lipk=.6, lids=0., write=True, 
         num = blur(enc * ok[..., None], r); den = blur(wgt, r)
         fill = (~ok) & (den > .02); e2[fill] = np.where(True, (num / np.maximum(den, 1e-3)[..., None]), 0)[fill] if r == 2 else np.where((e2[fill] == enc[fill]), (num / np.maximum(den, 1e-3)[..., None])[fill], e2[fill])
     e2[:EYE, :EYE] = lin2srgb(srgb2lin(eye_texture()) * .9 / 2)
-    if write: save('tete-' + name, e2, 80)
+    # Transparence : 1 = peau nue, 0,5 = poil dense. Jamais plus bas, pour ne pas abîmer la couleur de peau.
+    poil = np.clip(np.where(ok, poil, near(poil * ok, 3)), 0, 1)      # déborde aussi : pas de raie claire à la couture du crâne
+    if write: save('tete-' + name, np.concatenate([e2, 1 - .5 * poil[..., None]], -1), 80)
     return hair, (X, Y, Z, ok)
 
 # ---------------------------------------------------------------- pièces de maillage
-Z_SKIN, Z_OUT, Z_BOT, Z_HAIR, Z_EYE, Z_LEATHER, Z_ACC, Z_PLAIN = range(8)
+Z_SKIN, Z_OUT, Z_BOT, Z_HAIR, Z_EYE, Z_LEATHER, Z_ACC, Z_PLAIN, Z_COIL = range(9)   # au-delà de Z_COIL : couches de cheveux crépus
 class Mesh:
-    def __init__(self): self.p = []; self.n = []; self.uv = []; self.z = []; self.w = []; self.t = []; self.c = 0
-    def add(self, v, n, vt, tris, zone, W):
+    def __init__(self): self.p = []; self.n = []; self.uv = []; self.z = []; self.w = []; self.t = []; self.e = []; self.c = 0
+    def add(self, v, n, vt, tris, zone, W, E=None):
         """tris : n×3×2 (sommet, uv). Les sommets sont dédoublés aux coutures."""
         if len(tris) == 0: return
         key = tris.reshape(-1, 2); u, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.reshape(-1)
         self.p.append(v[u[:, 0]]); self.n.append(n[u[:, 0]]); self.uv.append(vt[u[:, 1]])
         z = zone[u[:, 0]] if isinstance(zone, np.ndarray) else np.full(len(u), zone)
-        self.z.append(z); self.w.append(W[u[:, 0]]); self.t.append(inv.reshape(-1, 3) + self.c); self.c += len(u)
+        self.z.append(z); self.w.append(W[u[:, 0]]); self.e.append(np.zeros((len(u), 4)) if E is None else E[u[:, 0]]); self.t.append(inv.reshape(-1, 3) + self.c); self.c += len(u)
     def write(self, name, sex, meta):
-        p, n, uv, z, w, t = (np.concatenate(x) for x in (self.p, self.n, self.uv, self.z, self.w, self.t))
-        p = (p - [0, FLOOR[sex], 0]) * .1
+        p, n, uv, z, w, t, e = (np.concatenate(x) for x in (self.p, self.n, self.uv, self.z, self.w, self.t, self.e))
+        p = (p - [0, FLOOR[sex], 0]) * .1; e = e * [.1, .1, .1, 1]
         w = w.copy(); w[:, m.bi['pelvis']] += w[:, m.bi['Root']]; w = np.delete(w, m.bi['Root'], 1)
         idx = np.argsort(-w, 1)[:, :4]; ww = np.take_along_axis(w, idx, 1); ww = ww / ww.sum(1, keepdims=True)
         q = np.floor(ww * 255 + .5).astype(int); q[:, 0] += 255 - q.sum(1)
         with open(f'{OUT}/{name}.hi', 'wb') as f:
-            for a, ty in ((p, '<f4'), (n, '<f4'), (uv, '<f4'), (z, '<f4'), (idx, 'u1'), (q, 'u1'), (t, '<u4')): f.write(a.astype(ty).tobytes())
+            for a, ty in ((p, '<f4'), (n, '<f4'), (uv, '<f4'), (z, '<f4'), (idx, 'u1'), (q, 'u1'), (e, '<f4'), (t, '<u4')): f.write(a.astype(ty).tobytes())
         json.dump({'v': len(p), 't': len(t), 'sex': sex, **meta}, open(f'{OUT}/{name}.json', 'w'))
         print(name, 'sommets', len(p), 'triangles', len(t))
 
@@ -207,14 +215,15 @@ def add_eyes(M, v):
     vt = e.vt.copy(); vt[:, 0] = vt[:, 0] * EYE / HW; vt[:, 1] = 1 - (1 - vt[:, 1]) * EYE / HH
     M.add(p, vertex_normals(p, t[:, :, 0]), vt, t, Z_EYE, e.weights(m.W))
 
-def add_lashes(M, v):
-    """Cils : un trait fin le long des paupières, à partir des bandes d'aide du corps de base."""
-    for g, k in (('helper-l-eyelashes-1', .5), ('helper-r-eyelashes-1', .5), ('helper-l-eyelashes-2', .5), ('helper-r-eyelashes-2', .5)):
-        t = triangulate(m.groups[g]); ids = np.unique(t[:, :, 0]); q = v.copy(); lid = v[:13380]
-        near = lid[(canonY[:13380] > 7.3) & (canonY[:13380] < 7.9)]
+def add_lashes(M, v, E):
+    """Cils : un trait fin le long de la paupière du haut, à partir des bandes d'aide du corps de base."""
+    rows = {g: v[np.unique(triangulate(m.groups[g])[:, :, 0]), 1].mean() for g in m.groups if 'eyelashes' in g}
+    for g, k in ((max((x for x in rows if f'-{s}-' in x), key=rows.get), .30) for s in 'lr'):
+        t = triangulate(m.groups[g]); ids = np.unique(t[:, :, 0]); q = v.copy(); e = E.copy(); lid = v[:13380]
+        nid = np.nonzero((canonY[:13380] > 7.3) & (canonY[:13380] < 7.9))[0]; near = lid[nid]
         for i in ids:
-            d = np.linalg.norm(near - v[i], axis=1); j = np.argmin(d); q[i] = near[j] + (v[i] - near[j]) * k + [0, 0, .006]
-        M.add(q, vertex_normals(q, t[:, :, 0]), m.vt, t, Z_LEATHER, m.W)
+            d = np.linalg.norm(near - v[i], axis=1); j = np.argmin(d); q[i] = near[j] + (v[i] - near[j]) * k + [0, 0, .006]; e[i] = E[nid[j]]
+        M.add(q, vertex_normals(q, t[:, :, 0]), m.vt, t, Z_LEATHER, m.W, e)
 
 def head_weights(n): w = np.zeros((n, len(m.bone_names))); w[:, m.bi['head']] = 1; return w
 
@@ -305,42 +314,98 @@ def earrings(M, v):
             a = u * 2 * np.pi; b = w * 2 * np.pi; r = .15 + .018 * np.cos(b); return c + np.array([.018 * np.sin(b), r * np.sin(a), r * np.cos(a)])
         p, uv, t = grid(14, 5, hoop); add_surface(M, p, uv, t, Z_ACC)
 
-def make_head(name, sex, skin, extra, hair=None, volume=0., wrap=None, rings=False, shape_kw=None, greyshell=False, hairscale=None):
+def lumps(p, f, seed):
+    """Bosses douces, pour qu'une coupe afro ne soit pas une boule parfaite."""
+    g = np.random.default_rng(seed); k = g.normal(size=(9, 3)) * f; o = g.random(9) * 6.28
+    return np.sin(p @ k.T + o).mean(1)
+
+def coils(M, v, dens, volume, layers, lump=0., seed=1):
+    """Cheveux crépus : des couches de plus en plus clairsemées au-dessus du crâne. La matière y découpe
+    des boucles, serrées à la racine et libres en surface. uv = (hauteur de la couche, densité)."""
+    n = vertex_normals(v, bodyTris); cen, _ = head_frame(v); out = v - cen; out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-6)
+    d = n * .4 + out * .6; d /= np.linalg.norm(d, axis=1, keepdims=True)
+    k = smooth(.25, .9, dens); low = .35 if volume < .5 else .72; h = k * volume * (low + (1 - low) * np.clip((canonY - 7.3) / 1.0, 0, 1)) * (1 + lump * lumps(v, 1.7, seed) * 2.2)
+    t = headtris[(k[headtris[:, :, 0]] > .04).any(1)]; ids = t[:, :, 0]
+    for i in range(layers):
+        r = (i + 1) / layers; p = v + d * (h * r + .010)[:, None]
+        nn = vertex_normals(p, ids); nn = nn * .55 + d * .45; nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
+        M.add(p, nn, np.stack([np.full(len(v), r), np.clip(k * 1.1, 0, 1)], -1), np.stack([ids, ids], -1), Z_COIL + i, m.W)
+
+def puff(M, v, R, layers, el=1.02, seed=4):
+    """Chignon afro : une boule de boucles serrée par un ruban, haut sur l'arrière du crâne."""
+    cen, rad = scalp_radius(v); d = np.array([0, np.sin(el), -np.cos(el)]); o = cen + d * (rad(d) + R * .62); side = np.array([1., 0, 0]); up = np.cross(d, side)
+    for i in range(layers):
+        r = (i + 1) / layers; s = R * (.62 + .38 * r)
+        def ball(u, w):
+            a = u * 2 * np.pi; b = (w - .5) * np.pi; q = side * np.cos(a) * np.cos(b) * 1.12 + up * np.sin(a) * np.cos(b) * 1.05 + d * np.sin(b) * .86
+            return o + q * s * (1 + .10 * lumps(q[None] * 2.2, 1.5, seed)[0])
+        p, _, t = grid(36, 18, ball); n = vertex_normals(p, t); q = p - o; q /= np.linalg.norm(q, axis=1, keepdims=True)
+        if (n * q).sum() < 0: t = t[:, ::-1]
+        pole = np.tile([*(o - base['F'][14598:14742].mean(0) - [0, .45, -.95]), 3], (len(p), 1))      # les boucles partent du centre de la boule, pas du crâne
+        M.add(p, q, np.stack([np.full(len(p), r), np.ones(len(p))], -1), np.stack([t, t], -1), Z_COIL + i, head_weights(len(p)), pole)
+    base_ = cen + d * (rad(d) + .05)
+    def band(u, w):
+        a = u * 2 * np.pi; b = w * 2 * np.pi; r = R * .70 + .07 * np.cos(b); return base_ + (side * np.cos(a) + up * np.sin(a)) * r + d * (.05 + .07 * np.sin(b))
+    p, uv, t = grid(24, 7, band); add_surface(M, p, uv, t, Z_PLAIN)
+
+def expressions(v):
+    """Déplacements du visage : paupières qui se ferment (1), bouche qui s'entrouvre (2)."""
+    k = smooth(6.3, 6.7, canonY)[:, None]; u = 'expression/units/african/'
+    blink = (m.target(u + 'eye-left-closure') + m.target(u + 'eye-right-closure')) * k; talk = m.target(u + 'mouth-open') * .4 * k
+    a, b = (np.linalg.norm(x, axis=1) for x in (blink, talk)); kind = np.where((a < 1e-5) & (b < 1e-5), 0, np.where(a >= b, 1, 2))
+    return np.concatenate([np.where((kind == 1)[:, None], blink, np.where((kind == 2)[:, None], talk, 0)), kind[:, None]], 1)
+
+def open_mouth(v, tris, E):
+    """Retire l'intérieur des lèvres, caché quand la bouche est fermée : il s'étirerait en peau quand elle s'ouvre.
+    Rend aussi la hauteur de la commissure et le profil avant des lèvres."""
+    lm = uvmask('lips'); px = head_px(m.vt[tris[:, :, 1]]).mean(1).astype(int); on = lm[np.clip(px[:, 1], 0, HH - 1), np.clip(px[:, 0], 0, HW - 1)] > .4
+    P = v[tris[:, :, 0]]; c = P.mean(1); lo, hi = c[on].min(0), c[on].max(0); near = (abs(c[:, 0]) < hi[0] + .12) & (c[:, 1] > lo[1] - .12) & (c[:, 1] < hi[1] + .12) & (c[:, 2] > lo[2] - .4)
+    A, B, C = (P[near][:, k, :2] for k in range(3)); Z = P[near][:, :, 2]; D = (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (C[:, 0] - A[:, 0]) * (B[:, 1] - A[:, 1]); D = np.where(abs(D) < 1e-9, 1e-9, D)
+    def front(q):
+        a = ((B[:, 0] - q[0]) * (C[:, 1] - q[1]) - (C[:, 0] - q[0]) * (B[:, 1] - q[1])) / D; b = ((C[:, 0] - q[0]) * (A[:, 1] - q[1]) - (A[:, 0] - q[0]) * (C[:, 1] - q[1])) / D; g = 1 - a - b
+        k = (a >= 0) & (b >= 0) & (g >= 0); return (a * Z[:, 0] + b * Z[:, 1] + g * Z[:, 2])[k].max() if k.any() else -9
+    hid = np.zeros(len(tris), bool)
+    for i in np.nonzero(near)[0]: hid[i] = front(c[i]) > c[i, 2] + .05
+    ids = np.unique(tris[on & ~hid][:, :, 0]); low = ids[(E[ids, 3] == 2) & (abs(v[ids, 0]) < .08)]; seam = v[low, 1].max(); xs = np.linspace(-.24, .24, 13); fz = np.array([front((x, seam - .03)) for x in xs])
+    return tris[~hid], seam, lambda x: np.interp(x, xs, fz)
+
+def make_head(name, sex, skin, extra, hair=None, volume=0., layers=0, lump=0., coil=2.2, wrap=None, bun=0., rings=False, shape_kw=None, hairscale=None):
     if ONLY and name not in ONLY: return
     v = head_variant(sex, extra, **(shape_kw or {}))
     src, sk = SKINS[skin]; h, (_, _, _, ok) = skin_head(skin, src, v, sex, write=False, **sk)
-    vv = v.copy(); M = Mesh()
-    ht = headtris
-    if volume > 0:
-        # Cheveux crépus : le cuir chevelu prend du volume, en gardant la texture peinte.
+    M = Mesh(); ht = headtris; n = vertex_normals(v, bodyTris); n[ring] = canonN[sex][ring]; E = expressions(v)
+    lipt, seam, prof = open_mouth(v, ht, E)
+    M.add(v, n, head_uv(m.vt), np.concatenate([lipt, lowtris]), Z_SKIN, m.W, E)
+    M.add(v - n * .09, n, head_uv(m.vt), neck, Z_SKIN, m.W)      # le cou se prolonge sous le corps : pas de jour à la jonction
+    # Derrière les lèvres : un fond sombre et les dents du haut, visibles quand la personne parle.
+    def back(u, w): x = (u - .5) * 2; h = np.sqrt(max(0, 1 - x * x)); return np.array([x * .21, seam + (w - .62) * .30 * h, prof(x * .21) - .16 - .05 * x * x])
+    p, _, t = grid(10, 4, back); M.add(p, np.tile([0, 0, 1.], (len(p), 1)), np.zeros((len(p), 2)), np.stack([t, t], -1), Z_LEATHER, head_weights(len(p)))
+    def teeth(u, w): x = (u - .5) * 2; return np.array([x * .15, seam - .045 + w * .12, prof(x * .15) - .125 - .05 * x * x])
+    p, _, t = grid(8, 3, teeth); ivory = np.tile([(.708 - .165) * EYE / HW, 1 - .298 * EYE / HH], (len(p), 1)); M.add(p, np.tile([0, -.3, .95], (len(p), 1)), ivory, np.stack([t, t], -1), Z_EYE, head_weights(len(p)))
+    add_eyes(M, v); tex = None
+    if layers:
         hb = blur(h, 6) / np.maximum(blur(ok.astype(float), 6), .05); px = head_px(m.vt); acc = np.zeros(len(v)); cnt = np.zeros(len(v))
         for vi, ti in ht.reshape(-1, 2):
             x, y = px[ti]; acc[vi] += hb[min(max(int(y), 0), HH - 1), min(max(int(x), 0), HW - 1)]; cnt[vi] += 1
-        k = acc / np.maximum(cnt, 1); k = smooth(.35, .95, k)
-        n = vertex_normals(v, bodyTris); up = np.clip((canonY - 7.3) / 1.0, 0, 1)
-        vv = v + n * (k * volume * (.35 + .65 * up))[:, None]
-    tr = ht[:, :, 0]; n = vertex_normals(vv, bodyTris); n[ring] = canonN[sex][ring]
-    M.add(vv, n, head_uv(m.vt), np.concatenate([ht, lowtris]), Z_SKIN, m.W)
-    add_eyes(M, vv); tex = None
-    if greyshell:   # cheveux blancs : une fine épaisseur teintée à part, la peau ne peut pas les éclaircir assez
-        rngh = np.random.default_rng(5); hm = blur(h, 2); nz = blur(rngh.random((HH, HW))[..., None], .8)[..., 0]
-        al = (hm > .35 + (nz - .5) * 1.6).astype(float); lm = np.clip(.62 + (nz - .5) * 1.1, 0, 1)
-        save('coiffure-crepue', np.stack([lm, lm, lm, blur(al, .6)], -1)[::2, ::2], 70); tex = 'coiffure-crepue'
-        px = head_px(m.vt[ht[:, :, 1]]).mean(1).astype(int); on = blur(h, 8)[np.clip(px[:, 1], 0, HH - 1), np.clip(px[:, 0], 0, HW - 1)] > .12
-        M.add(vv + n * .045, n, head_uv(m.vt), ht[on], Z_HAIR, m.W)
-    if sex == 'F': add_lashes(M, vv)
+        dens = acc / np.maximum(cnt, 1); e = np.concatenate([ht[:, [0, 1], 0], ht[:, [1, 2], 0], ht[:, [2, 0], 0]]); e = np.concatenate([e, e[:, ::-1]])
+        for _ in range(3):   # lisière régulière, sans touffe isolée sur le front
+            s = np.bincount(e[:, 0], dens[e[:, 1]], len(v)); q = np.bincount(e[:, 0], minlength=len(v)); dens = np.where(q > 0, dens * .4 + .6 * s / np.maximum(q, 1), dens)
+        coils(M, v, dens, volume, layers, lump, seed=len(name))
+    if bun: puff(M, v, bun, layers)
+    if sex == 'F': add_lashes(M, v, E)
     if hair:
-        c = Clothes(glob.glob(f'{R}/{hair}*/*.mhclo')[0]); p = c.fit(vv); t = triangulate(c.faces)
-        if hairscale: cen, _ = head_frame(vv); p = cen + (p - cen) * hairscale
+        c = Clothes(glob.glob(f'{R}/{hair}*/*.mhclo')[0]); p = c.fit(v); t = triangulate(c.faces); cen, _ = head_frame(v)
+        if hairscale: p = cen + (p - cen) * hairscale
         mat = open(c.dir + '/' + c.material, errors='ignore').read(); d = re.search(r'diffuseTexture\s+(.+)', mat).group(1).strip()
         key = name.split('-', 1)[1]; hair_texture(key, c.dir + '/' + d); tex = 'coiffure-' + key
-        W = c.weights(m.W); wh = W.copy(); below = np.clip((canonY[ring].mean() + (v[ring, 1].mean() - base['F'][ring, 1].mean()) + .6 - p[:, 1]) / .8, 0, 1)
-        W = W * .5 + .5 * head_weights(len(p)) if False else wh
-        M.add(p, vertex_normals(p, t[:, :, 0]), c.vt, t, Z_HAIR, W)
-    if wrap == 'gele': headwrap(M, vv)
-    if wrap == 'toque': toque(M, vv)
-    if rings: earrings(M, vv)
-    M.write(name, sex, {'kind': 'tete', 'mapA': 'tete-' + skin, 'mapB': tex})
+        # Mèches éclairées comme un seul volume, sinon chaque bande de cheveux accroche la lumière à part.
+        q = p - cen; q[:, 1] *= np.where(q[:, 1] < 0, .12, 1); q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-6); nn = vertex_normals(p, t[:, :, 0])
+        nn = nn * np.sign((nn * q).sum(1, keepdims=True) + 1e-9) * .35 + q * .65; nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+        M.add(p, nn, c.vt, t, Z_HAIR, c.weights(m.W))
+    if wrap == 'gele': headwrap(M, v)
+    if wrap == 'toque': toque(M, v)
+    if rings: earrings(M, v)
+    M.write(name, sex, {'kind': 'tete', 'mapA': 'tete-' + skin, 'mapB': tex, 'coil': coil})
 
 # ---------------------------------------------------------------- tenues
 def relief(path, size, k):
@@ -349,7 +414,9 @@ def relief(path, size, k):
 
 def wax(size, seed, cells=9):
     """Motif façon pagne wax : médaillons et feuilles, deux teintes, raccord parfait."""
-    N = size; y, x = np.mgrid[0:N, 0:N] / N * cells; u = x - np.floor(x) - .5; w = y - np.floor(y) - .5
+    y, x = np.mgrid[0:size, 0:size] / size * cells; return wax_at(x, y)
+def wax_at(x, y):
+    u = x - np.floor(x) - .5; w = y - np.floor(y) - .5
     odd = (np.floor(x) + np.floor(y)) % 2; r = np.hypot(u, w); a = np.arctan2(w, u)
     petals = (r < .40 * (.62 + .38 * np.cos(a * 8) ** 2)) & (r > .13); core = r < .085; halo = abs(r - .455) < .022
     A = petals | core | halo
@@ -405,7 +472,7 @@ def uncovered(v, faces, cloths, reach, tris=None):
     TUCK[0] = hid
     return [f for f in faces if not (all(hid[p[0]] for p in f) and not any(near[p[0]] for p in f))]
 
-def make_body(name, sex, pieces, kw=None, shoes=None, shoezone=Z_LEATHER, extra=None, lift=.0, bare=None, cover=.5):
+def make_body(name, sex, pieces, kw=None, shoes=None, shoezone=Z_LEATHER, extra=None, lift=.0, bare=None, cover=.5, vest=None, folds=None, unwrap=None):
     """pieces : (dossier, zone(c, p) -> zones par sommet, filtre des faces)."""
     v = v0 = body_variant(sex, **(kw or {})); M = Mesh(); dele = set(); L = []
     for path, zone, keep in pieces + ([(shoes, lambda c, p: shoezone, None)] if shoes else []):
@@ -417,18 +484,55 @@ def make_body(name, sex, pieces, kw=None, shoes=None, shoezone=Z_LEATHER, extra=
     kt = triangulate(kf); EXPOSED.append(kt)
     if ONLY and name not in ONLY: return
     n = vertex_normals(v, bodyTris); n[ring] = canonN[sex][ring]
+    if vest:   # Encolure en V : un dessous assorti couvre la poitrine.
+        c = v[kt[:, :, 0]].mean(1); on = (c[:, 1] < vest) & (abs(c[:, 0]) < 2.2) & (c[:, 1] > 0); g = np.zeros(len(v), bool); g[kt[on][:, :, 0]] = True
+        o = np.zeros(len(v), bool); o[kt[~on][:, :, 0]] = True; rim = g & o & (abs(v[:, 1] - vest) < .35) & (abs(v[:, 0]) < 2) & (v[:, 2] > 0); v = v.copy(); v[rim, 1] = vest      # encolure droite, sans dents de scie
+        M.add(v + n * (g[:, None] * .05), n, m.vt, kt[on], Z_PLAIN, m.W); kt = kt[~on]
     M.add(v, n, m.vt, kt, Z_SKIN, m.W)
     for c, zone, keep in L:
         p = c.fit(v0); t = triangulate(c.faces)
         if keep: t = t[keep(c, p, t)]
+        vt = c.vt
+        if unwrap and c is L[0][0]: vt, t = unwrap(c, p, t)
         W = c.weights(m.W); z = zone(c, p)
         # Pantalon sous la veste : rien à dessiner, et rien qui la transperce une fois assis.
         if isinstance(z, np.ndarray) and (z == Z_BOT).any() and (z == Z_OUT).any():
             low = z[t[:, 0, 0]] == Z_BOT; under = {tuple(q[:, 0]) for q in triangulate(uncovered(p, [[tuple(k) for k in q] for q in t[low]], [(p, t[~low][:, :, 0])], .35, t[:, :, 0]))}
             t = np.array([q for q, l in zip(t, low) if not l or tuple(q[:, 0]) in under])
         if extra and c is L[0][0]: p, W = extra(c, p, W, v)
-        nn = vertex_normals(p, t[:, :, 0]); M.add(p + nn * lift, nn, c.vt, t, z, W)
-    M.write(name, sex, {'kind': 'corps', 'mapA': 'peau-corps', 'mapB': 'tenue-' + name})
+        nn = vertex_normals(p, t[:, :, 0]); M.add(p + nn * lift, nn, vt, t, z, W)
+    M.write(name, sex, {'kind': 'corps', 'mapA': 'peau-corps', 'mapB': 'tenue-' + name, 'mapC': 'plis-' + (folds or name)})
+
+LIMBS = [(a, b) for s in 'lr' for a, b in ((f'upperarm_{s}', f'lowerarm_{s}'), (f'lowerarm_{s}', f'hand_{s}'))]
+def slim_sleeves(k, cap=.2):
+    """Manches plus près du bras : celles des modèles sont gonflées."""
+    def f(c, p, W, v):
+        H, _, _ = m.skeleton(v); q = p.copy()
+        for a, b in LIMBS:
+            A, B = H[m.bi[a]], H[m.bi[b]]; d = (B - A) / np.linalg.norm(B - A); s = (p - A) @ d; ax = A + s[:, None] * d; t = np.clip(s / np.linalg.norm(B - A), 0, 1)
+            x = W[:, m.bi[a]] * k * (smooth(.1, .4, t) if a[0] == 'u' else 1 - smooth(.62, .95, t)); q += (ax - p) * x[:, None]
+            if a[0] == 'u': w = W[:, m.bi[a]]; q += (A - p) * (4 * w * (1 - w) * (t < .4) * cap)[:, None]      # tête de manche
+        return q, W
+    return f
+def suit(c, p, W, v):
+    """Costume : manches ajustées, cravate posée devant la chemise."""
+    q, W = slim_sleeves(.26)(c, p, W, v); ids = comp_ids(c); H, _, _ = m.skeleton(v)
+    for i in np.unique(ids):
+        s = ids == i; lo, hi = p[s].min(0), p[s].max(0)
+        if hi[0] - lo[0] < .7 and hi[1] - lo[1] > 1.5: q[s, 2] += .05
+        elif hi[0] - lo[0] < 2 and hi[1] > 7.8:      # chemise : rentrée sous la veste, sauf le col
+            k = 1 - smooth(6.9, 7.3, p[s][:, 1]); q[s, 0] *= 1 - .05 * k; q[s, 2] -= .05 * k
+        elif min(abs(lo[0]), abs(hi[0])) > 4 and s.sum() == 96:      # poignets de chemise : rentrés dans la manche
+            z = 'l' if lo[0] > 0 else 'r'; A, B = H[m.bi[f'lowerarm_{z}']], H[m.bi[f'hand_{z}']]; d = (B - A) / np.linalg.norm(B - A); q[s] += (A + ((q[s] - A) @ d)[:, None] * d - q[s]) * .13
+    return q, W
+
+def white_shirt(tex):
+    """L'intérieur du col de chemise empruntait la couleur du costume : tout le col devient blanc."""
+    def f(c, p, t):
+        a = load(tex, 512, True)[..., :3]; lum = a.mean(-1); ids = comp_ids(c); s = ids == ids[np.argmax(np.where(np.bincount(ids, minlength=len(p))[ids] < 900, p[:, 1], -99))]
+        u = c.vt[t[:, :, 1]].mean(1); dark = lum[np.clip(((1 - u[:, 1]) * 511).astype(int), 0, 511), np.clip((u[:, 0] * 511).astype(int), 0, 511)] < .62
+        t = t.copy(); t[s[t[:, 0, 0]] & dark, :, 1] = len(c.vt); return np.vstack([c.vt, [[.665, .74]]]), t
+    return f
 
 def suit_zone(c, p):
     ids = comp_ids(c); z = np.full(len(p), Z_OUT)
@@ -447,7 +551,7 @@ def suit_maps(name, tex, norm=None, tie='red', contrast=.55):
     a = load(tex, 1024, True)[..., :3]; lum = a.mean(-1); sat = a.max(-1) - a.min(-1)
     shirt = (lum > .62) & (sat < .25 + (tie == 'female') * .1) if tie != 'female' else (lum > .75) & (sat < .2)
     if tie == 'red': acc = (a[..., 0] > a[..., 1] * 1.5) & (a[..., 0] > .45)
-    elif tie == 'bow': acc = (a[..., 2] > a[..., 1] * 1.12) & (sat > .08) & (np.mgrid[0:1024, 0:1024][1] > 820) & (np.mgrid[0:1024, 0:1024][0] > 225) & (np.mgrid[0:1024, 0:1024][0] < 440)
+    elif tie == 'bow': Y, X = np.mgrid[0:1024, 0:1024] / 1024; acc = (X > .80) & (Y > .232) & (Y < .44); shirt = (X > .74) & (Y < .225)
     else: acc = np.zeros_like(shirt); Y, X = np.mgrid[0:1024, 0:1024] / 1024; acc = (X > .82) & (Y < .28); shirt |= (X > .55) & (Y < .55) & (lum > .7) & ~acc
     acc = blur(acc.astype(float), 1); shirt = np.clip(blur(shirt.astype(float), 1), 0, 1 - acc); prim = 1 - acc - shirt
     cloth_map(name, a, (prim > .5).astype(float), (acc > .5).astype(float), shade=relief(norm, 1024, .55) if norm else None, contrast=contrast)
@@ -455,33 +559,52 @@ def suit_maps(name, tex, norm=None, tie='red', contrast=.55):
 if __name__ == '__main__':
     D = R + '/dress01/clothes/'; SU = R + '/suits01/clothes/'
     out = lambda c, p: Z_OUT
-    make_body('m-costume', 'M', [('suits01/clothes/toigo_male_suit_3', suit_zone, SMALL)], shoes='sys/clothes/shoes03')
-    make_body('m-smoking', 'M', [('suits01/clothes/toigo_suit_with_jacket', suit_zone, SMALL)], kw={'weight': .62}, shoes='sys/clothes/shoes03')
-    def robe_h(c, p, W, v): return p, W
+    make_body('m-costume', 'M', [('suits01/clothes/toigo_male_suit_3', suit_zone, SMALL)], shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < .58 and q[1] > 6.8 and q[2] > .3, extra=suit, unwrap=white_shirt(SU + 'toigo_male_suit_3/NewSuit3.png'))
+    make_body('m-smoking', 'M', [('suits01/clothes/toigo_suit_with_jacket', suit_zone, SMALL)], kw={'weight': .58}, shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < .58 and q[1] > 6.8 and q[2] > .3, extra=slim_sleeves(.18))
     nobelt = drop_comp(lambda lo, hi, n: hi[0] - lo[0] < 4 and hi[1] < 3.6)
     trousers = drop_comp(lambda lo, hi, n: not (hi[1] < 3.4 and lo[1] < -6))
-    make_body('m-boubou', 'M', [('dress01/clothes/mindfront_kimono', out, nobelt), ('suits01/clothes/toigo_male_suit_3', suit_zone, trousers)], kw={'weight': .68}, shoes='sys/clothes/shoes03', bare=lambda q: abs(q[0]) < 1.5 and q[1] > 3.2 and q[2] > -.2)
+    make_body('m-boubou', 'M', [('dress01/clothes/mindfront_kimono', out, nobelt), ('suits01/clothes/toigo_male_suit_3', out, trousers)], kw={'weight': .64}, extra=slim_sleeves(.12), shoes='sys/clothes/shoes03', vest=5.35, folds='boubou', bare=lambda q: abs(q[0]) < 1.5 and q[1] > 3.2 and q[2] > -.2)
     make_body('f-robe', 'F', [('dress01/clothes/toigo_halter_dress_midi', out, None)], lift=.035, cover=2.2, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
     make_body('f-evasee', 'F', [('dress01/clothes/toigo_camisole', out, None)], lift=.05, cover=2.6, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
-    make_body('f-tunique', 'F', [('dress01/clothes/wdg', out, None)], lift=.03, cover=1.6, kw={'weight': .66}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
-    make_body('f-tailleur', 'F', [('suits01/clothes/toigo_female_suit_2', suit_zone, SMALL)], shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_LEATHER)
-    make_body('f-boubou', 'F', [('dress01/clothes/mindfront_kimono', out, None)], kw={'weight': .70}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
+    make_body('f-tunique', 'F', [('dress01/clothes/wdg', out, None)], lift=.03, cover=1.6, kw={'weight': .58}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC)
+    make_body('f-tailleur', 'F', [('suits01/clothes/toigo_female_suit_2', suit_zone, SMALL)], bare=lambda q: abs(q[0]) < .8 and q[1] > 5.6 and q[2] > .1, extra=slim_sleeves(.12), shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_LEATHER)
+    make_body('f-boubou', 'F', [('dress01/clothes/mindfront_kimono', out, None)], kw={'weight': .64}, shoes='shoes01/clothes/toigo_mj_cloth_shoes', shoezone=Z_ACC, vest=5.0, folds='boubou')
+
+    # Relief des tenues : plis du vêtement d'origine, ou plis tombants calculés.
+    def folds(name, height, k=1.0, size=640):
+        h = blur(height, 1.2) if height.max() <= 1 else height; gy, gx = np.gradient(np.asarray(Image.fromarray(h.astype('float32')).resize((size, size), Image.BICUBIC))); a = np.stack([-gx, gy], -1) * size / 26
+        a = np.clip(a * k, -1, 1); save('plis-' + name, np.concatenate([a * .5 + .5, np.ones(a.shape[:2] + (1,)) * .5], -1), 72)
+    def drape(seed, along=5, across=26, N=640):
+        """Plis souples qui descendent le long du tissu, jamais réguliers."""
+        g = np.random.default_rng(seed); y, x = np.mgrid[0:N, 0:N] / N; h = 0
+        for i in range(14):
+            f = np.round(g.uniform(.3, 1) * across); w = np.round(g.uniform(0, along)); h = h + np.sin(2 * np.pi * (x * f + np.sin(2 * np.pi * (y * w * .5 + g.random())) * .35) + g.random() * 6.28) * g.uniform(.2, 1) / 14
+        return h * .5 + .5
+    for n_, f_, k_ in (('m-costume', 'toigo_male_suit_3/NewSuit3-norm.png', 5), ('f-tailleur', 'toigo_female_suit_2/Fsuit2-norm.png', 6)):
+        if want(n_): q = load(SU + f_, 640)[..., :2] * 2 - 1; gy, gx = np.gradient(drape(k_, 7, 9)); q = np.clip(q + np.stack([-gx, gy], -1) * 10, -1, 1); save('plis-' + n_, np.concatenate([q * .5 + .5, np.ones((640, 640, 1)) * .5], -1), 72)
+    if want('m-boubou'):
+        q = load(D + 'mindfront_kimono/F_Kimono_NRM.png', 640)[..., :2] * 2 - 1; h = drape(3, 4, 16); gy, gx = np.gradient(h); q = np.clip(q * 1.1 + np.stack([-gx, gy], -1) * 9, -1, 1)
+        save('plis-boubou', np.concatenate([q * .5 + .5, np.ones((640, 640, 1)) * .5], -1), 72)
+    if want('m-smoking'): folds('m-smoking', height=drape(5, 7, 9) * .45)
+    if want('f-robe'): folds('f-robe', height=drape(7, 3, 22) * .5)
+    if want('f-evasee'): folds('f-evasee', height=drape(8, 4, 20) * .5)
+    if want('f-tunique'): folds('f-tunique', height=drape(9, 5, 12) * .4)
 
     # Cartes des tenues
     N = 1024
     if want('m-costume'): suit_maps('m-costume', SU + 'toigo_male_suit_3/NewSuit3.png', SU + 'toigo_male_suit_3/NewSuit3-norm.png')
     if want('m-smoking'): suit_maps('m-smoking', glob.glob(SU + 'toigo_suit_with_jacket*/SuitBowtie-diff2.png')[0], None, 'bow', .3)
     if want('f-tailleur'): suit_maps('f-tailleur', SU + 'toigo_female_suit_2/Fsuit2.png', SU + 'toigo_female_suit_2/Fsuit2-norm.png', 'female')
-    k = load(D + 'mindfront_kimono/F_Kimono_COL.png', N)[..., :3]; sh = relief(D + 'mindfront_kimono/F_Kimono_NRM.png', N, .8)
+    k = load(D + 'mindfront_kimono/F_Kimono_COL.png', N)[..., :3]; sh = relief(D + 'mindfront_kimono/F_Kimono_NRM.png', N, .25)
     band = ((k[..., 1] > .69) & (k[..., 0] > .8)).astype(float)
-    want_map('m-boubou', np.ones_like(k) * .6, 1 - band, band, shade=sh)
+    y, x = np.mgrid[0:N, 0:N] / N; w = band * (1 - .8 * wax_at(x * 34, y * 34)); want_map('m-boubou', np.ones_like(k) * .6, 1 - w, w, shade=sh)      # col brodé
     w = wax(N, 1, 14); w = np.where(band > .5, 1 - w, w); want_map('f-boubou', np.ones_like(k) * .6, 1 - w, w, shade=sh)
     y, x = np.mgrid[0:N, 0:N] / N
     d = load(D + 'toigo_halter_dress_midi/DressClothUV.png', N)[..., :3]
     fold = 1 + .10 * np.sin(x * 2 * np.pi * 19 + 1.5 * np.sin(y * 9)) * smooth(.35, .9, y)
     want_map('f-robe', np.ones_like(d) * .6, np.ones((N, N)), np.zeros((N, N)), shade=fold)
-    d = load(glob.glob(D + 'toigo_camisole*/CamisoleDressUV.png')[0], N)[..., :3]; l = d.mean(-1); fl = (l > .52).astype(float) * .55
-    want_map('f-evasee', np.ones_like(d) * .6, 1 - fl, fl)
+    # Bustier en pagne, ceinture et liseré assortis, jupe unie : un motif s'étirerait dans les plis.
+    if want('f-evasee'): fl = np.where((y > .36) & (x < .77), (abs(y - .955) < .012) * 1., np.where(x > .85, 1, wax_at(x * 15, y * 15.5))); want_map('f-evasee', np.ones((N, N, 3)) * .6, 1 - fl, fl)
     d = load(D + 'wdg_mycenaean_tunic/Mycenaean_Tunic_texture.png', N)[..., :3]; line = (blur((d.mean(-1) < .5).astype(float), 1.5) > .4).astype(float)
     w = wax(N, 2, 24); a = np.maximum(line, w * .9); want_map('f-tunique', np.ones_like(d) * .6, 1 - a, a)
 
@@ -500,32 +623,32 @@ if __name__ == '__main__':
     HF = lambda **k: {**FACE_F, **k}
     HM = lambda **k: {**FACE_M, **k}
     # Peaux partagées par plusieurs têtes
-    NAT, RED, PLUM = [1.25, .72, .72], [2.0, .42, .45], [1.35, .45, .62]
+    NAT, RED, PLUM = [1.16, .76, .78], [1.32, .42, .48], [1.10, .48, .62]
     SKINS = {
-        'f-jeune': ('young_african_female', dict(brow='eyebrow001', lips=NAT, lipk=.5, lids=.25)),
-        'f-fete': ('young_african_female', dict(brow='eyebrow002', lips=RED, lipk=.75, lids=.6)),
-        'f-mure': ('middleage_african_female', dict(brow='eyebrow001', lips=PLUM, lipk=.65, lids=.4)),
-        'm-jeune': ('young_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow010')),
-        'm-barbe': ('young_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow011', beard=.9)),
+        'f-jeune': ('young_african_female', dict(brow='eyebrow001', lips=NAT, lipk=.5, lids=.25, soften=.35)),
+        'f-fete': ('young_african_female', dict(brow='eyebrow002', lips=RED, lipk=.52, lids=.6, soften=.35)),
+        'f-mure': ('middleage_african_female', dict(brow='eyebrow001', lips=PLUM, lipk=.6, lids=.4, soften=.25)),
+        'm-jeune': ('young_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow010', soften=.25)),
+        'm-barbe': ('young_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow011', beard=.85, soften=.25)),
         'm-mur': ('middleage_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow012', beard=.4)),
-        'm-ancien': ('old_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow012', grey=.85)),
+        'm-ancien': ('old_african_male', dict(lips=NAT, lipk=.3, brow='eyebrow012')),
     }
     for k, (src, a) in SKINS.items():
         if not ONLY or 'p:' + k in ONLY: skin_head(k, src, head_variant('F' if k[0] == 'f' else 'M', FACE_F if k[0] == 'f' else FACE_M), 'F' if k[0] == 'f' else 'M', **a)
     hs = 'sys/hair/'; h1 = 'hair01/hair/'
-    make_head('f-naturel', 'F', 'f-fete', HF(), volume=.16, rings=True)
-    make_head('f-afro', 'F', 'f-jeune', HF(**{'nose/nose-scale-horiz-decr': .2, 'mouth/mouth-lowerlip-volume-incr': .6, 'head/head-round': .4, 'head/head-oval': .2}), volume=.62, rings=True)
+    make_head('f-naturel', 'F', 'f-fete', HF(), volume=.20, layers=6, lump=.05, coil=3.2, rings=True)
+    make_head('f-afro', 'F', 'f-jeune', HF(**{'nose/nose-scale-horiz-decr': .2, 'mouth/mouth-lowerlip-volume-incr': .6, 'head/head-round': .4, 'head/head-oval': .2}), volume=.74, layers=11, lump=.07, coil=3.6, rings=True)
     make_head('f-carre', 'F', 'f-fete', HF(**{'cheek/l-cheek-bones-incr': .5, 'cheek/r-cheek-bones-incr': .5, 'nose/nose-scale-horiz-decr': .7}), hair=h1 + 'toigo_curled_under_bob')
     make_head('f-long', 'F', 'f-jeune', HF(**{'chin/chin-triangle': .5, 'nose/nose-scale-vert-decr': .5}), hair=hs + 'long01', shape_kw={'african': .8})
-    make_head('f-chignon', 'F', 'f-fete', HF(**{'head/head-oval': .9, 'eyes/l-eye-corner2-up': .5, 'eyes/r-eye-corner2-up': .5}), hair=h1 + 'rehmanpolanski', rings=True)
+    make_head('f-chignon', 'F', 'f-fete', HF(**{'head/head-oval': .9, 'eyes/l-eye-corner2-up': .5, 'eyes/r-eye-corner2-up': .5}), volume=.07, layers=6, coil=3.0, bun=.66, rings=True)
     make_head('f-tresses', 'F', 'f-jeune', HF(**{'head/head-round': .5, 'head/head-oval': .2, 'mouth/mouth-scale-horiz-incr': .3}), hair=hs + 'braid01', rings=True)
     make_head('f-foulard', 'F', 'f-mure', HF(**{'head/head-fat-incr': .5, 'head/head-oval': .2, 'head/head-round': .3}), wrap='gele', rings=True, shape_kw={'old': .12})
-    make_head('m-ras', 'M', 'm-jeune', HM(), volume=.05)
-    make_head('m-barbe', 'M', 'm-barbe', HM(**{'chin/chin-width-incr': .4, 'head/head-square': .3}), volume=.10)
-    make_head('m-boucles', 'M', 'm-jeune', HM(**{'head/head-oval': .5, 'nose/nose-scale-horiz-decr': .4}), volume=.26)
-    make_head('m-mur', 'M', 'm-mur', HM(**{'head/head-fat-incr': .6, 'head/head-round': .3}), volume=.04, shape_kw={'old': .3})
-    make_head('m-ancien', 'M', 'm-ancien', HM(**{'head/head-rectangular': .3}), volume=.05, greyshell=True, shape_kw={'old': .75})
-    make_head('m-toque', 'M', 'm-barbe', HM(**{'cheek/l-cheek-bones-incr': .4, 'cheek/r-cheek-bones-incr': .4, 'chin/chin-prominent-incr': .3}), wrap='toque', volume=.03)
+    make_head('m-ras', 'M', 'm-jeune', HM(), volume=.045, layers=3, coil=2.0)
+    make_head('m-barbe', 'M', 'm-barbe', HM(**{'chin/chin-width-incr': .4, 'head/head-square': .3}), volume=.10, layers=4, coil=2.4)
+    make_head('m-boucles', 'M', 'm-jeune', HM(**{'head/head-oval': .5, 'nose/nose-scale-horiz-decr': .4}), volume=.34, layers=8, lump=.10, coil=4.2)
+    make_head('m-mur', 'M', 'm-mur', HM(**{'head/head-fat-incr': .6, 'head/head-round': .3}), volume=.035, layers=3, coil=2.0, shape_kw={'old': .3})
+    make_head('m-ancien', 'M', 'm-ancien', HM(**{'head/head-rectangular': .3}), volume=.09, layers=4, coil=2.6, shape_kw={'old': .75})
+    make_head('m-toque', 'M', 'm-barbe', HM(**{'cheek/l-cheek-bones-incr': .4, 'cheek/r-cheek-bones-incr': .4, 'chin/chin-prominent-incr': .3}), wrap='toque', volume=.05, layers=3, coil=2.0)
 
     # Squelettes (mètres, sol à 0), sans l'os racine.
     names = [b for b in m.bone_names if b != 'Root']; sk = {'os': names, 'parents': [names.index(m.bones[b]['parent']) if m.bones[b]['parent'] in names else -1 for b in names]}

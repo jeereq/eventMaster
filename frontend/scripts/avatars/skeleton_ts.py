@@ -1,4 +1,8 @@
-import json,sys
+import hashlib,json,os,sys
+# Empreinte des modèles et des cartes : l'adresse change avec eux, aucun cache ne mélange deux versions.
+d=sys.argv[3]; h=hashlib.sha256()
+for n in sorted(os.listdir(d)):
+    if n in('avatars.bin','avatars.json') or n.endswith('.webp'): h.update(open(os.path.join(d,n),'rb').read())
 k=json.load(open(sys.argv[1]))
 f=lambda a:'['+', '.join('['+', '.join(f'{x:g}' for x in v)+']' for v in a)+']'
 o='''/**
@@ -8,6 +12,9 @@ o='''/**
 import type { Vec3 } from './avatarMath.ts';
 
 export type AvatarSex = 'female' | 'male';
+
+/** Empreinte des fichiers de `public/avatars`, ajoutée à leur adresse pour qu'aucun cache ne mélange deux versions. */
+export const AVATAR_FILES_VERSION = '%s';
 
 export const AVATAR_BONES = %s as const;
 export type AvatarBone = (typeof AVATAR_BONES)[number];
@@ -30,5 +37,5 @@ export const AVATAR_SKELETONS: Record<AvatarSex, AvatarSkeleton> = {
     eyes: %s,
   },
 };
-'''%('['+', '.join("'%s'"%b for b in k['os'])+']',json.dumps(k['parents']),f(k['F']['tete']),json.dumps([abs(x) if x==0 else x for x in k['F']['yeux']]),f(k['M']['tete']),json.dumps([abs(x) if x==0 else x for x in k['M']['yeux']]))
+'''%(h.hexdigest()[:10],'['+', '.join("'%s'"%b for b in k['os'])+']',json.dumps(k['parents']),f(k['F']['tete']),json.dumps([abs(x) if x==0 else x for x in k['F']['yeux']]),f(k['M']['tete']),json.dumps([abs(x) if x==0 else x for x in k['M']['yeux']]))
 open(sys.argv[2],'w').write(o)

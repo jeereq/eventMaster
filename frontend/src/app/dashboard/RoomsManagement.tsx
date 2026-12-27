@@ -70,7 +70,8 @@ import { uploadDataUrlImage } from '@/lib/cloudinaryUpload';
 import { MAIN_LAYOUT_ID, MAIN_LAYOUT_NAME, venueLayoutsApi, type MakeMainResult, type RoomLayoutRecord } from '@/lib/venueLayoutsApi';
 import { LockedSectionCard } from '@/components/room/EditorLocks';
 import GuestDressCodePicker from '@/components/room/GuestDressCodePicker';
-import { DEFAULT_GUEST_SIMULATION, GUEST_FILL_CHOICES } from '@/lib/roomGuestSimulation';
+import GuestFillPicker from '@/components/room/GuestFillPicker';
+import { DEFAULT_GUEST_SIMULATION } from '@/lib/roomGuestSimulation';
 import RoomPublicPublicationForm, { type RoomPublicationDraft } from '@/components/room/RoomPublicPublicationForm';
 import { calculateBlueprintCapacity } from '@/lib/roomLayoutUtils';
 import { roomEditorCapabilities } from '@/lib/roomEditorAccess';
@@ -2392,25 +2393,16 @@ export default function RoomsManagement({ headerAction }: { headerAction?: React
                       </label>
                       {blueprintDraft.metadata.guestSimulation ? (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <label className="inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-button)] border border-border bg-surface-muted px-3 text-xs font-bold text-muted">
-                            <span>Remplissage</span>
-                            <select
-                              value={String(blueprintDraft.metadata.guestSimulation.fill)}
-                              onChange={(e) => {
-                                const sim = blueprintDraft.metadata.guestSimulation ?? DEFAULT_GUEST_SIMULATION;
-                                setBlueprintDraft({
-                                  ...blueprintDraft,
-                                  metadata: { ...blueprintDraft.metadata, guestSimulation: { ...sim, fill: Number(e.target.value) } },
-                                });
-                              }}
-                              className="bg-transparent text-xs font-bold text-foreground outline-none"
-                              aria-label="Remplissage de la salle"
-                            >
-                              {GUEST_FILL_CHOICES.map((f) => (
-                                <option key={f} value={String(f)}>{Math.round(f * 100)} %</option>
-                              ))}
-                            </select>
-                          </label>
+                          <GuestFillPicker
+                            value={blueprintDraft.metadata.guestSimulation.fill}
+                            onChange={(fill) => {
+                              const sim = blueprintDraft.metadata.guestSimulation ?? DEFAULT_GUEST_SIMULATION;
+                              setBlueprintDraft({
+                                ...blueprintDraft,
+                                metadata: { ...blueprintDraft.metadata, guestSimulation: { ...sim, fill } },
+                              });
+                            }}
+                          />
                           <GuestDressCodePicker
                             value={blueprintDraft.metadata.guestDressCode ?? { id: 'mixte' }}
                             onChange={(next) => setBlueprintDraft({

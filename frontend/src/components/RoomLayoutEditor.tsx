@@ -10,7 +10,6 @@ import { isTieredRoom } from '@/lib/roomAudienceView';
 import {
   DEFAULT_GUEST_SIMULATION,
   GUEST_DRESS_CODES,
-  GUEST_FILL_CHOICES,
   MAX_GUEST_PORTRAITS,
   buildGuestSimulation,
   firstFreeGuestSeat,
@@ -21,6 +20,7 @@ import {
 } from '@/lib/roomGuestSimulation';
 import { SPEAKER_STYLES, SPEAKER_STYLE_SPECS, resolveSpeakerStyle, speakerStyleLabels, type SpeakerStyle } from '@/lib/roomMusic';
 import GuestDressCodePicker from '@/components/room/GuestDressCodePicker';
+import GuestFillPicker from '@/components/room/GuestFillPicker';
 import RowBlockPanel from '@/components/room/RowBlockPanel';
 import { rowBlockRows } from '@/lib/roomRowBlock';
 import { clampRowSeatCount } from '@/lib/roomAmphitheaterGeom';
@@ -10398,19 +10398,7 @@ export default function RoomLayoutEditor({
           : 'Invités simulés'}
       </button>
       {guestSim ? (
-        <label className={cn(EDITOR_TOOL, 'bg-surface-muted border-border text-muted')} title="Part des places occupées">
-          <span>Remplissage</span>
-          <select
-            value={String(guestSim.fill)}
-            onChange={(e) => setGuestSim({ ...guestSim, fill: Number(e.target.value) }, `Remplissage : ${Math.round(Number(e.target.value) * 100)} %`)}
-            className="bg-transparent text-xs font-bold text-foreground outline-none"
-            aria-label="Remplissage de la salle"
-          >
-            {GUEST_FILL_CHOICES.map((f) => (
-              <option key={f} value={String(f)}>{Math.round(f * 100)} %</option>
-            ))}
-          </select>
-        </label>
+        <GuestFillPicker compact value={guestSim.fill} onChange={(fill) => setGuestSim({ ...guestSim, fill }, `Remplissage : ${Math.round(fill * 100)} %`)} />
       ) : null}
       {guestSim ? (
         <GuestDressCodePicker value={guestDressCode} onChange={setGuestDressCode} disabled={readOnly} />
