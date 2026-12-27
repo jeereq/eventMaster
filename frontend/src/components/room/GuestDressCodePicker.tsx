@@ -2,8 +2,9 @@
 
 import React from 'react';
 import { Shirt } from '@/components/icons';
+import ChipSelect from '@/components/ui/ChipSelect';
 import { cn } from '@/lib/cn';
-import { GUEST_DRESS_CODES, type GuestDressCode, type GuestDressCodeSetting } from '@/lib/roomGuestSimulation';
+import { GUEST_DRESS_CODES, dressCodeSwatches, type GuestDressCode, type GuestDressCodeSetting } from '@/lib/roomGuestSimulation';
 
 /** Couleurs proposées pour « Aux couleurs de la fête » (4 au plus). */
 export const PARTY_THEME_COLORS: ReadonlyArray<{ hex: string; name: string }> = [
@@ -37,11 +38,14 @@ export default function GuestDressCodePicker({
   value,
   onChange,
   disabled = false,
+  iconOnlyOnMobile = false,
   className,
 }: {
   value: GuestDressCodeSetting;
   onChange: (next: GuestDressCodeSetting) => void;
   disabled?: boolean;
+  /** Sur téléphone, l'icône seule tient lieu de libellé. */
+  iconOnlyOnMobile?: boolean;
   className?: string;
 }) {
   const colors = value.colors ?? [];
@@ -52,29 +56,30 @@ export default function GuestDressCodePicker({
   };
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      <label
-        className="inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-button)] border border-border bg-surface-muted px-3 text-xs font-bold text-muted"
+      <ChipSelect
+        label="Thème"
+        ariaLabel="Thème de la soirée (tenues des invités)"
         title={hint}
-      >
-        <Shirt className="h-3.5 w-3.5" aria-hidden />
-        <span>Thème</span>
-        <select
-          value={value.id}
-          disabled={disabled}
-          onChange={(e) => {
-            const id = e.target.value as GuestDressCode;
-            onChange(id === 'couleurs' ? { id, colors: colors.length > 0 ? colors : ['#c1121f', '#c8a24a'] } : { id });
-          }}
-          className="max-w-[11rem] bg-transparent text-xs font-bold text-foreground outline-none"
-          aria-label="Thème de la soirée (tenues des invités)"
-        >
-          {GUEST_DRESS_CODES.map((d) => (
-            <option key={d.id} value={d.id}>{d.label}</option>
-          ))}
-        </select>
-      </label>
+        icon={<Shirt className="h-3.5 w-3.5" aria-hidden />}
+        iconOnlyOnMobile={iconOnlyOnMobile}
+        value={value.id}
+        options={GUEST_DRESS_CODES.map((d) => ({ value: d.id, label: d.label }))}
+        disabled={disabled}
+        onChange={(next) => {
+          const id = next as GuestDressCode;
+          onChange(id === 'couleurs' ? { id, colors: colors.length > 0 ? colors : ['#c1121f', '#c8a24a'] } : { id });
+        }}
+        adornment={(
+          <span className="flex shrink-0 -space-x-1" aria-hidden>
+            {dressCodeSwatches(value).map((hex) => (
+              <span key={hex} className="h-3.5 w-3.5 rounded-full border border-foreground/35" style={{ background: hex }} />
+            ))}
+          </span>
+        )}
+        className="flex-1 sm:flex-none"
+      />
       {value.id === 'couleurs' ? (
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Couleurs de la fête (${MAX_COLORS} au plus)`}>
+        <div className="flex w-full items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] sm:w-auto sm:flex-wrap sm:gap-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden" role="group" aria-label={`Couleurs de la fête (${MAX_COLORS} au plus)`}>
           {PARTY_THEME_COLORS.map((c) => {
             const on = colors.includes(c.hex);
             return (
@@ -87,8 +92,8 @@ export default function GuestDressCodePicker({
                 aria-pressed={on}
                 onClick={() => toggleColor(c.hex)}
                 className={cn(
-                  'h-7 w-7 rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                  on ? 'border-foreground ring-2 ring-primary/60' : 'border-border opacity-80 hover:opacity-100',
+                  'h-9 w-9 shrink-0 rounded-full border transition touch-manipulation sm:h-7 sm:w-7 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                  on ? 'border-foreground ring-2 ring-primary/60' : 'border-foreground/25 hover:border-foreground/60',
                 )}
                 style={{ background: c.hex }}
               />

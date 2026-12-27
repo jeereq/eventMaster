@@ -20,6 +20,10 @@ export interface AvatarCasting {
   bodyTints: [string, string, string, string];
   /** Teintes : peau, cheveux, foulard ou toque, bijoux. */
   headTints: [string, string, string, string];
+  /** Gabarit (0 à 1, 0,5 = moyen) : largeur du visage, mâchoire, corpulence. */
+  build: [number, number, number];
+  /** Ses lèvres bougent. */
+  talking: boolean;
 }
 
 /** Trait stable d'un invité (0 à 1), indépendant des autres traits. */
@@ -44,6 +48,9 @@ function luminance(hex: string): number {
   const n = Number.parseInt(hex.slice(1), 16);
   return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
 }
+
+/** Postures où l'on parle à son voisin. */
+const TALKING: ReadonlySet<AvatarClipId> = new Set(['talk', 'talk2', 'chat']);
 
 export function castGuest(g: SimulatedGuest): AvatarCasting {
   const t = (k: number) => guestTrait(g.id, k);
@@ -82,13 +89,17 @@ export function castGuest(g: SimulatedGuest): AvatarCasting {
   const hair = head === 'm-ancien' ? '#a3a09b' : g.hair;
 
   const situation = g.pose === 'seated' ? (g.atTable ? 'seatedAtTable' : 'seated') : g.pose;
+  const clip = pick(CLIPS_BY_SITUATION[situation], t(5));
   return {
     body,
     head,
-    clip: pick(CLIPS_BY_SITUATION[situation], t(5)),
+    clip,
     phase: g.phase / (Math.PI * 2) - Math.floor(g.phase / (Math.PI * 2)),
     bodyTints: [g.skin, g.outfit, g.bottom, accent],
     headTints: [g.skin, hair, g.headwrap ?? g.outfit, t(6) < 0.7 ? '#d4af37' : '#d8d8de'],
+    // Une photo garde les proportions du visage de la personne, et ses lèvres restent closes.
+    build: g.photoUrl ? [0.5, 0.5, t(9)] : [t(7), t(8), t(9)],
+    talking: !g.photoUrl && TALKING.has(clip),
   };
 }
 

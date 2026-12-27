@@ -15,9 +15,9 @@ import { useElementFullscreen } from './useElementFullscreen';
 import { useOverlayLayer } from '@/components/ui/Modal';
 import { useVenueLayoutBlueprint } from './useVenueLayoutBlueprint';
 import GuestDressCodePicker from '@/components/room/GuestDressCodePicker';
+import GuestFillPicker from '@/components/room/GuestFillPicker';
 import {
   DEFAULT_GUEST_SIMULATION,
-  GUEST_FILL_CHOICES,
   type GuestDressCodeSetting,
   type GuestSimulationSettings,
 } from '@/lib/roomGuestSimulation';
@@ -274,27 +274,22 @@ export default function VenueImmersiveViewer({
 
       {crowdOn && crowd ? (
         <div
-          className="absolute bottom-[4.75rem] right-2.5 z-20 flex max-w-[calc(100%-1.25rem)] flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-background/95 p-1.5 text-foreground shadow-lg backdrop-blur-md"
+          className="absolute bottom-[4.75rem] left-2.5 right-2.5 z-20 flex flex-wrap items-center gap-1.5 sm:left-auto sm:max-w-[calc(100%-1.25rem)] rounded-xl border border-border/70 bg-background/95 p-1.5 text-foreground shadow-lg backdrop-blur-md"
           role="group"
           aria-label="Réglages de la salle remplie"
         >
-          <label className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-surface-muted px-3 text-xs font-bold text-muted">
-            <Users className="h-3.5 w-3.5" aria-hidden />
-            <span>Remplissage</span>
-            <select
-              value={String(crowd.fill)}
-              onChange={(e) => setCrowd({ ...crowd, fill: Number(e.target.value) })}
-              className="bg-transparent text-xs font-bold text-foreground outline-none"
-              aria-label="Part des places occupées"
-            >
-              {GUEST_FILL_CHOICES.map((f) => (
-                <option key={f} value={String(f)}>{Math.round(f * 100)} %</option>
-              ))}
-            </select>
-          </label>
+          {/* Sur téléphone, les deux réglages tiennent sur une ligne pour laisser voir la salle. */}
+          <div className="sm:hidden">
+            <GuestFillPicker compact iconOnlyOnMobile value={crowd.fill} onChange={(fill) => setCrowd({ ...crowd, fill })} />
+          </div>
+          <div className="hidden sm:block">
+            <GuestFillPicker value={crowd.fill} onChange={(fill) => setCrowd({ ...crowd, fill })} />
+          </div>
           <GuestDressCodePicker
             value={dressCode ?? shownBlueprint?.metadata?.guestDressCode ?? { id: 'mixte' }}
             onChange={setDressCode}
+            iconOnlyOnMobile
+            className="contents sm:flex"
           />
         </div>
       ) : null}

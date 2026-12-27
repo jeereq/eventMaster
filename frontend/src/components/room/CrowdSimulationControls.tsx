@@ -9,9 +9,9 @@ import React from 'react';
 import { Users } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import GuestDressCodePicker from '@/components/room/GuestDressCodePicker';
+import GuestFillPicker from '@/components/room/GuestFillPicker';
 import {
   DEFAULT_GUEST_SIMULATION,
-  GUEST_FILL_CHOICES,
   type GuestDressCodeSetting,
   type GuestSimulationSettings,
 } from '@/lib/roomGuestSimulation';
@@ -51,19 +51,7 @@ export default function CrowdSimulationControls({
       </button>
       {crowd ? (
         <>
-          <label className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-surface-muted px-3 text-xs font-bold text-muted">
-            <span>Remplissage</span>
-            <select
-              value={String(crowd.fill)}
-              onChange={(e) => onCrowdChange({ ...crowd, fill: Number(e.target.value) })}
-              className="bg-transparent text-xs font-bold text-foreground outline-none"
-              aria-label="Part des places occupées"
-            >
-              {GUEST_FILL_CHOICES.map((f) => (
-                <option key={f} value={String(f)}>{Math.round(f * 100)} %</option>
-              ))}
-            </select>
-          </label>
+          <GuestFillPicker value={crowd.fill} onChange={(fill) => onCrowdChange({ ...crowd, fill })} />
           <label className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-button)] border border-border bg-surface-muted px-3 text-xs font-bold text-muted">
             <input
               type="checkbox"

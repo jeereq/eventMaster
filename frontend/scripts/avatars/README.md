@@ -26,7 +26,8 @@ scripts/avatars/rebuild.sh <dossier des sources> <dossier de travail>
 Environ 30 secondes. Étapes :
 
 1. `bake.py` (avec `mhlib.py`) : morphologies, tenues ajustées au corps, peau cachée retirée, têtes, coiffures,
-   foulards et toques, cartes de peau et de tissu.
+   foulards et toques, cartes de peau et de tissu. Les cheveux crépus, le chignon et les barbes sont des couches
+   superposées autour du crâne, percées par un bruit calculé à l'affichage ; les cartes `plis-*` portent le relief des tissus.
 2. `simplify.mjs` : trois niveaux de détail qui partagent les mêmes sommets.
 3. `skeleton_ts.py` : squelette au repos, écrit dans `src/lib/avatarSkeleton.ts`.
 

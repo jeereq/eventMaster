@@ -60,7 +60,6 @@ import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
 import { useStudioJobs, useStudioLoaderOverlay } from '@/context/StudioJobsContext';
 import {
   DEFAULT_GUEST_SIMULATION,
-  GUEST_FILL_CHOICES,
   MAX_GUEST_PORTRAITS,
   buildGuestSimulation,
   detectDressCode,
@@ -71,6 +70,7 @@ import {
   type GuestSimulationSettings,
 } from '@/lib/roomGuestSimulation';
 import GuestDressCodePicker from '@/components/room/GuestDressCodePicker';
+import GuestFillPicker from '@/components/room/GuestFillPicker';
 import GuestPortraitsModal, { preparePortraitPhoto } from '@/components/room/GuestPortraitsModal';
 import { EditorUpsellDialog, type LockedUpsell } from '@/components/room/EditorLocks';
 import { Camera, Lock, Users } from '@/components/icons';
@@ -693,19 +693,7 @@ export default function LandingRoomPlanAiStudio({
                   </button>
                   {guestSim ? (
                     <>
-                      <label className="inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-button)] border border-border bg-surface-muted px-3 text-xs font-bold text-muted">
-                        <span>Remplissage</span>
-                        <select
-                          value={String(guestSim.fill)}
-                          onChange={(e) => setGuestSim({ ...guestSim, fill: Number(e.target.value) })}
-                          className="bg-transparent text-xs font-bold text-foreground outline-none"
-                          aria-label="Remplissage de la salle"
-                        >
-                          {GUEST_FILL_CHOICES.map((f) => (
-                            <option key={f} value={String(f)}>{Math.round(f * 100)} %</option>
-                          ))}
-                        </select>
-                      </label>
+                      <GuestFillPicker value={guestSim.fill} onChange={(fill) => setGuestSim({ ...guestSim, fill })} />
                       <GuestDressCodePicker value={dressCode} onChange={setDressOverride} />
                       {!dressOverride && detectedDressCode ? (
                         <span className="text-xs text-muted">Thème deviné d’après votre description</span>

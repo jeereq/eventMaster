@@ -116,9 +116,9 @@ const SKIN = ['#4a3026', '#56382b', '#62412f', '#6f4b37', '#7c5540', '#8a5f47', 
 const SKIN_WEIGHTS = [3, 4, 4, 4, 3, 3, 2, 2, 1, 1, 1];
 /** Tenues de fête : wax, satin, costumes. */
 const OUTFITS = ['#1f2a44', '#7a1f2b', '#0f5c4d', '#c8a24a', '#5b2a86', '#e07a5f', '#264653', '#b5179e', '#118ab2', '#ef476f', '#ffd166', '#06d6a0', '#f4f1de', '#d62828', '#3a86ff', '#8338ec', '#fb8500', '#2d6a4f'];
-const SUITS = ['#1b1b1f', '#23262e', '#1f2a44', '#2f2a26', '#3a3f4b', '#f4f1de', '#5a3e2b'];
+const SUITS = ['#1b1b1f', '#23262e', '#1f2a44', '#2f2a26', '#3a3f4b', '#f4f1de', '#4b1f2a'];
 const TROUSERS = ['#141418', '#1d2027', '#2a2522', '#30343d'];
-const HAIR = ['#120d0b', '#171110', '#1d1612', '#2a1d16', '#3b2a1f', '#6b4a2f'];
+const HAIR = ['#120d0b', '#171110', '#1d1612', '#2a1d16', '#3b2a1f', '#4a3322'];
 const HEADWRAPS = ['#c8a24a', '#d62828', '#ffd166', '#b5179e', '#118ab2', '#e07a5f', '#06d6a0', '#f4f1de', '#fb8500'];
 
 /* ------------------------------------------------------------------ */
@@ -226,6 +226,22 @@ export function dressCodePalette(setting?: GuestDressCodeSetting | null): DressC
     headwraps: colors,
     headwrapChance: 0.4,
   };
+}
+
+/** Couleurs qui résument un thème, pour l'aperçu du réglage : trois tons bien distincts, ou les couleurs de la fête. */
+export function dressCodeSwatches(setting?: GuestDressCodeSetting | null): string[] {
+  const outfits = [...new Set(dressCodePalette(setting).outfits)];
+  if (setting?.id === 'couleurs' && outfits.length <= 4) return outfits;
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const vivid = (hex: string) => Math.max(...rgb(hex)) - Math.min(...rgb(hex));
+  const gap = (a: string, b: string) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
+  // Le ton le plus vif d'abord, puis chaque fois celui qui s'en éloigne le plus.
+  const picked = [outfits.reduce((best, hex) => (vivid(hex) > vivid(best) ? hex : best))];
+  while (picked.length < Math.min(3, outfits.length)) {
+    const away = (hex: string) => Math.min(...picked.map((p) => gap(p, hex)));
+    picked.push(outfits.reduce((best, hex) => (away(hex) > away(best) ? hex : best)));
+  }
+  return picked;
 }
 
 /** Couleurs reconnues dans une description (« rouge et or », « bleu roi »…). */
