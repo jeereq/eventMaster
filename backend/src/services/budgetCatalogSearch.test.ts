@@ -82,3 +82,13 @@ test('les catégories ciblées suivent les cases cochées puis les envies', () =
 test('la fusion garde une seule fiche par slug', () => {
   assert.deepEqual(mergeBySlug([{ slug: 'a', n: 1 }], [{ slug: 'a', n: 2 }, { slug: 'b', n: 3 }]), [{ slug: 'a', n: 1 }, { slug: 'b', n: 3 }]);
 });
+
+test('une faute de frappe dans un métier est comprise', () => {
+  const wishes = parseBudgetWishes('un trateur, un fotographe et de la vaiselle, sans decorration');
+  assert.deepEqual([...wishes.categories].sort(), ['CATERING', 'PHOTOGRAPHY', 'RENTAL_TABLEWARE']);
+  assert.deepEqual(wishes.excluded, ['DECORATION']);
+});
+
+test('un mot proche mais différent ne devient pas un métier', () => {
+  assert.deepEqual(parseBudgetWishes('Grand banquet au bord du fleuve, budget serré, ambiance chaleureuse, couleurs dorées').categories, []);
+});

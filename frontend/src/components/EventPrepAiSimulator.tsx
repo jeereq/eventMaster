@@ -36,6 +36,7 @@ import AiSimulationCounter from '@/components/AiSimulationCounter';
 import AiSimulationHistoryList from '@/components/AiSimulationHistoryList';
 import PriceSourcePicker, { type PriceSource } from '@/components/PriceSourcePicker';
 import AiSimulationPackModal from '@/components/AiSimulationPackModal';
+import BudgetSearchReport from '@/components/BudgetSearchReport';
 import BudgetSplitPreview from '@/components/BudgetSplitPreview';
 import PackComparisonTable from '@/components/PackComparisonTable';
 import { shareOrCopy } from '@/lib/share';
@@ -2131,7 +2132,7 @@ export default function EventPrepAiSimulator({
                 {result.packages.length > 1 ? `Vos ${result.packages.length} formules` : 'Votre formule'}
               </h2>
               <p className="text-sm text-muted">
-                {result.catalog.venues} salles · {result.catalog.trades} prestataires · {result.catalog.rentals} matériels
+                {result.catalog.venues} salle{result.catalog.venues > 1 ? 's' : ''} · {result.catalog.trades} prestataire{result.catalog.trades > 1 ? 's' : ''} · {result.catalog.rentals} matériel{result.catalog.rentals > 1 ? 's' : ''} au catalogue
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -2210,6 +2211,7 @@ export default function EventPrepAiSimulator({
                   </span>
                   <span className="text-sm text-muted">
                     {`${pack.venue ? '1 salle' : 'Sans salle'} · ${pack.services.length} poste${pack.services.length > 1 ? 's' : ''}`}
+                    {pack.missing?.length ? ` · ${pack.missing.length} manquant${pack.missing.length > 1 ? 's' : ''}` : ''}
                     {Number(guestCount) > 0 ? ` · ${formatFc(Math.round(pack.estimatedTotalFc / Number(guestCount)))} par invité` : ''}
                   </span>
                   {packLeftover != null ? (
@@ -2224,6 +2226,7 @@ export default function EventPrepAiSimulator({
             })}
           </div>
           ) : null}
+          {embedded ? <BudgetSearchReport search={result.search} /> : null}
           {embedded ? (
             <PackComparisonTable
               packages={result.packages}
