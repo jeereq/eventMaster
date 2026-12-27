@@ -2,11 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Building2, KeyRound, Sparkles, Store, Wine } from '@/components/icons';
+import { Building2, Clapperboard, KeyRound, Sparkles, Store, Ticket, Wine } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { folderTab } from '@/components/ui/segmented';
 
-export type MarketplaceNavId = 'hub' | 'venues' | 'services' | 'rentals' | 'drinks';
+export type MarketplaceNavId = 'hub' | 'events' | 'films' | 'venues' | 'services' | 'rentals' | 'drinks';
 
 export default function MarketplacePublicNav({
   active,
@@ -36,6 +36,9 @@ export default function MarketplacePublicNav({
 
   const items = [
     { id: 'hub' as const, href: '/marketplace', label: 'Marketplace', short: 'Hub', icon: Store },
+    // Juste après le hub : sur téléphone, la rangée défile et ces deux rubriques restent visibles d’emblée.
+    { id: 'events' as const, href: '/marketplace/evenements', label: 'Événements', short: 'Événements', icon: Ticket },
+    { id: 'films' as const, href: '/marketplace/films', label: 'Cinéma', short: 'Cinéma', icon: Clapperboard },
     { id: 'venues' as const, href: '/marketplace/salles', label: 'Salles', short: 'Salles', icon: Building2 },
     { id: 'services' as const, href: '/marketplace/prestataires', label: 'Prestataires', short: 'Prestataires', icon: Sparkles },
     { id: 'rentals' as const, href: '/marketplace/locations', label: 'Matériel & Équipements', short: 'Matériel', icon: KeyRound },
