@@ -59,3 +59,22 @@ export function wallBlocksSight(wall: WallScreen, eye: Point3, point: Point3): b
   if (t <= 0 || t >= 0.98 || along < 0 || along > 1) return false;
   return eye.y + (point.y - eye.y) * t < wall.topM;
 }
+
+/** Jeu entre un objet accroché et son mur (mètres). */
+const HUNG_GAP_M = 0.35;
+
+/** Mur de façade auquel un objet suspendu est accroché : il s’efface et revient avec lui. */
+export function hungOnWall(walls: WallScreen[], item: { x: number; z: number; depthM: number }): WallScreen | undefined {
+  let best: { wall: WallScreen; gap: number } | undefined;
+  for (const wall of walls) {
+    const dx = wall.x1 - wall.x0;
+    const dz = wall.z1 - wall.z0;
+    const len = Math.hypot(dx, dz);
+    if (!wall.out || len < 0.01) continue;
+    const along = ((item.x - wall.x0) * dx + (item.z - wall.z0) * dz) / len;
+    const gap = Math.abs((item.x - wall.x0) * wall.out.x + (item.z - wall.z0) * wall.out.z);
+    if (along < 0 || along > len || gap > item.depthM / 2 + HUNG_GAP_M) continue;
+    if (!best || gap < best.gap) best = { wall, gap };
+  }
+  return best?.wall;
+}

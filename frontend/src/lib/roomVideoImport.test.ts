@@ -87,6 +87,19 @@ describe('corrections après l’import', () => {
     assert.equal(next.room?.sizeSource, 'user');
   });
 
+  it('le gazon et le carrelage suivent la salle agrandie, un coin salon garde sa taille', () => {
+    const base = draft();
+    const floors = [
+      { kind: 'zone' as const, label: 'Gazon', x: 0, y: 0, w: 60, h: 100, material: 'grass' as const },
+      { kind: 'zone' as const, label: 'Carrelage', x: 60, y: 0, w: 40, h: 100, material: 'tile' as const },
+      { kind: 'zone' as const, label: 'Coin salon', x: 10, y: 10, w: 20, h: 20 },
+    ];
+    const next = applyRoomVideoEdits(draft({ items: [...base.items, ...floors] }), { widthM: base.canvas.widthM * 2 });
+    const [grass, tile, lounge] = next.items.slice(-3);
+    assert.deepEqual([grass.x, grass.w, tile.x, tile.w], [0, 60, 60, 40]);
+    assert.equal(lounge.w, 10);
+  });
+
   it('retire les objets décochés, sans toucher aux autres', () => {
     const next = applyRoomVideoEdits(draft(), { removedItems: [2], removedCustom: [0] });
     assert.deepEqual(next.items.map((i) => i.label), ['Colonne', 'Canapé 1', 'Table basse']);
