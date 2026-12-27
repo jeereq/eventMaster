@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Box, Images, Loader2, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Send, Users } from '@/components/icons';
+import { Box, Images, Loader2, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Send, Users, X } from '@/components/icons';
 import ShareButton from '@/components/ShareButton';
 import { cn } from '@/lib/cn';
 import { sizedMediaUrl, type PublicVenue } from '@/lib/marketplace';
@@ -32,6 +32,7 @@ const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview')
 });
 
 const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)';
+const PHONE_MEDIA_QUERY = '(max-width: 639px)';
 const POSTER_WIDTH = 1280;
 
 /** Actions de la fiche : icône au-dessus du nom sur téléphone, à côté dès la tablette. Même barre que les commandes 3D. */
@@ -69,7 +70,7 @@ export default function VenueImmersiveViewer({
   const [activeLayoutId, setActiveLayoutId] = useState(() => resolveInitialLayoutId(layouts, MAIN_LAYOUT_ID));
   const [panelOpen, setPanelOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
-  const { ref, isFullscreen, cssFullscreen, toggle, exit } = useElementFullscreen<HTMLElement>();
+  const { ref, isFullscreen, cssFullscreen, enter, toggle, exit } = useElementFullscreen<HTMLElement>();
   /** Plein écran « CSS » (iPhone) : au-dessus du header du site, sans déplacer le canvas WebGL. */
   const cssFullscreenZ = useOverlayLayer(cssFullscreen);
   /** « Salle remplie » : invités simulés, si l'abonnement de la salle l'inclut. */
@@ -97,14 +98,38 @@ export default function VenueImmersiveViewer({
     };
   }, [blueprint, crowd, crowdAllowed, dressCode]);
   const crowdOn = Boolean(crowd && crowdAllowed);
-  const toggleCrowd = () => {
-    setCrowd((current) => (current ? null : { ...DEFAULT_GUEST_SIMULATION, ...(blueprint?.metadata?.guestSimulation ?? {}) }));
+  // Premier appui : la salle se remplit et ses réglages s'ouvrent. Ensuite le bouton les rouvre.
+  const [crowdPanelOpen, setCrowdPanelOpen] = useState(false);
+  const crowdPanelRef = useRef<HTMLDivElement>(null);
+  const crowdButtonRef = useRef<HTMLButtonElement>(null);
+  const pressCrowd = () => {
+    if (!crowdOn) setCrowd({ ...DEFAULT_GUEST_SIMULATION, ...(blueprint?.metadata?.guestSimulation ?? {}) });
+    setCrowdPanelOpen(!crowdOn || !crowdPanelOpen);
+    // Téléphone : un seul panneau à la fois.
+    if (!window.matchMedia(DESKTOP_MEDIA_QUERY).matches) setPanelOpen(false);
   };
+  const emptyRoom = () => {
+    setCrowd(null);
+    setCrowdPanelOpen(false);
+    crowdButtonRef.current?.focus();
+  };
+  // Toucher la salle referme les réglages : ils ne restent jamais devant la vue.
+  useEffect(() => {
+    if (!crowdPanelOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!crowdPanelRef.current?.contains(target) && !crowdButtonRef.current?.contains(target)) setCrowdPanelOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [crowdPanelOpen]);
 
   // Sur grand écran, le panneau s'ouvre dès que la visite démarre ; sur mobile il reste fermé.
   const startExperience = () => {
     setStarted(true);
     if (window.matchMedia(DESKTOP_MEDIA_QUERY).matches) setPanelOpen(true);
+    // Téléphone : la visite prend tout l'écran d'emblée, « Réduire » revient à la fiche.
+    else if (window.matchMedia(PHONE_MEDIA_QUERY).matches) void enter();
   };
 
   // La fenêtre galerie / le formulaire ne s'affichent pas au-dessus d'un élément en plein écran.
@@ -195,7 +220,10 @@ export default function VenueImmersiveViewer({
         {started && hasPanel ? (
           <button
             type="button"
-            onClick={() => setPanelOpen((open) => !open)}
+            onClick={() => {
+              setPanelOpen((open) => !open);
+              setCrowdPanelOpen(false);
+            }}
             aria-pressed={panelOpen}
             className={cn(actionClass, panelOpen && 'bg-stage-foreground/15')}
           >
@@ -215,10 +243,11 @@ export default function VenueImmersiveViewer({
         ) : null}
         {started && crowdAllowed ? (
           <button
+            ref={crowdButtonRef}
             type="button"
-            onClick={toggleCrowd}
-            aria-pressed={crowdOn}
-            title={crowdOn ? 'Vider la salle' : 'Voir la salle remplie d’invités'}
+            onClick={pressCrowd}
+            aria-expanded={crowdOn ? crowdPanelOpen : undefined}
+            title={crowdOn ? 'Régler les invités ou vider la salle' : 'Voir la salle remplie d’invités'}
             className={cn(actionClass, crowdOn && actionOnClass)}
           >
             <Users className="h-4 w-4" aria-hidden />
@@ -272,25 +301,42 @@ export default function VenueImmersiveViewer({
         ) : null}
       </div>
 
-      {crowdOn && crowd ? (
+      {crowdOn && crowd && crowdPanelOpen ? (
         <div
-          className="absolute bottom-[4.75rem] left-2.5 right-2.5 z-20 flex flex-wrap items-center gap-1.5 sm:left-auto sm:max-w-[calc(100%-1.25rem)] rounded-xl border border-border/70 bg-background/95 p-1.5 text-foreground shadow-lg backdrop-blur-md"
+          ref={crowdPanelRef}
           role="group"
-          aria-label="Réglages de la salle remplie"
+          aria-label="Réglages des invités"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            setCrowdPanelOpen(false);
+            crowdButtonRef.current?.focus();
+          }}
+          className={cn('absolute left-2.5 right-2.5 top-[4.5rem] z-30 max-h-[calc(100%-5.25rem)] overflow-y-auto overscroll-contain rounded-2xl p-1.5 sm:left-auto sm:w-[22rem]', SCENE_BAR_SURFACE, 'bg-stage')}
         >
-          {/* Sur téléphone, les deux réglages tiennent sur une ligne pour laisser voir la salle. */}
-          <div className="sm:hidden">
-            <GuestFillPicker compact iconOnlyOnMobile value={crowd.fill} onChange={(fill) => setCrowd({ ...crowd, fill })} />
+          <div className="flex items-center gap-1 pl-2">
+            <p className="min-w-0 flex-1 text-sm font-semibold">Invités</p>
+            <button type="button" onClick={emptyRoom} className={sceneCellClass(false)}>Vider la salle</button>
+            <button
+              type="button"
+              onClick={() => setCrowdPanelOpen(false)}
+              aria-label="Fermer les réglages des invités"
+              title="Fermer"
+              className={cn(sceneCellClass(false), 'w-[44px] px-0')}
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
           </div>
-          <div className="hidden sm:block">
-            <GuestFillPicker value={crowd.fill} onChange={(fill) => setCrowd({ ...crowd, fill })} />
+          {/* Réglages dessinés pour le thème clair ou sombre : ici, toujours sur le fond foncé de la scène. */}
+          <div className="dark space-y-1.5 px-1 pb-1 pt-0.5 text-foreground">
+            <GuestFillPicker value={crowd.fill} onChange={(fill) => setCrowd({ ...crowd, fill })} className="flex" />
+            <GuestDressCodePicker
+              value={dressCode ?? shownBlueprint?.metadata?.guestDressCode ?? { id: 'mixte' }}
+              onChange={setDressCode}
+              className="[&>span:first-child]:flex-auto"
+            />
           </div>
-          <GuestDressCodePicker
-            value={dressCode ?? shownBlueprint?.metadata?.guestDressCode ?? { id: 'mixte' }}
-            onChange={setDressCode}
-            iconOnlyOnMobile
-            className="contents sm:flex"
-          />
+          <p className="px-2 pb-1 text-xs leading-4 text-stage-foreground/80">Touchez un invité pour voir la salle à sa place.</p>
         </div>
       ) : null}
 

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RoomLayoutBlueprint } from './roomLayoutUtils.ts';
-import { GUEST_DRESS_CODES, buildGuestSimulation, detectDressCode, dressCodePalette, dressCodeSwatches, firstFreeGuestSeat, listGuestSeats } from './roomGuestSimulation.ts';
+import { GUEST_DRESS_CODES, buildGuestSimulation, detectDressCode, dressCodePalette, dressCodeSwatches, firstFreeGuestSeat, listGuestSeats, DANCER_SPACING_M } from './roomGuestSimulation.ts';
 
 function blueprint(furniture: unknown[], extra: Partial<RoomLayoutBlueprint> = {}): RoomLayoutBlueprint {
   return {
@@ -66,6 +66,28 @@ describe('buildGuestSimulation', () => {
     }
     const none = buildGuestSimulation(blueprint([dance]), { fill: 1, dancing: false });
     assert.equal(none.guests.length, 0);
+  });
+
+  it('espace les danseurs : personne ne se traverse, même sur une piste pleine', () => {
+    for (const [w, h] of [[20, 25], [30, 30], [50, 40], [12, 50]]) {
+      const dance = { id: `z${w}`, kind: 'zone', label: 'Piste', zoneKind: 'dance', x: 20, y: 20, w, h };
+      const { guests, dancing } = buildGuestSimulation(blueprint([dance]), { fill: 1 });
+      assert.ok(dancing >= 6, `${dancing} danseurs`);
+      for (let i = 0; i < guests.length; i += 1) {
+        for (let j = 0; j < i; j += 1) {
+          const gap = Math.hypot(guests[i].x - guests[j].x, guests[i].z - guests[j].z);
+          assert.ok(gap >= DANCER_SPACING_M * 0.8, `${w}×${h} : ${gap.toFixed(2)} m entre deux danseurs`);
+        }
+      }
+    }
+  });
+
+  it('garde les premiers danseurs à leur place quand la piste se remplit', () => {
+    const dance = { id: 'z', kind: 'zone', label: 'Piste', zoneKind: 'dance', x: 40, y: 40, w: 30, h: 30 };
+    const few = buildGuestSimulation(blueprint([dance]), { fill: 0.5 }).guests;
+    const many = buildGuestSimulation(blueprint([dance]), { fill: 1 }).guests;
+    assert.ok(many.length > few.length);
+    few.forEach((g, i) => assert.deepEqual([g.id, g.x, g.z], [many[i].id, many[i].x, many[i].z]));
   });
 
   it('place des invités debout autour des mange-debout et assis dans les rangées', () => {

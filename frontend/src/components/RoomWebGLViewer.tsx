@@ -22,13 +22,10 @@ import {
   Flower2,
   Square,
   ChevronRight,
-  ChevronLeft,
-  ChevronUp,
-  ChevronDown,
-  Dices,
   Eye,
   Footprints,
   Clapperboard,
+  RotateCw,
   Square as StopIcon,
   Video,
   Map as MapIcon,
@@ -176,11 +173,11 @@ import GestureFeedback from '@/components/room/GestureFeedback';
 import AvatarEyeCamera, { AVATAR_START_PITCH, type AvatarLook } from '@/components/room/AvatarEyeCamera';
 import AvatarSeatMap from '@/components/room/AvatarSeatMap';
 import AvatarWalkCamera, { startAvatarWalk, type AvatarWalk } from '@/components/room/AvatarWalkCamera';
-import AvatarWalkPanel from '@/components/room/AvatarWalkPanel';
+import AvatarDock, { SceneHint, type AvatarDockAction } from '@/components/room/AvatarDock';
+import AvatarWalkPad from '@/components/room/AvatarWalkPad';
 import { useRoomWalk } from '@/components/room/useRoomWalk';
 import { audienceViewPose, clearOfRisers, isTieredRoom } from '@/lib/roomAudienceView';
 import {
-  AVATAR_VIEW_FILTER_LABELS,
   SEAT_VIEW_GRADE_COLORS,
   SEAT_VIEW_GRADE_LABELS,
   seatViewQuality,
@@ -198,8 +195,10 @@ import {
 import {
   DOLLHOUSE_WALL_CUT_M,
   dollhouseOverviewPose,
+  PORTRAIT_ASPECT,
   findRoomSpace,
   listRoomSpaces,
+  portraitOverviewPose,
   roomSpaceCameraPose,
   type RoomSpace,
   type RoomSpaceIcon,
@@ -4348,6 +4347,9 @@ function SceneContent({
     if (dollhouseFraming && !stackView && !isTopDown) {
       const pose = dollhouseOverviewPose({ widthM, depthM: heightM, fovDeg: fov, aspect: viewportAspect });
       camera.position.set(...pose.pos);
+    } else if (!stackView && !isTopDown && viewportAspect < PORTRAIT_ASPECT) {
+      const pose = portraitOverviewPose({ widthM, depthM: heightM, heightM: wallHeightM, focusY, fovDeg: fov, aspect: viewportAspect });
+      camera.position.set(...pose.pos);
     }
     camera.lookAt(0, focusY, 0);
     if ('fov' in camera) {
@@ -5641,6 +5643,9 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       case 'overview':
         pos = [0, Math.max(widthM, heightM) * 0.85, Math.max(widthM, heightM) * 0.72];
         target = [0, 0, 0];
+        if (viewAspect() < PORTRAIT_ASPECT) {
+          ({ pos, target } = portraitOverviewPose({ widthM, depthM: heightM, fovDeg: qualitySettings.fov, aspect: viewAspect() }));
+        }
         break;
       case 'stage':
       case 'audience':
@@ -5671,7 +5676,7 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       pos: new THREE.Vector3(...pos),
       target: new THREE.Vector3(...target),
     });
-  }, [blueprint, spaces, flyToSpace, tieredRoom, blueprintWalls]);
+  }, [blueprint, spaces, flyToSpace, tieredRoom, blueprintWalls, viewAspect, qualitySettings.fov]);
 
   // Découverte « depuis l’entrée / face à la scène / table d’honneur » : travelling lent depuis le ciel.
   const [introGlide, setIntroGlide] = useState(false);
@@ -5942,11 +5947,22 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
   const avatarIndex = avatarViewer ? avatarList.findIndex((g) => g.id === avatarViewer.id) : -1;
   const avatarLabel = avatarViewer ? describeAvatarViewer(blueprint, avatarViewer) : '';
   const avatarSeatView = avatarViewer && stageSpace ? seatViewQuality(avatarViewer, stageSpace.center) : null;
-  // Plan miniature des places : ouvert d'office sur ordinateur, à la demande sur téléphone.
+  // Plan miniature des places : ouvert d'office sur ordinateur, à la demande au doigt.
   const [seatMapPref, setSeatMapPref] = useState<boolean | null>(null);
-  // Carte « Vous voyez la salle depuis cette place » réduite à une ligne, pour dégager la vue.
-  const [avatarCardCollapsed, setAvatarCardCollapsed] = useState(false);
-  const seatMapOpen = seatMapPref ?? !touchScreen;
+  // Scène étroite ou basse : le plan ouvert couvre la vue, il se referme dès qu’une place est choisie.
+  const planCoversScene = (viewSize?.width ?? 1024) < 640 || (viewSize?.height ?? 720) < 480;
+  const seatMapOpen = seatMapPref ?? (!touchScreen && !planCoversScene);
+  const closeCoveringPlan = () => {
+    if (planCoversScene) setSeatMapPref(false);
+  };
+  const planAction: AvatarDockAction = {
+    id: 'plan',
+    label: 'Plan',
+    title: seatMapOpen ? 'Masquer le plan' : 'Choisir un endroit sur le plan',
+    icon: MapIcon,
+    active: seatMapOpen,
+    onSelect: () => setSeatMapPref(!seatMapOpen),
+  };
 
   const lookAtStage = useCallback((viewer: SimulatedGuest | null) => {
     if (!viewer || !stageSpace) return false;
@@ -6486,221 +6502,120 @@ const RoomWebGLViewer = forwardRef<RoomWebGLCaptureApi, RoomWebGLViewerProps>(fu
       <GestureFeedback targetRef={viewerRootRef} reduceMotion={reduceMotion} />
       {avatarActive ? (
         <>
-          {seatMapOpen && !avatarCardCollapsed && (walking || avatarViewers.length > 1) ? (
+          {seatMapOpen && (walking || avatarViewers.length > 1) ? (
             <AvatarSeatMap
               widthM={blueprint.canvas?.widthM ?? 20}
               heightM={blueprint.canvas?.heightM ?? 16}
               guests={avatarViewers}
               filter={effectiveAvatarFilter}
+              filters={avatarFilters}
+              onFilter={(f) => {
+                setAvatarFilter(f);
+                if (f !== 'all' && avatarViewer?.pose !== f) {
+                  showAvatar(pickDefaultAvatarViewer(filterAvatarViewers(avatarViewers, f), stageSpace?.center));
+                }
+              }}
+              onRandom={() => {
+                showAvatar(randomAvatarViewer(avatarViewers, avatarViewer?.id ?? null, effectiveAvatarFilter));
+                closeCoveringPlan();
+              }}
               current={walking ? null : avatarViewer}
               walkRef={walking ? walkRef : undefined}
               stage={stageSpace}
-              onPick={showAvatar}
-              className={cn('absolute right-2.5 z-30 w-40 sm:w-64', hostTopInset ? 'top-[7.5rem] sm:top-[4.5rem]' : 'top-12 sm:top-2.5')}
+              onPick={(guest) => {
+                showAvatar(guest);
+                closeCoveringPlan();
+              }}
+              onGo={closeCoveringPlan}
+              onClose={() => setSeatMapPref(false)}
+              className={hostTopInset ? '@min-[640px]:top-[4.5rem]' : '@min-[640px]:top-2.5'}
             />
           ) : null}
-          <div className={cn('pointer-events-none absolute left-2.5 right-2.5 z-10 flex justify-start', hostTopInset ? 'top-[4.5rem]' : 'top-2.5')}>
-            <div className="rounded-md bg-foreground/85 px-2.5 py-1.5 text-xs font-medium text-background">
-              {walking
-                ? touchScreen
-                  ? 'Manette ou toucher au sol pour marcher · glissez pour regarder'
-                  : 'ZQSD ou flèches pour marcher · Maj pour presser le pas · cliquez au sol pour y aller · glissez pour regarder'
-                : touchScreen
+          <SceneHint key={walking ? 'walk' : 'seat'} className={hostTopInset ? 'top-[4.5rem]' : 'top-2.5'}>
+            {walking
+              ? touchScreen
+                ? 'Poussez la manette ou touchez le sol pour marcher'
+                : 'Flèches ou ZQSD pour marcher · glissez pour regarder'
+              : touchScreen
                 ? 'Glissez pour tourner la tête · pincez pour zoomer'
-                : 'Glissez pour tourner la tête · molette pour zoomer · Échap pour sortir'}
-            </div>
-          </div>
+                : 'Glissez pour tourner la tête · molette pour zoomer'}
+          </SceneHint>
           {walking ? (
-            <AvatarWalkPanel
-              walkRef={walkRef}
-              touchScreen={touchScreen}
-              tour={walkTour}
-              onToggleTour={toggleWalkTour}
-              seatLabel={walkFrom?.seat ? describeAvatarViewer(blueprint, walkFrom.seat) : null}
-              onBackToSeat={() => sitDown(walkFrom?.seat ?? null)}
-              onSitHere={avatarViewers.length > 0 ? () => sitDown(nearestAvatarViewer(avatarViewers, walkRef.current)) : undefined}
-              mapOpen={seatMapOpen}
-              onToggleMap={() => {
-                setAvatarCardCollapsed(false);
-                setSeatMapPref(!seatMapOpen);
-              }}
-              onExit={exitAvatarView}
+            <AvatarDock
+              ariaLabel="Promenade dans la salle"
+              status={walkTour ? 'Tour de la salle en cours' : 'Vous vous promenez dans la salle'}
+              above={touchScreen && !(seatMapOpen && planCoversScene) ? <AvatarWalkPad walkRef={walkRef} className="ml-1 self-start" /> : null}
+              actions={[
+                {
+                  id: 'tour',
+                  label: walkTour ? 'Arrêter le tour' : 'Faire le tour',
+                  shortLabel: walkTour ? 'Arrêter' : 'Le tour',
+                  title: walkTour ? 'S’arrêter ici' : 'Marcher tout seul autour de la salle',
+                  icon: walkTour ? StopIcon : RotateCw,
+                  onSelect: toggleWalkTour,
+                  primary: true,
+                },
+                ...(avatarViewers.length > 0 ? [{
+                  id: 'sit',
+                  label: 'S’asseoir ici',
+                  shortLabel: 'S’asseoir',
+                  title: 'S’asseoir à la place occupée la plus proche',
+                  icon: Armchair,
+                  onSelect: () => sitDown(nearestAvatarViewer(avatarViewers, walkRef.current)),
+                }] : []),
+                ...(walkFrom?.seat ? [{
+                  id: 'back',
+                  label: 'Ma place',
+                  title: `Revenir à ma place : ${describeAvatarViewer(blueprint, walkFrom.seat)} (Échap)`,
+                  icon: ArrowLeft,
+                  onSelect: () => sitDown(walkFrom.seat),
+                }] : []),
+                planAction,
+                { id: 'exit', label: 'Quitter', title: 'Quitter la promenade', icon: X, onSelect: exitAvatarView },
+              ]}
             />
           ) : (
-          <div className="absolute bottom-2 left-2 right-2 z-30 flex justify-center pointer-events-none">
-            <div
-              className={cn(
-                'pointer-events-auto rounded-2xl border border-border/70 bg-background/92 p-2 text-foreground shadow-lg dark:bg-surface-elevated/92',
-                avatarCardCollapsed ? 'w-auto max-w-full' : 'w-full max-w-[34rem]',
-              )}
-              role="group"
-              aria-label="Vue à la place d’un invité"
-            >
-              <div className="flex items-center gap-2 px-1">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-solid text-primary-foreground">
-                  <Eye className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className={cn('text-xs text-muted leading-4', avatarCardCollapsed && 'sr-only')}>
-                    {simulatedGuests.length > 0 ? 'Vous voyez la salle comme cet invité' : 'Vous voyez la salle depuis cette place'}
-                  </p>
-                  <p className="truncate text-sm font-semibold leading-5" aria-live="polite">
-                    {avatarViewer ? avatarLabel : 'Aucune place dans cette salle'}
-                  </p>
-                  {avatarSeatView && !avatarCardCollapsed ? (
-                    <p className="flex items-center gap-1.5 text-xs leading-4 text-muted">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: SEAT_VIEW_GRADE_COLORS[avatarSeatView.grade] }}
-                        aria-hidden
-                      />
-                      <span className="truncate">
-                        {SEAT_VIEW_GRADE_LABELS[avatarSeatView.grade]} · {avatarSeatView.distanceM.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m de la scène
-                      </span>
-                    </p>
-                  ) : null}
-                </div>
-                {avatarList.length > 0 && avatarIndex >= 0 && !avatarCardCollapsed ? (
-                  <span className="shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-muted">
-                    {avatarIndex + 1} / {avatarList.length}
-                  </span>
-                ) : null}
-                {/* Réduire la carte pour profiter de la vue (et de l'écran) ; la rouvrir d'un geste. */}
-                <button
-                  type="button"
-                  onClick={() => setAvatarCardCollapsed((c) => !c)}
-                  aria-expanded={!avatarCardCollapsed}
-                  title={avatarCardCollapsed ? 'Ouvrir la carte' : 'Réduire la carte'}
-                  aria-label={avatarCardCollapsed ? 'Ouvrir la carte de la place' : 'Réduire la carte de la place'}
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-muted hover:text-foreground"
-                >
-                  {avatarCardCollapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={exitAvatarView}
-                  title="Quitter la vue invité (Échap)"
-                  aria-label="Quitter la vue invité"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-muted hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              {avatarCardCollapsed ? null : (
-              <>
-              {avatarSeatAction ? (
-                <button
-                  type="button"
-                  onClick={avatarSeatAction.onAction}
-                  disabled={avatarSeatAction.disabled}
-                  aria-pressed={avatarSeatAction.active}
-                  className={cn(
-                    'mt-1.5 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-50',
-                    avatarSeatAction.active
-                      ? 'border border-primary bg-primary/10 text-primary'
-                      : 'bg-primary-solid text-primary-foreground hover:opacity-90',
-                  )}
-                >
-                  {avatarSeatAction.active ? <Check className="h-4 w-4" /> : null}
-                  {avatarSeatAction.label}
-                </button>
-              ) : null}
-              <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => startWalk(avatarViewer)}
-                  title="Se lever et faire le tour de la salle"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary-solid px-3.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
-                >
-                  <Footprints className="h-3.5 w-3.5" />
-                  Se promener
-                </button>
-                {avatarFilters.length > 1
-                  ? avatarFilters.map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        aria-pressed={effectiveAvatarFilter === f}
-                        onClick={() => {
-                          setAvatarFilter(f);
-                          if (f !== 'all' && avatarViewer?.pose !== f) {
-                            showAvatar(pickDefaultAvatarViewer(filterAvatarViewers(avatarViewers, f), stageSpace?.center));
-                          }
-                        }}
-                        className={cn(
-                          'min-h-9 rounded-full px-2.5 text-xs font-semibold transition-all',
-                          effectiveAvatarFilter === f
-                            ? 'bg-primary-solid text-primary-foreground'
-                            : 'bg-surface-muted text-foreground/80 hover:text-foreground',
-                        )}
-                      >
-                        {AVATAR_VIEW_FILTER_LABELS[f]}
-                      </button>
-                    ))
-                  : null}
-                <span className="ml-auto inline-flex items-center gap-1">
-                  {avatarViewers.length > 1 ? (
-                    <button
-                      type="button"
-                      aria-pressed={seatMapOpen}
-                      onClick={() => setSeatMapPref(!seatMapOpen)}
-                      title={seatMapOpen ? 'Masquer le plan des places' : 'Choisir une place sur le plan'}
-                      className={cn(
-                        'inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-colors',
-                        seatMapOpen ? 'bg-surface-muted text-foreground' : 'text-foreground/80 hover:bg-surface-muted hover:text-foreground',
-                      )}
-                    >
-                      <MapIcon className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Plan</span>
-                    </button>
-                  ) : null}
-                  {stageSpace ? (
-                    <button
-                      type="button"
-                      onClick={() => lookAtStage(avatarViewer)}
-                      title="Tourner la tête vers la scène"
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-foreground/80 hover:bg-surface-muted hover:text-foreground"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Regarder la scène</span>
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => showAvatar(stepAvatarViewer(avatarViewers, avatarViewer?.id ?? null, -1, effectiveAvatarFilter))}
-                    title="Invité précédent"
-                    aria-label="Invité précédent"
-                    disabled={avatarList.length < 2}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-foreground/80 hover:bg-surface-muted hover:text-foreground disabled:opacity-40"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => showAvatar(randomAvatarViewer(avatarViewers, avatarViewer?.id ?? null, effectiveAvatarFilter))}
-                    title="Une autre place au hasard"
-                    aria-label="Une autre place au hasard"
-                    disabled={avatarList.length < 2}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-foreground/80 hover:bg-surface-muted hover:text-foreground disabled:opacity-40"
-                  >
-                    <Dices className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => showAvatar(stepAvatarViewer(avatarViewers, avatarViewer?.id ?? null, 1, effectiveAvatarFilter))}
-                    title="Invité suivant"
-                    aria-label="Invité suivant"
-                    disabled={avatarList.length < 2}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-foreground/80 hover:bg-surface-muted hover:text-foreground disabled:opacity-40"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </span>
-              </div>
-              </>
-              )}
-            </div>
-          </div>
+            <AvatarDock
+              ariaLabel="Vue à la place d’un invité"
+              seat={{
+                title: avatarViewer ? avatarLabel : 'Aucune place dans cette salle',
+                counter: avatarList.length > 1 && avatarIndex >= 0 ? `${avatarIndex + 1} / ${avatarList.length}` : null,
+                view: avatarSeatView ? {
+                  color: SEAT_VIEW_GRADE_COLORS[avatarSeatView.grade],
+                  label: `${SEAT_VIEW_GRADE_LABELS[avatarSeatView.grade]}, à ${Math.round(avatarSeatView.distanceM)} m`,
+                } : null,
+                onPrevious: () => showAvatar(stepAvatarViewer(avatarViewers, avatarViewer?.id ?? null, -1, effectiveAvatarFilter)),
+                onNext: () => showAvatar(stepAvatarViewer(avatarViewers, avatarViewer?.id ?? null, 1, effectiveAvatarFilter)),
+                canStep: avatarList.length > 1,
+              }}
+              booking={avatarSeatAction ? {
+                label: avatarSeatAction.label,
+                active: avatarSeatAction.active,
+                disabled: avatarSeatAction.disabled,
+                icon: avatarSeatAction.active ? Check : null,
+                onSelect: avatarSeatAction.onAction,
+              } : null}
+              actions={[
+                {
+                  id: 'walk',
+                  label: 'Se promener',
+                  title: 'Se lever et marcher dans la salle',
+                  icon: Footprints,
+                  onSelect: () => startWalk(avatarViewer),
+                  primary: !avatarSeatAction,
+                },
+                ...(stageSpace ? [{
+                  id: 'stage',
+                  label: 'Voir la scène',
+                  shortLabel: 'Scène',
+                  title: 'Tourner la tête vers la scène',
+                  icon: Sparkles,
+                  onSelect: () => { lookAtStage(avatarViewer); },
+                }] : []),
+                ...(avatarViewers.length > 1 ? [planAction] : []),
+                { id: 'exit', label: 'Quitter', title: 'Quitter la vue invité (Échap)', icon: X, onSelect: exitAvatarView },
+              ]}
+            />
           )}
         </>
       ) : walkthroughActive ? (

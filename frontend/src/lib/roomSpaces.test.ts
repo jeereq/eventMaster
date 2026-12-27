@@ -6,6 +6,7 @@ import {
   entranceEyeLevelPose,
   findRoomSpace,
   listRoomSpaces,
+  portraitOverviewPose,
   roomSpaceCameraPose,
 } from './roomSpaces.ts';
 
@@ -134,5 +135,47 @@ describe('entranceEyeLevelPose', () => {
     } as Partial<RoomLayoutBlueprint>));
     assert.ok(withDoor && withDoor.pos[0] > -10 + 0.59);
     assert.equal(entranceEyeLevelPose(blueprint({})), null);
+  });
+});
+
+describe('portraitOverviewPose', () => {
+  const FOV = 45;
+  /** Part de l’écran (largeur, hauteur) occupée par la salle vue de cette caméra. */
+  function spread(room: { widthM: number; depthM: number }, aspect: number, pose: { pos: number[]; target: number[] }) {
+    const sub = (a: number[], b: number[]) => a.map((v, i) => v - b[i]);
+    const dot = (a: number[], b: number[]) => a.reduce((n, v, i) => n + v * b[i], 0);
+    const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const unit = (a: number[]) => a.map((v) => v / Math.hypot(...a));
+    const forward = unit(sub(pose.target, pose.pos));
+    const right = unit(cross(forward, [0, 1, 0]));
+    const up = cross(right, forward);
+    const t = Math.tan((FOV * Math.PI) / 360);
+    let x = 0;
+    let y = 0;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const h of [0, 3]) {
+      const d = sub([(sx * room.widthM) / 2, h, (sz * room.depthM) / 2], pose.pos);
+      x = Math.max(x, Math.abs(dot(d, right)) / (dot(d, forward) * t * aspect));
+      y = Math.max(y, Math.abs(dot(d, up)) / (dot(d, forward) * t));
+    }
+    return { x, y };
+  }
+
+  it('montre toute la salle, sans la passer sous les barres', () => {
+    for (const room of [{ widthM: 24, depthM: 16 }, { widthM: 12, depthM: 30 }, { widthM: 18, depthM: 18 }, { widthM: 40, depthM: 12 }]) {
+      for (const aspect of [0.46, 0.6, 0.8]) {
+        const { x, y } = spread(room, aspect, portraitOverviewPose({ ...room, fovDeg: FOV, aspect }));
+        assert.ok(x <= 0.97 && y <= 0.81, `${room.widthM}×${room.depthM} à ${aspect} : ${x.toFixed(2)} × ${y.toFixed(2)}`);
+      }
+    }
+  });
+
+  it('tourne une salle large pour qu’elle remplisse l’écran tenu debout', () => {
+    const room = { widthM: 24, depthM: 16 };
+    const pose = portraitOverviewPose({ ...room, fovDeg: FOV, aspect: 0.46 });
+    assert.ok(Math.abs(pose.pos[0]) > Math.abs(pose.pos[2]), 'vue depuis le côté');
+    // Vue de face, au même format, il faudrait reculer davantage.
+    const deep = portraitOverviewPose({ widthM: 16, depthM: 24, fovDeg: FOV, aspect: 0.46 });
+    assert.ok(Math.abs(deep.pos[2]) > Math.abs(deep.pos[0]), 'une salle profonde reste vue de face');
+    assert.ok(Math.abs(Math.hypot(...pose.pos) - Math.hypot(...deep.pos)) < 1.5);
   });
 });
