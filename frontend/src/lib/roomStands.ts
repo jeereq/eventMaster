@@ -10,7 +10,14 @@
  * Module pur, testé avec `node --test`.
  */
 
-export type StandFinish = 'concrete' | 'wood' | 'carpet';
+export type StandFinish = 'concrete' | 'wood' | 'carpet' | 'stone' | 'grass';
+export const STAND_FINISHES: readonly StandFinish[] = ['concrete', 'wood', 'carpet', 'stone', 'grass'];
+
+/** Assise : fauteuils séparés, places derrière un pupitre continu (amphi, hémicycle), ou bancs continus. */
+export type StandSeating = 'seat' | 'desk' | 'bench';
+export const STAND_SEATING_LABELS: Record<StandSeating, string> = { seat: 'Sièges', desk: 'Sièges et pupitres', bench: 'Bancs' };
+/** Dos de l’ensemble : mur plein, colline enherbée (théâtre antique) ou façade à arcades (amphithéâtre romain). */
+export type StandOutside = 'wall' | 'hill' | 'arcade';
 
 export interface StandSpec {
   shape: 'straight' | 'arc';
@@ -34,6 +41,8 @@ export interface StandSpec {
   seats: number;
   seatColor?: string;
   finish?: StandFinish;
+  seating?: StandSeating;
+  outside?: StandOutside;
   /** Auvent au-dessus de la tribune. */
   roof?: boolean;
 }
@@ -42,6 +51,9 @@ export const STAND_ROWS_MAX = 90;
 export const STAND_SECTIONS_MAX = 40;
 /** Largeur d’une place de tribune (m), et d’un fauteuil de salle posé en rangée. */
 export const STAND_SEAT_PITCH_M = 0.5;
+/** Place sur un banc continu : on s’y serre davantage que sur un siège. */
+export const BENCH_PITCH_M = 0.45;
+const pitchOf = (s: Pick<StandSpec, 'seating'>) => (s.seating === 'bench' ? BENCH_PITCH_M : STAND_SEAT_PITCH_M);
 export const STAND_RADIUS_MAX_M = 400;
 
 const RAD = Math.PI / 180;
@@ -67,10 +79,26 @@ export function normalizeStand(raw: Partial<StandSpec> | null | undefined): Stan
     aisleM: round2(clamp(num(s.aisleM, 1.2), 0.6, 3)),
     seats: Math.round(clamp(num(s.seats, 0), 0, 200_000)),
     ...(s.seatColor ? { seatColor: s.seatColor } : {}),
-    finish: s.finish === 'wood' || s.finish === 'carpet' ? s.finish : 'concrete',
+    finish: s.finish && STAND_FINISHES.includes(s.finish) ? s.finish : 'concrete',
+    ...(s.seating === 'desk' || s.seating === 'bench' ? { seating: s.seating } : {}),
+    ...(s.outside === 'hill' || s.outside === 'arcade' ? { outside: s.outside } : {}),
     ...(s.roof ? { roof: true } : {}),
   };
 }
+
+/** Pupitre continu : du nez de la marche au bord du plateau (m), et hauteur d’écriture. */
+export const DESK_M = { from: 0.05, to: 0.38, topM: 0.74 };
+/** Banc continu : profondeur d’assise. La hauteur suit la marche des gradins de pierre. */
+export const BENCH_DEPTH_M = 0.42;
+export const benchHeightM = (s: Pick<StandSpec, 'riseM' | 'finish'>) =>
+  (s.finish === 'stone' && s.riseM >= 0.28 ? round2(clamp(s.riseM + 0.04, 0.34, 0.46)) : 0.44);
+/** Bord avant et arrière du banc, depuis le nez de la marche. */
+export const benchSpanM = (s: Pick<StandSpec, 'rowDepthM'>): [number, number] => {
+  const back = Math.min(s.rowDepthM - 0.02, 0.62 * s.rowDepthM + BENCH_DEPTH_M / 2);
+  return [Math.max(0.12, back - BENCH_DEPTH_M), back];
+};
+/** Colline adossée au dernier rang : un mètre de large pour chaque 0,55 m de haut. */
+export const hillSpreadM = (s: StandSpec) => (s.outside === 'hill' ? standTopM(s) / 0.55 + 2 : 0);
 
 export const standDepthM = (s: Pick<StandSpec, 'rows' | 'rowDepthM'>) => s.rows * s.rowDepthM;
 /** Hauteur du plancher d’un rang (0 = premier). */
@@ -108,13 +136,13 @@ export function standRowLengthM(s: StandSpec, row: number): number {
 export const standAisles = (s: StandSpec) => (s.shape === 'arc' && (s.sweepDeg ?? 90) >= 359 ? s.sections : s.sections - 1);
 
 /** Places d’un bloc sur un rang donné. */
-export function standSectionSeats(s: StandSpec, row: number, pitchM = STAND_SEAT_PITCH_M): number {
+export function standSectionSeats(s: StandSpec, row: number, pitchM = pitchOf(s)): number {
   const free = standRowLengthM(s, row) - standAisles(s) * s.aisleM;
   return Math.max(0, Math.floor(free / s.sections / pitchM));
 }
 
 /** Places que la tribune peut offrir, rang par rang et escaliers déduits. */
-export function standCapacity(s: StandSpec, pitchM = STAND_SEAT_PITCH_M): number {
+export function standCapacity(s: StandSpec, pitchM = pitchOf(s)): number {
   let total = 0;
   for (let row = 0; row < s.rows; row += 1) total += standSectionSeats(s, row, pitchM) * s.sections;
   return total;

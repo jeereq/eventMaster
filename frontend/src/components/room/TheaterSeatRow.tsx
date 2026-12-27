@@ -15,7 +15,8 @@ import type { SeatMaterial } from '@/lib/roomLayoutUtils';
  */
 
 export type SeatPose = { localX: number; localZ: number; y: number; faceY: number };
-export type TheaterSeatVariant = 'theater' | 'lounge' | 'cinema';
+/** `folding` : siège d’amphi en contreplaqué sur pied ; `bench` : place marquée sur un banc continu. */
+export type TheaterSeatVariant = 'theater' | 'lounge' | 'cinema' | 'folding' | 'bench';
 
 const PICKED = '#93c5fd';
 const BLOCKED = '#64748b';
@@ -40,9 +41,24 @@ const roundedBox = (light: boolean): Rounded => (w, h, d, r, rotX = 0, pos = [0,
   return g;
 };
 
-function seatGeometries(variant: TheaterSeatVariant, spacing: number, light: boolean) {
+type SeatGeometries = Record<'cushion' | 'back' | 'shell' | 'pan' | 'standard' | 'arm' | 'plate' | 'cup', THREE.BufferGeometry | null>;
+
+function seatGeometries(variant: TheaterSeatVariant, spacing: number, light: boolean, benchM: number): SeatGeometries {
   const rounded = roundedBox(light);
   const w = Math.min(0.5, spacing - 0.06);
+  const none = { cushion: null, back: null, shell: null, pan: null, standard: null, arm: null, plate: null, cup: null };
+  if (variant === 'folding') {
+    // Assise et dossier moulés, traverse et montants d’acier, comme dans un amphi universitaire.
+    return {
+      ...none,
+      cushion: rounded(w - 0.05, 0.028, 0.4, 0.012, -0.09, [0, 0.45, 0.05]),
+      back: rounded(w - 0.05, 0.34, 0.026, 0.012, -0.2, [0, 0.77, -0.19]),
+      shell: rounded(spacing, 0.045, 0.045, 0.01, 0, [0, 0.4, -0.16]),
+      standard: rounded(0.035, 0.42, 0.09, 0.01, 0, [0, 0.21, -0.16]),
+      pan: rounded(0.05, 0.4, 0.03, 0.01, -0.16, [0, 0.56, -0.18]),
+    };
+  }
+  if (variant === 'bench') return { ...none, cushion: rounded(w - 0.02, 0.035, 0.36, 0.014, 0, [0, benchM + 0.018, 0]) };
   if (variant === 'cinema') {
     // Fauteuil de multiplexe : assise épaisse, dossier haut avec appui-tête,
     // joues pleines jusqu’au sol et larges accoudoirs avec porte-gobelet.
@@ -87,7 +103,11 @@ function seatGeometries(variant: TheaterSeatVariant, spacing: number, light: boo
   };
 }
 
-function Instanced({ part, castShadow, onPick, onDown }: { part: Part; castShadow: boolean; onPick?: (e: ThreeEvent<MouseEvent>) => void; onDown?: (e: ThreeEvent<PointerEvent>) => void }) {
+function Instanced({ part, ...rest }: Omit<Parameters<typeof InstancedPart>[0], 'part'> & { part: Part | null }) {
+  return part ? <InstancedPart part={part} {...rest} /> : null;
+}
+
+function InstancedPart({ part, castShadow, onPick, onDown }: { part: Part; castShadow: boolean; onPick?: (e: ThreeEvent<MouseEvent>) => void; onDown?: (e: ThreeEvent<PointerEvent>) => void }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -127,6 +147,7 @@ export function TheaterSeatRow({
   onSeat,
   onSeatDown,
   light = false,
+  benchM = 0.44,
   seatMaterial,
   shellColor,
 }: {
@@ -134,6 +155,8 @@ export function TheaterSeatRow({
   onSeatDown?: (index: number, e: ThreeEvent<PointerEvent>) => void;
   /** Fauteuils simplifiés, pour les salles de plus de mille places. */
   light?: boolean;
+  /** Hauteur du banc continu, pour la variante `bench`. */
+  benchM?: number;
   seatMaterial?: SeatMaterial;
   /** Teinte de la coque arrière (dossiers bois d’un théâtre). */
   shellColor?: string;
@@ -147,7 +170,7 @@ export function TheaterSeatRow({
   castShadow?: boolean;
   onSeat?: (index: number, e: ThreeEvent<MouseEvent>) => void;
 }) {
-  const geos = useMemo(() => seatGeometries(variant, spacing, light), [variant, spacing, light]);
+  const geos = useMemo(() => seatGeometries(variant, spacing, light, benchM), [variant, spacing, light, benchM]);
   useLayoutEffect(() => () => Object.values(geos).forEach((g) => g?.dispose()), [geos]);
 
   const mats = useMemo(() => {
@@ -169,6 +192,14 @@ export function TheaterSeatRow({
     });
     const wood = getDetailSet('woodGrain');
     const cinema = variant === 'cinema';
+    if (variant === 'folding') {
+      const ply = seatMaterial === 'wood'
+        ? { map: withRepeat(wood.map, 1, 1, true), normalMap: withRepeat(wood.normalMap, 1, 1, true), normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.42 }
+        : { roughness: 0.5 };
+      const steel = () => new THREE.MeshStandardMaterial({ color: '#5b5f63', roughness: 0.45, metalness: 0.6 });
+      upholstery.dispose();
+      return { upholstery: new THREE.MeshStandardMaterial({ color: '#ffffff', ...ply }), shell: steel(), standard: steel(), arm: steel(), brass: steel(), cupMat: steel() };
+    }
     const shell = new THREE.MeshStandardMaterial({
       color: shellColor ?? (variant === 'theater' ? '#3d342d' : cinema ? '#4a444b' : frameColor),
       roughness: shellColor ? 0.5 : variant === 'theater' ? 0.45 : cinema ? 0.75 : 0.6,
@@ -217,17 +248,18 @@ export function TheaterSeatRow({
       const gap = next ? Math.hypot(next.localX - p.localX, next.localZ - p.localZ) : Infinity;
       if (gap > spacing * 1.35) standM.push(at(p, spacing / 2));
     });
-    const list: Record<string, Part> = {
-      cushion: { geometry: geos.cushion, material: mats.upholstery, matrices: seatM, colors },
-      back: { geometry: geos.back, material: mats.upholstery, matrices: seatM, colors },
-      shell: { geometry: geos.shell, material: mats.shell, matrices: seatM },
-      pan: { geometry: geos.pan, material: mats.shell, matrices: seatM },
-      plate: { geometry: geos.plate, material: mats.brass, matrices: seatM },
-      standard: { geometry: geos.standard, material: mats.standard, matrices: standM },
-      arm: { geometry: geos.arm, material: mats.arm, matrices: standM },
-      ...(geos.cup ? { cup: { geometry: geos.cup, material: mats.cupMat, matrices: standM } } : {}),
+    const part = (geometry: THREE.BufferGeometry | null, material: THREE.Material, matrices: THREE.Matrix4[], tints?: string[]): Part | null =>
+      geometry && { geometry, material, matrices, colors: tints };
+    return {
+      cushion: part(geos.cushion, mats.upholstery, seatM, colors),
+      back: part(geos.back, mats.upholstery, seatM, colors),
+      shell: part(geos.shell, mats.shell, seatM),
+      pan: part(geos.pan, mats.shell, seatM),
+      plate: part(geos.plate, mats.brass, seatM),
+      standard: part(geos.standard, mats.standard, standM),
+      arm: part(geos.arm, mats.arm, standM),
+      cup: part(geos.cup, mats.cupMat, standM),
     };
-    return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poses, spacing, pickedKey, blockedKey, seatColor, geos, mats]);
 
@@ -248,7 +280,7 @@ export function TheaterSeatRow({
       {light ? null : <Instanced part={parts.plate} castShadow={false} />}
       <Instanced part={parts.standard} castShadow={castShadow} />
       <Instanced part={parts.arm} castShadow={castShadow} />
-      {parts.cup && !light ? <Instanced part={parts.cup} castShadow={false} /> : null}
+      {light ? null : <Instanced part={parts.cup} castShadow={false} />}
     </group>
   );
 }

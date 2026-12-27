@@ -5,10 +5,17 @@ import React from 'react';
 import { AlertTriangle } from '@/components/icons';
 import { Input } from '@/components/ui';
 import { Stepper } from '@/components/room/StandPanel';
+import { STAND_SEATING_LABELS, type StandSeating } from '@/lib/roomStands';
 import { blockSeats, type RoomPlanSeatingBlock, type RoomPlanVenue } from '@/lib/roomImportedSeating';
 
 const SIDE_LABEL: Record<RoomPlanSeatingBlock['side'], string> = {
   bottom: 'face à la scène', top: 'derrière la scène', left: 'côté gauche', right: 'côté droit', all: 'tout autour',
+};
+/** Autour d’un terrain ou d’une piste, il n’y a pas de scène à laquelle faire face. */
+const FIELD_SIDE_LABEL: Record<RoomPlanSeatingBlock['side'], string> = { bottom: 'côté sud', top: 'côté nord', left: 'côté ouest', right: 'côté est', all: 'tout autour' };
+const sideLabel = (block: RoomPlanSeatingBlock, venue?: RoomPlanVenue) => {
+  if (venue?.field === 'orchestra' && block.side !== 'all') return 'autour de l’orchestre';
+  return (venue?.field ? FIELD_SIDE_LABEL : SIDE_LABEL)[block.side];
 };
 const CAPACITY_SOURCE: Record<NonNullable<RoomPlanVenue['capacitySource']>, string> = {
   said: 'Capacité que vous avez donnée.',
@@ -43,7 +50,7 @@ export default function ImportedSeatingReview({ venue, blocks, capacity, onBlock
           <li key={index} className="space-y-2 p-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="min-w-0 truncate text-sm font-semibold text-foreground">{block.name}</span>
-              <span className="shrink-0 text-xs text-muted tabular-nums">{n(blockSeats(block))} places, {SIDE_LABEL[block.side]}</span>
+              <span className="shrink-0 text-xs text-muted tabular-nums">{n(blockSeats(block))} places, {sideLabel(block, venue)}</span>
             </div>
             {block.doubt || (block.certainty ?? 1) < 0.6 ? (
               <p className="flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300">
@@ -54,6 +61,16 @@ export default function ImportedSeatingReview({ venue, blocks, capacity, onBlock
             <Stepper label="Rangs" value={block.rows} step={1} min={1} max={90} onChange={(rows) => edit(index, { rows })} />
             <Stepper label="Places par rang, en moyenne" value={block.seatsPerRow} step={block.seatsPerRow > 200 ? 20 : 2} min={2} max={2500} onChange={(seatsPerRow) => edit(index, { seatsPerRow })} />
             <Stepper label="Blocs entre les escaliers" value={block.sections} step={1} min={1} max={40} onChange={(sections) => edit(index, { sections })} />
+            <label className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 text-sm text-foreground leading-tight">Type de places</span>
+              <select
+                className="min-h-11 rounded-[var(--radius-button)] border border-border bg-surface px-3 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/25"
+                value={block.seatType ?? 'seat'}
+                onChange={(e) => edit(index, { seatType: e.target.value as StandSeating })}
+              >
+                {(Object.keys(STAND_SEATING_LABELS) as StandSeating[]).map((s) => <option key={s} value={s}>{STAND_SEATING_LABELS[s]}</option>)}
+              </select>
+            </label>
           </li>
         ))}
       </ul>

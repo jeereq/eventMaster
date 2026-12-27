@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeStand, placeStand, standAisles, standCapacity, standExtentM, standFrame, standOutline,
+  benchHeightM, benchSpanM, normalizeStand, placeStand, standAisles, standCapacity, standExtentM, standFrame, standOutline,
   standPlanLines, standPlanPoint, standRowY, standSeats, standSectionSeats, standSectionSpan, standTopM,
 } from './roomStands.ts';
 
@@ -80,5 +80,22 @@ describe('tribunes et gradins', () => {
     assert.equal(standSeats({ kind: 'zone', stand: { seats: 0 } }), 0);
     assert.equal(standSeats({ kind: 'zone' }), 0);
     assert.equal(standSeats({ kind: 'table', stand: { seats: 5 } }), 0);
+  });
+});
+
+describe('bancs et pupitres', () => {
+  it('garde les réglages connus et oublie les autres', () => {
+    const s = normalizeStand({ ...arc, finish: 'stone', seating: 'bench', outside: 'hill' });
+    assert.deepEqual([s.finish, s.seating, s.outside], ['stone', 'bench', 'hill']);
+    const odd = normalizeStand({ ...arc, finish: 'or' as never, seating: 'trône' as never, outside: 'douves' as never });
+    assert.ok(odd.finish !== ('or' as never) && !odd.seating && !odd.outside);
+  });
+
+  it('serre davantage sur un banc que sur des sièges, et le tient dans la marche', () => {
+    const bench = normalizeStand({ ...arc, seating: 'bench' });
+    assert.ok(standCapacity(bench) > standCapacity(arc));
+    const [from, to] = benchSpanM(bench);
+    assert.ok(from > 0 && to < bench.rowDepthM && to - from > 0.3);
+    assert.ok(benchHeightM(bench) >= 0.34 && benchHeightM(bench) <= 0.46);
   });
 });

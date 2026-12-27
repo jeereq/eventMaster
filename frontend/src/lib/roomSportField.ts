@@ -1,12 +1,12 @@
 /**
- * Terrains de sport : dimensions officielles et tracés, en mètres.
+ * Terrains de sport et pistes de spectacle : dimensions officielles et tracés, en mètres.
  * Les mêmes lignes servent au plan 2D (SVG) et à la vue 3D (bandes peintes).
  *
  * Repère local : origine au centre, longueur du terrain le long de z.
  * Module pur, testé avec `node --test`.
  */
 
-export type SportFieldKind = 'football' | 'footballTrack' | 'basketball' | 'handball' | 'volleyball';
+export type SportFieldKind = 'football' | 'footballTrack' | 'basketball' | 'handball' | 'volleyball' | 'sandArena' | 'orchestra' | 'circusRing';
 
 export const SPORT_FIELD_LABELS: Record<SportFieldKind, string> = {
   football: 'Terrain de football',
@@ -14,7 +14,21 @@ export const SPORT_FIELD_LABELS: Record<SportFieldKind, string> = {
   basketball: 'Terrain de basket',
   handball: 'Terrain de handball',
   volleyball: 'Terrain de volley',
+  sandArena: 'Arène ovale en sable',
+  orchestra: 'Orchestre rond (théâtre antique)',
+  circusRing: 'Piste ronde de cirque',
 };
+/** Pistes entourées de gradins courbes : amphithéâtre romain, théâtre antique, cirque. */
+export const ROUND_FIELDS: readonly SportFieldKind[] = ['sandArena', 'orchestra', 'circusRing'];
+export const isRoundField = (kind: SportFieldKind) => ROUND_FIELDS.includes(kind);
+/** « au terrain », « de l’arène »… : le mot juste dans les réglages et les mesures. */
+const FIELD_WORDS: Partial<Record<SportFieldKind, { to: string; from: string }>> = {
+  footballTrack: { to: 'à la piste', from: 'De la piste' },
+  sandArena: { to: 'à l’arène', from: 'De l’arène' },
+  orchestra: { to: 'à l’orchestre', from: 'De l’orchestre' },
+  circusRing: { to: 'à la piste', from: 'De la piste' },
+};
+export const fieldWords = (kind: SportFieldKind | undefined) => (kind && FIELD_WORDS[kind]) || { to: 'au terrain', from: 'Du terrain' };
 
 export type FieldPoint = [number, number];
 export interface FieldLine {
@@ -23,13 +37,14 @@ export interface FieldLine {
   widthM: number;
   color: string;
 }
-export type FieldSurface = 'grass' | 'track' | 'parquet' | 'court';
-/** Surface pleine : rectangle arrondi (le rayon des angles vaut la demi-largeur pour une piste). */
+export type FieldSurface = 'grass' | 'track' | 'parquet' | 'court' | 'sand' | 'kerb';
+/** Surface pleine : rectangle arrondi (le rayon des angles vaut la demi-largeur pour une piste), ou ovale. */
 export interface FieldArea {
   surface: FieldSurface;
   widthM: number;
   lengthM: number;
   radiusM: number;
+  oval?: boolean;
 }
 export interface SportField {
   /** Emprise totale, dégagements compris. */
@@ -66,6 +81,53 @@ export function roundedRect(w: number, l: number, r: number, steps = 24): FieldP
     ...arc(x, -z, radius, 270, 360, steps),
   ];
 }
+
+export interface Oval {
+  /** Arcs des deux bouts : rayon, demi-ouverture (°) et décalage du centre le long du grand axe. */
+  endRadiusM: number;
+  endHalfDeg: number;
+  endOffsetM: number;
+  /** Arcs des deux côtés : grand rayon, demi-ouverture et décalage du centre sur le petit axe. */
+  sideRadiusM: number;
+  sideHalfDeg: number;
+  sideOffsetM: number;
+}
+
+/**
+ * Ovale à quatre centres, celui des arpenteurs romains : quatre arcs de cercle qui se raccordent
+ * sans angle. Les gradins, à distance constante, restent des arcs de même centre.
+ */
+export function ovalOf(widthM: number, lengthM: number): Oval {
+  const b = widthM / 2;
+  const a = Math.max(b, lengthM / 2);
+  const d = (a - b) / (Math.cos(Math.PI / 6) + 0.5 - 1);
+  let end = a - d / 2;
+  let side = end + d;
+  let half = 60;
+  if (end < b / 4) {
+    // Très allongé : les bouts gardent un rayon d’au moins le quart, et s’ouvrent davantage.
+    end = b / 4;
+    side = ((a - end) ** 2 + b * b - end * end) / (2 * (b - end));
+    half = (Math.atan2(side - b, a - end) * 180) / Math.PI;
+  }
+  return { endRadiusM: end, endHalfDeg: half, endOffsetM: a - end, sideRadiusM: side, sideHalfDeg: 90 - half, sideOffsetM: side - b };
+}
+
+export function ovalPoints(widthM: number, lengthM: number, steps = 24): FieldPoint[] {
+  const o = ovalOf(widthM, lengthM);
+  // Sens de `roundedRect` : du côté droit vers le bas du plan.
+  return [
+    ...arc(-o.sideOffsetM, 0, o.sideRadiusM, 0, o.sideHalfDeg, steps),
+    ...arc(0, o.endOffsetM, o.endRadiusM, 90 - o.endHalfDeg, 90 + o.endHalfDeg, steps * 2),
+    ...arc(o.sideOffsetM, 0, o.sideRadiusM, 180 - o.sideHalfDeg, 180 + o.sideHalfDeg, steps * 2),
+    ...arc(0, -o.endOffsetM, o.endRadiusM, 270 - o.endHalfDeg, 270 + o.endHalfDeg, steps * 2),
+    ...arc(-o.sideOffsetM, 0, o.sideRadiusM, 360 - o.sideHalfDeg, 360, steps),
+  ];
+}
+
+/** Contour d’une surface de terrain. */
+export const fieldAreaOutline = (a: Pick<FieldArea, 'widthM' | 'lengthM' | 'radiusM' | 'oval'>, steps = 24) =>
+  (a.oval ? ovalPoints(a.widthM, a.lengthM, steps) : roundedRect(a.widthM, a.lengthM, a.radiusM, steps));
 
 const mirror = (points: FieldPoint[]): FieldPoint[] => points.map(([x, z]) => [-x, -z]);
 
@@ -179,10 +241,34 @@ export const SPORT_FIELDS: Record<SportFieldKind, SportField> = {
     areas: [{ surface: 'court', widthM: 15, lengthM: 24, radiusM: 0 }, { surface: 'parquet', widthM: 9, lengthM: 18, radiusM: 0 }],
     lines: volleyLines(),
   },
+  // Amphithéâtre d’El Jem : arène de 64 × 39 m, entourée d’un mur de podium.
+  sandArena: {
+    widthM: 39,
+    lengthM: 64,
+    cornerM: 0,
+    areas: [{ surface: 'sand', widthM: 39, lengthM: 64, radiusM: 0, oval: true }],
+    lines: [],
+  },
+  // Théâtre d’Épidaure : orchestre de 20 m, cerné d’un seuil de calcaire, autel au centre.
+  orchestra: {
+    widthM: 20,
+    lengthM: 20,
+    cornerM: 10,
+    areas: [{ surface: 'kerb', widthM: 20, lengthM: 20, radiusM: 10 }, { surface: 'sand', widthM: 19.2, lengthM: 19.2, radiusM: 9.6 }],
+    lines: [{ points: arc(0, 0, 0.36, 0, 360, 24), closed: true, widthM: 0.12, color: '#8d8474' }],
+  },
+  // Piste de cirque : 13 m de diamètre, banquette rouge autour.
+  circusRing: {
+    widthM: 14,
+    lengthM: 14,
+    cornerM: 7,
+    areas: [{ surface: 'kerb', widthM: 14, lengthM: 14, radiusM: 7 }, { surface: 'sand', widthM: 13, lengthM: 13, radiusM: 6.5 }],
+    lines: [],
+  },
 };
 
 export function isSportFieldKind(value: unknown): value is SportFieldKind {
-  return typeof value === 'string' && value in SPORT_FIELDS;
+  return typeof value === 'string' && Object.hasOwn(SPORT_FIELDS, value);
 }
 
 /** Couleurs de base, pour le plan 2D et en secours en 3D. */
@@ -191,4 +277,6 @@ export const FIELD_SURFACE_COLORS: Record<FieldSurface, string> = {
   track: '#a9472f',
   parquet: '#c99a62',
   court: '#2f5d8a',
+  sand: '#94836a',
+  kerb: '#c9bfaa',
 };

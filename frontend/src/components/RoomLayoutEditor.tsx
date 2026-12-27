@@ -8,8 +8,8 @@ import { useHideAiFabWhileVisible } from '@/components/landing/useHideAiFabWhile
 import { introViewLabel, introViewsFor, resolveIntroView, type RoomIntroView } from '@/lib/roomIntroView';
 import { isTieredRoom } from '@/lib/roomAudienceView';
 import StandPanel from '@/components/room/StandPanel';
-import { STAND_BOOKABLE_MAX, STAND_CHOICE_LABELS, bookableStandSeats, createStandZone, editStand, looseRowCount, resizeVenueCanvas, standRowsOf, standZones, venueSpacing, type StandKindChoice } from '@/lib/roomStandEdit';
-import { SPORT_FIELDS, SPORT_FIELD_LABELS, type SportFieldKind } from '@/lib/roomSportField';
+import { STAND_BOOKABLE_MAX, STAND_CHOICE_LABELS, addRingStands, addSportFieldZone, bookableStandSeats, createStandZone, editStand, looseRowCount, resizeVenueCanvas, standBlockSeats, venueFocusRect, standRowsOf, standSeatMaterial, standZones, venueSpacing, type StandKindChoice } from '@/lib/roomStandEdit';
+import { SPORT_FIELDS, SPORT_FIELD_LABELS, isRoundField, type SportFieldKind } from '@/lib/roomSportField';
 import { VENUE_SIDE_MAX_M } from '@/lib/roomImportedSeating';
 import {
   DEFAULT_GUEST_SIMULATION,
@@ -2222,10 +2222,31 @@ export default function RoomLayoutEditor({
     const seed = createBlueprintZone(`${STAND_CHOICE_LABELS[choice]}${same ? ` ${same + 1}` : ''}`, 1, { zoneKind: 'stand' });
     const zone = createStandZone(blueprint, choice, { ...seed, groupId: makeLayoutId('stand'), storyId: resolveActiveStoryId(blueprint) });
     const withZone = { ...blueprint, furniture: [...blueprint.furniture, zone] };
-    const next = choice === 'bleacher' || bookableStandSeats(blueprint.furniture) > STAND_BOOKABLE_MAX - 600 ? withZone : editStand(withZone, zone.id, { bookable: true }, () => makeLayoutId('row'));
+    const next = choice === 'bleacher' || bookableStandSeats(blueprint.furniture) > STAND_BOOKABLE_MAX - 600 ? withZone : editStand(withZone, zone.id, { bookable: true, seatMaterial: standSeatMaterial(choice) }, () => makeLayoutId('row'));
     const onTop = choice !== 'balcony' && venueSpacing(next).some((c) => c.id === 'overlap' && !c.ok);
     updateBlueprint(next, { message: onTop ? `« ${zone.label} » ajouté sur un autre bloc : plus de place libre, déplacez-le ou agrandissez la salle` : `« ${zone.label} » ajouté`, kind: 'add' });
     selectStand(zone.id, next);
+  };
+
+  /** Anneau de gradins autour de l’arène, du terrain ou de la scène centrale. */
+  const addStandRing = () => {
+    if (!caps.canZones || !caps.canAddRows) {
+      log('Les gradins ne sont pas inclus dans votre forfait', 'info');
+      return;
+    }
+    const storyId = resolveActiveStoryId(blueprint);
+    const ring = addRingStands(blueprint, (label) => ({ ...createBlueprintZone(label, 1, { zoneKind: 'stand' }), groupId: makeLayoutId('stand'), storyId }), () => makeLayoutId('row'));
+    if (!ring) {
+      log(venueFocusRect(blueprint) ? 'La scène est trop près d’un mur pour des gradins tout autour : placez-la au milieu ou agrandissez la salle' : 'Ajoutez d’abord une arène, une piste, un terrain ou une scène : les gradins en feront le tour', 'info');
+      return;
+    }
+    const grown = ring.blueprint.canvas.widthM > blueprint.canvas.widthM + 0.05 || ring.blueprint.canvas.heightM > blueprint.canvas.heightM + 0.05;
+    const seats = standZones(ring.blueprint).filter((z) => ring.zoneIds.includes(z.id)).reduce((n, z) => n + standBlockSeats(ring.blueprint, z), 0);
+    updateBlueprint(ring.blueprint, {
+      message: `Gradins tout autour : ${seats.toLocaleString('fr-FR')} places${grown ? `, lieu porté à ${ring.blueprint.canvas.widthM.toLocaleString('fr-FR')} × ${ring.blueprint.canvas.heightM.toLocaleString('fr-FR')} m` : ''}`,
+      kind: 'add',
+    });
+    selectStand(ring.zoneIds[0], ring.blueprint);
   };
 
   /** Terrain aux dimensions officielles ; la salle s’agrandit s’il n’y tient pas. */
@@ -2234,17 +2255,9 @@ export default function RoomLayoutEditor({
       log('Les zones (piste, VIP, buffet) ne sont pas incluses dans votre forfait', 'info');
       return;
     }
-    const field = SPORT_FIELDS[kind];
-    const need = { widthM: Math.ceil(field.widthM + 4), heightM: Math.ceil(field.lengthM + 4) };
-    const canvas = { widthM: Math.max(blueprint.canvas.widthM, need.widthM), heightM: Math.max(blueprint.canvas.heightM, need.heightM) };
-    const roomy = resizeVenueCanvas(blueprint, canvas);
-    const w = (field.widthM / canvas.widthM) * 100;
-    const h = (field.lengthM / canvas.heightM) * 100;
-    const zone = {
-      ...createBlueprintZone(SPORT_FIELD_LABELS[kind], 1, { zoneKind: 'sport' }),
-      x: 50 - w / 2, y: 50 - h / 2, w, h, sportField: kind, storyId: resolveActiveStoryId(blueprint),
-    };
-    updateBlueprint({ ...roomy, furniture: [zone, ...roomy.furniture] }, { message: `« ${zone.label} » ajouté`, kind: 'add' });
+    const zone = { ...createBlueprintZone(SPORT_FIELD_LABELS[kind], 1, { zoneKind: 'sport' }), storyId: resolveActiveStoryId(blueprint) };
+    const added = addSportFieldZone(blueprint, kind, zone);
+    updateBlueprint(added.blueprint, { message: `« ${zone.label} » ajouté${added.openAir ? ', en plein air : murs et toit masqués' : ''}`, kind: 'add' });
     setSelection([{ kind: 'zone', id: zone.id }]);
   };
 
@@ -9331,7 +9344,7 @@ export default function RoomLayoutEditor({
           <div className="p-4 bg-surface-muted rounded-[var(--radius-card)] border space-y-3">
             <p className="text-base font-semibold text-foreground">{selectedFurniture.label}</p>
             <p className={EDITOR_HINT}>
-              {SPORT_FIELDS[kind].widthM.toLocaleString('fr-FR')} × {SPORT_FIELDS[kind].lengthM.toLocaleString('fr-FR')} m, tracés officiels compris.
+              {SPORT_FIELDS[kind].widthM.toLocaleString('fr-FR')} × {SPORT_FIELDS[kind].lengthM.toLocaleString('fr-FR')} m{isRoundField(kind) ? '.' : ', tracés officiels compris.'}
             </p>
             <label className="block text-xs space-y-1">
               <span className="font-semibold text-muted">Terrain</span>
@@ -9351,6 +9364,9 @@ export default function RoomLayoutEditor({
                 {(Object.keys(SPORT_FIELDS) as SportFieldKind[]).map((k) => <option key={k} value={k}>{SPORT_FIELD_LABELS[k]}</option>)}
               </select>
             </label>
+            <button type="button" onClick={addStandRing} className={cn(EDITOR_PANEL_BTN, 'w-full border-primary/40 text-primary')}>
+              <Plus className="w-3 h-3" /> Gradins tout autour
+            </button>
             <div className="grid grid-cols-2 gap-1.5 pt-1">
               <button type="button" onClick={() => updateFurniture(selectedFurniture.id, { rotation: (selectedFurniture.rotation ?? 0) === 0 ? 90 : 0 }, 'Terrain tourné')} className={cn(EDITOR_PANEL_BTN, 'border-border text-muted')}>
                 <RotateCw className="w-3 h-3" /> Tourner 90°
@@ -9987,8 +10003,9 @@ export default function RoomLayoutEditor({
       push('chair-groups', 'Groupes de chaises…', 'Mobilier', () => setQuickCreate('chairs'), 'rangées');
     }
     if (caps.canZones) {
-      (Object.keys(STAND_CHOICE_LABELS) as StandKindChoice[]).forEach((choice) => push(`stand-${choice}`, STAND_CHOICE_LABELS[choice], 'Gradins et terrains', () => addStand(choice), 'gradins tribune balcon amphithéâtre théâtre stade places marches escaliers'));
-      (Object.keys(SPORT_FIELDS) as SportFieldKind[]).forEach((kind) => push(`sport-${kind}`, SPORT_FIELD_LABELS[kind], 'Gradins et terrains', () => addSportField(kind), 'terrain stade sport football basket handball volley piste'));
+      (Object.keys(STAND_CHOICE_LABELS) as StandKindChoice[]).forEach((choice) => push(`stand-${choice}`, STAND_CHOICE_LABELS[choice], 'Gradins et terrains', () => addStand(choice), 'gradins tribune balcon amphithéâtre théâtre stade places marches escaliers pupitres université cours bancs antique'));
+      push('stand-ring', 'Gradins tout autour', 'Gradins et terrains', addStandRing, 'gradins anneau arène amphithéâtre romain cirque stade scène centrale');
+      (Object.keys(SPORT_FIELDS) as SportFieldKind[]).forEach((kind) => push(`sport-${kind}`, SPORT_FIELD_LABELS[kind], 'Gradins et terrains', () => addSportField(kind), 'terrain stade sport football basket handball volley piste arène cirque théâtre antique'));
       push('zone-dance', 'Piste de danse', 'Zones', () => addZone('Piste de danse', { zoneKind: 'dance', material: 'vinyl' }), 'dancefloor');
       push('zone-vip', 'Espace VIP', 'Zones', () => addZone('Espace VIP', { zoneKind: 'vip', material: 'marble' }));
       push('zone-buffet', 'Zone buffet', 'Zones', () => addZone('Zone buffet', { zoneKind: 'buffet', material: 'wood' }));
@@ -10247,13 +10264,17 @@ export default function RoomLayoutEditor({
           >
             <LayoutGrid className="w-3.5 h-3.5" aria-hidden /> Emplacements…
           </button>
+          <p className="basis-full pt-1 text-xs font-semibold text-muted">Gradins</p>
           {(Object.keys(STAND_CHOICE_LABELS) as StandKindChoice[]).map((choice) => (
             <button key={choice} type="button" onClick={() => addStand(choice)} className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE)}>{STAND_CHOICE_LABELS[choice]}</button>
           ))}
+          <button type="button" onClick={addStandRing} className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE)} title="Autour de l’arène, du terrain ou de la scène centrale">Gradins tout autour</button>
+          <p className="basis-full pt-1 text-xs font-semibold text-muted">Terrains et arènes</p>
           {(Object.keys(SPORT_FIELDS) as SportFieldKind[]).map((kind) => (
             <button key={kind} type="button" onClick={() => addSportField(kind)} className={cn(EDITOR_TOOL, EDITOR_TOOL_IDLE)}>{SPORT_FIELD_LABELS[kind]}</button>
           ))}
         </></Gate>
+        <p className="basis-full pt-1 text-xs font-semibold text-muted">Murs et toit</p>
         <button
           type="button"
           onClick={toggleOpenSpace}

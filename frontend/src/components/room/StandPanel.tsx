@@ -7,8 +7,9 @@
 import { useMemo, useState } from 'react';
 import { Check, Minus, Plus, AlertTriangle } from '@/components/icons';
 import { cn } from '@/lib/cn';
-import { makeLayoutId, type RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
-import { STAND_ROWS_MAX, STAND_SECTIONS_MAX, normalizeStand, standCapacity, standDepthM, type StandFinish, type StandSpec } from '@/lib/roomStands';
+import { makeLayoutId, type RoomLayoutBlueprint, type SeatMaterial } from '@/lib/roomLayoutUtils';
+import { STAND_ROWS_MAX, STAND_SEATING_LABELS, STAND_SECTIONS_MAX, normalizeStand, standCapacity, standDepthM, type StandFinish, type StandOutside, type StandSeating, type StandSpec } from '@/lib/roomStands';
+import { fieldWords } from '@/lib/roomSportField';
 import {
   STAND_BOOKABLE_MAX,
   editStand,
@@ -25,7 +26,10 @@ const FIELD =
   'w-full min-h-11 px-3 py-2 rounded-[var(--radius-button)] border border-border bg-surface text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary';
 const STEP_BTN =
   'inline-flex items-center justify-center min-h-11 min-w-11 rounded-[var(--radius-button)] border border-border bg-surface text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-30 disabled:cursor-not-allowed';
-const FINISHES: Record<StandFinish, string> = { concrete: 'Béton', wood: 'Bois', carpet: 'Moquette' };
+const FINISHES: Record<StandFinish, string> = { concrete: 'Béton', wood: 'Bois', carpet: 'Moquette', stone: 'Pierre', grass: 'Herbe' };
+
+const OUTSIDES: Record<StandOutside, string> = { wall: 'Mur plein', hill: 'Colline en herbe', arcade: 'Façade à arcades' };
+const SEAT_MATERIALS: Partial<Record<SeatMaterial, string>> = { velvet: 'Velours', fabric: 'Tissu', leather: 'Cuir', wood: 'Bois', plastic: 'Plastique' };
 
 const num = (v: number, digits = 2) => v.toLocaleString('fr-FR', { maximumFractionDigits: digits });
 
@@ -67,7 +71,10 @@ export default function StandPanel({ blueprint, zoneId, readOnly, onChange, onSe
   if (!zone) return null;
   const spec = normalizeStand(zone.stand);
   const seats = standBlockSeats(blueprint, zone);
-  const bookable = standRowsOf(blueprint, zone).length > 0;
+  const seatRows = standRowsOf(blueprint, zone);
+  const bookable = seatRows.length > 0;
+  const seating = spec.seating ?? 'seat';
+  const material = seatRows[0]?.seatMaterial ?? 'velvet';
   const distance = standFrontDistanceM(blueprint, zone);
   const focus = venueFocusRect(blueprint);
   const total = zones.reduce((n, z) => n + standBlockSeats(blueprint, z), 0);
@@ -119,7 +126,7 @@ export default function StandPanel({ blueprint, zoneId, readOnly, onChange, onSe
       <div className="space-y-2">
         <p className="text-xs font-semibold text-muted">Emplacement</p>
         {distance != null && (
-          <Stepper label={focus?.kind === 'field' ? 'Distance au terrain' : 'Distance à la scène'} value={distance} unit="m" step={0.5} min={0} max={150} disabled={disabled} onChange={(v) => apply({ distanceM: v }, `Premier rang à ${num(v)} m`)} />
+          <Stepper label={`Distance ${focus?.kind === 'field' ? fieldWords(focus.field).to : 'à la scène'}`} value={distance} unit="m" step={0.5} min={0} max={150} disabled={disabled} onChange={(v) => apply({ distanceM: v }, `Premier rang à ${num(v)} m`)} />
         )}
         <Stepper label="Orientation" value={Math.round(zone.rotation ?? 0)} unit="°" step={5} min={-180} max={180} disabled={disabled} onChange={(v) => apply({ rotation: v }, `Bloc tourné à ${v}°`)} />
         <Stepper label="Hauteur du premier rang" value={spec.baseM} unit="m" step={0.1} min={0} max={50} disabled={disabled} onChange={(v) => apply({ baseM: v }, `Premier rang à ${num(v)} m du sol`)} />
@@ -160,6 +167,38 @@ export default function StandPanel({ blueprint, zoneId, readOnly, onChange, onSe
           <span>Fauteuils réservables un à un</span>
         </label>
         <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs space-y-1">
+            <span className="font-semibold text-muted">Places</span>
+            <select
+              className={FIELD}
+              value={seating}
+              disabled={disabled}
+              onChange={(e) => {
+                const next = e.target.value as StandSeating;
+                // Un pupitre prend de la place : le rang s’élargit pour laisser passer derrière.
+                apply({ seating: next, ...(next === 'desk' && spec.rowDepthM < 0.9 ? { rowDepthM: 0.95 } : {}) }, `Places : ${STAND_SEATING_LABELS[next]}`);
+              }}
+            >
+              {(Object.keys(STAND_SEATING_LABELS) as StandSeating[]).map((s) => <option key={s} value={s}>{STAND_SEATING_LABELS[s]}</option>)}
+            </select>
+          </label>
+          {bookable && seating !== 'bench' && (
+            <label className="block text-xs space-y-1">
+              <span className="font-semibold text-muted">Matière des sièges</span>
+              <select className={FIELD} value={material} disabled={disabled} onChange={(e) => apply({ seatMaterial: e.target.value as SeatMaterial }, `Sièges : ${SEAT_MATERIALS[e.target.value as SeatMaterial]}`)}>
+                {Object.entries(SEAT_MATERIALS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                {SEAT_MATERIALS[material] ? null : <option value={material}>Autre</option>}
+              </select>
+            </label>
+          )}
+          {!spec.suspended && (
+            <label className="block text-xs space-y-1">
+              <span className="font-semibold text-muted">Arrière du bloc</span>
+              <select className={FIELD} value={spec.outside ?? 'wall'} disabled={disabled} onChange={(e) => apply({ outside: e.target.value as StandOutside }, `Arrière : ${OUTSIDES[e.target.value as StandOutside]}`)}>
+                {(Object.keys(OUTSIDES) as StandOutside[]).map((o) => <option key={o} value={o}>{OUTSIDES[o]}</option>)}
+              </select>
+            </label>
+          )}
           <label className="block text-xs space-y-1">
             <span className="font-semibold text-muted">Structure</span>
             <select className={FIELD} value={spec.finish} disabled={disabled} onChange={(e) => apply({ finish: e.target.value as StandFinish }, `Structure : ${FINISHES[e.target.value as StandFinish]}`)}>

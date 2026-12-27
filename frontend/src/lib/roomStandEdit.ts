@@ -7,9 +7,9 @@
  *
  * Module pur, testé avec `node --test`.
  */
-import type { RoomLayoutBlueprint } from './roomLayoutUtils.ts';
-import { seatingObstacles, standSeatRows, standSpotAt, balconyHeadroomM } from './roomImportedSeating.ts';
-import { SPORT_FIELDS } from './roomSportField.ts';
+import type { RoomLayoutBlueprint, SeatMaterial } from './roomLayoutUtils.ts';
+import { VENUE_SIDE_MAX_M, planSeating, seatingObstacles, standSeatRows, standSpotAt, balconyHeadroomM, type RoomPlanSeatingBlock } from './roomImportedSeating.ts';
+import { SPORT_FIELDS, fieldAreaOutline, fieldWords, isRoundField, type SportFieldKind } from './roomSportField.ts';
 import {
   normalizeStand,
   placeStand,
@@ -48,7 +48,9 @@ export function standBlockSeats(bp: Pick<RoomLayoutBlueprint, 'furniture'>, zone
 type RectM = { x0: number; y0: number; x1: number; y1: number };
 
 /** Ce que regarde le public : la scène, sinon le terrain. */
-export function venueFocusRect(bp: Pick<RoomLayoutBlueprint, 'furniture' | 'fixtures' | 'canvas'>): (RectM & { kind: 'stage' | 'field' }) | null {
+export type VenueFocus = RectM & { kind: 'stage' | 'field'; field?: SportFieldKind; /** Contour d’une piste ronde ou ovale, en mètres. */ outline?: Array<[number, number]> };
+
+export function venueFocusRect(bp: Pick<RoomLayoutBlueprint, 'furniture' | 'fixtures' | 'canvas'>): VenueFocus | null {
   const { widthM: W, heightM: H } = bp.canvas;
   const stage = bp.fixtures.find((f) => f.kind === 'stage') ?? bp.fixtures.find((f) => f.kind === 'podium');
   const field = bp.furniture.find((f): f is Zone => f.kind === 'zone' && Boolean(f.sportField));
@@ -59,13 +61,31 @@ export function venueFocusRect(bp: Pick<RoomLayoutBlueprint, 'furniture' | 'fixt
     const cy = ((field.y + field.h / 2) / 100) * H;
     const w = turned ? size.lengthM : size.widthM;
     const h = turned ? size.widthM : size.lengthM;
-    return { kind: 'field', x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
+    const outline = isRoundField(field.sportField)
+      ? fieldAreaOutline(size.areas[0], 36).map(([x, y]): [number, number] => (turned ? [cx + y, cy + x] : [cx + x, cy + y]))
+      : undefined;
+    return { kind: 'field', field: field.sportField, outline, x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
   }
   if (!stage) return null;
   return { kind: 'stage', x0: (stage.x / 100) * W, y0: (stage.y / 100) * H, x1: ((stage.x + stage.w) / 100) * W, y1: ((stage.y + stage.h) / 100) * H };
 }
 
 const toRect = (x: number, y: number, r: RectM) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.y0 - y, 0, y - r.y1));
+
+/** Distance au contour ; 0 à l’intérieur. Une arène ovale n’occupe pas les coins de son rectangle. */
+function toFocus(x: number, y: number, f: VenueFocus): number {
+  if (!f.outline) return toRect(x, y, f);
+  let best = Infinity;
+  let inside = false;
+  f.outline.forEach(([ax, ay], i) => {
+    const [bx, by] = f.outline![(i + 1) % f.outline!.length];
+    const [dx, dy] = [bx - ax, by - ay];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / Math.max(1e-9, dx * dx + dy * dy)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    if (ay > y !== by > y && x < (dx * (y - ay)) / dy + ax) inside = !inside;
+  });
+  return inside ? 0 : best;
+}
 
 /** Du nez du premier rang (au plus près) au bord de la scène ou du terrain, en mètres. */
 export function standFrontDistanceM(bp: Pick<RoomLayoutBlueprint, 'furniture' | 'fixtures' | 'canvas'>, zone: StandZone): number | null {
@@ -76,7 +96,7 @@ export function standFrontDistanceM(bp: Pick<RoomLayoutBlueprint, 'furniture' | 
   let best = Infinity;
   for (let i = 0; i <= n; i += 1) {
     const p = standPlanPoint(spec, zone, i / n, 0, bp.canvas);
-    best = Math.min(best, toRect((p.x / 100) * bp.canvas.widthM, (p.y / 100) * bp.canvas.heightM, focus));
+    best = Math.min(best, toFocus((p.x / 100) * bp.canvas.widthM, (p.y / 100) * bp.canvas.heightM, focus));
   }
   return round1(best);
 }
@@ -91,6 +111,8 @@ export type StandPatch = Partial<Omit<StandSpec, 'suspended' | 'roof'>> & {
   rotation?: number;
   /** Fauteuils réservables un à un, ou places comptées par la tribune. */
   bookable?: boolean;
+  /** Matière des sièges réservables : bois et plastique donnent des sièges d’amphi sur pied. */
+  seatMaterial?: SeatMaterial;
 };
 
 /** Au-delà, un bloc se vend par tribune et non fauteuil par fauteuil. */
@@ -109,7 +131,7 @@ export function editStand(bp: RoomLayoutBlueprint, zoneId: string, patch: StandP
   const zone = bp.furniture.find((f): f is StandZone => f.id === zoneId && isStandZone(f));
   if (!zone) return bp;
   const before = normalizeStand(zone.stand);
-  const { label, distanceM, rotation, bookable: wanted, ...specPatch } = patch;
+  const { label, distanceM, rotation, bookable: wanted, seatMaterial, ...specPatch } = patch;
   const oldRows = standRowsOf(bp, zone);
   const bookable = wanted ?? oldRows.length > 0;
   let spec = normalizeStand({ ...before, ...specPatch });
@@ -149,7 +171,7 @@ export function editStand(bp: RoomLayoutBlueprint, zoneId: string, patch: StandP
           ? { x: sample.focusX, y: sample.focusY }
           : focus ? { x: ((focus.x0 + focus.x1) / 2 / W) * 100, y: ((focus.y0 + focus.y1) / 2 / H) * 100 } : { x: 50, y: 2 },
         chairStyle: sample.chairStyle,
-        seatMaterial: sample.seatMaterial,
+        seatMaterial: seatMaterial ?? sample.seatMaterial,
         seatColor: specPatch.seatColor ?? sample.chairSeatColor ?? spec.seatColor,
         obstacles: spec.suspended ? [] : seatingObstacles(bp.fixtures, bp.canvas),
       })
@@ -192,14 +214,29 @@ export function placeStandCopy(bp: RoomLayoutBlueprint, zone: StandZone): Pick<S
   );
 }
 
-export type StandKindChoice = 'straight' | 'arc' | 'balcony' | 'bleacher';
+export type StandKindChoice = 'straight' | 'arc' | 'lecture' | 'stone' | 'balcony' | 'bleacher';
 
 export const STAND_CHOICE_LABELS: Record<StandKindChoice, string> = {
   straight: 'Gradins droits',
   arc: 'Gradins courbes',
+  lecture: 'Amphi à pupitres',
+  stone: 'Gradins en pierre',
   balcony: 'Balcon',
   bleacher: 'Tribune',
 };
+
+/** Cotes de départ de chaque modèle : profondeur et hauteur de marche, matière, sièges. */
+const STAND_STARTS: Record<StandKindChoice, Pick<StandSpec, 'rowDepthM' | 'riseM' | 'finish' | 'seating'> & { arc: boolean }> = {
+  straight: { arc: false, rowDepthM: 0.95, riseM: 0.2, finish: 'carpet' },
+  arc: { arc: true, rowDepthM: 0.95, riseM: 0.2, finish: 'carpet' },
+  // Pupitre continu : 1 m par rang, pour passer derrière une personne assise.
+  lecture: { arc: true, rowDepthM: 1, riseM: 0.26, finish: 'concrete', seating: 'desk' },
+  stone: { arc: true, rowDepthM: 0.8, riseM: 0.38, finish: 'stone', seating: 'bench' },
+  balcony: { arc: true, rowDepthM: 0.95, riseM: 0.4, finish: 'carpet' },
+  bleacher: { arc: false, rowDepthM: 0.8, riseM: 0.38, finish: 'concrete' },
+};
+/** Matière des sièges d’un nouveau bloc. */
+export const standSeatMaterial = (choice: StandKindChoice): SeatMaterial | undefined => (choice === 'lecture' ? 'wood' : undefined);
 
 /** Tout le bloc tient dans la salle, avec de quoi passer le long des murs. */
 function standFits(bp: RoomLayoutBlueprint, zone: Pick<Zone, 'x' | 'y' | 'w' | 'h' | 'rotation'>, spec: StandSpec): boolean {
@@ -216,8 +253,7 @@ export function createStandZone(bp: RoomLayoutBlueprint, choice: StandKindChoice
   const { widthM: W, heightM: H } = bp.canvas;
   const focus = venueFocusRect(bp);
   const lowest = standZones(bp).filter((z) => !z.stand.suspended);
-  const rowDepthM = choice === 'bleacher' ? 0.8 : 0.95;
-  const arc = choice === 'arc' || choice === 'balcony';
+  const { arc, rowDepthM, riseM, finish, seating } = STAND_STARTS[choice];
 
   const make = (start: { x: number; y: number }, angle: number, baseM: number, room: number, curved = arc): StandZone => {
     const [ux, uy] = [Math.round(Math.sin(angle * RAD)), Math.round(Math.cos(angle * RAD))];
@@ -233,12 +269,13 @@ export function createStandZone(bp: RoomLayoutBlueprint, choice: StandKindChoice
         ...(curved ? { radiusM, sweepDeg } : { lengthM }),
         rows,
         rowDepthM,
-        riseM: choice === 'balcony' ? 0.4 : choice === 'bleacher' ? 0.38 : 0.2,
+        riseM,
         baseM,
         suspended: choice === 'balcony',
         sections: Math.max(1, Math.round(lengthM / 10)),
         seats: 0,
-        finish: choice === 'bleacher' ? 'concrete' : 'carpet',
+        finish,
+        seating,
       });
     };
     let spec = build();
@@ -301,6 +338,143 @@ export function createStandZone(bp: RoomLayoutBlueprint, choice: StandKindChoice
   return [facing, ...others].find(free) ?? facing;
 }
 
+/** Monuments à ciel ouvert : pas de murs de salle autour. */
+const isAntiqueField = (kind: SportFieldKind) => kind === 'sandArena' || kind === 'orchestra';
+
+/** Intérieur des murs, en mètres ; tout le plan quand les murs sont masqués. */
+function roomRectM(bp: Pick<RoomLayoutBlueprint, 'metadata' | 'roomOutline'>, canvas: RoomLayoutBlueprint['canvas']): RectM {
+  const o = bp.metadata.showWalls === false ? null : bp.roomOutline;
+  if (!o) return { x0: 0, y0: 0, x1: canvas.widthM, y1: canvas.heightM };
+  return { x0: (o.x / 100) * canvas.widthM, y0: (o.y / 100) * canvas.heightM, x1: ((o.x + o.w) / 100) * canvas.widthM, y1: ((o.y + o.h) / 100) * canvas.heightM };
+}
+
+/** Plan assez grand pour que cette surface tienne entre les murs, qui sont en retrait du bord. */
+function canvasForRoomM(bp: RoomLayoutBlueprint, need: RoomLayoutBlueprint['canvas']): RoomLayoutBlueprint['canvas'] {
+  const r = roomRectM(bp, { widthM: 1, heightM: 1 });
+  const up = (v: number) => Math.min(VENUE_SIDE_MAX_M, Math.ceil(v * 2 - 1e-6) / 2);
+  return { widthM: up(need.widthM / Math.max(0.3, r.x1 - r.x0)), heightM: up(need.heightM / Math.max(0.3, r.y1 - r.y0)) };
+}
+
+/**
+ * Terrain, arène ou piste à ses vraies dimensions, au milieu du plan, qui s’agrandit s’il le faut.
+ * Dans un lieu encore vide, une arène ou un théâtre antique s’installe en plein air, sans murs ni toit.
+ */
+export function addSportFieldZone(bp: RoomLayoutBlueprint, kind: SportFieldKind, base: Omit<Zone, 'x' | 'y' | 'w' | 'h'>): { blueprint: RoomLayoutBlueprint; openAir: boolean } {
+  const size = SPORT_FIELDS[kind];
+  const openAir = isAntiqueField(kind) && bp.furniture.length === 0 && bp.metadata.showWalls !== false;
+  const place: RoomLayoutBlueprint = openAir
+    ? { ...bp, metadata: { ...bp.metadata, showWalls: false, showRoof: false, ...(bp.metadata.floorImageUrl ? {} : { floorType: kind === 'orchestra' ? 'herbe' : 'terreBattue' }) } }
+    : bp;
+  const need = canvasForRoomM(place, { widthM: size.widthM + 4, heightM: size.lengthM + 4 });
+  const canvas = { ...place.canvas, widthM: Math.max(place.canvas.widthM, need.widthM), heightM: Math.max(place.canvas.heightM, need.heightM) };
+  const roomy = resizeVenueCanvas(place, canvas);
+  const w = (size.widthM / canvas.widthM) * 100;
+  const h = (size.lengthM / canvas.heightM) * 100;
+  return { blueprint: { ...roomy, furniture: [{ ...base, x: 50 - w / 2, y: 50 - h / 2, w, h, sportField: kind }, ...roomy.furniture] }, openAir };
+}
+
+/** Terrain, gradins et leurs rangées déplacés d’un seul tenant, en % du plan. */
+function shiftVenue(bp: RoomLayoutBlueprint, dx: number, dy: number): RoomLayoutBlueprint {
+  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return bp;
+  return {
+    ...bp,
+    furniture: bp.furniture.map((f) => {
+      if (f.kind === 'zone' && (f.stand || f.sportField)) return { ...f, x: f.x + dx, y: f.y + dy };
+      if (f.kind === 'row' && f.onStand) {
+        return { ...f, x: f.x + dx, y: f.y + dy, ...(f.focusX != null && f.focusY != null ? { focusX: f.focusX + dx, focusY: f.focusY + dy } : {}) };
+      }
+      return f;
+    }),
+  };
+}
+
+/** Rangs, marches et matière d’un anneau de gradins, selon ce qu’il entoure. */
+function ringBlock(kind: SportFieldKind | undefined): RoomPlanSeatingBlock {
+  const base = { name: 'Gradins', side: 'all' as const, arcDeg: 0, seatsPerRow: 100, sections: 4, firstRowM: 3, baseM: 0 };
+  if (kind === 'sandArena') return { ...base, rows: 20, firstRowM: 2, baseM: 2.4, rowDepthM: 0.8, riseM: 0.42, seatType: 'bench', finish: 'stone', color: '#cdb58a' };
+  if (kind === 'orchestra') return { ...base, side: 'bottom', arcDeg: 200, sections: 12, rows: 20, firstRowM: 2, rowDepthM: 0.8, riseM: 0.36, seatType: 'bench', finish: 'stone', color: '#c9bfa8' };
+  if (kind === 'circusRing') return { ...base, rows: 10, firstRowM: 2, rowDepthM: 0.9, riseM: 0.3, finish: 'wood' };
+  if (kind === 'football' || kind === 'footballTrack') return { ...base, rows: 24, firstRowM: 6, baseM: 1, rowDepthM: 0.8, riseM: 0.4 };
+  if (kind) return { ...base, rows: 10, firstRowM: 3.5, baseM: 0.8, rowDepthM: 0.85, riseM: 0.36 };
+  return { ...base, rows: 8, rowDepthM: 0.95, riseM: 0.2 };
+}
+
+/**
+ * Gradins tout autour de l’arène, du terrain ou de la scène centrale, en suivant son contour. Autour
+ * d’un terrain, la salle s’agrandit ; autour d’une scène, les rangs s’arrêtent à un mètre des murs.
+ * S’il y a déjà des gradins, l’anneau devient l’étage du dessus : derrière eux et plus haut.
+ * `null` quand rien n’est à entourer, ou quand la scène est trop près d’un mur.
+ */
+export function addRingStands(
+  bp: RoomLayoutBlueprint,
+  makeBase: (label: string) => Omit<Zone, 'x' | 'y' | 'w' | 'h'>,
+  newId: () => string,
+): { blueprint: RoomLayoutBlueprint; zoneIds: string[] } | null {
+  const focus = venueFocusRect(bp);
+  if (!focus) return null;
+  const { widthM: W, heightM: H } = bp.canvas;
+  const field = bp.furniture.find((f): f is Zone => f.kind === 'zone' && Boolean(f.sportField));
+  const kind = focus.field;
+  const block = ringBlock(kind);
+  const lower = standZones(bp).filter((z) => !z.stand.suspended);
+  if (lower.length) {
+    // Un palier d’un mètre et demi entre deux étages, pour circuler.
+    block.firstRowM = Math.max(...lower.map((z) => (standFrontDistanceM(bp, z) ?? 0) + z.stand.rows * z.stand.rowDepthM)) + 1.5;
+    block.baseM = Math.max(...lower.map((z) => standTopM(normalizeStand(z.stand)))) + block.riseM;
+    if (block.side !== 'all') block.sections *= 2;
+  }
+  const layout = (canvas: RoomLayoutBlueprint['canvas'], rows: number) => {
+    const plan = planSeating({
+      canvas,
+      seating: [{ ...block, rows }],
+      venue: kind ? { type: isRoundField(kind) ? 'amphitheatre' : 'arena', field: kind, openAir: isAntiqueField(kind) } : undefined,
+      stage: kind ? null : { x: (focus.x0 / W) * 100, y: (focus.y0 / H) * 100, w: ((focus.x1 - focus.x0) / W) * 100, h: ((focus.y1 - focus.y0) / H) * 100 },
+      turned: Math.abs(Math.sin((field?.rotation ?? 0) * RAD)) > 0.5,
+      fixedSize: !kind,
+    });
+    const placed = plan.pieces.map((p) => ({ name: p.name, spec: p.spec, zone: placeStand(p.spec, p.front, p.angleDeg, plan.canvas) }));
+    const room = roomRectM(bp, plan.canvas);
+    // Un mètre le long des murs, pour circuler derrière le dernier rang.
+    const fits = placed.length > 0 && placed.every(({ spec, zone }) => {
+      const e = standExtentM(spec, zone, plan.canvas);
+      return e.x0 > room.x0 + 0.95 && e.y0 > room.y0 + 0.95 && e.x1 < room.x1 - 0.95 && e.y1 < room.y1 - 0.95;
+    });
+    return { plan, placed, fits };
+  };
+  const wantedRows = block.rows;
+  let ring = layout(bp.canvas, wantedRows);
+  // Autour d’un terrain, la salle s’agrandit jusqu’à ce que ses murs passent derrière le dernier rang.
+  for (let pass = 0; kind && !ring.fits && pass < 4; pass += 1) ring = layout(canvasForRoomM(bp, ring.plan.canvas), wantedRows);
+  for (let rows = wantedRows - 1; !kind && !ring.fits && rows >= 2; rows -= 1) ring = layout(bp.canvas, rows);
+  if (!ring.fits) return null;
+  const { plan, placed } = ring;
+  const grown = plan.canvas.widthM > W + 0.01 || plan.canvas.heightM > H + 0.01;
+  let roomy = grown ? resizeVenueCanvas(bp, plan.canvas) : bp;
+  const pitch = roomy.furniture.find((f): f is Zone => f.id === field?.id && f.kind === 'zone');
+  // L’anneau se cale sur le milieu de la salle : le terrain et les gradins déjà posés y viennent aussi.
+  if (pitch && plan.field) {
+    const { box } = plan.field;
+    roomy = shiftVenue(roomy, box.x + box.w / 2 - pitch.x - pitch.w / 2, box.y + box.h / 2 - pitch.y - pitch.h / 2);
+  }
+  const zones = placed.map(({ name, spec, zone }): StandZone => {
+    const base = makeBase(name);
+    return { ...base, ...zone, ...(spec.seatColor ? { color: spec.seatColor } : {}), stand: spec };
+  });
+  let next: RoomLayoutBlueprint = {
+    ...roomy,
+    // La colline ou la façade passe à l’étage du dessus.
+    furniture: [...roomy.furniture.map((f) => (
+      isStandZone(f) && !f.stand.suspended && zones[0].stand.outside ? { ...f, stand: { ...f.stand, outside: undefined } } : f
+    )), ...zones],
+  };
+  const bookable = plan.bookable && bookableStandSeats(bp.furniture) + plan.seats <= STAND_BOOKABLE_MAX;
+  for (const z of zones) {
+    if (bookable) next = editStand(next, z.id, { bookable: true }, newId);
+    else if (!z.stand.seats) next = editStand(next, z.id, { seats: standCapacity(z.stand) }, newId);
+  }
+  return { blueprint: next, zoneIds: zones.map((z) => z.id) };
+}
+
 /**
  * Change la taille de la salle sans étirer les gradins ni le terrain : ils gardent leurs mètres et
  * restent centrés, puisque leurs marches, leurs rangées et leurs lignes sont à l’échelle.
@@ -329,7 +503,7 @@ export function resizeVenueCanvas(bp: RoomLayoutBlueprint, next: { widthM: numbe
 }
 
 export interface SpacingCheck {
-  id: 'front' | 'aisle' | 'run' | 'pitch' | 'walls' | 'balcony' | 'ceiling' | 'overlap';
+  id: 'desk' | 'front' | 'aisle' | 'run' | 'pitch' | 'walls' | 'balcony' | 'ceiling' | 'overlap';
   label: string;
   /** Mesure constatée, prête à lire. */
   value: string;
@@ -353,7 +527,7 @@ export function venueSpacing(bp: RoomLayoutBlueprint): SpacingCheck[] {
   const focus = venueFocusRect(bp);
   if (focus && floor.length) {
     const d = Math.min(...floor.map((s) => standFrontDistanceM(bp, s.zone) ?? Infinity));
-    add({ id: 'front', label: focus.kind === 'field' ? 'Du terrain au premier rang' : 'De la scène au premier rang', value: fmt(d), advice: '2 m ou plus', ok: d >= 1.95 });
+    add({ id: 'front', label: `${focus.kind === 'field' ? fieldWords(focus.field).from : 'De la scène'} au premier rang`, value: fmt(d), advice: '2 m ou plus', ok: d >= 1.95 });
   }
   const withAisles = specs.filter((s) => s.spec.sections > 1);
   if (withAisles.length) {
@@ -364,6 +538,11 @@ export function venueSpacing(bp: RoomLayoutBlueprint): SpacingCheck[] {
   add({ id: 'run', label: 'Sièges entre deux escaliers', value: String(run), advice: '32 au plus', ok: run <= 32 });
   const pitch = Math.min(...specs.map((s) => s.spec.rowDepthM));
   add({ id: 'pitch', label: 'Profondeur d’un rang', value: fmt(pitch), advice: '0,8 m ou plus', ok: pitch >= 0.795 });
+  const desks = specs.filter((s) => s.spec.seating === 'desk');
+  if (desks.length) {
+    const d = Math.min(...desks.map((s) => s.spec.rowDepthM));
+    add({ id: 'desk', label: 'Rang avec pupitre', value: fmt(d), advice: '0,9 m ou plus', ok: d >= 0.895 });
+  }
 
   if (bp.metadata.showWalls !== false) {
     const o = bp.roomOutline ?? { x: 0, y: 0, w: 100, h: 100 };
