@@ -31,11 +31,16 @@ export default function ListingActivityHighlights({
   authorLabel,
   onViewAllActivity,
   className,
+  title = 'Réalisations',
+  prominent = false,
 }: {
   activityPreview?: MarketplaceActivityPreviewItem[] | null;
   authorLabel: string;
   onViewAllActivity?: () => void;
   className?: string;
+  title?: string;
+  /** Titre de section de page (vitrine), au lieu du petit titre d'une fiche. */
+  prominent?: boolean;
 }) {
   const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
 
@@ -49,11 +54,11 @@ export default function ListingActivityHighlights({
   );
 
   return (
-    <section className={cn('space-y-3 pt-4 border-t border-border', className)}>
+    <section className={cn('space-y-3', !prominent && 'pt-4 border-t border-border', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-sm font-semibold text-foreground">Réalisations</h2>
-          <p className="text-xs text-muted">Récents clichés de {authorLabel}</p>
+          <h2 className={prominent ? 'font-display text-lg font-semibold text-foreground sm:text-xl' : 'text-sm font-semibold text-foreground'}>{title}</h2>
+          <p className={cn(prominent ? 'text-sm' : 'text-xs', 'text-muted')}>Récents clichés de {authorLabel}</p>
         </div>
         {onViewAllActivity ? (
           <button

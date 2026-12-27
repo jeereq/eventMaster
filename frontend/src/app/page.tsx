@@ -4,6 +4,7 @@ import SiteShell from '@/components/site/SiteShell';
 import { Audiences, SiteCta, Trio } from '@/components/site/sections';
 import HomeHero from '@/components/site/home/HomeHero';
 import HomeMarketplace from '@/components/site/home/HomeMarketplace';
+import HomeRealisations from '@/components/site/home/HomeRealisations';
 import HomeStudios from '@/components/site/home/HomeStudios';
 import HomeModels from '@/components/site/home/HomeModels';
 import HomeSteps from '@/components/site/home/HomeSteps';
@@ -33,6 +34,7 @@ export default async function Home() {
       <JsonLd data={[organizationLd(site.platformName, site.description), websiteLd(site.platformName)]} />
       <HomeHero />
       <HomeMarketplace />
+      <HomeRealisations />
       <HomeStudios />
       <HomeModels />
       <HomeSteps />
