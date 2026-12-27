@@ -40,6 +40,7 @@ import {
   normalizeRoomPlanVideoUrl,
   roomPlanVideoPosterUrl,
 } from '../services/roomPlanVideo';
+import { readKnownRoomSize } from '../services/roomPlanVideoSurvey';
 import {
   saveAiRoomPlanComposeRun,
   listAiRoomPlanComposeRuns,
@@ -543,6 +544,9 @@ function readRoomPlanComposeBody(body: Record<string, unknown>) {
     videoFrameUrls,
     isVideo,
     videoDurationS,
+    /** « Salle vide » : murs, ouvertures, colonnes et plafond, sans mobilier. */
+    videoScope: isVideo && body.videoScope === 'architecture' ? 'architecture' as const : undefined,
+    knownSize: isVideo ? readKnownRoomSize(body.knownSize) : undefined,
     widthM: typeof body.widthM === 'number' && Number.isFinite(body.widthM) ? body.widthM : 20,
     heightM: typeof body.heightM === 'number' && Number.isFinite(body.heightM) ? body.heightM : 16,
     roomType: typeof body.roomType === 'string' ? body.roomType : undefined,
@@ -668,6 +672,8 @@ export async function publicComposeRoomPlan(req: AuthenticatedRequest, res: Resp
       ...readRoomPlanComposeBody({ ...body, videoUrl: undefined, videoFrameUrls: undefined }),
       videoUrl: undefined,
       videoFrameUrls: undefined,
+      videoScope: undefined,
+      knownSize: undefined,
       isVideo: false,
     };
     if (!input.imageUrl && input.brief.trim().length < 8) {

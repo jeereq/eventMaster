@@ -29,6 +29,7 @@ import {
 } from '@/lib/roomPoolDesign';
 import { resolveGardenOptions, type GardenOptions } from '@/lib/roomGardenLayout';
 import { getCroppedBackgroundStyle } from '@/lib/imageCropUtils';
+import { isLightHexColor } from '@/lib/ticketPricing';
 import { HOME_FURNITURE_META, type HomeFurnitureStyle } from '@/lib/roomHomeFurniture';
 import FlowerRenderer from '@/components/FlowerRenderer';
 import { Sparkles, ShieldAlert } from '@/components/icons';
@@ -1164,18 +1165,25 @@ export default function FixtureRenderer({
   }
 
   if (fixture.kind === 'loungeSofa') {
+    // Même tissu qu’en 3D : un canapé bleu reste bleu sur le plan.
+    const fabric = fixture.color ?? '#475569';
+    const shade = (percent: number, toward: 'black' | 'white') => `color-mix(in srgb, ${fabric} ${percent}%, ${toward})`;
+    const cushion = { backgroundColor: fabric, borderColor: shade(70, 'black') };
     return (
       <div className={`${fill ? 'relative' : 'absolute'} select-none ${className}`} style={positionStyle}>
-        <div className="relative w-full h-full rounded-xl border-2 border-emerald-700/60 bg-gradient-to-b from-emerald-900 to-slate-900 text-white flex flex-col justify-between p-1.5 shadow-sm overflow-hidden">
+        <div
+          className="relative w-full h-full rounded-xl border-2 flex flex-col justify-between p-1.5 shadow-sm overflow-hidden"
+          style={{ backgroundColor: shade(82, 'black'), borderColor: shade(60, 'black') }}
+        >
           {/* Dossier rembourré */}
-          <div className="w-full h-2 rounded-full bg-emerald-800 border border-emerald-600/40" />
+          <div className="w-full h-2 rounded-full border" style={{ backgroundColor: shade(78, 'white'), borderColor: shade(70, 'black') }} />
           {/* Assise et coussins */}
           <div className="flex justify-around items-center gap-1 flex-1 py-0.5">
-            <span className="flex-1 h-full rounded-md bg-emerald-950/80 border border-emerald-600/30" />
-            <span className="flex-1 h-full rounded-md bg-emerald-950/80 border border-emerald-600/30" />
+            <span className="flex-1 h-full rounded-md border" style={cushion} />
+            <span className="flex-1 h-full rounded-md border" style={cushion} />
           </div>
           {showLabel && (
-            <span className="text-[7.5px] font-bold text-center text-emerald-200 uppercase truncate">
+            <span className={`text-[7.5px] font-bold text-center uppercase truncate ${isLightHexColor(fabric) ? 'text-slate-900' : 'text-white'}`}>
               {fixture.label || 'Canapé Lounge'}
             </span>
           )}

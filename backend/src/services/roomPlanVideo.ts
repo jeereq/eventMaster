@@ -10,7 +10,7 @@ type HttpError = Error & { status?: number };
 export const ROOM_PLAN_VIDEO_MAX_SECONDS = 90;
 export const ROOM_PLAN_VIDEO_DEFAULT_SECONDS = 60;
 export const ROOM_PLAN_VIDEO_FRAMES_MIN = 6;
-export const ROOM_PLAN_VIDEO_FRAMES_MAX = 12;
+export const ROOM_PLAN_VIDEO_FRAMES_MAX = 16;
 /** Au-dessus, la vidéo passe par l’API Fichiers de Gemini plutôt qu’en ligne dans la requête. */
 export const ROOM_PLAN_VIDEO_INLINE_MAX_BYTES = 18 * 1024 * 1024;
 export const ROOM_PLAN_VIDEO_FETCH_MAX_BYTES = 80 * 1024 * 1024;
@@ -51,7 +51,7 @@ export function normalizeRoomPlanVideoUrl(raw: unknown, cloudName = process.env.
 
 /**
  * Images clés extraites dans le navigateur puis importées : seulement des images
- * du Cloudinary de la plateforme, 12 au plus. Les autres entrées sont ignorées.
+ * du Cloudinary de la plateforme, 16 au plus. Les autres entrées sont ignorées.
  */
 export function normalizeRoomPlanFrameUrls(raw: unknown, cloudName = process.env.CLOUDINARY_CLOUD_NAME || ''): string[] {
   if (!Array.isArray(raw)) return [];
@@ -105,12 +105,12 @@ export function roomPlanVideoFrameUrl(videoUrl: string, seconds: number, width =
   return withTransformation(videoUrl, `so_${offset},c_limit,w_${width},h_${width},q_auto`, 'jpg');
 }
 
-/** Instants des images clés, répartis sur la vidéo (6 à 12 images, une toutes les ~6 s). */
+/** Instants des images clés, répartis sur la vidéo (6 à 16 images, une toutes les ~3 s). */
 export function roomPlanVideoKeyframeTimes(durationS: number): number[] {
   const duration = clampRoomPlanVideoSeconds(durationS);
   const count = Math.min(
     ROOM_PLAN_VIDEO_FRAMES_MAX,
-    Math.max(ROOM_PLAN_VIDEO_FRAMES_MIN, Math.round(duration / 6)),
+    Math.max(ROOM_PLAN_VIDEO_FRAMES_MIN, Math.round(duration / 3)),
   );
   const start = Math.min(0.5, duration / 4);
   const end = Math.max(start, duration - 0.5);

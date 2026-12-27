@@ -1637,6 +1637,7 @@ function OpeningMesh({
   inSide = 1,
   wallOrigin,
   wallAngle = 0,
+  plainWall = false,
 }: {
   opening: RoomWallOpening;
   wallLengthM: number;
@@ -1647,6 +1648,8 @@ function OpeningMesh({
   /** Milieu du mur au sol [x, z] et direction : savoir si la fenêtre donne dehors. */
   wallOrigin: [number, number];
   wallAngle?: number;
+  /** Mur sans moulures (paroi vitrée) : l’encadrement prend la couleur du dormant. */
+  plainWall?: boolean;
 }) {
   const windowView = React.useContext(WindowViewContext);
   const localX = (opening.t - 0.5) * wallLengthM;
@@ -1781,7 +1784,7 @@ function OpeningMesh({
         </>
       ) : (
         <>
-          <Architrave w={w} h={h} z={inSide * (thick / 2)} side={inSide} color={TRIM_DEFAULT_COLOR} />
+          <Architrave w={w} h={h} z={inSide * (thick / 2)} side={inSide} color={plainWall ? frameColor : TRIM_DEFAULT_COLOR} />
           <WindowUnit
             w={w}
             h={h}
@@ -2162,6 +2165,7 @@ function WallMesh({
           inSide={inSide}
           wallOrigin={[midX, midZ]}
           wallAngle={angle}
+          plainWall={trimStyle === 'none'}
         />
       ))}
       {/* Images et graffitis ; en vue maquette, seulement ceux qui tiennent sous la coupe. */}

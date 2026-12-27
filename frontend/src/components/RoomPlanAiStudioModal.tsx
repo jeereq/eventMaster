@@ -31,7 +31,18 @@ import {
   type AiRoomPlanComposeHistoryItem,
 } from '@/lib/aiRoomPlanComposeHistory';
 import RoomPlanPromptSelector from '@/components/RoomPlanPromptSelector';
-import RoomPlanAiComposeForm, { ROOM_SCENARIOS, type RoomPlanComposeIntent } from '@/components/RoomPlanAiComposeForm';
+import RoomPlanAiComposeForm, {
+  ROOM_SCENARIOS,
+  type RoomPlanComposeIntent,
+  type RoomPlanVideoSizeFields,
+} from '@/components/RoomPlanAiComposeForm';
+import {
+  ROOM_CEILING_MAX_M,
+  ROOM_CEILING_MIN_M,
+  ROOM_SIZE_MAX_M,
+  ROOM_SIZE_MIN_M,
+  parseMeters,
+} from '@/lib/roomVideoImport';
 import { StudioAiTabs, type StudioAiTabId } from '@/components/StudioAiTabs';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
 import { Alert, Button, Modal } from '@/components/ui';
@@ -85,6 +96,8 @@ export default function RoomPlanAiStudioModal({
   const [videoFrames, setVideoFrames] = useState<RoomVideoFrame[]>([]);
   const [framesState, setFramesState] = useState<'idle' | 'extracting' | 'ready' | 'unavailable'>('idle');
   const [framesProgress, setFramesProgress] = useState(0);
+  const [videoScope, setVideoScope] = useState<'full' | 'architecture'>('full');
+  const [videoSize, setVideoSize] = useState<RoomPlanVideoSizeFields>({ width: '', length: '', ceiling: '' });
   const [uploadStage, setUploadStage] = useState<string | null>(null);
   const extractionRef = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -202,6 +215,12 @@ export default function RoomPlanAiStudioModal({
       setError('Les images de la vidéo sont encore en préparation. Patientez quelques secondes.');
       return;
     }
+    const knownWidth = parseMeters(videoSize.width, ROOM_SIZE_MIN_M, ROOM_SIZE_MAX_M);
+    const knownLength = parseMeters(videoSize.length, ROOM_SIZE_MIN_M, ROOM_SIZE_MAX_M);
+    if (intent === 'video' && (knownWidth == null) !== (knownLength == null)) {
+      setError('Donnez la largeur et la longueur en mètres, ou laissez les deux vides pour que l’IA mesure la salle.');
+      return;
+    }
     if (!canAffordAiAction(getAiSimulationAllowance(), tokenCost)) {
       setTokenModalOpen(true);
       setError(`Cette création utilise ${tokenCost} jetons.`);
@@ -257,12 +276,22 @@ export default function RoomPlanAiStudioModal({
           imageUrl = await readImageFile(file);
         }
       }
+      const knownCeiling = parseMeters(videoSize.ceiling, ROOM_CEILING_MIN_M, ROOM_CEILING_MAX_M);
+      const knownSize = intent === 'video' && knownWidth != null && knownLength != null
+        ? { widthM: knownWidth, lengthM: knownLength, ceilingM: knownCeiling }
+        : undefined;
+      // Plafond seul : un fait de plus pour l’IA, qui mesure le reste.
+      const ceilingNote = intent === 'video' && !knownSize && knownCeiling != null
+        ? `Hauteur sous plafond : ${knownCeiling} m.`
+        : '';
       const result = await composeRoomPlanWithAi({
-        brief: prompt.trim(),
+        brief: [prompt.trim(), ceilingNote].filter(Boolean).join('\n'),
         imageUrl,
         videoUrl,
         videoFrameUrls: videoFrameUrls.length ? videoFrameUrls : undefined,
         videoDurationS: videoUrl || videoFrameUrls.length ? durationS : undefined,
+        videoScope: intent === 'video' ? videoScope : undefined,
+        knownSize,
         roomType: current.roomType,
         widthM: current.canvas.widthM,
         heightM: current.canvas.heightM,
@@ -410,8 +439,12 @@ export default function RoomPlanAiStudioModal({
               frames: videoFrames,
               framesState,
               framesProgress,
+              scope: videoScope,
+              onScopeChange: setVideoScope,
+              size: videoSize,
+              onSizeChange: setVideoSize,
             }}
-            note={`Salle actuelle : ${current.canvas.widthM} × ${current.canvas.heightM} m. Le plan en cours est remplacé ; vous pourrez revenir en arrière avec Annuler (Ctrl+Z).`}
+            note={`${intent === 'video' ? '' : `Salle actuelle : ${current.canvas.widthM} × ${current.canvas.heightM} m. `}Le plan en cours est remplacé ; vous pourrez revenir en arrière avec Annuler (Ctrl+Z).`}
           />
           </>
           ) : null}

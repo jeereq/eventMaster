@@ -48,13 +48,13 @@ describe('normalizeRoomPlanVideoUrl', () => {
 });
 
 describe('normalizeRoomPlanFrameUrls', () => {
-  it('garde seulement les images du Cloudinary de la plateforme, 12 au plus', () => {
+  it('garde seulement les images du Cloudinary de la plateforme, 16 au plus', () => {
     const ok = 'https://res.cloudinary.com/demo/image/upload/v1/f.jpg';
     const out = normalizeRoomPlanFrameUrls(
       [ok, 'https://res.cloudinary.com/other/image/upload/f.jpg', 'https://evil.test/a.jpg', 'data:image/png;base64,AA', 42, ...Array(20).fill(ok)],
       'demo',
     );
-    assert.equal(out.length, 12);
+    assert.equal(out.length, ROOM_PLAN_VIDEO_FRAMES_MAX);
     assert.ok(out.every((u) => u === ok));
     assert.deepEqual(normalizeRoomPlanFrameUrls('nope', 'demo'), []);
   });
@@ -176,7 +176,7 @@ describe('analyzeRoomPlanVideo', () => {
     assert.equal(user[1].text, 'Image 0');
     assert.equal(user[2].type, 'image_url');
     const images = user.filter((part) => part.type === 'image_url');
-    assert.equal(images.length, 8);
+    assert.equal(images.length, 16);
     // Les images sont téléchargées par le serveur : OpenAI reçoit des data URLs, pas des liens.
     assert.ok(images.every((part) => String((part.image_url as { url: string }).url).startsWith('data:image/jpeg;base64,')));
     assert.ok(draft.items.some((item) => item.kind === 'stage'));
@@ -215,7 +215,7 @@ describe('analyzeRoomPlanVideo', () => {
     assert.ok(!urls.some((u) => u.includes('/audio/transcriptions')), 'pas de transcription sans vidéo');
     const user = chatBody!.messages.find((m) => m.role === 'user')!.content as Array<Record<string, unknown>>;
     assert.equal(user.filter((part) => part.type === 'image_url').length, 4);
-    assert.match(String(user.find((part) => part.type === 'text')?.text), /No usable audio narration/);
+    assert.match(String(user.find((part) => part.type === 'text')?.text), /size of the room is UNKNOWN/);
   });
 
   it('dit clairement quand les images de la vidéo sont illisibles', async () => {
@@ -253,7 +253,8 @@ describe('analyzeRoomPlanVideo', () => {
     assert.equal((parts[0].inline_data as { mime_type: string }).mime_type, 'video/mp4');
     assert.match(String(parts[parts.length - 1].text), /walkthrough video/);
     assert.ok(draft.items.some((item) => item.kind === 'stage'));
-    assert.ok(draft.warnings.some((w) => w.includes('depuis une vidéo')));
+    // La taille lue est annoncée avec son origine, au lieu d’un avertissement général.
+    assert.match(draft.warnings[0], /^Taille estimée, à vérifier : 24 × 14 m/);
   });
 
   it('retombe sur les images clés si la vidéo ne peut pas être préparée', async () => {
@@ -276,11 +277,11 @@ describe('analyzeRoomPlanVideo', () => {
     const draft = await analyzeRoomPlanVideo({ videoUrl: VIDEO, durationS: 36, widthM: 20, heightM: 12 });
     const parts = (geminiBodies[0] as { contents: Array<{ parts: Array<Record<string, unknown>> }> }).contents[0].parts;
     const images = parts.filter((p) => p.inline_data);
-    assert.equal(images.length, 6);
+    assert.equal(images.length, 12);
     // Images dans l’ordre chronologique, chacune précédée de son numéro, puis la consigne.
     assert.equal(parts[0].text, 'Image 0');
     assert.equal(parts[2].text, 'Image 1');
-    assert.match(String(parts[parts.length - 1].text), /6 key frames/);
+    assert.match(String(parts[parts.length - 1].text), /12 key frames/);
     assert.ok(draft.items.length >= 2);
   });
 });
@@ -434,7 +435,12 @@ describe('fidélité de la lecture vidéo', () => {
       if (String(url).includes('/image/upload/')) {
         return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
       }
-      bodies.push(JSON.parse(String(init?.body)));
+      const body = JSON.parse(String(init?.body));
+      // Le relevé de la salle ne donne rien ici : la lecture du mobilier dessine tout, comme avant.
+      if (/building surveyor/.test(String(body.messages[0].content))) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
+      }
+      bodies.push(body);
       const answer = bodies.length === 1
         ? {
           view: 'perspective',
@@ -487,7 +493,7 @@ describe('fidélité de la lecture vidéo', () => {
         return new Response(new Uint8Array(2048), { status: 200, headers: { 'content-type': 'image/jpeg' } });
       }
       chats += 1;
-      if (chats > 1) return new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 500 });
+      if (chats > 2) return new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 500 });
       const answer = { view: 'perspective', items: [{ kind: 'table', x: 10, y: 10, w: 10, h: 10 }], walls: [] };
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }), { status: 200 });
     }) as typeof fetch;
@@ -527,6 +533,16 @@ describe('coin salon filmé', () => {
     const out = arrangeVideoLounge([sofa(34, 20), table(), bench], canvas);
     assert.equal(out.converted, 0);
     assert.equal(out.items[1].kind, 'table');
+  });
+
+  it('laisse deux banquettes dos à dos regarder chacune de leur côté', () => {
+    // Banquette B collée au dos de A ; seule A est devant la table basse.
+    const seat = (x: number, rotation: number): RoomPlanVisionItem => ({ kind: 'loungeSofa', x, y: 36, w: 9, h: 22, rotation, anchor: 'box' });
+    const out = arrangeVideoLounge([seat(20, 270), seat(29, 90), table({ kind: 'coffeeTable', x: 42 })], canvas);
+    assert.equal(out.joined, 0);
+    assert.equal(out.items[0].rotation, 270);
+    assert.equal(out.items[1].rotation, 90);
+    assert.equal(out.items[0].x, 20);
   });
 
   it('garde une table de repas posée loin des canapés', () => {
