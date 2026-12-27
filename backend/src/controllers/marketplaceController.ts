@@ -50,7 +50,7 @@ import {
   isPastDateKey,
   parseInquiryDate,
 } from '../services/marketplaceRequestPolicy';
-import { fetchActivityPreview } from './marketplaceFeedController';
+import { fetchActivityPreview, vendorTeamPostsWhere } from './marketplaceFeedController';
 import { Prisma, RoomType, ServiceCategory, MarketplaceBookingStatus, VenuePriceUnit } from '@prisma/client';
 import { parseOfferPromotion, activePromoPrice } from '../services/offerPromotion';
 import {
@@ -1204,7 +1204,7 @@ export async function getPublicVendor(req: Request, res: Response) {
       bio: profile.bio,
       services: (profile.offerings || []).map(toPublicService),
       venues: (profile.tenant?.venueListings || []).map(toPublicVenue),
-      activityPreview: await fetchActivityPreview({ vendorProfileId: profile.id }),
+      activityPreview: await fetchActivityPreview(vendorTeamPostsWhere(profile)),
     });
   } catch (error) {
     console.error('getPublicVendor:', error);

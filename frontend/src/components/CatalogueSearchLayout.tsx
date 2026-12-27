@@ -172,6 +172,7 @@ export default function CatalogueSearchLayout({
   heroTone = 'deep',
   heroAside,
   aboveResults,
+  belowResults,
   renderGrid,
 }: {
   /** Rubrique du marketplace à surligner. Absente : la page n’en fait pas partie, pas de barre d’onglets. */
@@ -210,6 +211,8 @@ export default function CatalogueSearchLayout({
   heroAside?: React.ReactNode;
   /** Raccourcis posés entre les filtres et les résultats (ex. « Ce week-end »). */
   aboveResults?: React.ReactNode;
+  /** Contenu posé sous les résultats, avant l'appel à rejoindre la plateforme. */
+  belowResults?: React.ReactNode;
   /** Rendu propre de la vue grille (la page de la liste garde liste, carte et pagination). */
   renderGrid?: (items: CatalogueItem[]) => React.ReactNode;
 }) {
@@ -378,6 +381,7 @@ export default function CatalogueSearchLayout({
             />
           </>
         )}
+        {belowResults}
       </div>
 
       <PublicCtaBand
