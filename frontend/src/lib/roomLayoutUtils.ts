@@ -921,6 +921,8 @@ export interface RoomLayoutBlueprint {
         focusY?: number;
         /** Rangée posée sur une tribune du plan (zone « stand ») : pas de gradin individuel à dessiner. */
         onStand?: boolean;
+        /** Places d’un banc continu : hauteur de l’assise (m). Le banc est dessiné avec le gradin. */
+        benchM?: number;
         groupId?: string;
         storyId?: string;
       }

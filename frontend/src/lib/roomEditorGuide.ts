@@ -1011,6 +1011,32 @@ add(
     result: 'Les gradins en arc sont posés face à la scène.',
   },
   {
+    id: 'lecture-stands',
+    category: 'chairs',
+    title: 'Poser un amphi à pupitres ou des gradins en pierre',
+    keywords: ['pupitre', 'universite', 'cours', 'hemicycle', 'bancs', 'pierre', 'marches', 'auditoire'],
+    need: { feature: 'canZones' },
+    needLabel: 'Zones et gradins',
+    steps: [
+      ...menu('zones', 'Amphi à pupitres', 'Cliquez « Amphi à pupitres », ou « Gradins en pierre » pour des bancs.'),
+      info('Dans le panneau « Régler », changez les rangs, le type de places, la matière et l’arrière du bloc.'),
+    ],
+    result: 'Le bloc est posé face à la scène, avec ses places réservables.',
+  },
+  {
+    id: 'stand-ring',
+    category: 'chairs',
+    title: 'Entourer une arène, un terrain ou une scène de gradins',
+    keywords: ['arene', 'amphitheatre romain', 'theatre antique', 'cirque', 'stade', 'anneau', 'tout autour', 'scene centrale'],
+    need: { feature: 'canZones' },
+    needLabel: 'Zones et gradins',
+    steps: [
+      ...menu('zones', 'Arène ovale en sable', 'Ajoutez une arène, un orchestre rond, une piste de cirque ou un terrain. Une scène placée au milieu convient aussi.'),
+      ...menu('zones', 'Gradins tout autour', 'Cliquez « Gradins tout autour » : ils suivent le contour et la salle s’agrandit autour d’un terrain.'),
+    ],
+    result: 'Le lieu est entouré de gradins, avec leurs escaliers et leurs places.',
+  },
+  {
     id: 'chair-groups',
     category: 'chairs',
     title: 'Créer plusieurs blocs de chaises d’un coup',

@@ -7,10 +7,11 @@
 import React, { useEffect, useMemo } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { generatedDetailMaps, loadTiledTexture } from '@/lib/roomWebGLMaterials';
+import { generatedDetailMaps, loadTiledTexture, tintOnMap } from '@/lib/roomWebGLMaterials';
 import { getDetailSet, withRepeat } from '@/lib/roomSurfaceFinish';
-import { SPORT_FIELDS, roundedRect, type FieldArea, type SportFieldKind } from '@/lib/roomSportField';
+import { SPORT_FIELDS, fieldAreaOutline, type FieldArea, type SportFieldKind } from '@/lib/roomSportField';
 import { normalizeStand, type StandSpec } from '@/lib/roomStands';
+import { arcadeTexture } from '@/components/room/arcadeTexture';
 import { buildStandGeometries } from '@/components/room/standGeometry';
 import { sportFieldTexture } from '@/components/room/sportFieldTexture';
 
@@ -82,12 +83,22 @@ const CONCRETE = '/floors/gen/concrete.jpg';
 const CARPET = '/floors/gen/carpet-neutral.jpg';
 const WOOD = '/floors/gen/oak-planks.jpg';
 
-/** Matière de la structure : UV en mètres, donc une répétition par `tile` mètres. */
+const GRASS = '/floors/gen/grass-lawn.jpg';
+const STONE = '/floors/gen/travertine.jpg';
+
+/** Matière de la structure : image, mètres couverts, teinte, rugosité. */
+const FINISH_SURFACE: Record<NonNullable<StandSpec['finish']>, readonly [string, number, string, number]> = {
+  carpet: [CARPET, 1.2, '#4a2a2e', 0.98],
+  wood: [WOOD, 1.8, '#b98a5c', 0.62],
+  concrete: [CONCRETE, 2.8, '#d3cfc6', 0.92],
+  stone: [STONE, 2.6, '#bcae92', 0.9],
+  grass: [GRASS, 5, '#ffffff', 1],
+};
+
+/** UV en mètres, donc une répétition par `tile` mètres. */
 function useStandSurface(finish: StandSpec['finish']) {
   return useMemo(() => {
-    const [url, tile, tint, roughness] = finish === 'carpet'
-      ? [CARPET, 1.2, '#4a2a2e', 0.98] as const
-      : finish === 'wood' ? [WOOD, 1.8, '#b98a5c', 0.62] as const : [CONCRETE, 2.8, '#d3cfc6', 0.92] as const;
+    const [url, tile, tint, roughness] = FINISH_SURFACE[finish ?? 'concrete'];
     const map = loadTiledTexture(url, 1 / tile, 1 / tile);
     const detail = generatedDetailMaps(url, 1 / tile, 1 / tile);
     return { map, normalMap: detail.normalMap, roughnessMap: detail.roughnessMap, tint, roughness };
@@ -113,7 +124,22 @@ export function StandMesh({ stand, selected = false, lowDetail = false, seatColo
   }, []);
   const concrete = useStandSurface('concrete');
   const wood = useStandSurface('wood');
-  const front = spec.finish === 'concrete' ? concrete : wood;
+  // Images de pierre et d’herbe chargées seulement si ce gradin en a besoin.
+  const stone = useStandSurface(spec.finish === 'stone' || spec.finish === 'grass' ? 'stone' : 'concrete');
+  const grass = useStandSurface(spec.outside === 'hill' ? 'grass' : 'concrete');
+  const mineral = spec.finish === 'concrete' || spec.finish === 'stone';
+  const front = spec.finish === 'stone' ? stone : mineral ? concrete : wood;
+  // Banc de la matière des marches quand elles sont en dur, en bois sinon.
+  const bench = spec.finish === 'stone' ? stone : mineral ? concrete : wood;
+  const chosen = seatColor ?? spec.seatColor;
+  const benchTint = useMemo(() => {
+    if (!chosen || !bench.map) return bench.tint;
+    const tint = tintOnMap(chosen, bench.map);
+    // En plein soleil, une pierre peinte à sa teinte relevée virait au blanc.
+    return spec.finish === 'stone' ? tint.multiplyScalar(0.72) : tint;
+  }, [chosen, bench, spec.finish]);
+  const invalidate = useThree((s) => s.invalidate);
+  const arcades = useMemo(() => (spec.outside === 'arcade' ? arcadeTexture(() => invalidate()) : null), [spec.outside, invalidate]);
   const seatNormal = useMemo(() => new THREE.Vector2(0.9, 0.9), []);
   const stadium = spec.finish === 'concrete';
   const tint = selected ? SELECTED : surface.tint;
@@ -124,11 +150,11 @@ export function StandMesh({ stand, selected = false, lowDetail = false, seatColo
       </mesh>
       {geo.stairs && (
         <mesh geometry={geo.stairs} receiveShadow>
-          <meshStandardMaterial color={selected ? SELECTED : stadium ? '#bdb9b0' : surface.tint} map={surface.map} normalMap={surface.normalMap} roughness={surface.roughness} side={THREE.DoubleSide} />
+          <meshStandardMaterial color={selected ? SELECTED : stadium ? '#bdb9b0' : spec.finish === 'grass' ? stone.tint : surface.tint} map={spec.finish === 'grass' ? stone.map : surface.map} normalMap={surface.normalMap} roughness={surface.roughness} side={THREE.DoubleSide} />
         </mesh>
       )}
       {geo.nosing && (
-        <mesh geometry={geo.nosing}>
+        <mesh geometry={geo.nosing} visible={spec.finish !== 'stone' && spec.finish !== 'grass'}>
           {stadium
             ? <meshStandardMaterial color="#e2b530" roughness={0.75} side={THREE.DoubleSide} />
             : <meshStandardMaterial color="#c9a86a" metalness={0.6} roughness={0.35} emissive="#ffcf7a" emissiveIntensity={0.18} side={THREE.DoubleSide} />}
@@ -142,6 +168,26 @@ export function StandMesh({ stand, selected = false, lowDetail = false, seatColo
       {geo.seats && seatMap && (
         <mesh geometry={geo.seats} castShadow={!lowDetail} receiveShadow>
           <meshStandardMaterial color={selected ? '#8ea2f5' : seatColor ?? spec.seatColor ?? '#1f6fb5'} map={seatMap.map} normalMap={seatMap.normalMap} normalScale={seatNormal} alphaTest={0.5} roughness={0.48} metalness={0} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+      {geo.desks && (
+        <mesh geometry={geo.desks} castShadow={!lowDetail} receiveShadow>
+          <meshStandardMaterial color={selected ? SELECTED : '#c49a68'} map={wood.map} normalMap={wood.normalMap} roughnessMap={wood.roughnessMap} roughness={0.5} metalness={0} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+      {geo.benches && (
+        <mesh geometry={geo.benches} castShadow={!lowDetail} receiveShadow>
+          <meshStandardMaterial color={selected ? SELECTED : benchTint} map={bench.map} normalMap={bench.normalMap} roughnessMap={bench.roughnessMap} roughness={bench.roughness} metalness={0} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+      {geo.hill && (
+        <mesh geometry={geo.hill} receiveShadow raycast={() => null}>
+          <meshStandardMaterial vertexColors color={grass.tint} map={grass.map} normalMap={grass.normalMap} roughness={1} metalness={0} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+      {geo.arcade && arcades && (
+        <mesh geometry={geo.arcade} castShadow receiveShadow>
+          <meshStandardMaterial color={selected ? SELECTED : '#ffffff'} map={arcades} roughness={0.92} metalness={0} side={THREE.DoubleSide} />
         </mesh>
       )}
       {geo.rails && (
@@ -172,6 +218,8 @@ const FIELD_RELIEF: Record<FieldArea['surface'], { url: string; tileM: number; r
   track: { url: '/floors/gen/concrete.jpg', tileM: 1.6, roughness: 0.9 },
   parquet: { url: '/floors/gen/oak-planks.jpg', tileM: 1.8, roughness: 0.34 },
   court: { url: '/floors/gen/epoxy-grey.jpg', tileM: 2.4, roughness: 0.4 },
+  sand: { url: '/floors/gen/sand.jpg', tileM: 3, roughness: 1 },
+  kerb: { url: '/floors/gen/travertine.jpg', tileM: 2, roughness: 0.8 },
 };
 
 function Goal({ z }: { z: number }) {
@@ -187,6 +235,17 @@ function Goal({ z }: { z: number }) {
         <planeGeometry args={[7.32, 2.6, 36, 13]} />
         <meshBasicMaterial color="#e5e7eb" wireframe transparent opacity={0.45} />
       </mesh>
+    </group>
+  );
+}
+
+/** Banquette de piste : le bourrelet rouge et or d’un cirque. */
+function RingKerb({ color }: { color: string }) {
+  const profile = useMemo(() => [[6.5, 0], [6.5, 0.4], [6.56, 0.46], [6.94, 0.46], [7, 0.4], [7, 0]].map(([r, y]) => new THREE.Vector2(r, y)), []);
+  return (
+    <group>
+      <mesh castShadow receiveShadow><latheGeometry args={[profile, 72]} /><meshStandardMaterial color={color} roughness={0.7} side={THREE.DoubleSide} /></mesh>
+      {[6.49, 7.01].map((r) => <mesh key={r} position={[0, 0.34, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[r, 0.025, 6, 72]} /><meshStandardMaterial color="#d1a13c" roughness={0.35} metalness={0.5} /></mesh>)}
     </group>
   );
 }
@@ -209,12 +268,19 @@ export function SportFieldMesh({ kind, color, selected = false, lowDetail = fals
   const map = useMemo(() => sportFieldTexture(kind, color, lowDetail ? 2048 : 4096, () => invalidate()), [kind, color, lowDetail, invalidate]);
   const outline = field.areas[0];
   const geo = useMemo(() => {
-    const pts = roundedRect(outline.widthM, outline.lengthM, outline.radiusM, 48);
-    const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), 1);
-    g.rotateX(-Math.PI / 2);
-    const at = g.attributes.position as THREE.BufferAttribute;
-    const uv = g.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < at.count; i += 1) uv.setXY(i, at.getX(i) / field.widthM + 0.5, 0.5 - at.getZ(i) / field.lengthM);
+    // Contour convexe : des triangles depuis le centre.
+    const pts = fieldAreaOutline(outline, 48);
+    const at: number[] = [0, 0, 0];
+    const uv: number[] = [0.5, 0.5];
+    for (const [x, z] of pts) {
+      at.push(x, 0, z);
+      uv.push(x / field.widthM + 0.5, 0.5 - z / field.lengthM);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(at.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(pts.flatMap((_, i) => [0, ((i + 1) % pts.length) + 1, i + 1]));
     return g;
   }, [outline, field]);
   useEffect(() => () => geo.dispose(), [geo]);
@@ -223,9 +289,11 @@ export function SportFieldMesh({ kind, color, selected = false, lowDetail = fals
   return (
     <group>
       <mesh geometry={geo} position={[0, FIELD_LIFT_M, 0]} receiveShadow>
-        <meshStandardMaterial map={map} normalMap={normalMap} roughness={relief.roughness} metalness={0} emissive={selected ? SELECTED : '#000000'} emissiveIntensity={selected ? 0.35 : 0} />
+        {/* Vu de deux cents mètres, trois centimètres ne suffisent plus à séparer le terrain du sol. */}
+        <meshStandardMaterial polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-12} map={map} normalMap={normalMap} roughness={relief.roughness} metalness={0} emissive={selected ? SELECTED : '#000000'} emissiveIntensity={selected ? 0.35 : 0} />
       </mesh>
       {(kind === 'football' || kind === 'footballTrack') && <><Goal z={52.5} /><Goal z={-52.5} /></>}
+      {kind === 'circusRing' && <RingKerb color={color ?? '#a3262a'} />}
       {kind === 'basketball' && <><Hoop z={14} /><Hoop z={-14} /></>}
     </group>
   );

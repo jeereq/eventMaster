@@ -4,7 +4,7 @@
  * dans une image filtrée, elles restent nettes de la pelouse au dernier rang.
  */
 import * as THREE from 'three';
-import { FIELD_SURFACE_COLORS, roundedRect, SPORT_FIELDS, type FieldArea, type FieldPoint, type SportFieldKind } from '@/lib/roomSportField';
+import { FIELD_SURFACE_COLORS, fieldAreaOutline, SPORT_FIELDS, type FieldArea, type FieldPoint, type SportFieldKind } from '@/lib/roomSportField';
 
 /** Grain de chaque surface, posé par-dessus sa teinte. */
 const GRAIN: Record<FieldArea['surface'], { url: string; tileM: number; alpha: number }> = {
@@ -12,6 +12,8 @@ const GRAIN: Record<FieldArea['surface'], { url: string; tileM: number; alpha: n
   track: { url: '/floors/gen/concrete.jpg', tileM: 5, alpha: 0.35 },
   parquet: { url: '/floors/gen/oak-planks.jpg', tileM: 1.8, alpha: 1 },
   court: { url: '/floors/gen/epoxy-grey.jpg', tileM: 5, alpha: 0.2 },
+  sand: { url: '/floors/gen/sand.jpg', tileM: 3, alpha: 0.55 },
+  kerb: { url: '/floors/gen/travertine.jpg', tileM: 2, alpha: 0.6 },
 };
 
 const images = new Map<string, Promise<HTMLImageElement | null>>();
@@ -35,6 +37,20 @@ function trace(ctx: CanvasRenderingContext2D, points: readonly FieldPoint[], clo
   if (closed) ctx.closePath();
 }
 
+/** Sable piétiné : plages claires et plus sombres, toujours aux mêmes endroits. */
+function sandPatches(ctx: CanvasRenderingContext2D, widthM: number, lengthM: number) {
+  for (let i = 0; i < 46; i += 1) {
+    const f = (k: number) => { const v = Math.sin((i + 1) * k) * 43758.5453; return v - Math.floor(v); };
+    const [x, y, r] = [(f(12.9898) - 0.5) * widthM, (f(78.233) - 0.5) * lengthM, (0.05 + 0.13 * f(37.719)) * Math.min(widthM, lengthM)];
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const tone = i % 2 ? '96,66,32' : '255,236,196';
+    g.addColorStop(0, `rgba(${tone},0.13)`);
+    g.addColorStop(1, `rgba(${tone},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+}
+
 function paint(canvas: HTMLCanvasElement, kind: SportFieldKind, color: string | undefined, grains: Map<string, HTMLImageElement>) {
   const field = SPORT_FIELDS[kind];
   const ctx = canvas.getContext('2d');
@@ -45,11 +61,11 @@ function paint(canvas: HTMLCanvasElement, kind: SportFieldKind, color: string | 
   ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
   for (const area of field.areas) {
     // La couleur choisie teinte la piste ou le dégagement ; l’herbe garde la sienne.
-    const own = area.surface === 'grass' || (area.surface === 'parquet' && field.areas.length > 1);
+    const own = area.surface === 'grass' || (area.surface === 'kerb' && kind !== 'circusRing') || (kind === 'circusRing' && area.surface === 'sand') || (area.surface === 'parquet' && field.areas.length > 1);
     ctx.save();
-    trace(ctx, roundedRect(area.widthM, area.lengthM, area.radiusM, 48), true);
+    trace(ctx, fieldAreaOutline(area, 48), true);
     ctx.clip();
-    ctx.fillStyle = own ? FIELD_SURFACE_COLORS[area.surface] : color ?? FIELD_SURFACE_COLORS[area.surface];
+    ctx.fillStyle = own ? FIELD_SURFACE_COLORS[area.surface] : color ?? (kind === 'circusRing' ? '#a3262a' : FIELD_SURFACE_COLORS[area.surface]);
     ctx.fillRect(-field.widthM / 2, -field.lengthM / 2, field.widthM, field.lengthM);
     const grain = GRAIN[area.surface];
     const img = grains.get(grain.url);
@@ -58,12 +74,19 @@ function paint(canvas: HTMLCanvasElement, kind: SportFieldKind, color: string | 
       const k = grain.tileM / img.width;
       pattern.setTransform(new DOMMatrix().scale(k, k));
       ctx.globalAlpha = grain.alpha;
-      ctx.globalCompositeOperation = area.surface === 'parquet' && !color ? 'source-over' : area.surface === 'track' ? 'multiply' : 'overlay';
+      ctx.globalCompositeOperation = area.surface === 'parquet' && !color ? 'source-over' : area.surface === 'track' ? 'multiply' : area.surface === 'sand' ? 'soft-light' : 'overlay';
       ctx.fillStyle = pattern;
       ctx.fillRect(-field.widthM / 2, -field.lengthM / 2, field.widthM, field.lengthM);
+      if (area.surface === 'sand') {
+        // Second grain, tourné et bien plus large : la répétition des tuiles ne se voit plus.
+        pattern.setTransform(new DOMMatrix().rotate(37).scale(k * 5.3, k * 5.3));
+        ctx.globalAlpha = 0.3;
+        ctx.fillRect(-field.widthM / 2, -field.lengthM / 2, field.widthM, field.lengthM);
+      }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
+    if (area.surface === 'sand') sandPatches(ctx, area.widthM, area.lengthM);
     if (area.surface === 'grass') {
       // Bandes de tonte, dans la largeur du terrain, prolongées sur les dégagements.
       const step = 105 / 20;

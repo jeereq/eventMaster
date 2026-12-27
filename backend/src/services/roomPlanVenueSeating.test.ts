@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  ROOM_PLAN_SEATING_RULES,
   applySeatingCheck,
   findKnownVenue,
   knownVenueText,
@@ -172,5 +173,38 @@ describe('grand lieu dans la lecture d’une vidéo', () => {
     assert.match(ROOM_PLAN_VIDEO_SURVEY_SYSTEM, /"seating": \[\{/);
     assert.match(roomPlanVideoSystemPrompt(true), /tiered seating listed in the message/);
     assert.match(roomPlanVideoSurveyText({ durationS: 40, frames: 12, rawBrief: 'Stade des Martyrs' }), /KNOWN VENUE/);
+  });
+});
+
+describe('amphithéâtres', () => {
+  it('garde les pupitres, les bancs et la matière des marches', () => {
+    const [desks, benches, odd] = parseRoomPlanSeating([
+      { name: 'Amphi', rows: 16, seatsPerRow: 26, seatType: 'desk', finish: 'concrete' },
+      { name: 'Cavea', rows: 34, seatsPerRow: 178, arcDeg: 300, seatType: 'bench', finish: 'stone' },
+      { name: 'Autre', rows: 3, seatsPerRow: 10, seatType: 'hamac', finish: 'velours' },
+    ]);
+    assert.deepEqual([desks.seatType, desks.finish], ['desk', 'concrete']);
+    assert.deepEqual([benches.seatType, benches.finish, benches.arcDeg], ['bench', 'stone', 240]);
+    assert.deepEqual([odd.seatType, odd.finish], [undefined, undefined]);
+  });
+
+  it('reconnaît l’arène, l’orchestre et la piste de cirque', () => {
+    for (const field of ['sandArena', 'orchestra', 'circusRing']) {
+      assert.equal(parseRoomPlanVenue({ type: 'amphitheatre', field })?.field, field);
+    }
+    assert.equal(parseRoomPlanVenue({ type: 'amphitheatre', field: 'lac' })?.field, undefined);
+    assert.equal(parseRoomPlanVenue({ type: 'hemicycle' })?.type, 'amphitheatre');
+  });
+
+  it('connaît Épidaure et El Jem, sans les confondre avec un autre lieu', () => {
+    const epidaure = resolveRoomPlanVenue({ type: 'amphitheatre' }, [{ rows: 55, seatsPerRow: 220, seatType: 'bench' }], 'le théâtre d’Épidaure').venue;
+    assert.deepEqual([epidaure?.capacity, epidaure?.field, epidaure?.openAir], [14_000, 'orchestra', true]);
+    const elJem = resolveRoomPlanVenue({ type: 'amphitheatre' }, [], 'amphithéâtre d’El Djem').venue;
+    assert.deepEqual([elJem?.capacity, elJem?.field], [35_000, 'sandArena']);
+    assert.equal(findKnownVenue('salle El Jemaa'), undefined);
+  });
+
+  it('explique à l’IA comment lire un amphi, un hémicycle et une arène', () => {
+    for (const word of ['LECTURE HALL', 'HEMICYCLE', 'ANCIENT THEATRE', 'ROMAN AMPHITHEATRE']) assert.ok(ROOM_PLAN_SEATING_RULES.includes(word), word);
   });
 });

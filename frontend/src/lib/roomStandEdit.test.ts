@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STAND_BOOKABLE_MAX, bookableStandSeats, createStandZone, editStand, looseRowCount, placeStandCopy, resizeVenueCanvas,
+  STAND_BOOKABLE_MAX, addRingStands, addSportFieldZone, bookableStandSeats, createStandZone, editStand, looseRowCount, placeStandCopy, resizeVenueCanvas,
   standBlockSeats, standFrontDistanceM, standRowsOf, standZones, venueFocusRect, venueSpacing, type StandZone,
 } from './roomStandEdit.ts';
 import { normalizeStand, standPlanPoint } from './roomStands.ts';
@@ -164,5 +164,90 @@ describe('taille de la salle', () => {
     const [a] = standRowsOf(bp, zone(bp));
     const [b] = standRowsOf(big, zone(big));
     assert.ok(Math.abs((b.y / 100) * 70 - (a.y / 100) * 50) < 0.05);
+  });
+});
+
+describe('gradins d’amphithéâtre dans l’éditeur', () => {
+  const empty = (over: Partial<RoomLayoutBlueprint> = {}) => ({ ...hall(), furniture: [], fixtures: [], ...over }) as RoomLayoutBlueprint;
+  const field = (sportField: string, size: number, bp = empty()) => ({
+    ...bp,
+    furniture: [{ id: 'f', kind: 'zone', label: 'Piste', sportField, x: 50 - (size / 2 / bp.canvas.widthM) * 100, y: 50 - (size / 2 / bp.canvas.heightM) * 100, w: (size / bp.canvas.widthM) * 100, h: (size / bp.canvas.heightM) * 100 }],
+  }) as unknown as RoomLayoutBlueprint;
+  let k = 0;
+  const seed = (label: string) => ({ id: `z${(k += 1)}`, kind: 'zone' as const, label, groupId: `gz${k}` }) as never;
+
+  it('ajoute un amphi à pupitres et des bancs de pierre', () => {
+    const bp = { ...hall(), furniture: [] };
+    const lecture = createStandZone(bp, 'lecture', base as never);
+    assert.deepEqual([lecture.stand.seating, lecture.stand.finish], ['desk', 'concrete']);
+    const seated = editStand({ ...bp, furniture: [lecture] }, 'g1', { bookable: true, seatMaterial: 'wood' }, id);
+    assert.ok(standRowsOf(seated, zone(seated)).every((r) => r.seatMaterial === 'wood'));
+    assert.equal(check(seated, 'desk')?.ok, true);
+    assert.deepEqual([createStandZone(bp, 'stone', base as never).stand.seating, createStandZone(bp, 'stone', base as never).stand.finish], ['bench', 'stone']);
+  });
+
+  it('entoure une arène, un orchestre, une piste de cirque ou un terrain', () => {
+    for (const [kind, size] of [['sandArena', 40], ['orchestra', 20], ['circusRing', 14], ['basketball', 20]] as const) {
+      const bp = field(kind, size);
+      const ring = addRingStands(bp, seed, id);
+      assert.ok(ring, kind);
+      const next = ring.blueprint;
+      assert.ok(next.canvas.widthM >= bp.canvas.widthM, kind);
+      assert.equal(ring.zoneIds.length, standZones(next).length, kind);
+      assert.ok(standZones(next).every((z) => standBlockSeats(next, z) > 0), kind);
+      assert.equal(check(next, 'overlap')?.ok ?? true, true, `${kind} ${check(next, 'overlap')?.value}`);
+      assert.equal(check(next, 'front')?.ok, true, `${kind} ${check(next, 'front')?.value}`);
+      assert.equal(check(next, 'walls')?.ok, true, `${kind} ${check(next, 'walls')?.value}`);
+      assert.equal(new Set(next.furniture.map((f) => f.id)).size, next.furniture.length, kind);
+    }
+  });
+
+  it('pose l’étage du dessus quand on entoure une seconde fois', () => {
+    for (const [kind, size] of [['sandArena', 40], ['orchestra', 20], ['circusRing', 14]] as const) {
+      const first = addRingStands(field(kind, size), seed, id);
+      assert.ok(first, kind);
+      const second = addRingStands(first.blueprint, seed, id);
+      assert.ok(second, kind);
+      const low = standZones(second.blueprint).filter((z) => first.zoneIds.includes(z.id));
+      const high = standZones(second.blueprint).filter((z) => second.zoneIds.includes(z.id));
+      assert.equal(check(second.blueprint, 'overlap')?.ok, true, `${kind} ${check(second.blueprint, 'overlap')?.value}`);
+      assert.ok(high.every((z) => z.stand.baseM > low[0].stand.baseM + low[0].stand.rows * low[0].stand.riseM - 0.01), kind);
+      assert.ok(low.every((z) => !z.stand.outside), kind);
+    }
+  });
+
+  it('garde l’anneau à l’intérieur des murs, qui sont en retrait du bord du plan', () => {
+    const bp = { ...empty(), canvas: { widthM: 20, heightM: 16 }, roomOutline: { shape: 'rectangle', x: 5, y: 5, w: 90, h: 90 } } as RoomLayoutBlueprint;
+    for (const kind of ['circusRing', 'basketball', 'football'] as const) {
+      const { blueprint, openAir } = addSportFieldZone(bp, kind, seed('Terrain'));
+      assert.equal(openAir, false);
+      const f = blueprint.furniture[0] as StandZone;
+      assert.ok(f.x > 5 && f.y > 5 && f.x + f.w < 95 && f.y + f.h < 95, kind);
+      const ring = addRingStands(blueprint, seed, id);
+      assert.ok(ring, kind);
+      assert.equal(check(ring.blueprint, 'walls')?.ok, true, `${kind} ${check(ring.blueprint, 'walls')?.value}`);
+    }
+  });
+
+  it('installe une arène en plein air dans un lieu vide, pas dans une salle déjà meublée', () => {
+    const bp = empty();
+    assert.deepEqual([addSportFieldZone(bp, 'sandArena', seed('Arène')).openAir, addSportFieldZone(bp, 'sandArena', seed('Arène')).blueprint.metadata.showWalls], [true, false]);
+    assert.equal(addSportFieldZone(hall(), 'sandArena', seed('Arène')).openAir, false);
+  });
+
+  it('mesure la distance au bord de l’ovale, pas au coin de son rectangle', () => {
+    const ring = addRingStands(field('sandArena', 40), seed, id);
+    assert.ok(ring);
+    for (const z of standZones(ring.blueprint)) assert.ok(Math.abs((standFrontDistanceM(ring.blueprint, z) ?? 0) - 2) < 0.15, `${standFrontDistanceM(ring.blueprint, z)}`);
+  });
+
+  it('entoure une scène centrale sans agrandir la salle, et refuse une scène contre un mur', () => {
+    const middle = empty({ fixtures: [{ id: 'sc', kind: 'stage', x: 38, y: 42, w: 24, h: 16 }] as never });
+    const ring = addRingStands(middle, seed, id);
+    assert.ok(ring);
+    assert.deepEqual(ring.blueprint.canvas, middle.canvas);
+    assert.equal(check(ring.blueprint, 'walls')?.ok, true);
+    assert.equal(addRingStands({ ...hall(), furniture: [] }, seed, id), null);
+    assert.equal(addRingStands(empty(), seed, id), null);
   });
 });

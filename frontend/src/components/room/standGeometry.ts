@@ -6,7 +6,11 @@
 import * as THREE from 'three';
 import { balconySlabM } from '@/lib/roomImportedSeating';
 import {
+  DESK_M,
   STAND_SEAT_PITCH_M,
+  benchHeightM,
+  benchSpanM,
+  hillSpreadM,
   standAisles,
   standDepthM,
   standFrame,
@@ -72,6 +76,14 @@ export interface StandGeometries {
   soffit: THREE.BufferGeometry | null;
   /** Coques de sièges (tribunes à placement par bloc). */
   seats: THREE.BufferGeometry | null;
+  /** Pupitres continus : plateau et panneau avant. */
+  desks: THREE.BufferGeometry | null;
+  /** Bancs continus de bois ou de pierre. */
+  benches: THREE.BufferGeometry | null;
+  /** Colline enherbée au dos d’un théâtre antique. */
+  hill: THREE.BufferGeometry | null;
+  /** Façade à arcades : une baie par unité d’UV en largeur, un étage par unité en hauteur. */
+  arcade: THREE.BufferGeometry | null;
   /** Garde-corps : lisses et poteaux. */
   rails: THREE.BufferGeometry | null;
   /** Bandeau plein à l’avant d’un balcon ou d’un anneau supérieur. */
@@ -99,6 +111,19 @@ function addBar(mesh: QuadMesh, a: THREE.Vector3, b: THREE.Vector3, half: number
   for (const [s0, t0, s1, t1] of faces) {
     mesh.quad([at(a, s0, t0), at(a, s1, t1), at(b, s1, t1), at(b, s0, t0)], [[0, 0], [1, 0], [1, len], [0, len]]);
   }
+}
+
+/** Herbe de colline : plages plus sèches et plus grasses, pour casser la répétition de l’image. */
+function grassTones(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const at = g.attributes.position;
+  const tones = new Float32Array(at.count * 3);
+  for (let i = 0; i < at.count; i += 1) {
+    const [x, z] = [at.getX(i), at.getZ(i)];
+    const n = 0.5 + 0.25 * Math.sin(x * 0.13 + 1.7 * Math.sin(z * 0.07)) + 0.25 * Math.sin(z * 0.19 + 2.1 * Math.sin(x * 0.05 + 1));
+    tones.set([0.72 + 0.3 * n, 0.74 + 0.18 * n, 0.62 + 0.12 * n], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(tones, 3));
+  return g;
 }
 
 export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolean } = {}): StandGeometries {
@@ -147,7 +172,8 @@ export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolea
   }
   // Mur arrière avec acrotère d’un mètre, et flancs de la tribune.
   const top = standTopM(spec);
-  const parapet = top > 1.2 ? 1 : 0;
+  const hillside = spec.outside === 'hill' && !spec.suspended;
+  const parapet = top > 1.2 && !hillside ? 1 : 0;
   const backLow = lowAt(spec.rows - 1);
   const thick = 0.18;
   for (let i = 0; i < segs; i += 1) {
@@ -157,7 +183,8 @@ export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolea
     const na = outward(a);
     const nb = outward(b);
     const high = top + parapet;
-    body.quad([at(b, depth, backLow), at(b, depth, high), at(a, depth, high), at(a, depth, backLow)], [[b * L, backLow], [b * L, high], [a * L, high], [a * L, backLow]], [nb, nb, na, na]);
+    if (hillside) continue;
+    if (spec.outside !== 'arcade' || spec.suspended) body.quad([at(b, depth, backLow), at(b, depth, high), at(a, depth, high), at(a, depth, backLow)], [[b * L, backLow], [b * L, high], [a * L, high], [a * L, backLow]], [nb, nb, na, na]);
     if (parapet) {
       const ma = na.map((c) => -c);
       const mb = nb.map((c) => -c);
@@ -180,6 +207,56 @@ export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolea
         const t = u === 0 ? [[r1, low], [r1, y], [r0, y], [r0, low]] : [[r0, low], [r0, y], [r1, y], [r1, low]];
         body.quad(p, t);
       }
+    }
+  }
+
+  // Dos du monument : talus d’herbe, ou étages d’arcades.
+  let hill: QuadMesh | null = null;
+  let arcade: QuadMesh | null = null;
+  if (hillside && top > 0.3) {
+    hill = new QuadMesh();
+    const spread = hillSpreadM(spec);
+    // Profil doux : palier derrière le dernier rang, pente, puis raccord au terrain.
+    const slope: Array<[number, number]> = [[0, 1], [Math.min(2, spread * 0.2), 0.995], [spread * 0.35, 0.8], [spread * 0.65, 0.36], [spread * 0.88, 0.08], [spread, 0]];
+    // Pente resserrée : la teinte de l’herbe varie d’un pas à l’autre.
+    const fine = slope.flatMap(([r, h], j) => {
+      const next = slope[j + 1];
+      return next ? [0, 1, 2].map((k): [number, number] => [r + ((next[0] - r) * k) / 3, h + ((next[1] - h) * k) / 3]) : [[r, h] as [number, number]];
+    });
+    const L = standRowLengthM(spec, spec.rows - 1);
+    // Aux deux bouts, la colline redescend en éventail le long des murs de soutènement.
+    for (let i = 0; i < segs; i += 1) {
+      const [a, b] = [us[i], us[i + 1]];
+      for (let j = 0; j < fine.length - 1; j += 1) {
+        const [r0, h0] = fine[j];
+        const [r1, h1] = fine[j + 1];
+        const tilt = Math.atan2((h0 - h1) * top, r1 - r0);
+        const n = (u: number) => { const o = outward(u); return [o[0] * Math.sin(tilt), Math.cos(tilt), o[2] * Math.sin(tilt)]; };
+        hill.quad([at(a, depth + r0, h0 * top), at(a, depth + r1, h1 * top), at(b, depth + r1, h1 * top), at(b, depth + r0, h0 * top)], [[a * L, r0], [a * L, r1], [b * L, r1], [b * L, r0]], [n(a), n(a), n(b), n(b)]);
+      }
+    }
+    if (!ring) {
+      for (const u of [0, 1]) {
+        for (let j = 0; j < slope.length - 1; j += 1) {
+          const [r0, h0] = slope[j];
+          const [r1, h1] = slope[j + 1];
+          const p = [at(u, depth + r0, 0), at(u, depth + r0, h0 * top), at(u, depth + r1, h1 * top), at(u, depth + r1, 0)];
+          const t = [[r0, 0], [r0, h0 * top], [r1, h1 * top], [r1, 0]];
+          body.quad(u ? p : p.reverse(), u ? t : t.reverse());
+        }
+      }
+    }
+  }
+  if (spec.outside === 'arcade' && !spec.suspended) {
+    arcade = new QuadMesh();
+    const L = standRowLengthM(spec, spec.rows - 1);
+    const high = top + parapet;
+    const levels = Math.max(1, Math.round(high / 9));
+    const bays = Math.max(1, Math.round(L / 4.6));
+    for (let i = 0; i < segs; i += 1) {
+      const [a, b] = [us[i], us[i + 1]];
+      const [na, nb] = [outward(a), outward(b)];
+      arcade.quad([at(b, depth, 0), at(b, depth, high), at(a, depth, high), at(a, depth, 0)], [[b * bays, 0], [b * bays, levels], [a * bays, levels], [a * bays, 0]], [nb, nb, na, na]);
     }
   }
 
@@ -224,11 +301,70 @@ export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolea
     }
   }
 
+  // Pupitres et bancs : un profil continu tiré le long du rang, d’un escalier à l’autre.
+  const extrude = (mesh: QuadMesh, row: number, section: number, profile: ReadonlyArray<readonly [number, number]>) => {
+    const length = standRowLengthM(spec, row);
+    const [s0, s1] = standSectionSpan(spec, section, length);
+    const parts = arc ? Math.max(1, Math.ceil((segs / spec.sections) * (opts.lowDetail ? 0.6 : 1))) : 1;
+    const y = standRowY(spec, row);
+    const r0 = row * spec.rowDepthM;
+    let along = 0;
+    profile.forEach(([r, h], j) => {
+      const [r2, h2] = profile[(j + 1) % profile.length];
+      const l = Math.hypot(r2 - r, h2 - h);
+      if (l < 1e-4) return;
+      const out = [-(h2 - h) / l, (r2 - r) / l];
+      const n = (u: number) => { const o = outward(u); return [o[0] * out[0], out[1], o[2] * out[0]]; };
+      for (let i = 0; i < parts; i += 1) {
+        const a = s0 + ((s1 - s0) * i) / parts;
+        const b = s0 + ((s1 - s0) * (i + 1)) / parts;
+        // Fil du bois et assises de pierre dans la longueur du rang.
+        mesh.quad([at(a, r0 + r, y + h), at(a, r0 + r2, y + h2), at(b, r0 + r2, y + h2), at(b, r0 + r, y + h)], [[a * length, along], [a * length, along + l], [b * length, along + l], [b * length, along]], [n(a), n(a), n(b), n(b)]);
+      }
+      along += l;
+    });
+    // Bouts, côté escalier.
+    const [xs, ys] = [profile.map((p) => p[0]), profile.map((p) => p[1])];
+    const box: Array<[number, number]> = [[Math.min(...xs), Math.min(...ys)], [Math.min(...xs), Math.max(...ys)], [Math.max(...xs), Math.max(...ys)], [Math.max(...xs), Math.min(...ys)]];
+    mesh.quad([...box].reverse().map(([r, h]) => at(s0, r0 + r, y + h)), [...box].reverse().map(([r, h]) => [r, h]));
+    mesh.quad(box.map(([r, h]) => at(s1, r0 + r, y + h)), box.map(([r, h]) => [r, h]));
+  };
+  const slabProfile = (r0: number, r1: number, y0: number, y1: number): Array<[number, number]> => [[r0, y0], [r0, y1], [r1, y1], [r1, y0]];
+  let desks: QuadMesh | null = null;
+  let benches: QuadMesh | null = null;
+  if (spec.seating === 'desk') {
+    desks = new QuadMesh();
+    for (let row = 0; row < spec.rows; row += 1) {
+      for (let s = 0; s < spec.sections; s += 1) {
+        if (standSectionSeats(spec, row) < 1) continue;
+        extrude(desks, row, s, slabProfile(DESK_M.from, DESK_M.to, DESK_M.topM - 0.035, DESK_M.topM));
+        extrude(desks, row, s, slabProfile(DESK_M.from + 0.03, DESK_M.from + 0.055, 0.02, DESK_M.topM - 0.035));
+        if (!opts.lowDetail) extrude(desks, row, s, slabProfile(DESK_M.from + 0.06, DESK_M.to - 0.06, DESK_M.topM - 0.17, DESK_M.topM - 0.15));
+      }
+    }
+  } else if (spec.seating === 'bench') {
+    benches = new QuadMesh();
+    const [b0, b1] = benchSpanM(spec);
+    const high = benchHeightM(spec);
+    for (let row = 0; row < spec.rows; row += 1) {
+      for (let s = 0; s < spec.sections; s += 1) {
+        if (standSectionSeats(spec, row) < 1) continue;
+        if (spec.finish === 'stone' || spec.finish === 'concrete') {
+          // Bloc taillé, évidé sous l’assise pour ramener les pieds.
+          extrude(benches, row, s, [[b0 + 0.07, 0], [b0 + 0.05, high - 0.1], [b0, high - 0.08], [b0, high], [b1, high], [b1, 0]]);
+        } else {
+          extrude(benches, row, s, slabProfile(b0, b1, high - 0.05, high));
+          extrude(benches, row, s, slabProfile(b0 + 0.13, b1 - 0.1, 0, high - 0.05));
+        }
+      }
+    }
+  }
+
   // Coques de sièges : une bande par rang et par bloc, découpée en places par la texture.
   let seats: QuadMesh | null = null;
-  if (spec.seats > 0) {
+  if (spec.seats > 0 && spec.seating !== 'bench') {
     seats = new QuadMesh();
-    const profile = SEAT_PROFILE.map(([r, y]) => [r * Math.min(1.1, spec.rowDepthM / 0.8), y] as const);
+    const profile = SEAT_PROFILE.map(([r, y]) => [r * Math.min(1.1, spec.rowDepthM / 0.8) + (spec.seating === 'desk' ? 0.06 : 0), y] as const);
     // Longueur développée du profil : la coordonnée v suit l’assise puis le dossier.
     const along = profile.map((_, i) => profile.slice(0, i).reduce((n, p, j) => n + Math.hypot(profile[j + 1][0] - p[0], profile[j + 1][1] - p[1]), 0));
     const total = along[along.length - 1];
@@ -272,7 +408,8 @@ export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolea
   // Avant d’un balcon : bandeau plein surmonté d’une lisse. Une tribune basse n’a qu’une rambarde.
   const rails = new QuadMesh();
   const front = new QuadMesh();
-  if (spec.baseM > 0.5) {
+  // Monument de pierre : le mur nu, sans rambarde moderne.
+  if (spec.baseM > 0.5 && (spec.suspended || (spec.finish !== 'stone' && spec.finish !== 'grass'))) {
     const y = spec.baseM;
     const n = arc ? segs : Math.max(1, Math.round((spec.lengthM ?? 12) / 2.5));
     const L = standRowLengthM(spec, 0);
@@ -341,6 +478,10 @@ export function buildStandGeometries(spec: StandSpec, opts: { lowDetail?: boolea
     nosing: nosing.empty ? null : nosing.build(),
     soffit: soffit && !soffit.empty ? soffit.build() : null,
     seats: seats && !seats.empty ? seats.build() : null,
+    desks: desks && !desks.empty ? desks.build() : null,
+    benches: benches && !benches.empty ? benches.build() : null,
+    hill: hill && !hill.empty ? grassTones(hill.build()) : null,
+    arcade: arcade && !arcade.empty ? arcade.build() : null,
     rails: rails.empty ? null : rails.build(),
     front: front.empty ? null : front.build(),
     frame: structure.empty ? null : structure.build(),

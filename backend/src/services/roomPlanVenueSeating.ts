@@ -9,6 +9,11 @@
 export type RoomPlanVenueType = 'room' | 'hall' | 'theatre' | 'amphitheatre' | 'arena' | 'stadium';
 export type RoomPlanSeatingSide = 'top' | 'right' | 'bottom' | 'left' | 'all';
 
+/** Terrains de sport, mais aussi arène de sable, orchestre de théâtre antique et piste de cirque. */
+export type RoomPlanVenueField = 'football' | 'footballTrack' | 'basketball' | 'handball' | 'volleyball' | 'sandArena' | 'orchestra' | 'circusRing';
+export type RoomPlanSeatType = 'seat' | 'desk' | 'bench';
+export type RoomPlanStepFinish = 'concrete' | 'wood' | 'carpet' | 'stone' | 'grass';
+
 export interface RoomPlanVenue {
   type: RoomPlanVenueType;
   name?: string;
@@ -16,7 +21,7 @@ export interface RoomPlanVenue {
   /** Dite par la personne, connue du public pour ce lieu, ou comptée sur les images. */
   capacitySource?: 'said' | 'known' | 'counted';
   openAir?: boolean;
-  field?: 'football' | 'footballTrack' | 'basketball' | 'handball' | 'volleyball';
+  field?: RoomPlanVenueField;
   fieldColor?: string;
   /** Aucune image de l’intérieur : les gradins sont reconstitués, pas relevés. */
   exteriorOnly?: boolean;
@@ -38,6 +43,10 @@ export interface RoomPlanSeatingBlock {
   color?: string;
   chairStyle?: string;
   seatMaterial?: string;
+  /** Fauteuils, places à pupitre continu (amphi, hémicycle) ou bancs sans dossier. */
+  seatType?: RoomPlanSeatType;
+  /** Matière des marches. */
+  finish?: RoomPlanStepFinish;
   certainty?: number;
   doubt?: string;
   frames?: number[];
@@ -51,10 +60,13 @@ const SEATING_BLOCKS_MAX = 16;
 const LARGE_TYPES = new Set<RoomPlanVenueType>(['theatre', 'amphitheatre', 'arena', 'stadium', 'hall']);
 const TYPE_ALIASES: Record<string, RoomPlanVenueType> = {
   room: 'room', hall: 'hall', theatre: 'theatre', theater: 'theatre', auditorium: 'theatre', opera: 'theatre', cinema: 'theatre',
-  amphitheatre: 'amphitheatre', amphitheater: 'amphitheatre', 'lecture hall': 'amphitheatre',
+  amphitheatre: 'amphitheatre', amphitheater: 'amphitheatre', 'lecture hall': 'amphitheatre', 'lecture theatre': 'amphitheatre',
+  hemicycle: 'amphitheatre', parliament: 'amphitheatre', odeon: 'amphitheatre', bullring: 'amphitheatre', circus: 'arena',
   arena: 'arena', gymnasium: 'arena', stadium: 'stadium',
 };
-const FIELDS = new Set(['football', 'footballTrack', 'basketball', 'handball', 'volleyball']);
+const FIELDS = new Set<string>(['football', 'footballTrack', 'basketball', 'handball', 'volleyball', 'sandArena', 'orchestra', 'circusRing'] satisfies RoomPlanVenueField[]);
+const SEAT_TYPES = new Set<string>(['seat', 'desk', 'bench'] satisfies RoomPlanSeatType[]);
+const STEP_FINISHES = new Set<string>(['concrete', 'wood', 'carpet', 'stone', 'grass'] satisfies RoomPlanStepFinish[]);
 const SIDES = new Set(['top', 'right', 'bottom', 'left', 'all']);
 const CHAIR_STYLES = new Set(['theater', 'cinema', 'classic', 'lounge', 'shell']);
 const SEAT_MATERIALS = new Set(['velvet', 'wood', 'fabric', 'leather', 'plastic', 'linen']);
@@ -63,8 +75,9 @@ const SEAT_MATERIALS = new Set(['velvet', 'wood', 'fabric', 'leather', 'plastic'
 export const isLargeVenue = (venue: RoomPlanVenue | undefined): boolean => Boolean(venue && LARGE_TYPES.has(venue.type));
 
 /**
- * Lieux de RDC dont la capacité est publique et concordante d’une source à l’autre. Le stade Tata
- * Raphaël n’y est pas : les sources vont de 20 000 à 80 000 places, l’IA doit compter.
+ * Lieux dont la capacité est publique et concordante d’une source à l’autre : ceux de RDC, et deux
+ * monuments antiques qui accueillent encore des spectacles. Le stade Tata Raphaël n’y est pas : les
+ * sources vont de 20 000 à 80 000 places, l’IA doit compter.
  */
 const KNOWN_VENUES: Array<{ match: RegExp; name: string; type: RoomPlanVenueType; capacity: number; field?: RoomPlanVenue['field']; openAir?: boolean; note: string }> = [
   {
@@ -92,6 +105,16 @@ const KNOWN_VENUES: Array<{ match: RegExp; name: string; type: RoomPlanVenueType
     name: 'Grand Théâtre, Centre culturel et artistique, Kinshasa', type: 'theatre', capacity: 2_000,
     note: 'parterre in three blocks and one curved balcony facing a proscenium stage',
   },
+  {
+    match: /[ée]pidau?r(?:e|us|os)/i,
+    name: 'Théâtre d’Épidaure', type: 'amphitheatre', capacity: 14_000, field: 'orchestra', openAir: true,
+    note: 'Greek theatre on a hillside: round orchestra 20 m wide, 34 lower rows in 12 wedges and 21 upper rows in 22 wedges of limestone benches, a little more than a half circle, seating bowl about 119 m wide',
+  },
+  {
+    match: /\bel[\s-]*d?jem\b|thysdrus/i,
+    name: 'Amphithéâtre d’El Jem', type: 'amphitheatre', capacity: 35_000, field: 'sandArena', openAir: true,
+    note: 'Roman amphitheatre: oval sand arena 64 × 39 m, stone tiers all around, 148 × 122 m outside, three levels of arches',
+  },
 ];
 
 export function findKnownVenue(text: string | undefined) {
@@ -113,9 +136,15 @@ export const ROOM_PLAN_SEATING_RULES = `LARGE VENUES (theatre, auditorium, lectu
 - "side": where the block stands on the plan, seen from the stage or the pitch: "bottom" faces a stage at the top, "all" = all around the pitch or ring.
 - COUNT, do not guess: "rows" = steps from the first to the last row of the block; count along one staircase, using the stair steps, the row letters or the backs of the seats. If only part is sharp, count that part and extend with the same pitch.
 - "seatsPerRow" = seats of an average row, all sections added up. Count the seats between two staircases on one row, then multiply by the number of sections. "sections" = groups of seats separated by staircases.
-- "arcDeg" = how much the rows curve around the stage: 0 straight, 40-70 usual theatre, 90-120 fan-shaped amphitheatre, 180 half circle.
+- "arcDeg" = how much the rows curve around the stage: 0 straight, 40-70 usual theatre, 90-120 fan-shaped amphitheatre, 180 half circle, up to 240 when the rows go further round the stage.
 - "firstRowM" = floor distance from the stage edge (or the pitch or track line) to the nose of the first row. "baseM" = height of the first row above the floor. "balcony": true for a balcony or an upper ring people can walk under: its firstRowM is measured on the floor plan too, so it usually overlaps the back of the parterre.
 - Rulers: theatre seat 0.55 m wide, stadium seat 0.45-0.5 m, row depth 0.8-0.95 m, step 0.15-0.2 m in a parterre, 0.35-0.5 m on a balcony or a stand, staircase 1.2 m, standing person 1.7 m, proscenium opening 12-18 m, football pitch 68 × 105 m, 8-lane athletics track 92.5 × 176.9 m outside, basketball court 15 × 28 m, handball court 20 × 40 m.
+- "seatType": "desk" when a continuous writing surface runs in front of the seats (lecture hall, parliament, congress), "bench" for benches or stone steps people sit on without individual seats, else "seat". "finish" = material of the steps: "concrete", "wood", "carpet", "stone" or "grass".
+- LECTURE HALL (university amphitheatre): one or two blocks facing a board, a projection screen or a teaching desk; seatType "desk"; row depth 0.9-1.1 m, step 0.15-0.35 m, straight or 40-120° rows. Count the places by the folding seats behind one desk, never by the desks. The teaching desk, the board and the screen are "items".
+- HEMICYCLE (parliament, assembly): seatType "desk", arcDeg 160-200, sections = wedges between the staircases; the speakers' platform in front is an item "podium", not a seating block.
+- ANCIENT THEATRE (Greek or Roman, open-air theatre): "openAir": true, field "orchestra" (round floor about 20 m wide), side "bottom", arcDeg 180-210 for a Greek theatre and 180 for a Roman one, seatType "bench", finish "stone", row depth 0.7-0.85 m, step 0.33-0.45 m; one block per level when a horizontal walkway (diazoma) cuts the rows, the upper one with its own firstRowM and baseM and "balcony": false.
+- ROMAN AMPHITHEATRE or bullring: seating all around an arena: field "sandArena", side "all", one block per level, seatType "bench", finish "stone", baseM 2-4 m for the first level (podium wall).
+- CIRCUS or theatre in the round: field "circusRing" (ring 13 m wide), side "all" or one block with arcDeg 240 when an artists’ entrance cuts the ring.
 - "canvas" is the real outside size of the whole seating bowl or hall: never keep a small default size for a theatre (often 25-50 m) or a stadium (often 150-300 m).
 - "venue.capacity": the number said by the person ("said"), else the public capacity when you recognise the venue by its name or its look ("known"), else rows × seatsPerRow added up ("counted"). Give "name" only when you are sure.
 - When the capacity and your count differ by more than 15 %, look again at the rows and sections before answering.
@@ -123,8 +152,8 @@ export const ROOM_PLAN_SEATING_RULES = `LARGE VENUES (theatre, auditorium, lectu
 - "certainty" 0-1 and "doubt" (short French) for each block: a block hidden by darkness or by people has a low certainty.
 - An ordinary room (banquet, restaurant, meeting room, loose chairs on a flat floor) has "venue": { "type": "room" } and "seating": [].`;
 
-export const ROOM_PLAN_SEATING_FIELDS = `"venue": { "type": "room"|"hall"|"theatre"|"amphitheatre"|"arena"|"stadium", "name": string, "capacity": number, "capacitySource": "said"|"known"|"counted", "openAir": true|false, "exteriorOnly": true|false, "field": "football"|"footballTrack"|"basketball"|"handball"|"volleyball", "fieldColor": "#rrggbb (track or run-off)" },
-  "seating": [{ "name": "short French name: Parterre, Balcon, Tribune est, Anneau bas", "side": "bottom"|"right"|"top"|"left"|"all", "arcDeg": 0-200, "rows": number, "seatsPerRow": number, "sections": number, "firstRowM": m, "baseM": m, "rowDepthM": m, "riseM": m, "balcony": true|false, "seats": number (only when known for this block), "color": "#rrggbb (seat)", "chairStyle": "theater"|"cinema"|"classic", "seatMaterial": "velvet"|"fabric"|"leather"|"wood"|"plastic", "certainty": 0-1, "doubt": "short French reason", "frames": [0, 3] }]`;
+export const ROOM_PLAN_SEATING_FIELDS = `"venue": { "type": "room"|"hall"|"theatre"|"amphitheatre"|"arena"|"stadium", "name": string, "capacity": number, "capacitySource": "said"|"known"|"counted", "openAir": true|false, "exteriorOnly": true|false, "field": "football"|"footballTrack"|"basketball"|"handball"|"volleyball"|"sandArena"|"orchestra"|"circusRing", "fieldColor": "#rrggbb (track or run-off)" },
+  "seating": [{ "name": "short French name: Parterre, Balcon, Tribune est, Anneau bas", "side": "bottom"|"right"|"top"|"left"|"all", "arcDeg": 0-240, "rows": number, "seatsPerRow": number, "sections": number, "firstRowM": m, "baseM": m, "rowDepthM": m, "riseM": m, "balcony": true|false, "seats": number (only when known for this block), "color": "#rrggbb (seat)", "chairStyle": "theater"|"cinema"|"classic", "seatMaterial": "velvet"|"fabric"|"leather"|"wood"|"plastic", "seatType": "seat"|"desk"|"bench", "finish": "concrete"|"wood"|"carpet"|"stone"|"grass", "certainty": 0-1, "doubt": "short French reason", "frames": [0, 3] }]`;
 
 function num(value: unknown): number | undefined {
   const n = typeof value === 'string' && value.trim() ? Number(value.replace(/\s/g, '').replace(',', '.')) : value;
@@ -170,7 +199,7 @@ export function parseRoomPlanSeating(raw: unknown): RoomPlanSeatingBlock[] {
     const block: RoomPlanSeatingBlock = {
       name: text(row.name, 40) ?? (balcony ? 'Balcon' : 'Gradins'),
       side: typeof row.side === 'string' && SIDES.has(row.side) ? (row.side as RoomPlanSeatingSide) : 'bottom',
-      arcDeg: Math.round(clamp(num(row.arcDeg) ?? 0, 0, 200)),
+      arcDeg: Math.round(clamp(num(row.arcDeg) ?? 0, 0, 240)),
       rows: Math.round(clamp(rows, 1, 90)),
       seatsPerRow: Math.round(clamp(perRow, 1, 2500)),
       sections: Math.round(clamp(num(row.sections) ?? 1, 1, 60)),
@@ -185,6 +214,8 @@ export function parseRoomPlanSeating(raw: unknown): RoomPlanSeatingBlock[] {
     if (color) block.color = color;
     if (typeof row.chairStyle === 'string' && CHAIR_STYLES.has(row.chairStyle)) block.chairStyle = row.chairStyle;
     if (typeof row.seatMaterial === 'string' && SEAT_MATERIALS.has(row.seatMaterial)) block.seatMaterial = row.seatMaterial;
+    if (typeof row.seatType === 'string' && SEAT_TYPES.has(row.seatType)) block.seatType = row.seatType as RoomPlanSeatType;
+    if (typeof row.finish === 'string' && STEP_FINISHES.has(row.finish)) block.finish = row.finish as RoomPlanStepFinish;
     const certainty = num(row.certainty);
     if (certainty != null) block.certainty = round2(clamp(certainty > 1.5 ? certainty / 100 : certainty, 0, 1));
     const doubt = text(row.doubt, 90);

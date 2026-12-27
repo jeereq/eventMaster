@@ -9,11 +9,13 @@
  */
 import type { RoomLayoutBlueprint, ChairStyle, SeatMaterial } from './roomLayoutUtils.ts';
 import { ROW_SEAT_MAX, concentricRowCurvePercent } from './roomAmphitheaterGeom.ts';
-import { SPORT_FIELDS, isSportFieldKind, type SportFieldKind } from './roomSportField.ts';
+import { SPORT_FIELDS, isRoundField, isSportFieldKind, ovalOf, type SportFieldKind } from './roomSportField.ts';
 import {
   STAND_ROWS_MAX,
   STAND_SECTIONS_MAX,
   STAND_SEAT_PITCH_M,
+  benchHeightM,
+  benchSpanM,
   normalizeStand,
   placeStand,
   standAisles,
@@ -25,6 +27,8 @@ import {
   standRowLengthM,
   standRowY,
   standSectionSpan,
+  type StandFinish,
+  type StandSeating,
   type StandSpec,
 } from './roomStands.ts';
 
@@ -54,6 +58,10 @@ export interface RoomPlanSeatingBlock {
   color?: string;
   chairStyle?: string;
   seatMaterial?: string;
+  /** Fauteuils, places à pupitre (amphi, hémicycle) ou bancs continus. */
+  seatType?: StandSeating;
+  /** Matière des marches. */
+  finish?: StandFinish;
   certainty?: number;
   doubt?: string;
   frames?: number[];
@@ -97,6 +105,13 @@ export const blockSeats = (b: Pick<RoomPlanSeatingBlock, 'rows' | 'seatsPerRow' 
 export const seatingTotal = (blocks: readonly RoomPlanSeatingBlock[] | undefined) =>
   (blocks ?? []).reduce((n, b) => n + blockSeats(b), 0);
 
+/** Matière des marches : relevée, sinon celle qui va avec les places. */
+function finishOf(block: RoomPlanSeatingBlock, venue: RoomPlanVenue | undefined, outdoor: boolean): StandFinish {
+  if (block.finish) return block.finish;
+  if (block.seatType === 'bench') return venue?.openAir ? 'stone' : 'wood';
+  return outdoor || block.seatType === 'desk' ? 'concrete' : 'carpet';
+}
+
 /** Un morceau de gradin prêt à poser. */
 export interface SeatingPiece {
   block: RoomPlanSeatingBlock;
@@ -125,7 +140,7 @@ function sectionsFor(seatsPerRow: number, wanted: number): number {
 }
 
 /** Gradin face à une scène : droit, en éventail ou en demi-cercle, aux cotes des fauteuils. */
-export function stageBlockSpec(block: RoomPlanSeatingBlock, seatM = THEATRE_SEAT_M): StandSpec {
+export function stageBlockSpec(block: RoomPlanSeatingBlock, seatM = THEATRE_SEAT_M, finish: StandFinish = finishOf(block, undefined, false)): StandSpec {
   const aisleM = 1.2;
   const sections = sectionsFor(block.seatsPerRow, block.sections);
   const lengthM = block.seatsPerRow * seatM + (sections - 1) * aisleM + 0.3;
@@ -139,7 +154,8 @@ export function stageBlockSpec(block: RoomPlanSeatingBlock, seatM = THEATRE_SEAT
     aisleM,
     seats: 0,
     seatColor: block.color,
-    finish: 'carpet' as const,
+    seating: block.seatType,
+    finish,
   };
   if (block.arcDeg < 12) return normalizeStand({ ...base, shape: 'straight', lengthM });
   const depth = block.rows * block.rowDepthM;
@@ -150,12 +166,16 @@ export function stageBlockSpec(block: RoomPlanSeatingBlock, seatM = THEATRE_SEAT
 
 const SIDE_NAMES: Record<string, string> = { '0': 'Sud', '90': 'Est', '180': 'Nord', '-90': 'Ouest', '45': 'Sud-Est', '135': 'Nord-Est', '-135': 'Nord-Ouest', '-45': 'Sud-Ouest' };
 
-/** Anneau de tribunes autour d’un terrain : côtés droits et virages, qui suivent son contour. */
+type RingField = { widthM: number; lengthM: number; cornerM: number; oval?: boolean; /** Piste ronde : pas de virages comme dans un stade. */ round?: boolean };
+
+/** Anneau de gradins autour d’un terrain, d’une arène ou d’une scène centrale, qui suit son contour. */
 function ringPieces(
   block: RoomPlanSeatingBlock,
-  field: { widthM: number; lengthM: number; cornerM: number },
+  field: RingField,
   center: { x: number; y: number },
   turned: boolean,
+  finish: StandFinish,
+  seatM = STAND_SEAT_PITCH_M,
 ): SeatingPiece[] {
   const gap = Math.max(block.firstRowM, 1.5);
   const halfX = (turned ? field.lengthM : field.widthM) / 2;
@@ -167,17 +187,35 @@ function ringPieces(
   const radius = corner + gap;
   const base = {
     rows: block.rows, rowDepthM: block.rowDepthM, riseM: block.riseM, baseM: block.baseM,
-    suspended: block.balcony, aisleM: 1.2, seatColor: block.color, finish: 'concrete' as const, seats: 0,
+    suspended: block.balcony, aisleM: 1.2, seatColor: block.color, seating: block.seatType, finish, seats: 0,
   };
-  const make = (spec: Partial<StandSpec>, front: { x: number; y: number }, angleDeg: number): SeatingPiece => {
+  const make = (spec: Partial<StandSpec>, front: { x: number; y: number }, angleDeg: number, curve?: string): SeatingPiece => {
     const first = normalizeStand({ ...base, ...spec });
     // Un escalier tous les 24 sièges environ, au rang moyen.
-    const sections = clamp(Math.round(standRowLengthM(first, first.rows / 2) / (24 * STAND_SEAT_PITCH_M + 1.2)), 1, STAND_SECTIONS_MAX);
+    const sections = clamp(Math.round(standRowLengthM(first, first.rows / 2) / (24 * seatM + 1.2)), 1, STAND_SECTIONS_MAX);
     const bend = spec.shape === 'arc';
-    const word = !bend ? 'Tribune' : field.cornerM ? 'Virage' : 'Angle';
-    return { block, name: `${word} ${SIDE_NAMES[String(angleDeg)] ?? ''} · ${block.name}`, spec: { ...first, sections }, front, angleDeg };
+    const word = curve ?? (!bend ? 'Tribune' : field.round ? 'Gradin' : field.cornerM ? 'Virage' : 'Angle');
+    const suffix = block.name === 'Gradins' ? '' : ` · ${block.name}`;
+    return { block, name: `${word} ${SIDE_NAMES[String(angleDeg)] ?? ''}${suffix}`, spec: { ...first, sections }, front, angleDeg };
   };
   const out: SeatingPiece[] = [];
+  if (field.oval) {
+    // Quatre arcs de mêmes centres que l’arène : ils se raccordent sans angle, comme à El Jem.
+    const o = ovalOf(field.widthM, field.lengthM);
+    const add = (angle: number, radiusM: number, halfDeg: number, offsetM: number) => {
+      const a = angle * RAD;
+      out.push(make(
+        { shape: 'arc', radiusM: radiusM + gap, sweepDeg: 2 * halfDeg },
+        { x: center.x + Math.sin(a) * (offsetM + radiusM + gap), y: center.y + Math.cos(a) * (offsetM + radiusM + gap) },
+        angle,
+        'Gradin',
+      ));
+    };
+    const [ends, flanks] = turned ? [[90, -90], [0, 180]] : [[0, 180], [90, -90]];
+    ends.forEach((angle) => add(angle, o.endRadiusM, o.endHalfDeg, o.endOffsetM));
+    flanks.forEach((angle) => add(angle, o.sideRadiusM, o.sideHalfDeg, -o.sideOffsetM));
+    return out;
+  }
   const cx = halfX - corner;
   const cy = halfY - corner;
   if (straightX > 1) {
@@ -191,10 +229,13 @@ function ringPieces(
     { x: center.x + x + radius * Math.sin(angle * RAD), y: center.y + y + radius * Math.cos(angle * RAD) },
     angle,
   ));
-  if (straightX <= 1 && straightY > 1) {
+  if (straightX <= 1 && straightY <= 1) {
+    bend(0, 180, 0, 0);
+    bend(180, 180, 0, 0);
+  } else if (straightX <= 1) {
     bend(0, 180, 0, cy);
     bend(180, 180, 0, -cy);
-  } else if (straightY <= 1 && straightX > 1) {
+  } else if (straightY <= 1) {
     bend(90, 180, cx, 0);
     bend(-90, 180, -cx, 0);
   } else {
@@ -204,6 +245,18 @@ function ringPieces(
     bend(-45, 90, -cx, cy);
   }
   return out;
+}
+
+/** Théâtre antique : un éventail de même centre que l’orchestre, plus ouvert qu’un demi-cercle. */
+function theatreFanPiece(block: RoomPlanSeatingBlock, radiusM: number, center: { x: number; y: number }, finish: StandFinish): SeatingPiece {
+  const angleDeg = block.side === 'all' ? 0 : SIDE_ANGLE[block.side];
+  const radius = radiusM + Math.max(block.firstRowM, 0.8);
+  const spec = normalizeStand({
+    shape: 'arc', radiusM: radius, sweepDeg: clamp(block.arcDeg || 180, 60, 250),
+    rows: block.rows, rowDepthM: block.rowDepthM, riseM: block.riseM, baseM: block.baseM, suspended: block.balcony,
+    sections: clamp(block.sections, 1, STAND_SECTIONS_MAX), aisleM: 1, seats: 0, seatColor: block.color, seating: block.seatType, finish,
+  });
+  return { block, name: block.name, spec, front: { x: center.x + Math.sin(angleDeg * RAD) * radius, y: center.y + Math.cos(angleDeg * RAD) * radius }, angleDeg };
 }
 
 /** Bornes de bon sens : l’IA peut se tromper d’un zéro, pas l’éditeur. */
@@ -225,6 +278,46 @@ export function sanitizeSeatingBlock(raw: RoomPlanSeatingBlock): RoomPlanSeating
   };
 }
 
+/** Amphithéâtre de plein air entouré de gradins, sans terrain relevé : c’est une arène. */
+function venueField(venue: RoomPlanVenue | undefined, blocks: readonly RoomPlanSeatingBlock[], hasStage: boolean): SportFieldKind | null {
+  if (isSportFieldKind(venue?.field)) return venue.field;
+  if (venue?.type !== 'amphitheatre' || !venue.openAir || hasStage) return null;
+  if (blocks.some((b) => b.side === 'all')) return 'sandArena';
+  return blocks.some((b) => b.seatType === 'bench' && b.arcDeg >= 150) ? 'orchestra' : null;
+}
+
+/** Passage gardé entre les bouts d’un gradin courbe et la scène. */
+const STAGE_GAP_M = 1;
+
+/**
+ * Un hémicycle se referme sur la scène : ses bouts passeraient dessous. On recule alors les blocs de
+ * ce côté, ensemble, jusqu’à laisser un passage ; l’estrade se retrouve sur le diamètre.
+ */
+function clearStage(pieces: SeatingPiece[], stage: { x: number; y: number; w: number; h: number }, canvas: Canvas): SeatingPiece[] {
+  const back = new Map<number, number>();
+  for (const p of pieces) {
+    if (p.block.side === 'all' || p.spec.shape !== 'arc' || p.spec.suspended) continue;
+    const zone = placeStand(p.spec, p.front, p.angleDeg, canvas);
+    const depth = standDepthM(p.spec);
+    const edge = [...Array.from({ length: 21 }, (_, i) => [i / 20, 0]), ...Array.from({ length: 12 }, (_, i) => (i + 1) / 12).flatMap((r) => [[0, r * depth], [1, r * depth]])]
+      .map(([u, r]) => { const q = standPlanPoint(p.spec, zone, u, r, canvas); return { x: (q.x / 100) * canvas.widthM, y: (q.y / 100) * canvas.heightM }; });
+    const [ux, uy] = [Math.sin(p.angleDeg * RAD), Math.cos(p.angleDeg * RAD)];
+    const near = (step: number) => Math.min(...edge.map((e) => {
+      const [x, y] = [e.x + ux * step, e.y + uy * step];
+      return Math.hypot(Math.max(stage.x - x, 0, x - stage.x - stage.w), Math.max(stage.y - y, 0, y - stage.y - stage.h));
+    }));
+    const wanted = Math.min(STAGE_GAP_M, p.block.firstRowM) - 0.01;
+    let step = 0;
+    while (step < 40 && near(step) < wanted) step += 0.1;
+    if (step > 0) back.set(p.angleDeg, Math.max(back.get(p.angleDeg) ?? 0, step));
+  }
+  if (!back.size) return pieces;
+  return pieces.map((p) => {
+    const step = p.block.side === 'all' ? 0 : back.get(p.angleDeg) ?? 0;
+    return step ? { ...p, front: { x: p.front.x + Math.sin(p.angleDeg * RAD) * step, y: p.front.y + Math.cos(p.angleDeg * RAD) * step } } : p;
+  });
+}
+
 /**
  * Calcule où vont les gradins, en mètres, et la taille de salle qu’il leur faut.
  * `stage` est l’emprise de la scène en % ; sans scène ni terrain, les rangs regardent le haut du plan.
@@ -236,13 +329,16 @@ export function planSeating(input: {
   stage?: Box | null;
   /** Taille donnée par la personne : les gradins s’y adaptent au lieu d’agrandir la salle. */
   fixedSize?: boolean;
+  /** Terrain déjà posé : sa longueur suit-elle la largeur du plan ? Sinon, le plus grand côté décide. */
+  turned?: boolean;
 }): SeatingPlan {
   const { venue, stage } = input;
   let canvas = { ...input.canvas };
-  const fieldKind = isSportFieldKind(venue?.field) ? venue.field : null;
-  const field = fieldKind ? SPORT_FIELDS[fieldKind] : null;
-  const turned = field ? canvas.widthM > canvas.heightM : false;
   let blocks = input.seating.map(sanitizeSeatingBlock);
+  const fieldKind = venueField(venue, blocks, Boolean(stage));
+  const field = fieldKind ? SPORT_FIELDS[fieldKind] : null;
+  const round = Boolean(fieldKind && isRoundField(fieldKind));
+  const turned = field ? input.turned ?? canvas.widthM > canvas.heightM : false;
 
   const center = { x: canvas.widthM / 2, y: canvas.heightM / 2 };
   const stageM = stage
@@ -250,8 +346,10 @@ export function planSeating(input: {
     : { x: canvas.widthM * 0.3, y: 0, w: canvas.widthM * 0.4, h: Math.min(2, canvas.heightM * 0.1) };
 
   const capacity = venue?.capacity && venue.capacity > 0 ? venue.capacity : null;
-  const build = (list: RoomPlanSeatingBlock[]): SeatingPiece[] => list.flatMap((block): SeatingPiece[] => {
-    if (field && block.side === 'all') return ringPieces(block, field, center, turned);
+  const pose = (list: RoomPlanSeatingBlock[]): SeatingPiece[] => list.flatMap((block): SeatingPiece[] => {
+    const finish = finishOf(block, venue, Boolean(field));
+    if (field && block.side === 'all') return ringPieces(block, { ...field, round, oval: fieldKind === 'sandArena' }, center, turned, finish);
+    if (field && round && fieldKind !== 'sandArena' && block.arcDeg >= 60) return [theatreFanPiece(block, field.widthM / 2, center, finish)];
     const around = field
       ? {
           x: center.x - (turned ? field.lengthM : field.widthM) / 2,
@@ -261,36 +359,39 @@ export function planSeating(input: {
         }
       : stageM;
     const mid = { x: around.x + around.w / 2, y: around.y + around.h / 2 };
-    // Scène centrale entourée de public : quatre tribunes, une par côté.
-    const sides = block.side === 'all' ? (['bottom', 'right', 'top', 'left'] as const) : [block.side];
-    return sides.map((side) => {
-      const angleDeg = SIDE_ANGLE[side];
-      const share = block.side === 'all' ? Math.max(4, Math.round(block.seatsPerRow / 4)) : block.seatsPerRow;
-      const spec = field
-        ? { ...stageBlockSpec({ ...block, seatsPerRow: share }, STAND_SEAT_PITCH_M), finish: 'concrete' as const }
-        : stageBlockSpec({ ...block, seatsPerRow: share });
-      const reach = (side === 'bottom' || side === 'top' ? around.h : around.w) / 2 + block.firstRowM;
-      return {
-        block,
-        name: block.side === 'all' ? `${block.name} · ${SIDE_NAMES[String(angleDeg)]}` : block.name,
-        spec,
-        front: { x: mid.x + Math.sin(angleDeg * RAD) * reach, y: mid.y + Math.cos(angleDeg * RAD) * reach },
-        angleDeg,
-      };
-    });
+    // Scène centrale entourée de public (ring, défilé, concert) : un anneau qui en suit le contour.
+    if (block.side === 'all') return ringPieces(block, { widthM: around.w, lengthM: around.h, cornerM: 0 }, mid, false, finish, THEATRE_SEAT_M);
+    const angleDeg = SIDE_ANGLE[block.side];
+    const spec = stageBlockSpec(block, field ? STAND_SEAT_PITCH_M : THEATRE_SEAT_M, finish);
+    const reach = (block.side === 'bottom' || block.side === 'top' ? around.h : around.w) / 2 + block.firstRowM;
+    return [{
+      block,
+      name: block.name,
+      spec,
+      front: { x: mid.x + Math.sin(angleDeg * RAD) * reach, y: mid.y + Math.cos(angleDeg * RAD) * reach },
+      angleDeg,
+    }];
   });
+  const build = (list: RoomPlanSeatingBlock[]) => (field ? pose(list) : clearStage(pose(list), stageM, canvas));
 
   // Capacité connue (« 80 000 places ») : elle vaut mieux qu’un nombre de rangs lu de loin.
-  const ring = Boolean(field) && blocks.some((b) => b.side === 'all');
+  const ring = blocks.some((b) => b.side === 'all') || round;
   if (ring && capacity) {
+    // Places vendues une à une : largeur d’un fauteuil. Sinon, celle du siège de tribune ou du banc.
+    const pitch = (!field || round) && capacity <= ROW_VENUE_SEATS_MAX ? THEATRE_SEAT_M : undefined;
     for (let pass = 0; pass < 4; pass += 1) {
-      const now = build(blocks).reduce((n, p) => n + standCapacity(p.spec), 0);
+      const now = build(blocks).reduce((n, p) => n + standCapacity(p.spec, pitch), 0);
       const ratio = capacity / Math.max(1, now);
       if (ratio > 0.97 && ratio < 1.03) break;
       const next = blocks.map((b) => ({ ...b, rows: clamp(Math.round(b.rows * ratio), 3, STAND_ROWS_MAX) }));
       // Plus de rangs en bas : l’anneau supérieur recule d’autant pour ne pas les recouvrir entièrement.
       next.forEach((b, i) => {
-        if (i > 0 && b.balcony) b.firstRowM = round1(blocks[i].firstRowM * Math.min(1.6, Math.max(0.6, ratio)));
+        if (round && i > 0 && !b.balcony) {
+          // Gradins continus : le palier entre deux étages garde sa largeur et sa hauteur.
+          const [was, low, own] = [blocks[i - 1], next[i - 1], blocks[i]];
+          b.firstRowM = round1(low.firstRowM + low.rows * low.rowDepthM + (own.firstRowM - was.firstRowM - was.rows * was.rowDepthM));
+          b.baseM = round1(Math.max(0, low.baseM + low.rows * low.riseM + (own.baseM - was.baseM - was.rows * was.riseM)));
+        } else if (i > 0 && b.balcony) b.firstRowM = round1(blocks[i].firstRowM * Math.min(1.6, Math.max(0.6, ratio)));
       });
       blocks = next;
     }
@@ -338,7 +439,7 @@ export function planSeating(input: {
           ...b,
           seats: undefined,
           seatsPerRow: over > 0.05 ? Math.max(4, Math.floor(b.seatsPerRow * 0.95)) : b.seatsPerRow,
-          rows: deep > 0.05 ? Math.max(1, b.rows - 1) : b.rows,
+          rows: deep > 0.05 || (over > 0.05 && b.side === 'all') ? Math.max(1, b.rows - 1) : b.rows,
         }));
         pieces = build(blocks);
       }
@@ -363,10 +464,17 @@ export function planSeating(input: {
   }
 
   pieces = liftBalconies(pieces, canvas);
+  if (round && venue?.openAir) {
+    // Dos du dernier étage : un théâtre grec s’adosse à la colline, une arène romaine montre ses arcades.
+    const last = pieces.reduce((m, p) => Math.max(m, p.block.firstRowM), 0);
+    const outside = fieldKind === 'orchestra' ? 'hill' as const : fieldKind === 'sandArena' ? 'arcade' as const : null;
+    if (outside) pieces = pieces.map((p) => (p.block.firstRowM >= last && !p.spec.suspended ? { ...p, spec: { ...p.spec, outside } } : p));
+  }
   const theatreSeats = pieces.reduce((n, p) => n + standCapacity(p.spec, THEATRE_SEAT_M), 0);
-  const bookable = !field && theatreSeats <= ROW_VENUE_SEATS_MAX;
+  // Un petit théâtre de verdure ou un cirque se vend place par place ; un terrain de sport, par tribune.
+  const bookable = (!field || round) && theatreSeats <= ROW_VENUE_SEATS_MAX;
   if (!bookable) {
-    const raw = pieces.map((p) => standCapacity(p.spec, STAND_SEAT_PITCH_M));
+    const raw = pieces.map((p) => standCapacity(p.spec));
     const sum = raw.reduce((a, b) => a + b, 0);
     // À quelques places près, on affiche la capacité connue plutôt que celle du dessin.
     const scale = capacity && sum > 0 && Math.abs(capacity / sum - 1) < 0.12 ? capacity / sum : 1;
@@ -374,7 +482,7 @@ export function planSeating(input: {
     pieces = pieces.map((p, i) => {
       const seats = i === pieces.length - 1 ? left : Math.round(raw[i] * scale);
       left -= seats;
-      return { ...p, spec: { ...p.spec, finish: field ? 'concrete' : p.spec.finish, seats: Math.max(0, seats) } };
+      return { ...p, spec: { ...p.spec, seats: Math.max(0, seats) } };
     });
   }
   const seats = bookable ? theatreSeats : pieces.reduce((n, p) => n + p.spec.seats, 0);
@@ -441,6 +549,7 @@ export function standSeatRows(
 ): Row[] {
   const rows: Row[] = [];
   const first = opts.firstRow ?? 0;
+  const bench = spec.seating === 'bench' ? benchSpanM(spec) : null;
   for (let k = 0; k < spec.rows; k += 1) {
     const lengthM = standRowLengthM(spec, k);
     const code = rowCode(first + k);
@@ -448,7 +557,7 @@ export function standSeatRows(
       const [from, to] = standSectionSpan(spec, s, lengthM);
       const total = Math.min(ROW_SEAT_MAX, Math.floor(((to - from) * lengthM) / THEATRE_SEAT_M + 1e-6));
       // Dossier au fond de la marche : le siège se place à 0,6 de la profondeur, le passage devant.
-      const seatR = (k + 0.62) * spec.rowDepthM;
+      const seatR = bench ? k * spec.rowDepthM + (bench[0] + bench[1]) / 2 : (k + 0.62) * spec.rowDepthM;
       const seatU = THEATRE_SEAT_M / lengthM;
       const start = (from + to) / 2 - (total * seatU) / 2;
       const free = Array.from({ length: Math.max(0, total) }, (_, i) => {
@@ -486,6 +595,7 @@ export function standSeatRows(
           focusY: opts.focus.y,
           showSeatNumbers: true,
           onStand: true,
+          ...(bench ? { benchM: benchHeightM(spec) } : {}),
           groupId: zone.groupId,
           storyId: zone.storyId,
         });
@@ -569,6 +679,8 @@ type DraftPoint = { x: number; y: number };
 type DraftItem = DraftPoint & { w?: number; h?: number; kind: string; label?: string };
 
 /** Meubles que l’IA a parfois redessinés alors que les gradins sont comptés à part. */
+/** « Tribune du bureau », « estrade du président » : c’est là qu’on parle, pas là qu’on s’assied. */
+const SPEAKER_WORDS = /bureau|pr[ée]siden|orateur|conf[ée]renc|prof/i;
 const TIER_WORDS = /gradin|tribune|balcon|mezzanine|galerie|estrade du public|rang[ée]e?s?|si[eè]ges|fauteuils du public|parterre|orchestre \(public\)|loge/i;
 const FLAT_KINDS = new Set(['carpet', 'decal', 'aisle', 'corridor', 'chandelier', 'curtain', 'arch', 'tent', 'stage', 'podium', 'zone', 'stringLight', 'light', 'balcony', 'wallArt']);
 
@@ -618,10 +730,12 @@ export function dropCountedSeating<I extends DraftItem>(
     const seat = item.kind === 'row' || item.kind === 'chair';
     if (item.kind === 'balcony') return false;
     const surface = item.kind === 'zone' || item.kind === 'podium' || item.kind === 'stairs';
-    if (surface && TIER_WORDS.test(item.label ?? '')) return false;
-    if (!seat && item.kind !== 'stairs') return true;
     const c = { x: item.x + (item.w ?? 0) / 2, y: item.y + (item.h ?? 0) / 2 };
-    return !zones.some((z) => standSpotAt(z.spec, z.zone, c, canvas));
+    const onStand = () => zones.some((z) => standSpotAt(z.spec, z.zone, c, canvas));
+    const label = item.label ?? '';
+    if (surface && TIER_WORDS.test(label)) return item.kind === 'podium' && SPEAKER_WORDS.test(label) && !onStand();
+    if (!seat && item.kind !== 'stairs') return true;
+    return !onStand();
   });
 }
 

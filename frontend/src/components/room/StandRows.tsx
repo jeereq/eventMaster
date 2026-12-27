@@ -5,7 +5,7 @@
  * un seul lot. Rangée par rangée, un théâtre de 2 000 places demandait plus de mille appels de dessin.
  */
 import React, { useMemo, useRef } from 'react';
-import { TheaterSeatRow, type SeatPose } from '@/components/room/TheaterSeatRow';
+import { TheaterSeatRow, type SeatPose, type TheaterSeatVariant } from '@/components/room/TheaterSeatRow';
 import { PmrSpotMarker } from '@/components/room/PmrSpotMarker';
 import { ChairSelectionHalo } from '@/components/CatalogueFurnitureMeshes';
 import { boltedRowFocus, clampRowSeatCount, computeRowSeatPose } from '@/lib/roomAmphitheaterGeom';
@@ -22,7 +22,14 @@ const FULL_DETAIL_MAX = 300;
 
 type SeatRef = { rowId: string; index: number };
 
-export const standRowStyleKey = (r: StandRow) => [r.storyId, r.chairType, r.chairStyle, r.seatMaterial, r.chairSeatColor, r.chairFrameColor].join('|');
+export const standRowStyleKey = (r: StandRow) => [r.storyId, r.chairType, r.chairStyle, r.seatMaterial, r.chairSeatColor, r.chairFrameColor, r.benchM].join('|');
+
+/** Modèle de siège dessiné : banc continu, siège d’amphi en bois ou plastique, sinon fauteuil. */
+function standSeatVariant(row: StandRow): TheaterSeatVariant {
+  if (row.benchM) return 'bench';
+  if (row.seatMaterial === 'wood' || row.seatMaterial === 'plastic') return 'folding';
+  return row.chairStyle === 'cinema' ? 'cinema' : row.chairType === 'ARMCHAIR' ? 'lounge' : 'theater';
+}
 
 export const StandRows = React.memo(function StandRows({ rows, widthM, heightM, selected, blockedByTable, hideBlocked, castShadow, light, onSelect, onGrab }: {
   /** Rangées de même style. */
@@ -102,7 +109,8 @@ export const StandRows = React.memo(function StandRows({ rows, widthM, heightM, 
         frameColor={visual.frameColor}
         shellColor={sample.chairFrameColor}
         seatMaterial={sample.seatMaterial}
-        variant={sample.chairStyle === 'cinema' ? 'cinema' : sample.chairType === 'ARMCHAIR' ? 'lounge' : 'theater'}
+        variant={standSeatVariant(sample)}
+        benchM={sample.benchM}
         light={light || poses.length > FULL_DETAIL_MAX}
         picked={picked}
         blocked={blocked}
