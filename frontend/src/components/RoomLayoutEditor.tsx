@@ -342,6 +342,7 @@ import {
 import { loadElementLibrary, removeElementFromLibrary, saveElementToLibrary } from '@/lib/roomElementLibrary';
 import type { PlanCreationPathId } from '@/components/PlanCreationPath';
 import RoomPlanAiStudioModal from '@/components/RoomPlanAiStudioModal';
+import RoomVideoReviewModal from '@/components/RoomVideoReviewModal';
 import { scrollToElementId } from '@/lib/prefersReducedMotion';
 import {
   AI_ROOM_PLAN_TOKEN_COST,
@@ -349,6 +350,7 @@ import {
   applyRoomPlanVisionDraft,
   ROOM_PLAN_PHOTO_ACCEPT,
   roomPlanPhotoError,
+  type RoomPlanVisionDraft,
 } from '@/lib/roomPlanAi';
 import {
   applyRoomTheme,
@@ -1356,6 +1358,12 @@ export default function RoomLayoutEditor({
   const [lastPlanPhotoUrl, setLastPlanPhotoUrl] = useState('');
   const [planPath, setPlanPath] = useState<PlanCreationPathId>(focusPlanImport ? 'photo' : 'manual');
   const [studioOpen, setStudioOpen] = useState(false);
+  /** Dernier plan lu dans une vidéo, et le plan d’avant : la personne peut corriger ce que l’IA a vu. */
+  const [videoImport, setVideoImport] = useState<{ draft: RoomPlanVisionDraft; base: RoomLayoutBlueprint; reviewed: boolean } | null>(null);
+  const [videoReviewOpen, setVideoReviewOpen] = useState(false);
+  /** Objets de la vidéo déjà découpés : une correction ne les redécoupe pas. */
+  const videoObjectCacheRef = useRef(new Map<string, CustomElementDefinition>());
+  const videoObjectRunRef = useRef(0);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [hudAlignOpen, setHudAlignOpen] = useState(false);
   const [hudColorOpen, setHudColorOpen] = useState(false);
@@ -2606,6 +2614,8 @@ export default function RoomLayoutEditor({
    * sont les plus nets, recréés en éléments personnalisés et posés à leur place.
    */
   const addVideoCustomObjects = async (objects: RoomPlanVisionCustomObject[]) => {
+    const run = videoObjectRunRef.current + 1;
+    videoObjectRunRef.current = run;
     if (!objects.length) return;
     const names = objects.map((o) => o.name).join(', ');
     if (!canCustomElements) {
@@ -2613,7 +2623,17 @@ export default function RoomLayoutEditor({
       return;
     }
     log(`Création de ${objects.length} objet${objects.length > 1 ? 's' : ''} vu${objects.length > 1 ? 's' : ''} dans la vidéo : ${names}…`, 'info');
-    const defs = await mapWithLimit(objects, 3, (obj) => buildCustomElementFromVideoObject(obj, uploadElementImage).catch(() => null));
+    const cache = videoObjectCacheRef.current;
+    const defs = await mapWithLimit(objects, 3, async (obj) => {
+      const key = `${obj.frameUrl}|${obj.name}|${JSON.stringify(obj.box)}`;
+      const known = cache.get(key);
+      if (known) return known;
+      const def = await buildCustomElementFromVideoObject(obj, uploadElementImage).catch(() => null);
+      if (def) cache.set(key, def);
+      return def;
+    });
+    // Le plan a été corrigé entre-temps : c’est la nouvelle liste qui pose les objets.
+    if (videoObjectRunRef.current !== run) return;
     const current = latestBlueprintRef.current;
     const widthM = current.canvas?.widthM ?? 20;
     const depthM = current.canvas?.heightM ?? 16;
@@ -2655,6 +2675,40 @@ export default function RoomLayoutEditor({
     if (failed.length) {
       setAiPlanWarnings((prev) => [...prev, `Objets non recréés (image illisible), à placer à la main : ${failed.join(', ')}.`]);
     }
+  };
+
+  /** Pose un plan composé par le Studio IA (ou corrigé après l’import d’une vidéo). */
+  const applyStudioPlan = ({ blueprint: nextRaw, warnings, selection: nextSelection, draft }: {
+    blueprint: RoomLayoutBlueprint;
+    warnings: string[];
+    selection: LayoutSelectionItem[];
+    draft: RoomPlanVisionDraft;
+  }) => {
+    const next = sanitizeBlueprintLayout(nextRaw);
+    updateBlueprint(next, {
+      message: `Studio IA (${next.furniture.length + next.fixtures.length} éléments)`,
+      kind: 'template',
+      context: {
+        source: 'ai_studio',
+        category: 'all',
+        itemCount: next.furniture.length + next.fixtures.length,
+        totalSeats: next.metadata.totalSeats,
+      },
+    });
+    // Import vidéo : rien de sélectionné, sinon la teinte de sélection cache les couleurs relevées.
+    setSelection(draft.source === 'video' ? [] : nextSelection);
+    setAiPlanWarnings(warnings);
+    setAiPlanError('');
+    setAiPlanSuccess(draft.scope === 'architecture'
+      ? `Salle vide importée : ${next.canvas.widthM.toLocaleString('fr-FR')} × ${next.canvas.heightM.toLocaleString('fr-FR')} m, prête à aménager.`
+      : `Plan 2D/3D composé avec succès par l’IA ! ${next.furniture.length + next.fixtures.length} éléments disposés${next.metadata.totalSeats > 0 ? ` (capacité estimée : ${next.metadata.totalSeats} places)` : ''}.`);
+    log(
+      warnings.length
+        ? 'Plan composé — vérifiez les positions avant d’enregistrer.'
+        : 'Plan composé depuis le studio IA.',
+      'info',
+    );
+    void addVideoCustomObjects(draft.customObjects ?? []);
   };
 
   const openElementLibrary = () => {
@@ -4672,6 +4726,16 @@ export default function RoomLayoutEditor({
                 ) : null}
               </div>
               {aiPlanError ? <Alert variant="error">{aiPlanError}</Alert> : null}
+              {videoImport ? (
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setVideoReviewOpen(true)}
+                  className={cn(EDITOR_PANEL_BTN, 'bg-surface border-border text-foreground')}
+                >
+                  Revoir ce que l’IA a vu
+                </button>
+              ) : null}
               {aiPlanWarnings.length > 0 ? (
                 <Alert variant="warning" title="À vérifier">
                   <ul className="list-disc pl-4 space-y-1 text-sm">
@@ -12184,31 +12248,33 @@ export default function RoomLayoutEditor({
         onClose={() => setStudioOpen(false)}
         current={blueprint}
         caps={caps}
-        onApplied={({ blueprint: nextRaw, warnings, selection: nextSelection, draft }) => {
-          const next = sanitizeBlueprintLayout(nextRaw);
-          updateBlueprint(next, {
-            message: `Studio IA (${next.furniture.length + next.fixtures.length} éléments)`,
-            kind: 'template',
-            context: {
-              source: 'ai_studio',
-              category: 'all',
-              itemCount: next.furniture.length + next.fixtures.length,
-              totalSeats: next.metadata.totalSeats,
-            },
-          });
-          setSelection(nextSelection);
-          setAiPlanWarnings(warnings);
-          setAiPlanError('');
-          setAiPlanSuccess(
-            `Plan 2D/3D composé avec succès par l’IA ! ${next.furniture.length + next.fixtures.length} éléments disposés (capacité estimée : ${next.metadata.totalSeats} places).`,
-          );
-          log(
-            warnings.length
-              ? 'Plan composé — vérifiez les positions avant d’enregistrer.'
-              : 'Plan composé depuis le studio IA.',
-            'info',
-          );
-          if (draft.customObjects?.length) void addVideoCustomObjects(draft.customObjects);
+        onApplied={(applied) => {
+          const { draft } = applied;
+          applyStudioPlan(applied);
+          if (draft.source === 'video') {
+            videoObjectCacheRef.current.clear();
+            setVideoImport({ draft, base: blueprint, reviewed: false });
+            setVideoReviewOpen(true);
+          } else {
+            setVideoImport(null);
+          }
+        }}
+      />
+    ) : null}
+    {videoImport && videoReviewOpen && !readOnly ? (
+      <RoomVideoReviewModal
+        draft={videoImport.draft}
+        roomType={videoImport.base.roomType}
+        reopened={videoImport.reviewed}
+        onClose={() => {
+          setVideoImport({ ...videoImport, reviewed: true });
+          setVideoReviewOpen(false);
+        }}
+        onApply={(edited) => {
+          const applied = applyRoomPlanVisionDraft(videoImport.base, edited, caps, {});
+          applyStudioPlan({ ...applied, draft: edited });
+          setVideoImport({ draft: edited, base: videoImport.base, reviewed: true });
+          setVideoReviewOpen(false);
         }}
       />
     ) : null}

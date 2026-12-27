@@ -3,7 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { AlertCircle, ImagePlus, PenLine, Upload, Users, Video, X } from '@/components/icons';
 import { ROOM_PLAN_PHOTO_ACCEPT, ROOM_PLAN_VIDEO_ACCEPT, ROOM_PLAN_VIDEO_MAX_SECONDS } from '@/lib/roomPlanAi';
-import { Button } from '@/components/ui';
+import { Button, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 /**
@@ -27,12 +27,21 @@ export type RoomPlanComposeVideo = {
   framesState?: 'idle' | 'extracting' | 'ready' | 'unavailable';
   /** Avancement de la préparation des images (0 à 1). */
   framesProgress?: number;
+  /** Reprendre la salle et son mobilier, ou la salle vide seulement. */
+  scope: 'full' | 'architecture';
+  onScopeChange: (scope: 'full' | 'architecture') => void;
+  /** Taille connue, telle que saisie ; vide : l’IA mesure la salle. */
+  size: RoomPlanVideoSizeFields;
+  onSizeChange: (size: RoomPlanVideoSizeFields) => void;
 };
+
+export type RoomPlanVideoSizeFields = { width: string; length: string; ceiling: string };
 
 /** Conseils de tournage : ce qui aide l’IA à reconstituer la salle. */
 export const ROOM_VIDEO_TIPS = [
-  'Partez d’un coin et faites un tour lent de la salle, téléphone à l’horizontale.',
-  'Longez les murs et filmez chaque porte, fenêtre, la scène et le bar.',
+  'Partez d’un coin et faites un tour lent de la salle, sans tourner le téléphone en route.',
+  'Longez les murs et filmez chaque porte, fenêtre, colonne, la scène et le bar.',
+  'Montrez le sol le long de deux murs : les carreaux servent à mesurer la salle.',
   'Dites les dimensions à voix haute si vous les connaissez («\u00a025 mètres sur 14\u00a0»).',
   'Filmez la salle, pas les personnes : évitez les visages, les gros plans et la table devant vous.',
   'Allumez la salle et bougez lentement : une image floue ne sert à rien.',
@@ -336,6 +345,66 @@ export default function RoomPlanAiComposeForm({
               en tirera les images. Si l’envoi échoue, filmez en MP4.
             </p>
           ) : null}
+
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-semibold text-foreground">Que reprendre de la vidéo ?</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {([
+                { id: 'full', label: 'Salle et mobilier', hint: 'Murs, ouvertures et tous les objets visibles' },
+                { id: 'architecture', label: 'Salle vide', hint: 'Murs, portes, fenêtres, colonnes et luminaires' },
+              ] as const).map((option) => {
+                const active = video.scope === option.id;
+                return (
+                  <label
+                    key={option.id}
+                    className={cn(
+                      'flex items-start gap-2.5 min-h-11 px-3 py-2.5 rounded-[var(--radius-button)] border cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50',
+                      active ? 'border-primary bg-primary/10' : 'border-border bg-surface hover:border-primary/50',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name={`${idPrefix}-video-scope`}
+                      className="mt-1 accent-primary"
+                      checked={active}
+                      disabled={busy}
+                      onChange={() => video.onScopeChange(option.id)}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-foreground">{option.label}</span>
+                      <span className="block text-xs text-muted">{option.hint}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-semibold text-foreground">
+              Taille de la salle <span className="font-normal text-muted">(si vous la connaissez)</span>
+            </legend>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                { key: 'width', label: 'Largeur (m)', placeholder: 'ex. 12' },
+                { key: 'length', label: 'Longueur (m)', placeholder: 'ex. 20' },
+                { key: 'ceiling', label: 'Plafond (m)', placeholder: 'ex. 3' },
+              ] as const).map((field) => (
+                <Input
+                  key={field.key}
+                  label={field.label}
+                  inputMode="decimal"
+                  placeholder={field.placeholder}
+                  value={video.size[field.key]}
+                  disabled={busy}
+                  onChange={(event) => video.onSizeChange({ ...video.size, [field.key]: event.target.value })}
+                />
+              ))}
+            </div>
+            <p className="text-xs text-muted">
+              Laissez vide : l’IA mesure la salle avec les carreaux, les portes et les meubles visibles.
+            </p>
+          </fieldset>
 
           <div className="rounded-[var(--radius-card)] border border-border bg-surface-muted/50 p-3">
             <p className="text-xs font-semibold text-foreground mb-1.5">Pour un bon résultat</p>

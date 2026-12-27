@@ -9,6 +9,7 @@ import { isOpenSpace } from '@/lib/roomPlots';
 import { tidyImportedFloorLayout, type LayoutSelectionItem } from '@/lib/roomSelectionUtils';
 import { GRAFFITI_STYLE_LABELS, clampWallArt, createWallArt, type GraffitiStyle, type RoomWallArt } from '@/lib/roomWallArt';
 import type { FloorType } from '@/lib/roomThemeUtils';
+import { IMPORTED_LIGHT, importedCeilingM, importedWallSegment } from '@/lib/roomVideoImport';
 import {
   createBlueprintChair,
   createBlueprintFixture,
@@ -16,7 +17,6 @@ import {
   createBlueprintTable,
   createBlueprintZone,
   createWallOpening,
-  createWallSegment,
   defaultRoomOutline,
   ensureBlueprintDefaults,
   refreshBlueprintMetadata,
@@ -194,6 +194,8 @@ export interface RoomPlanVisionItem {
   /** Autre catégorie plausible quand l’IA hésite. */
   alternativeKind?: RoomPlanVisionItemKind;
   doubt?: string;
+  /** Images de la vidéo où l’objet est visible (numéros). */
+  frames?: number[];
 }
 
 export interface RoomPlanVisionOpening {
@@ -245,11 +247,37 @@ export interface RoomPlanVisionDraft {
     openings?: RoomPlanVisionOpening[];
     /** Images et graffitis vus sur le mur, côté salle ou extérieur. */
     art?: RoomPlanVisionWallArt[];
+    /** Paroi vitrée, garde-corps bas ou côté sans mur ; absent : mur plein. */
+    type?: 'wall' | 'glass' | 'railing' | 'open';
+    /** Hauteur propre à ce mur (garde-corps, muret). */
+    heightM?: number;
+    texture?: string;
+    color?: string;
   }>;
   confidence: number;
   warnings: string[];
   /** « video » : plan relevé dans une vidéo, dont les écarts réels sont gardés tels quels. */
   source?: 'video';
+  /** Salle relevée dans la vidéo : taille, plafond, lumière et repères de mesure. */
+  room?: RoomPlanVisionRoom;
+  /** « architecture » : salle vide, sans mobilier. */
+  scope?: 'full' | 'architecture';
+  /** Images lues par l’IA, redressées, dans l’ordre de leurs numéros. */
+  frameUrls?: string[];
+}
+
+/** Ce que l’IA a mesuré de la salle elle-même. */
+export interface RoomPlanVisionRoom {
+  widthM: number;
+  lengthM: number;
+  ceilingM?: number;
+  /** Donnée par la personne, dite dans la vidéo, mesurée sur des repères, ou estimée. */
+  sizeSource: 'user' | 'said' | 'measured' | 'estimated';
+  sizeConfidence: number;
+  rulers: Array<{ what: string; meters: number; axis: 'width' | 'length' | 'height'; frames: number[] }>;
+  partial?: boolean;
+  light?: 'day' | 'evening' | 'night';
+  sides?: { top?: string; right?: string; bottom?: string; left?: string };
 }
 
 export type RoomPlanAiResult = {
@@ -1471,6 +1499,10 @@ export async function composeRoomPlanWithAi(input: {
   /** Images clés tirées de la vidéo dans le navigateur, déjà importées. */
   videoFrameUrls?: string[];
   videoDurationS?: number;
+  /** « architecture » : la salle vide seulement. */
+  videoScope?: 'full' | 'architecture';
+  /** Taille donnée par la personne ; sinon l’IA la mesure dans la vidéo. */
+  knownSize?: { widthM: number; lengthM: number; ceilingM?: number };
   roomType: RoomLayoutBlueprint['roomType'];
   widthM: number;
   heightM: number;
@@ -1483,6 +1515,8 @@ export async function composeRoomPlanWithAi(input: {
     videoUrl: input.videoUrl,
     videoFrameUrls: input.videoFrameUrls,
     videoDurationS: input.videoDurationS,
+    videoScope: input.videoScope,
+    knownSize: input.knownSize,
     roomType: input.roomType,
     widthM: input.widthM,
     heightM: input.heightM,
@@ -1844,6 +1878,7 @@ export function applyRoomPlanVisionDraft(
 
   const wallTexture = asWallTexture(appearance?.wallTexture);
   const wallColor = appearance?.wallColor;
+  const ceilingM = importedCeilingM(draft);
   const existingWalls = current.walls ?? [];
   let walls = existingWalls;
   let skippedWallImages = 0;
@@ -1865,6 +1900,7 @@ export function applyRoomPlanVisionDraft(
     walls = mergeOpeningsOntoOutlineWalls(
       wallsFromRoomOutline(outline, {
         withEntrance: false,
+        heightM: ceilingM,
         texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
       }),
       scaledDraft.walls,
@@ -1873,13 +1909,11 @@ export function applyRoomPlanVisionDraft(
     ).map((wall) => ({ ...wall, color: wallColor, storyId }));
     walls.forEach((wall) => selection.push({ kind: 'wall', id: wall.id }));
   } else if (scaledDraft.walls && scaledDraft.walls.length > 0) {
-    walls = scaledDraft.walls.map((wall) => {
-      const segment = createWallSegment({
-        start: wall.start,
-        end: wall.end,
+    walls = scaledDraft.walls.filter((wall) => wall.type !== 'open').map((wall) => {
+      const segment = importedWallSegment({ ...wall, texture: asWallTexture(wall.texture) }, importedWallOpenings(wall), canvas, {
+        heightM: ceilingM ?? 3,
         texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
         color: wallColor,
-        openings: importedWallOpenings(wall),
       });
       const decor = importedWallArt(wall, wallLengthMeters(segment, canvas), segment.heightM);
       skippedWallImages += decor.skippedImages;
@@ -1889,6 +1923,7 @@ export function applyRoomPlanVisionDraft(
   } else {
     walls = wallsFromRoomOutline(outline, {
       withEntrance: false,
+      heightM: ceilingM,
       texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
     }).map((wall) => ({ ...wall, color: wallColor, storyId }));
     if (!existingWalls.length) {
@@ -1950,6 +1985,9 @@ export function applyRoomPlanVisionDraft(
       showCurtains: appearance?.curtainColor ? true : current.metadata.showCurtains,
       // Les lustres importés sont dessinés à leur place : pas de jeu d’ambiance en double par-dessus.
       showChandeliers: chandelierFixtures.length > 0 ? false : current.metadata.showChandeliers,
+      ...(draft.room?.light ? { lightingPreset: IMPORTED_LIGHT[draft.room.light] } : {}),
+      // Salle relevée dans une vidéo : rien que ce qui a été filmé, sans plantes ni projecteurs d’ambiance.
+      ...(draft.room ? { showDecorPlants: false, showUplights: false } : {}),
     },
   }), { keepRealSpacing: draft.source === 'video' });
 
