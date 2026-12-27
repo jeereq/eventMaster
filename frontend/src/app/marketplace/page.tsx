@@ -129,7 +129,8 @@ function MarketplaceHubPageInner() {
         applied.kind === 'service' ? 'services'
           : applied.kind === 'rental' ? 'rentals'
             : applied.kind === 'venue' ? 'venues'
-              : 'hub'
+              : applied.kind === 'event' ? 'events'
+                : 'hub'
       }
       heroTitle="Marketplace"
       heroDescription="Salles, prestataires, matériel, boissons, événements et cinéma."
