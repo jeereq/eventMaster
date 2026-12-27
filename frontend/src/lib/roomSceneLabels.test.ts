@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickSceneLabels, sceneLabelScale, type SceneLabelBox } from './roomSceneLabels.ts';
-import { wallBlocksSight, wallHidesRoom, wallScreen } from './roomSeeThroughWalls.ts';
+import { hungOnWall, wallBlocksSight, wallHidesRoom, wallScreen } from './roomSeeThroughWalls.ts';
 
 const label = (over: Partial<SceneLabelBox>): SceneLabelBox => ({ x: 100, y: 100, w: 80, h: 20, distance: 10, priority: 0, ...over });
 
@@ -54,5 +54,15 @@ describe('murs qui cachent la salle', () => {
     assert.equal(wallBlocksSight(south, { ...eye, y: 14 }, { x: 0, y: 1, z: 0 }), false);
     assert.equal(wallBlocksSight(south, eye, { x: 0, y: 1, z: 8 }), false);
     assert.equal(wallBlocksSight(south, eye, { x: 30, y: 1, z: 0 }), false);
+  });
+
+  it('une télévision accrochée suit son mur, un objet au milieu de la salle n’en suit aucun', () => {
+    const east = wallScreen({ id: 'droite', x0: 5, z0: -5, x1: 5, z1: 5, topM: 3 }, room);
+    const walls = [south, inner, east];
+    assert.equal(hungOnWall(walls, { x: 1, z: 4.8, depthM: 0.3 })?.id, 'bas');
+    assert.equal(hungOnWall(walls, { x: 4.7, z: 4.9, depthM: 0.3 })?.id, 'bas');
+    assert.equal(hungOnWall(walls, { x: 1, z: 2, depthM: 0.3 }), undefined);
+    // Une cloison ne s’efface jamais : ce qu’elle porte non plus.
+    assert.equal(hungOnWall(walls, { x: 0.1, z: 0, depthM: 0.3 }), undefined);
   });
 });

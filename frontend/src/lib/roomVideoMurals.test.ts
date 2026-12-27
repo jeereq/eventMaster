@@ -52,6 +52,24 @@ describe('motif prolongé', () => {
     assert.ok(odd / (30 * 134) < 0.12, `${odd} points hors palette`);
   });
 
+  it('de grandes formes gardent leur contour : aucune n’est coupée net', () => {
+    // Grandes taches séparées par un trait gris, comme une fresque peinte à la main.
+    const cells: Array<[number, number, Rgb]> = [[30, 30, [220, 160, 40]], [110, 20, [30, 120, 200]], [170, 80, [215, 80, 115]], [70, 100, [70, 130, 90]]];
+    const wide = growPattern(image(190, 120, (x, y) => {
+      const [first, second] = cells.map(([cx, cy, c]) => ({ d: Math.hypot(x - cx, y - cy), c })).sort((p, q) => p.d - q.d);
+      return second.d - first.d < 12 ? [110, 110, 120] : first.c;
+    }), 900, 200);
+    const cellAt = (x: number, y: number) => cells.findIndex(([, , c]) => near(at(wide, x, y), c, 10));
+    let cuts = 0;
+    for (let y = 0; y < 197; y += 1) {
+      for (let x = 0; x < 897; x += 1) {
+        const here = cellAt(x, y);
+        for (const next of here < 0 ? [] : [cellAt(x + 3, y), cellAt(x, y + 3)]) if (next >= 0 && next !== here) cuts += 1;
+      }
+    }
+    assert.equal(cuts, 0);
+  });
+
   it('donne toujours la même image pour le même mur', () => {
     assert.deepEqual(growPattern(stripes, 200, 70).data, growPattern(stripes, 200, 70).data);
   });

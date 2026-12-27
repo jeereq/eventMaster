@@ -79,6 +79,10 @@ export function SceneLabelSorter({ walls = [], openWalls = false }: { walls?: Wa
       const node = entry.box.current;
       const anchor = entry.anchor.current;
       if (!node || !anchor || node.offsetWidth === 0) continue;
+      if (!inView(anchor)) {
+        setShown(entry, node, false);
+        continue;
+      }
       anchor.getWorldPosition(point.current);
       const distance = point.current.distanceTo(camera.position);
       const covered = solid.some((wall) => wallBlocksSight(wall, camera.position, point.current));
@@ -100,6 +104,12 @@ export function SceneLabelSorter({ walls = [], openWalls = false }: { walls?: Wa
   });
 
   return null;
+}
+
+/** Une étiquette (en HTML) ne s’efface pas d’elle-même avec l’objet qui la porte. */
+function inView(node: THREE.Object3D): boolean {
+  for (let at: THREE.Object3D | null = node; at; at = at.parent) if (!at.visible) return false;
+  return true;
 }
 
 function setShown(entry: LabelEntry, node: HTMLDivElement, shown: boolean) {

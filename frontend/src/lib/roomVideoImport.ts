@@ -214,7 +214,10 @@ export function applyRoomVideoEdits(draft: RoomPlanVisionDraft, edits: RoomVideo
     ];
     const next = refitPlanBoxes(boxes, from, to, (i) => i >= sized.length || !FLAT_KINDS.has(sized[i].item.kind));
     const moved = [...items];
-    sized.forEach(({ item, index }, i) => { moved[index] = { ...item, ...next[i], anchor: 'box' }; });
+    // Le sol du lieu (gazon, carrelage) suit la salle : à sa taille en mètres, il ne la couvrirait plus.
+    sized.forEach(({ item, index }, i) => {
+      moved[index] = { ...item, ...(item.kind === 'zone' && isRoomStructure(item) ? boxes[i] : next[i]), anchor: 'box' };
+    });
     items = moved;
     customObjects = customObjects.map((obj, i) => ({ ...obj, ...next[sized.length + i] }));
   }

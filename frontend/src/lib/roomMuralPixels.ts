@@ -144,13 +144,64 @@ function seam(cost: Float32Array, w: number, h: number): Int32Array {
 const CANDIDATES = 90;
 /** Largeur du fondu de part et d’autre d’une couture (pixels). */
 const SEAM_BLEND = 2;
+/** Écart de couleur (0 → 255) à partir duquel une couture se voit. */
+const SEEN_SEAM = 40;
+/** Part de coutures visibles au-delà de laquelle le motif est trop grand pour être cousu. */
+const MAX_SEEN_SEAMS = 0.02;
 
 /**
- * Prolonge une peinture sur une plus grande surface, à la même échelle : des morceaux du motif sont
- * posés côte à côte, choisis pour se raccorder, et cousus là où la différence se voit le moins.
- * (« Image quilting », Efros et Freeman, 2001.) Un simple carrelage du motif se repère tout de suite.
+ * Prolonge une peinture sur une plus grande surface, à la même échelle. Un petit motif (briques,
+ * rayures, pois) est cousu morceau par morceau ; une fresque aux grandes formes, que les coutures
+ * couperaient en deux, est prolongée en miroir.
  */
 export function growPattern(src: Pixels, width: number, height: number): Pixels {
+  const sewn = quilt(src, width, height);
+  return sewn.seenSeams <= MAX_SEEN_SEAMS ? sewn.pixels : growMirrored(src, width, height);
+}
+
+/** Bord de la partie filmée laissé de côté : l’ombre ou le liseré du mur s’y voient souvent. */
+const MIRROR_TRIM = 0.09;
+const MIRROR_TILT = 0.35;
+/** Ampleur de l’ondulation, en part du petit côté du motif. */
+const MIRROR_SWAY = 0.15;
+
+/**
+ * Le motif et son reflet se suivent sans couture, et chaque forme garde son contour entier. Une lente
+ * ondulation les déforme un peu partout différemment : la symétrie et la répétition se remarquent moins.
+ */
+function growMirrored(src: Pixels, width: number, height: number): Pixels {
+  const trim = Math.round(Math.min(src.width, src.height) * MIRROR_TRIM);
+  const w = src.width - trim * 2;
+  const h = src.height - trim * 2;
+  const side = Math.min(w, h);
+  const sway = side * MIRROR_SWAY;
+  const k = (2 * Math.PI) / side;
+  const cos = Math.cos(MIRROR_TILT);
+  const sin = Math.sin(MIRROR_TILT);
+  const fold = (v: number, size: number) => {
+    const at = ((v % (2 * size)) + 2 * size) % (2 * size);
+    return at < size ? at : 2 * size - at;
+  };
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const dx = Math.sin(k * (x / 4.7 + y / 6.1) + 0.7) + 0.6 * Math.sin(k * (x / 2.9 - y / 3.7) + 2.1) + 1.5 * Math.sin((k * x) / 11 + 1);
+      const dy = Math.sin(k * (x / 3.9 - y / 7.3) + 4.2) + 0.6 * Math.sin(k * (x / 2.3 + y / 4.3) + 5.4) + 1.5 * Math.sin((k * x) / 8.3 + 3);
+      const u = fold(cos * x + sin * y + sway * dx + w / 2, w);
+      const v = fold(cos * y - sin * x + sway * dy, h);
+      sampleInto(src, trim + u, trim + v, data, (y * width + x) * 4);
+    }
+  }
+  return { data, width, height };
+}
+
+/**
+ * Morceaux du motif posés côte à côte, choisis pour se raccorder, et cousus là où la différence se
+ * voit le moins (« image quilting », Efros et Freeman, 2001).
+ */
+function quilt(src: Pixels, width: number, height: number): { pixels: Pixels; seenSeams: number } {
+  let seams = 0;
+  let seen = 0;
   const pool = [src, flipped(src, true, false), flipped(src, true, true), flipped(src, false, true)];
   const block = Math.max(8, Math.round(Math.min(src.width, src.height) * 0.62));
   const lap = Math.max(3, Math.round(block * 0.34));
@@ -193,6 +244,12 @@ export function growPattern(src: Pixels, width: number, height: number): Pixels 
       const lh = Math.min(lap, h);
       const cutLeft = left ? seam(Float32Array.from({ length: lw * h }, (_, i) => diff(i % lw, Math.floor(i / lw))), lw, h) : null;
       const cutTop = top ? seam(Float32Array.from({ length: lh * w }, (_, i) => diff(Math.floor(i / lh), i % lh)), lh, w) : null;
+      const check = (x: number, y: number) => {
+        seams += 1;
+        if (diff(x, y) > 3 * SEEN_SEAM ** 2) seen += 1;
+      };
+      cutLeft?.forEach((x, y) => check(x, y));
+      cutTop?.forEach((y, x) => check(x, y));
       for (let y = 0; y < h; y += 1) {
         for (let x = 0; x < w; x += 1) {
           // Part du nouveau morceau : 0 avant la couture, 1 après.
@@ -208,7 +265,7 @@ export function growPattern(src: Pixels, width: number, height: number): Pixels 
       }
     }
   }
-  return { data, width, height };
+  return { pixels: { data, width, height }, seenSeams: seen / Math.max(1, seams) };
 }
 
 const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;

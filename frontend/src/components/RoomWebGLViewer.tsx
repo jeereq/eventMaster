@@ -67,12 +67,12 @@ import {
 import type { StairStyle } from '@/lib/roomStairsUtils';
 import { resolveDepthAmount } from '@/lib/roomFloorUtils';
 import { ceilingChandelierCount, resolveChandelierType } from '@/lib/roomCeilingUtils';
-import { wallArtHeightM } from '@/lib/roomWallArt';
+import { wallArtFace, wallArtHeightM } from '@/lib/roomWallArt';
 import { WallArtLayer } from '@/components/room/WallArtMeshes';
 import { cleanWallBands, clipToWallPieces } from '@/lib/roomWallPaint';
 import { SceneLabel, SceneLabelSorter } from '@/components/room/SceneLabel';
 import { SeeThroughWall } from '@/components/room/SeeThroughWall';
-import { wallScreen } from '@/lib/roomSeeThroughWalls';
+import { hungOnWall, wallScreen } from '@/lib/roomSeeThroughWalls';
 import { PricingZoneSurface } from '@/components/room/PricingZoneMeshes';
 import { LedShowLights, type LedWallFace } from '@/components/room/LedShowMeshes';
 import { isLedShowOn, resolveLedShow } from '@/lib/roomLedShow';
@@ -4746,6 +4746,12 @@ function SceneContent({
       return wallScreen({ id: wall.id, x0, z0, x1, z1, topM: worldElevationForStory(blueprint, wall.storyId) + (wall.heightM ?? 3) }, outline);
     });
   }, [blueprint, walls, widthM, heightM, stackView, dollhouse]);
+  /** Restent visibles, d’où qu’on les regarde : le mur en cours de réglage, et ceux décorés côté rue. */
+  const seenWalls = useMemo(() => {
+    const kept = new Set(selected.filter((s) => s.kind === 'wall').map((s) => s.id));
+    for (const wall of walls) if (wall.art?.some((art) => wallArtFace(art) === 'outside')) kept.add(wall.id);
+    return kept.size ? wallScreens.map((wall) => (kept.has(wall.id) ? { ...wall, out: undefined } : wall)) : wallScreens;
+  }, [wallScreens, walls, selected]);
   // Avec un toit, la salle se regarde aussi du dehors : la façade reste entière.
   const openWalls = !readOnly && !wallEditMode && !roofShown && !presentationMode;
   /** Ce qui éclaire la salle : le jour, arrêté par le toit ou le plafond, et ses luminaires. */
@@ -5080,7 +5086,7 @@ function SceneContent({
       {isBlueprintWallsVisible(blueprint.metadata)
         ? walls.filter((wall) => isStoryVisible(blueprint, wall.storyId)).map((wall) => (
         <group key={wall.id} position={[0, worldElevationForStory(blueprint, wall.storyId), 0]}>
-          <SeeThroughWall enabled={openWalls} screen={wallScreens.find((w) => w.id === wall.id)}>
+          <SeeThroughWall enabled={openWalls} screen={seenWalls.find((w) => w.id === wall.id)}>
           <WallMesh
             wall={wall}
             widthM={widthM}
@@ -5123,8 +5129,15 @@ function SceneContent({
               ignoreId: f.id,
             })
           : null;
+        const isFixtureSelected = selected.some((s) => s.kind === 'fixture' && s.id === f.id);
+        const [fixtureX, fixtureZ] = pctToWorld(f.x + f.w / 2, f.y + f.h / 2, widthM, heightM);
+        // Accrochée au mur, une télévision ou une enseigne s’efface avec lui au lieu de flotter.
+        const carrier = f.screenKind === 'wallTv' || (f.customElement?.elevationM ?? 0) > 0.3
+          ? hungOnWall(seenWalls, { x: fixtureX, z: fixtureZ, depthM: Math.min((f.w / 100) * widthM, (f.h / 100) * heightM) })
+          : undefined;
         return (
           <group key={f.id} position={[0, worldElevationForStory(blueprint, f.storyId), 0]}>
+          <SeeThroughWall enabled={openWalls && !isFixtureSelected} screen={carrier}>
           <FixtureMesh
             xPct={f.x}
             yPct={f.y}
@@ -5204,13 +5217,14 @@ function SceneContent({
             surfaceElevationM={raisedSurface?.elevationM ?? 0}
             widthM={widthM}
             roomDepthM={heightM}
-            selected={selected.some((s) => s.kind === 'fixture' && s.id === f.id)}
+            selected={isFixtureSelected}
             onSelect={(e) => onSelect({ kind: 'fixture', id: f.id }, { additive: Boolean(e?.shiftKey || e?.metaKey || e?.ctrlKey) })}
             onDragStart={canDragFixture ? (e) => armDrag('fixture', f.id, f.x, f.y, e) : undefined}
             readOnly={readOnly || wallEditMode}
             pickable={fixturePickable}
             hideLabels={hideLabels}
           />
+          </SeeThroughWall>
           </group>
         );
       })}
@@ -5551,7 +5565,7 @@ function SceneContent({
         orbitControlsRef={orbitControlsRef}
         onRunningChange={setIntroRunning}
       />
-      <SceneLabelSorter walls={wallScreens} openWalls={openWalls} />
+      <SceneLabelSorter walls={seenWalls} openWalls={openWalls} />
       <CinematicCameraController
         targetPose={cameraTargetPose ?? null}
         onArrival={onCameraTargetArrived}
