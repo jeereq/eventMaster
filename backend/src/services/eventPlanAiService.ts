@@ -8,15 +8,25 @@ import { EVENT_PLAN_TYPES, type EventPlanType } from './eventPlanBrief';
 import { beverageBudgetAmount, parseBudgetSimulationScope, parseWantedBrandIds, parseWantedDrinkLines, parseWantedSaleUnits, rentalBudgetAmount, type BeverageFocusBrand, type BeverageOrderLine, type BudgetSimulationScope, type BudgetStyle, type WantedSaleUnit } from './eventBudgetCost';
 import { getGeminiApiKey, requestGeminiJson } from './geminiJsonClient.ts';
 import { requestOpenAiJson } from './openaiJsonClient.ts';
-import { buildEventPlanProposals } from './eventPlannerService';
-import { channelPlace, isReferenceChannel, parsePriceSource } from './marketPriceStats.ts';
+import { buildEventPlanProposals, marketServiceItem, marketVenueItem } from './eventPlannerService';
+import { channelPlace, isReferenceChannel, marketEstimateAmount, parsePriceSource, PER_GUEST_SLOTS, priceFreshness } from './marketPriceStats.ts';
+import { loadMarketPriceBook } from './marketPriceEstimates';
+import { refreshStaleMarketPrices, researchMissingMarketPrices } from './marketPriceResearchService';
+import {
+  buildBudgetSlots,
+  capacityFit,
+  composeBudgetPack,
+  keepMatchingEventType,
+  VENUE_SLOT,
+  venueCapacity,
+  type MissingLine,
+} from './budgetPackComposer.ts';
 import {
   keywordHits,
   mergeBySlug,
   parseBudgetWishes,
   placeMatches,
   serviceRelevance,
-  targetCategories as resolveTargetCategories,
   type BudgetWishes,
 } from './budgetCatalogSearch.ts';
 
@@ -46,8 +56,14 @@ function rateLimit(userId: string) {
   bucket.count += 1;
 }
 
+/** Prix par invité ou par pièce : sans nombre d’invités, le compter une seule fois fausserait le total. */
+function needsGuestCount(category: string, priceUnit: string, guestCount: number): boolean {
+  return guestCount < 1 && (priceUnit === 'PERSON' || priceUnit === 'QUOTA' || PER_GUEST_SLOTS.has(category));
+}
+
 function estimateCost(priceFromFc: number | null, priceUnit: string, guestCount: number): number {
   if (priceFromFc == null || priceFromFc <= 0) return 0;
+  if (needsGuestCount(VENUE_SLOT, priceUnit, guestCount)) return 0;
   if ((priceUnit === 'PERSON' || priceUnit === 'QUOTA') && guestCount > 0) {
     return priceFromFc * guestCount;
   }
@@ -113,12 +129,26 @@ export type EventPlanAiPackage = {
   estimatedTotalFc: number;
   venue: EventPlanAiItem | null;
   services: EventPlanAiItem[];
+  /** Postes cherchés mais absents de la formule, avec la raison. */
+  missing?: Array<{ category: string; label: string; reason: string }>;
+};
+
+/** Ce que la recherche a compris et trouvé, poste par poste. */
+export type EventPlanAiSearchNeed = {
+  category: string;
+  label: string;
+  /** Coché ou écrit par l’organisateur (sinon : poste habituel de ce type d’événement). */
+  asked: boolean;
+  /** Fiches du catalogue pour ce poste. */
+  offers: number;
+  source: 'catalog' | 'quote' | 'market' | 'none';
 };
 
 export type EventPlanAiResult = {
   catalog: { venues: number; trades: number; rentals: number; widenedCommune?: boolean };
   packages: EventPlanAiPackage[];
   warnings?: string[];
+  search?: { needs: EventPlanAiSearchNeed[]; excluded: string[] };
   criteria?: {
     ambiance?: string;
     moment?: string;
@@ -133,13 +163,10 @@ export type EventPlanAiResult = {
   };
 };
 
-const DEDICATED_TRADE_CAP = 6;
-const DEDICATED_RENTAL_CAP = 8;
-
-const AI_STYLES: Array<{ id: EventPlanAiStyleId; label: string; blurb: string; maxTrades: number; maxRentals: number }> = [
-  { id: 'eco', label: 'Économique', blurb: 'Le moins cher qui tient dans l’enveloppe. Chaises et boissons restent chiffrées.', maxTrades: 2, maxRentals: 2 },
-  { id: 'balanced', label: 'Équilibré', blurb: 'Répartition proche de votre projet, options si le budget le permet.', maxTrades: 3, maxRentals: 2 },
-  { id: 'comfort', label: 'Confort', blurb: 'Le plus complet dans l’enveloppe, options incluses.', maxTrades: 4, maxRentals: 3 },
+const AI_STYLES: Array<{ id: EventPlanAiStyleId; label: string; blurb: string }> = [
+  { id: 'eco', label: 'Économique', blurb: 'Le moins cher qui tient dans l’enveloppe. Chaises et boissons restent chiffrées.' },
+  { id: 'balanced', label: 'Équilibré', blurb: 'Répartition proche de votre projet, options si le budget le permet.' },
+  { id: 'comfort', label: 'Confort', blurb: 'Le plus complet dans l’enveloppe, options incluses.' },
 ];
 
 function scopeBlurb(scope: BudgetSimulationScope, style: { id: EventPlanAiStyleId; blurb: string }): string {
@@ -256,6 +283,13 @@ function placeRank(
   return rank;
 }
 
+type CatalogHit = CatalogRow & { item: EventPlanAiItem; relevance: number; wishHits: number; eventMatch: 'exact' | 'unknown' | 'no' };
+
+function eventMatch(eventTypes: string[], eventType: string): 'exact' | 'unknown' | 'no' {
+  if (!eventTypes.length) return 'unknown';
+  return eventTypes.includes(eventType) ? 'exact' : 'no';
+}
+
 async function loadCatalog(opts: {
   city: string;
   commune: string;
@@ -267,13 +301,16 @@ async function loadCatalog(opts: {
   setting: string;
   neighborhood: string;
   origin: { lat: number; lng: number } | null;
+  eventType: EventPlanType;
   /** Envies écrites librement, déjà analysées. */
   wishes: BudgetWishes;
-  /** Catégories cochées puis demandées dans le texte : cherchées en plus des fiches récentes. */
+  /** Postes à chercher : cherchés en plus des fiches récentes. */
   targetCategories: string[];
 }): Promise<{
-  venues: Array<CatalogRow & { item: EventPlanAiItem }>;
-  services: Array<CatalogRow & { item: EventPlanAiItem }>;
+  venues: CatalogHit[];
+  services: CatalogHit[];
+  /** Fiches écartées car déjà réservées à cette date, par poste. */
+  booked: Record<string, number>;
 }> {
   const cityFilter = allowedCityPrismaFilter(opts.city);
   const communeFilter = opts.commune
@@ -284,7 +321,14 @@ async function loadCatalog(opts: {
   const visibleService = { isPublic: true, isBlockedByAdmin: false, vendorProfile: { isBlockedByAdmin: false } };
   // Salles trop petites écartées dès la requête, pour ne pas gaspiller la limite sur des fiches inutilisables.
   const capacityFilter = opts.guestCount
-    ? { room: { OR: [{ capacity: null }, { capacity: { gte: opts.guestCount } }] } }
+    ? {
+      OR: [
+        { room: { capacity: { gte: opts.guestCount } } },
+        { quotaMax: { gte: opts.guestCount } },
+        // Capacité jamais renseignée : la salle reste proposée, « à confirmer ».
+        { room: { OR: [{ capacity: null }, { capacity: 0 }] }, OR: [{ quotaMax: null }, { quotaMax: 0 }] },
+      ],
+    }
     : {};
   const serviceInclude = {
     vendorProfile: { select: { displayName: true } },
@@ -299,7 +343,7 @@ async function loadCatalog(opts: {
 
   const [venueRows, recentServiceRows, targetedServiceRows] = await Promise.all([
     prisma.venueListing.findMany({
-      where: { ...visibleVenue, ...cityFilter, ...communeFilter, ...capacityFilter },
+      where: { ...visibleVenue, ...communeFilter, AND: [cityFilter, capacityFilter] },
       include: {
         room: { select: { name: true, capacity: true, description: true } },
         tenant: { select: { name: true, marketplaceUnavailableDates: true, vendorProfile: { select: { displayName: true } } } },
@@ -324,25 +368,29 @@ async function loadCatalog(opts: {
         where: { ...visibleService, ...cityFilter, ...communeFilter, category: { in: wantedEnum } },
         include: serviceInclude,
         orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-        take: Math.min(120, 12 * wantedEnum.length),
+        take: Math.min(240, 16 * wantedEnum.length),
       })
       : Promise.resolve([]),
   ]);
   const serviceRows = mergeBySlug(targetedServiceRows, recentServiceRows);
 
+  const booked: Record<string, number> = {};
   const available = <T extends { blockedDates?: unknown; tenant?: { marketplaceUnavailableDates?: unknown } | null; bookings?: Array<{ eventDate: Date; eventEndDate?: Date | null }> }>(
     rows: T[],
+    categoryOf: (row: T) => string,
   ) => {
     if (!opts.dateKey) return rows;
     return rows.filter((row) => {
-      const unavailable = rowUnavailableDates(row);
-      return isRangeAvailable(unavailable, opts.dateKey, opts.dateKey);
+      if (isRangeAvailable(rowUnavailableDates(row), opts.dateKey, opts.dateKey)) return true;
+      const category = categoryOf(row);
+      booked[category] = (booked[category] || 0) + 1;
+      return false;
     });
   };
 
-  const venues = available(venueRows)
-    .filter((row) => !opts.guestCount || !row.room.capacity || row.room.capacity >= opts.guestCount)
+  const venues = keepMatchingEventType(available(venueRows, () => VENUE_SLOT)
     .map((row) => {
+      const capacity = venueCapacity(row.room.capacity, row.quotaMax);
       const extra = parseListingDetails(row.details);
       const photos = parsePhotoUrls(row.photos);
       const orgName = row.tenant.vendorProfile?.displayName || row.tenant.name;
@@ -361,9 +409,9 @@ async function loadCatalog(opts: {
         estimatedFc,
         categoryLabel: 'Salle',
         href: `/dashboard/catalogue/salles/${row.slug}`,
-        capacity: row.room.capacity,
+        capacity,
         detail: [
-          row.room.capacity ? `${row.room.capacity} places` : '',
+          capacity ? `${capacity} places` : 'Capacité à confirmer',
           row.priceFromFc && row.priceFromFc > 0
             ? `${Math.round(row.priceFromFc).toLocaleString('fr-FR')} FC ${priceUnitLabel(row.priceUnit as VenuePriceUnit)}`
             : '',
@@ -373,7 +421,7 @@ async function loadCatalog(opts: {
         slug: row.slug,
         kind: 'venue',
         title: item.title,
-        category: 'VENUE',
+        category: VENUE_SLOT,
         city: row.city,
         commune: row.commune,
         neighborhood: row.neighborhood,
@@ -382,7 +430,7 @@ async function loadCatalog(opts: {
         distanceKm,
         priceFromFc: row.priceFromFc,
         estimatedFc,
-        capacity: row.room.capacity,
+        capacity,
         travels: null,
         summary: snippet(extra.description || row.room.description),
         amenities: extra.amenities.slice(0, 10),
@@ -391,16 +439,19 @@ async function loadCatalog(opts: {
       return {
         ...catalog,
         item,
-        score: scoreVenue(extra.amenities, opts, row.neighborhood)
+        wishHits: hits,
+        eventMatch: eventMatch(extra.eventTypes, opts.eventType),
+        relevance: scoreVenue(extra.amenities, opts, row.neighborhood)
           + placeRank(row.neighborhood, opts.neighborhood, distanceKm)
-          + Math.min(5, hits) * 6,
+          + Math.min(5, hits) * 6
+          + capacityFit(capacity, opts.guestCount)
+          + (extra.eventTypes.includes(opts.eventType) ? 10 : 0),
       };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 28)
-    .map(({ score: _score, ...row }) => row);
+    }))
+    .sort((a, b) => b.relevance - a.relevance)
+    .slice(0, 28);
 
-  const services = available(serviceRows).map((row) => {
+  const services = keepMatchingEventType(available(serviceRows, (row) => row.category).map((row) => {
     const extra = parseListingDetails(row.details);
     const photos = parsePhotoUrls(row.photos);
     const rental = isServiceRentalCategory(row.category);
@@ -416,7 +467,8 @@ async function loadCatalog(opts: {
       details: row.details,
       destinationCommune: opts.destinationCommune,
     });
-    const estimatedFc = priced?.amountFc ?? 0;
+    const perGuestOnly = needsGuestCount(row.category, row.priceUnit, opts.guestCount);
+    const estimatedFc = perGuestOnly ? 0 : priced?.amountFc ?? 0;
     const distanceKm = distanceFromOrigin(opts.origin, row.latitude, row.longitude);
     const item: EventPlanAiItem = {
       kind: 'service',
@@ -429,7 +481,7 @@ async function loadCatalog(opts: {
       distanceKm,
       coverUrl: coverFromMedia(photos),
       estimatedFc,
-      detail: priced?.note,
+      detail: perGuestOnly && priced ? `${priced.note}. Indiquez le nombre d’invités` : priced?.note,
       category: row.category,
       categoryLabel: serviceCategoryLabel(row.category),
       href: rental
@@ -454,25 +506,31 @@ async function loadCatalog(opts: {
       summary: snippet(extra.description || row.description),
       amenities: extra.amenities.slice(0, 8),
     };
+    const texts = [row.title, extra.description, row.description, ...extra.amenities];
     const relevance = serviceRelevance({
       category: row.category,
-      texts: [row.title, extra.description, row.description, ...extra.amenities],
+      texts,
       checkedCategories: opts.wantedCategories,
       wishes: opts.wishes,
-      place: placeRank(row.neighborhood, opts.neighborhood, distanceKm),
+      place: placeRank(row.neighborhood, opts.neighborhood, distanceKm)
+        + (extra.eventTypes.includes(opts.eventType) ? 10 : 0),
     });
-    return { ...catalog, item, relevance };
-  });
+    return { ...catalog, item, relevance, wishHits: keywordHits(texts, opts.wishes.keywords), eventMatch: eventMatch(extra.eventTypes, opts.eventType) };
+  }));
 
   // Tri par pertinence (catégories cochées, envies, mots-clés, proximité) AVANT de couper la liste.
   const rankedServices = [...services].sort((left, right) => right.relevance - left.relevance);
 
-  const trades = rankedServices.filter((row) => row.kind === 'trade').slice(0, 36);
-  const rentals = rankedServices.filter((row) => row.kind === 'rental').slice(0, 24);
-  return {
-    venues,
-    services: [...trades, ...rentals].map(({ relevance: _relevance, ...row }) => row),
-  };
+  // Au plus 10 fiches par poste : un métier très représenté ne chasse plus les autres de la liste.
+  const perCategory = new Map<string, number>();
+  const kept = rankedServices.filter((row) => {
+    const count = perCategory.get(row.category) || 0;
+    perCategory.set(row.category, count + 1);
+    return count < 10;
+  });
+  const trades = kept.filter((row) => row.kind === 'trade').slice(0, 60);
+  const rentals = kept.filter((row) => row.kind === 'rental').slice(0, 50);
+  return { venues, services: [...trades, ...rentals], booked };
 }
 
 /** Packs chiffrés uniquement avec les prix web ou Facebook validés, au format du simulateur IA. */
@@ -709,7 +767,16 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     ...wishes,
     categories: wishes.categories.filter((id) => (isServiceRentalCategory(id) ? includeRentals : includeTrades)),
   };
-  const searchCategories = resolveTargetCategories(selectedCategories, scopedWishes);
+  const slots = buildBudgetSlots({
+    eventType,
+    scope: budgetScope,
+    includeVenue,
+    includeTrades,
+    includeRentals,
+    checked: selectedCategories,
+    wishes: scopedWishes,
+  });
+  const searchCategories = slots.map((slot) => slot.category).filter((id) => id !== VENUE_SLOT);
 
   const catalogOpts = {
     city,
@@ -722,6 +789,7 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     setting,
     neighborhood,
     origin,
+    eventType,
     wishes: scopedWishes,
     targetCategories: searchCategories,
   };
@@ -749,7 +817,7 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
         }
       } else {
         if (missingVenue && wide.venues.length) {
-          catalog = { ...catalog, venues: wide.venues };
+          catalog = { ...catalog, venues: wide.venues, booked: { ...wide.booked, ...catalog.booked } };
           widenedCommune = true;
           catalogWarnings.push(`Aucune salle publiée dans la commune « ${commune} » : salles de ${where} proposées.`);
         }
@@ -774,19 +842,10 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
       );
     }
   }
-  if (!catalog.venues.length && !catalog.services.length) {
-    const where = city || 'Kinshasa / Lubumbashi';
-    const communeHint = commune ? ` (${commune})` : '';
-    fail(
-      404,
-      `Aucune salle/presta publique à ${where}${communeHint} — élargissez la commune ou le budget.`,
-    );
-  }
-
+  const searched = new Set(slots.map((slot) => slot.category));
   const compact = [...(includeVenue ? catalog.venues : []), ...catalog.services.filter((row) => {
-    if (row.kind === 'trade') return includeTrades;
-    if (row.kind === 'rental') return includeRentals;
-    return false;
+    // L’IA ne voit que les postes cherchés : ni métier hors sujet, ni poste refusé (« sans DJ »).
+    return searched.has(row.category) || keepServiceSlugs.includes(row.slug);
   })].map((row) => ({
     slug: row.slug,
     kind: row.kind,
@@ -805,17 +864,6 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     amenities: row.amenities,
   }));
 
-  const allowed = new Set(compact.map((row) => row.slug));
-  const venueBySlug = new Map(catalog.venues.map((row) => [row.slug, row.item]));
-  const serviceBySlug = new Map(catalog.services.map((row) => [row.slug, row.item]));
-  const venuesPool = includeVenue ? catalog.venues.map((row) => row.item) : [];
-  const tradesPool = includeTrades
-    ? catalog.services.filter((row) => row.kind === 'trade').map((row) => row.item)
-    : [];
-  const rentalsPool = includeRentals
-    ? catalog.services.filter((row) => row.kind === 'rental').map((row) => row.item)
-    : [];
-
   const system = [
     'Tu es l’assistant EventMaster (Kinshasa et Lubumbashi).',
     'Tu ne proposes QUE des fiches dont le slug est dans le catalogue JSON fourni. N’invente jamais de slug, de prix ou de prestataire.',
@@ -826,7 +874,7 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     'Préfère le même quartier et la commune. Si distanceKm est présent, préfère les fiches les plus proches. Si keepVenueSlug est fourni, utilise-le pour les 3 packs.',
     'Si ambiance, moment, intérieur/extérieur, quartier ou prestations souhaitées sont fournis, oriente les packs dessus sans inventer de fiches.',
     'Si un budget min est donné, évite les packs trop en dessous sauf le pack économique.',
-    'detectedNeeds liste les catégories lues dans les envies : couvre-les dans chaque pack si le catalogue le permet. N’ajoute jamais une catégorie de excludedNeeds.',
+    'neededCategories liste les postes à couvrir : choisis la fiche la plus fidèle aux envies pour chacun, si le catalogue le permet. N’ajoute jamais une catégorie de excludedNeeds.',
   ].join(' ');
 
   const user = JSON.stringify({
@@ -844,62 +892,137 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
       keepVenueSlug: keepVenueSlug || null,
       keepServiceSlugs,
       ...criteria,
-      // Lu dans les envies : à couvrir en priorité (detectedNeeds) ou à ne pas proposer (excludedNeeds).
-      detectedNeeds: scopedWishes.categories,
+      neededCategories: searchCategories,
       excludedNeeds: scopedWishes.excluded,
     },
     catalog: compact,
   });
 
-  const ai = await askPlannerJson(system, user);
+  // Prix du marché pour les postes sans offre chiffrée. Source « Tout » : on cherche aussi en ligne, en direct,
+  // pendant que l’IA lit le catalogue, pour ne pas allonger l’attente.
+  const pricedCategories = new Set([...(includeVenue ? catalog.venues : []), ...catalog.services]
+    .filter((row) => row.estimatedFc > 0)
+    .map((row) => row.category));
+  const marketSlot = (category: string) => (category === VENUE_SLOT ? 'venue' : category);
+  const loadBook = async () => {
+    const book = await loadMarketPriceBook(city, priceSource);
+    if (priceSource !== 'all') return book;
+    const unpriced = slots.filter((slot) => slot.required && !pricedCategories.has(slot.category)).map((slot) => marketSlot(slot.category));
+    const guestHint = guests || undefined;
+    const stale = unpriced.filter((slot) => priceFreshness(book.get(slot)) === 'stale');
+    if (stale.length) refreshStaleMarketPrices({ city, slots: stale, channel: 'web', guestHint });
+    const absent = unpriced.filter((slot) => priceFreshness(book.get(slot)) === 'missing');
+    if (!absent.length) return book;
+    const found = await researchMissingMarketPrices({ city, slots: absent, channel: 'web', guestHint });
+    return found > 0 ? loadMarketPriceBook(city, priceSource) : book;
+  };
+  const [ai, book] = await Promise.all([
+    compact.length ? askPlannerJson(system, user) : Promise.resolve({} as Record<string, unknown>),
+    loadBook(),
+  ]);
   const rawPackages = Array.isArray(ai.packages) ? ai.packages : [];
 
   const drinkOffers = budgetScope === 'complete' ? await loadDrinkOffers(guests, wantedBrandIds, wantedSaleUnits, wantedDrinkLines.length > 0) : [];
   const focusBrands = budgetScope === 'complete' ? await loadFocusBrands(wantedBrandIds) : [];
+  const drinksChosen = wantedBrandIds.length > 0 || wantedDrinkLines.length > 0;
 
-  const hydrate = (
-    style: typeof AI_STYLES[number],
-    venueSlug: string | null,
-    serviceSlugs: string[],
-    summary: string,
-    rationale: string,
-    extraWarnings: string[],
-  ): EventPlanAiPackage => {
-    const venue = includeVenue
-      ? (keepVenueSlug && venueBySlug.has(keepVenueSlug)
-        ? venueBySlug.get(keepVenueSlug) || null
-        : venueSlug && allowed.has(venueSlug) ? venueBySlug.get(venueSlug) || null : null)
-      : null;
-
-    const uniqueServices: EventPlanAiItem[] = [];
-    const seen = new Set<string>();
-    for (const slug of [...keepServiceSlugs, ...serviceSlugs]) {
-      if (seen.has(slug) || !allowed.has(slug)) continue;
-      const item = serviceBySlug.get(slug);
-      if (!item) continue;
-      if (item.category && isServiceRentalCategory(item.category) && !includeRentals) continue;
-      if (item.category && !isServiceRentalCategory(item.category) && !includeTrades) continue;
-      if (selectedCategories.length && item.category && !selectedCategories.includes(item.category)) continue;
-      seen.add(slug);
-      uniqueServices.push(item);
-      if (uniqueServices.length >= 8) break;
+  const slotLabel = (category: string) => (category === VENUE_SLOT ? 'Salle' : serviceCategoryLabel(category as ServiceCategory));
+  const money = (amount: number) => `${Math.round(amount).toLocaleString('fr-FR')} FC`;
+  const offers = [...(includeVenue ? catalog.venues : []), ...catalog.services];
+  const keep = [
+    ...(includeVenue ? catalog.venues.filter((row) => row.slug === keepVenueSlug) : []),
+    ...catalog.services.filter((row) => keepServiceSlugs.includes(row.slug) && (row.kind === 'rental' ? includeRentals : includeTrades)),
+  ];
+  const estimate = (category: string, style: BudgetStyle, capFc: number) => {
+    const stat = book.get(marketSlot(category));
+    const priced = stat ? marketEstimateAmount(stat, guests, style, capFc) : null;
+    return stat && priced ? { ...priced, stat } : null;
+  };
+  const missingReason = (line: MissingLine): string => {
+    if (line.reason === 'budget') {
+      return `à partir de ${money(line.fromFc || 0)}, au-dessus de ce qui reste dans le budget.`;
     }
+    const busy = catalog.booked[line.category] || 0;
+    if (busy) return `${busy} offre${busy > 1 ? 's' : ''} trouvée${busy > 1 ? 's' : ''}, déjà réservée${busy > 1 ? 's' : ''} à cette date.`;
+    if (!guests && book.get(marketSlot(line.category))) return 'indiquez le nombre d’invités pour le chiffrer.';
+    return `aucune offre publiée à ${city || 'Kinshasa ou Lubumbashi'}, et pas encore de prix du marché.`;
+  };
 
-    const warnings = extraWarnings.slice(0, 6);
-    if (includeVenue && !venue) warnings.unshift('Aucune salle retenue dans le catalogue disponible.');
-    if (!uniqueServices.length && includeTrades && includeRentals) {
-      warnings.push('Aucun métier ni location retenu dans le catalogue disponible.');
-    } else if (!uniqueServices.length && includeTrades) {
-      warnings.push('Aucun métier retenu dans le catalogue disponible.');
-    } else if (!uniqueServices.length && includeRentals) {
-      warnings.push('Aucune location retenue dans le catalogue disponible.');
+  let foundLines = 0;
+  const used = new Set<string>();
+  const floors = new Map<string, number>();
+  const packages = AI_STYLES.map((style, index): EventPlanAiPackage => {
+    const raw = rawPackages.find((row) => row && typeof row === 'object' && (row as { id?: string }).id === style.id)
+      || rawPackages[index];
+    const row = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+    const suggested = new Set([row.venueSlug, ...(Array.isArray(row.serviceSlugs) ? row.serviceSlugs : [])]
+      .filter((value): value is string => typeof value === 'string'));
+    const budgetStyle = budgetStyleOf(style.id);
+
+    // Des boissons choisies par l’organisateur comptent toujours. Sinon elles ne doivent pas vider le budget.
+    const drinksFor = (drinkStyle: BudgetStyle) => (budgetScope === 'complete'
+      ? beverageBudgetAmount(drinkOffers, guests, eventType, drinkStyle, focusBrands, wantedDrinkLines)
+      : null);
+    const drinksFit = (amount: number) => drinksChosen || !budget || amount <= budget * 0.3;
+    let drinks = drinksFor(budgetStyle);
+    if (drinks && !drinksFit(drinks.amountFc)) drinks = drinksFor('cheap');
+    const droppedDrinksFc = drinks && !drinksFit(drinks.amountFc) ? drinks.amountFc : 0;
+    if (droppedDrinksFc) drinks = null;
+
+    const { lines, missing } = composeBudgetPack({
+      style: budgetStyle,
+      scope: budgetScope,
+      slots,
+      offers,
+      estimate,
+      budgetFc: budget,
+      committedFc: drinks?.amountFc || 0,
+      keep,
+      suggested,
+      used,
+      floors,
+    });
+
+    foundLines += lines.length;
+
+    const warnings: string[] = [];
+    let venue: EventPlanAiItem | null = null;
+    const services: EventPlanAiItem[] = [];
+    for (const line of lines) {
+      const market = line.estimate;
+      floors.set(line.category, line.amountFc);
+      let item: EventPlanAiItem;
+      if (line.offer) {
+        used.add(line.offer.slug);
+        item = line.offer.item;
+        if (line.offer.estimatedFc <= 0) {
+          item = {
+            ...item,
+            estimatedFc: line.amountFc,
+            detail: [item.detail || 'Prix à demander', market ? `compté au prix du marché : ${market.note}` : 'non compté dans le total'].join(', '),
+          };
+          if (!market) warnings.push(`${slotLabel(line.category)} : prix non compté dans le total, à demander au prestataire.`);
+        }
+      } else if (market) {
+        item = line.category === VENUE_SLOT
+          ? marketVenueItem(market.stat, market)
+          : marketServiceItem(line.category as ServiceCategory, market.stat, market);
+        if (line.tooExpensiveFc) {
+          warnings.push(`${slotLabel(line.category)} : l’offre la moins chère du catalogue est à ${money(line.tooExpensiveFc)}. Un prix du marché plus bas est utilisé.`);
+        }
+      } else continue;
+      if (line.category === VENUE_SLOT) venue = item;
+      else services.push(item);
     }
-    const drinks = budgetScope === 'complete'
-      ? beverageBudgetAmount(drinkOffers, guests, eventType, budgetStyleOf(style.id), focusBrands, wantedDrinkLines)
-      : null;
+    const marketCount = lines.filter((line) => !line.offer).length;
+    if (marketCount) {
+      warnings.push(`${marketCount} poste${marketCount > 1 ? 's' : ''} au prix du marché, faute d’offre adaptée au catalogue. À confirmer auprès d’un prestataire.`);
+    }
+    if (venue && guests && !venue.capacity && !venue.marketEstimate) warnings.push('Salle : capacité à confirmer avec le propriétaire.');
+
     if (drinks) {
       for (const line of drinks.lines) {
-        uniqueServices.push({
+        services.push({
           kind: 'service',
           slug: line.slug,
           title: line.title,
@@ -912,153 +1035,42 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
           detail: line.detail,
         });
       }
-      if (!warnings.some((warning) => warning.startsWith('Boissons'))) {
-        warnings.push(drinkCriteriaNote(wantedBrandIds, wantedSaleUnits));
-      }
+      warnings.push(drinkCriteriaNote(wantedBrandIds, wantedSaleUnits));
     }
-    const estimatedTotalFc = [venue, ...uniqueServices].reduce((sum, item) => sum + (item?.estimatedFc || 0), 0);
+    const estimatedTotalFc = (venue?.estimatedFc || 0) + services.reduce((sum, item) => sum + item.estimatedFc, 0);
     if (budget && estimatedTotalFc > budget) {
-      warnings.push(`Estimation ${estimatedTotalFc.toLocaleString('fr-FR')} FC au-dessus du budget ${budget.toLocaleString('fr-FR')} FC.`);
+      warnings.push(`Estimation ${money(estimatedTotalFc)} au-dessus du budget ${money(budget)}.`);
     }
 
+    // Le texte de l’IA n’est gardé que s’il décrit exactement les fiches retenues.
+    const chosen = lines.flatMap((line) => (line.offer ? [line.offer.slug] : []));
+    const faithful = marketCount === 0 && chosen.length === suggested.size && chosen.every((slug) => suggested.has(slug));
+    const text = (value: unknown, max: number) => (faithful && typeof value === 'string' ? value.trim().slice(0, max) : '');
+    const count = lines.length;
     return {
       id: style.id,
       label: style.label,
       blurb: scopeBlurb(budgetScope, style),
-      summary: summary.trim().slice(0, 400) || `Proposition ${style.label.toLowerCase()} basée sur le catalogue EventMaster.`,
-      rationale: rationale.trim().slice(0, 1200),
+      summary: text(row.summary, 400)
+        || `${count} poste${count > 1 ? 's' : ''} chiffré${count > 1 ? 's' : ''}${marketCount === count ? ' au prix du marché' : marketCount ? `, dont ${marketCount} au prix du marché` : ' avec le catalogue EventMaster'}.`,
+      rationale: text(row.rationale, 1200),
       warnings,
       estimatedTotalFc,
       venue,
-      services: uniqueServices,
+      services,
+      missing: [
+        ...missing.map((line) => ({ category: line.category, label: slotLabel(line.category), reason: missingReason(line) })),
+        ...(droppedDrinksFc
+          ? [{ category: 'BEVERAGES', label: 'Boissons', reason: `environ ${money(droppedDrinksFc)}, plus de 30 % du budget. Non comptées.` }]
+          : []),
+      ],
     };
-  };
-
-  const pickByStyle = <T extends { slug: string; estimatedFc: number }>(
-    items: T[],
-    style: EventPlanAiStyleId,
-    used: Set<string>,
-    allowReuse = true,
-  ): T | null => {
-    const available = items.filter((item) => !used.has(item.slug));
-    const pool = available.length ? available : (allowReuse ? items : []);
-    if (!pool.length) return null;
-    const sorted = [...pool].sort((a, b) => a.estimatedFc - b.estimatedFc);
-    if (style === 'eco') return sorted[0];
-    if (style === 'comfort') return sorted[sorted.length - 1];
-    return sorted[Math.floor((sorted.length - 1) / 2)];
-  };
-
-  const heuristicPackage = (style: typeof AI_STYLES[number], usedVenues: Set<string>, usedServices: Set<string>): EventPlanAiPackage => {
-    const venue = includeVenue
-      ? (keepVenueSlug && venueBySlug.has(keepVenueSlug)
-        ? venueBySlug.get(keepVenueSlug) || null
-        : pickByStyle(venuesPool, style.id, usedVenues, false))
-      : null;
-    if (venue) usedVenues.add(venue.slug);
-
-    const services: EventPlanAiItem[] = [];
-    let remaining = budget > 0 ? Math.max(0, budget - (venue?.estimatedFc || 0)) : Number.POSITIVE_INFINITY;
-    const byCategory = new Map<string, EventPlanAiItem[]>();
-    for (const item of [...tradesPool, ...rentalsPool]) {
-      const key = item.category || item.slug;
-      const list = byCategory.get(key) || [];
-      list.push(item);
-      byCategory.set(key, list);
-    }
-
-    let trades = 0;
-    let rentals = 0;
-    const groups = [...byCategory.entries()].sort(([a], [b]) => {
-      const rank = (key: string) => {
-        if (wantedCategories.includes(key)) return 0;
-        if (key === 'RENTAL_CHAIRS' || key === 'RENTAL_TABLEWARE') return 1;
-        return 2;
-      };
-      return rank(a) - rank(b);
-    });
-    for (const [, group] of groups) {
-      const category = group[0]?.category;
-      if (selectedCategories.length && category && !selectedCategories.includes(category)) continue;
-      const rental = Boolean(category && isServiceRentalCategory(category));
-      const rentalLimit = budgetScope === 'rentals' ? DEDICATED_RENTAL_CAP : style.maxRentals;
-      const tradeLimit = budgetScope === 'services' ? DEDICATED_TRADE_CAP : style.maxTrades;
-      if (rental && rentals >= rentalLimit) continue;
-      if (!rental && trades >= tradeLimit) continue;
-      const pick = pickByStyle(group, style.id, usedServices);
-      if (!pick) continue;
-      const cost = pick.estimatedFc || 0;
-      if (budget > 0 && cost > remaining && services.length > 0) continue;
-      usedServices.add(pick.slug);
-      services.push(pick);
-      remaining -= cost;
-      if (rental) rentals += 1;
-      else trades += 1;
-    }
-
-    for (const slug of keepServiceSlugs) {
-      if (services.some((item) => item.slug === slug)) continue;
-      const item = serviceBySlug.get(slug);
-      if (item) services.unshift(item);
-    }
-
-    return hydrate(style, venue?.slug || null, services.map((item) => item.slug), '', '', []);
-  };
-
-  const usedVenues = new Set<string>();
-  const usedServices = new Set<string>();
-  const packages = AI_STYLES.map((style, index) => {
-    const raw = rawPackages.find((row) => row && typeof row === 'object' && (row as { id?: string }).id === style.id)
-      || (rawPackages[index] && typeof rawPackages[index] === 'object' ? rawPackages[index] : null);
-    const row = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
-    const venueSlug = typeof row.venueSlug === 'string' ? row.venueSlug : null;
-    const serviceSlugs = Array.isArray(row.serviceSlugs)
-      ? row.serviceSlugs.filter((value): value is string => typeof value === 'string')
-      : [];
-    const summary = typeof row.summary === 'string' ? row.summary : '';
-    const rationale = typeof row.rationale === 'string' ? row.rationale : '';
-    const warnings = Array.isArray(row.warnings)
-      ? row.warnings.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-      : [];
-
-    let pack = hydrate(style, venueSlug, serviceSlugs, summary, rationale, warnings);
-    const empty = !pack.venue && pack.services.length === 0;
-    if (empty) {
-      pack = heuristicPackage(style, usedVenues, usedServices);
-    } else {
-      if (pack.venue) usedVenues.add(pack.venue.slug);
-      pack.services.forEach((item) => usedServices.add(item.slug));
-    }
-    return pack;
   });
 
-  if (!keepVenueSlug) {
-    const assignedVenues = new Set<string>();
-    for (let index = 0; index < packages.length; index += 1) {
-      const pack = packages[index];
-      if (!pack.venue) continue;
-      if (!assignedVenues.has(pack.venue.slug)) {
-        assignedVenues.add(pack.venue.slug);
-        continue;
-      }
-      const alt = pickByStyle(venuesPool, pack.id, assignedVenues, false);
-      if (!alt) continue;
-      assignedVenues.add(alt.slug);
-      const estimatedTotalFc = (alt.estimatedFc || 0)
-        + pack.services.reduce((sum, item) => sum + (item.estimatedFc || 0), 0);
-      packages[index] = {
-        ...pack,
-        venue: alt,
-        estimatedTotalFc,
-        warnings: pack.warnings.includes('Salle distincte choisie pour différencier ce pack.')
-          ? pack.warnings
-          : [...pack.warnings, 'Salle distincte choisie pour différencier ce pack.'],
-      };
-    }
-  }
-
-  if (!packages.some((pack) => pack.venue || pack.services.length > 0)) {
-    fail(404, 'Impossible de composer 3 propositions avec le catalogue actuel.');
+  // Des boissons seules ne répondent pas à la demande : mieux vaut le dire, sans débiter de jeton.
+  if (!foundLines) {
+    const where = [commune, city || 'Kinshasa ou Lubumbashi'].filter(Boolean).join(', ');
+    fail(404, `Aucune offre ni prix du marché trouvé pour cette demande (${where}). Choisissez une autre commune, une autre date ou d’autres postes.`);
   }
 
   if (catalogWarnings.length) {
@@ -1066,6 +1078,18 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
       pack.warnings = [...catalogWarnings, ...pack.warnings];
     }
   }
+
+  const needs = slots.filter((slot) => slot.required).map((slot): EventPlanAiSearchNeed => {
+    const count = offers.filter((row) => row.category === slot.category).length;
+    const market = Boolean(estimate(slot.category, 'cheap', Number.POSITIVE_INFINITY));
+    return {
+      category: slot.category,
+      label: slotLabel(slot.category),
+      asked: slot.asked,
+      offers: count,
+      source: pricedCategories.has(slot.category) ? 'catalog' : market ? 'market' : count ? 'quote' : 'none',
+    };
+  });
 
   return {
     catalog: {
@@ -1076,6 +1100,10 @@ export async function simulateEventPlanAi(userId: string, body: Record<string, u
     },
     packages,
     warnings: catalogWarnings.length ? catalogWarnings : undefined,
+    search: {
+      needs,
+      excluded: scopedWishes.excluded.filter((id) => !searched.has(id)).map(slotLabel),
+    },
     criteria,
   };
 }

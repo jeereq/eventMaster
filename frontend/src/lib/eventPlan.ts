@@ -463,9 +463,22 @@ export type EventPlanAiPackage = {
   estimatedTotalFc: number;
   venue: PlanItem | null;
   services: PlanItem[];
+  /** Postes cherchés mais absents de la formule, avec la raison. */
+  missing?: Array<{ category: string; label: string; reason: string }>;
 };
 
+export type EventPlanAiSearchNeed = {
+  category: string;
+  label: string;
+  asked: boolean;
+  offers: number;
+  source: 'catalog' | 'quote' | 'market' | 'none';
+};
+
+export type EventPlanAiSearch = { needs: EventPlanAiSearchNeed[]; excluded: string[] };
+
 export type EventPlanAiResult = {
+  search?: EventPlanAiSearch;
   catalog: { venues: number; trades: number; rentals: number; widenedCommune?: boolean };
   packages: EventPlanAiPackage[];
   warnings?: string[];
@@ -501,7 +514,11 @@ export function eventPlanAiToPackage(pack: EventPlanAiPackage, budgetMaxFc = 0):
     venue: pack.venue,
     services: pack.services,
     items,
-    notes: [pack.rationale, ...pack.warnings].filter(Boolean),
+    notes: [
+      pack.rationale,
+      ...pack.warnings,
+      ...(pack.missing || []).map((line) => `${line.label} non compté : ${line.reason}`),
+    ].filter(Boolean),
     filledCount: items.length,
     requiredCount: items.length,
   };
