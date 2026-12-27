@@ -2782,7 +2782,7 @@ export default function RoomLayoutEditor({
   };
 
   /** Pose un plan composé par le Studio IA (ou corrigé après l’import d’une vidéo). */
-  const applyStudioPlan = ({ blueprint: nextRaw, warnings, selection: nextSelection, draft, murals }: {
+  const applyStudioPlan = ({ blueprint: nextRaw, warnings, draft, murals }: {
     blueprint: RoomLayoutBlueprint;
     warnings: string[];
     selection: LayoutSelectionItem[];
@@ -2800,8 +2800,8 @@ export default function RoomLayoutEditor({
         totalSeats: next.metadata.totalSeats,
       },
     });
-    // Import vidéo : rien de sélectionné, sinon la teinte de sélection cache les couleurs relevées.
-    setSelection(draft.source === 'video' ? [] : nextSelection);
+    // Rien de sélectionné : le premier glisser emporterait tout le plan, et la teinte cacherait les couleurs relevées.
+    setSelection([]);
     setAiPlanWarnings(warnings);
     setAiPlanError('');
     setAiPlanSuccess(draft.scope === 'architecture'
@@ -3243,7 +3243,7 @@ export default function RoomLayoutEditor({
         message: `Plan importé (${applied.selection.length} éléments déduits, ${Math.round((result.draft.confidence || 0) * 100)} %)`,
         kind: 'template',
       });
-      setSelection(applied.selection);
+      setSelection([]);
       setAiPlanWarnings(applied.warnings);
       setLastPlanPhotoUrl(imageUrl);
       setRetryPlanPhoto(null);
@@ -12426,7 +12426,12 @@ export default function RoomLayoutEditor({
             <span className="text-xs text-muted block">Capacité assise</span>
             <span className="text-xl font-bold text-foreground">{inventoryReport.totalCapacity} pers.</span>
             <span className="text-xs text-muted block mt-0.5">
-              {inventoryReport.tableSeats} tables · {inventoryReport.rowSeats} rangées
+              {[
+                [inventoryReport.tableSeats, 'à table'],
+                [inventoryReport.rowSeats, 'en rangée'],
+                [inventoryReport.individualSeats, 'hors table'],
+                [inventoryReport.totalCapacity - inventoryReport.tableSeats - inventoryReport.rowSeats - inventoryReport.individualSeats, 'en tribune'],
+              ].filter(([n]) => Number(n) > 0).map(([n, where]) => `${n} ${where}`).join(' · ') || 'Aucune place'}
             </span>
           </div>
           <div className="p-3 rounded-xl bg-surface-muted border border-border">

@@ -12,6 +12,7 @@ import {
   seatMaterialLabels,
   tableShapeLabels,
 } from '@/lib/roomLayoutUtils';
+import { fixtureSeats, isArmchair } from '@/lib/roomLoungeSeats';
 import { standSeats } from '@/lib/roomStands';
 
 export interface InventoryItem {
@@ -163,25 +164,31 @@ export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInvent
   const fixtureCounts = new Map<string, { count: number; name: string; category: InventoryItem['category']; specs: string; notes?: string }>();
   for (const f of blueprint.fixtures) {
     const rawKind = f.kind as RoomFixtureKind;
-    const baseName = FIXTURE_LABELS[rawKind] || f.label || rawKind;
+    const armchair = isArmchair(f, blueprint.canvas);
+    const loungePlaces = fixtureSeats(f, blueprint.canvas);
+    individualSeats += loungePlaces;
+    const baseName = armchair ? 'Fauteuil' : FIXTURE_LABELS[rawKind] || f.label || rawKind;
     const isStage = rawKind === 'stage' || rawKind === 'podium' || rawKind === 'screen' || rawKind === 'djBooth' || rawKind === 'speaker' || rawKind === 'instrument';
     const isAisleOrZone = rawKind === 'aisle' || rawKind === 'corridor' || rawKind === 'carpet';
-    const category: InventoryItem['category'] = isStage
-      ? 'Scène & Audiovisuel'
-      : isAisleOrZone
-        ? 'Zones & Allées'
-        : 'Décoration & Luminaires';
+    const category: InventoryItem['category'] = loungePlaces > 0
+      ? 'Assises & Chaises'
+      : isStage
+        ? 'Scène & Audiovisuel'
+        : isAisleOrZone
+          ? 'Zones & Allées'
+          : 'Décoration & Luminaires';
 
     const widthMtr = Math.round(((f.w * widthM) / 100) * 10) / 10;
     const depthMtr = Math.round(((f.h * heightM) / 100) * 10) / 10;
     const areaM2 = Math.round(widthMtr * depthMtr * 10) / 10;
 
     let specs = `${widthMtr}m × ${depthMtr}m (${areaM2} m²)`;
+    if (loungePlaces > 0) specs = `${loungePlaces} place${loungePlaces > 1 ? 's' : ''} · ${specs}`;
     if (f.heightM && f.heightM > 0) {
       specs += ` · Hauteur : ${f.heightM}m`;
     }
 
-    const key = `${rawKind}_${f.label || ''}`;
+    const key = `${rawKind}_${loungePlaces || ''}_${f.label || ''}`;
     const existing = fixtureCounts.get(key) ?? {
       count: 0,
       name: f.label || baseName,

@@ -296,17 +296,10 @@ export interface WebGLSelection {
 function describeRoomScene(blueprint: RoomLayoutBlueprint): string {
   let tables = 0;
   let rows = 0;
-  let seats = 0;
+  const seats = calculateBlueprintCapacity(blueprint);
   for (const item of blueprint.furniture) {
-    if (item.kind === 'table') {
-      tables += 1;
-      seats += item.capacity;
-    } else if (item.kind === 'row') {
-      rows += 1;
-      seats += item.seatCount;
-    } else if (item.kind === 'chair') {
-      seats += 1;
-    }
+    if (item.kind === 'table') tables += 1;
+    else if (item.kind === 'row') rows += 1;
   }
   const parts = ['Vue 3D de la salle'];
   if (tables) parts.push(`${tables} table${tables > 1 ? 's' : ''}`);

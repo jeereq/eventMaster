@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { cachedGeometry, legGeometry } from '@/components/room/furnitureGeometry';
 import { joineryBox, pillowGeometry, sofaGeometries } from '@/components/room/upholsteryGeometry';
+import { sofaSeatCount } from '@/lib/roomLoungeSeats';
 import { loadTiledTexture } from '@/lib/roomWebGLMaterials';
 import type { SofaStyle } from '@/lib/roomLayoutUtils';
 
@@ -520,7 +521,7 @@ function MetalFrameSofa({ w, d, color, backColor, selected }: Props) {
   const back = tint(backColor ?? color ?? '#475569', selected);
   const tube = 0.035;
   const inner = w - tube * 2 - 0.02;
-  const seats = Math.max(1, Math.min(6, Math.round(inner / 0.85)));
+  const seats = sofaSeatCount(w, true);
   const seatW = inner / seats;
   const armY = 0.62;
   const x = w / 2 - tube / 2;
@@ -571,7 +572,7 @@ function LoungeSofa(props: Props) {
 function UpholsteredSofa({ w, d, color, selected, material }: Props) {
   const fabric = tint(color ?? '#475569', selected);
   const arm = Math.min(0.2, w * 0.1);
-  const seats = Math.max(1, Math.min(8, Math.round((w - arm * 2) / 0.72)));
+  const seats = sofaSeatCount(w);
   const depth = Math.min(d, 0.95);
   const baseY = material === 'wood' ? 0.14 : 0.12;
   const { fabric: body, piping } = sofaGeometries({ w, depth, arm, seats, baseY });
