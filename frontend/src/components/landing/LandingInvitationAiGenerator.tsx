@@ -98,6 +98,7 @@ import {
   invitationIdentityForCard,
   type InvitationIdentity,
 } from '@/lib/invitationIdentity';
+import InvitationDraftPreview from '@/components/landing/InvitationDraftPreview';
 import { cn } from '@/lib/cn';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
@@ -2322,48 +2323,10 @@ export default function LandingInvitationAiGenerator({
             </div>
           ) : (
             <div className="flex-1 xl:flex-none xl:sticky xl:top-28 flex flex-col items-center justify-center text-center gap-4 px-2 py-4">
-              {/* Silhouette interactive 9:16 prévisualisant la future carte */}
-              <div
-                className="w-full max-w-[15rem] aspect-[9/16] rounded-2xl border-2 border-dashed border-primary/30 bg-surface/80 p-4 flex flex-col justify-between items-center relative overflow-hidden shadow-sm group hover:border-primary/60 transition-colors"
-                role="img"
-                aria-label="Aperçu du gabarit de carte 9:16 en attente de génération"
-              >
-                {/* Halo d'ambiance accordé au style artistique */}
-                <div
-                  className="absolute inset-0 bg-gradient-to-b from-primary/10 via-transparent to-primary/5 pointer-events-none"
-                  aria-hidden
-                />
-
-                {/* En-tête silhouette */}
-                <div className="space-y-1.5 w-full text-center relative z-10 pt-1">
-                  <div className="inline-flex items-center justify-center p-1.5 rounded-full bg-primary/15 text-primary mb-1">
-                    <Sparkles className="w-4 h-4 animate-pulse" />
-                  </div>
-                  <div className="h-2 w-16 mx-auto rounded-full bg-primary/25" />
-                  <div className="h-3 w-28 mx-auto rounded-full bg-foreground/20 font-serif" />
-                </div>
-
-                {/* Corps de carte silhouette (Mockup dynamique) */}
-                <div className="w-full space-y-2 py-2 px-1 relative z-10">
-                  <div className="h-4 w-36 mx-auto rounded bg-primary/30" />
-                  <div className="h-2 w-24 mx-auto rounded bg-foreground/15" />
-                  <div className="h-2 w-32 mx-auto rounded bg-foreground/15" />
-                  <div className="h-2 w-20 mx-auto rounded bg-foreground/10" />
-                </div>
-
-                {/* Pied de carte avec badge QR & réponse à l’invitation */}
-                <div className="w-full pt-2 border-t border-border/60 flex items-center justify-between text-xs text-muted relative z-10 px-1">
-                  <span className="font-semibold text-primary">Pass QR · réponse à l’invitation</span>
-                  <span className="font-mono text-xs opacity-75">Format 9:16</span>
-                </div>
-              </div>
-
-              <div className="space-y-1 max-w-[16rem]">
-                <p className="text-sm font-bold text-foreground">Aperçu interactif 9:16</p>
-                <p className="text-xs text-muted leading-relaxed">
-                  Choisissez une inspiration en 1 clic ou décrivez votre fête, puis cliquez sur <strong>« Créer la carte »</strong>.
-                </p>
-              </div>
+              <InvitationDraftPreview
+                brief={structuredBrief}
+                photoUrl={selectedModelPhoto?.imageUrl || incomingPreview || undefined}
+              />
             </div>
           )}
         </aside>

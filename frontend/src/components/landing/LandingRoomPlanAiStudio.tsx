@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
@@ -34,7 +34,20 @@ import {
   saveRoomPlanAiDraft,
   type RoomPlanVisionDraft,
 } from '@/lib/roomPlanAi';
+import { buildStarterRoomPlan } from '@/lib/starterRoomPlan';
 import { roomTypeLabels, type RoomLayoutBlueprint, type RoomType } from '@/lib/roomLayoutUtils';
+import {
+  ROOM_GUESTS_MAX,
+  ROOM_SIDE_MAX_M,
+  ROOM_SIDE_MIN_M,
+  guestsInBrief,
+  parseRoomSide,
+  replaceGuestsInBrief,
+  roomBriefWithGuests,
+  roomFit,
+  suggestRoomSize,
+  type RoomFit,
+} from '@/lib/simulatorInsights';
 import type { RoomPlanPromptModel } from '@/config/roomPlanPromptModels';
 import { AiRoomPlanFullscreenLoader } from '@/components/AiComposeFullscreenLoader';
 import AiRoomPlanComposeHistoryList from '@/components/AiRoomPlanComposeHistoryList';
@@ -53,7 +66,7 @@ import {
 } from '@/components/StudioAiTabs';
 import PlanViewModeToggle from '@/components/PlanViewModeToggle';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
-import { Alert, Button } from '@/components/ui';
+import { Alert, Button, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
@@ -78,6 +91,9 @@ import { Camera, Lock, Users } from '@/components/icons';
 const ROOM_TYPES: RoomType[] = ['SIMPLE', 'BANQUET', 'CONFERENCE', 'AMPHITHEATER', 'TENT', 'CUSTOM'];
 /** Types proposés au choix dans le studio (le type libre reste accessible via l’éditeur). */
 const PICKABLE_ROOM_TYPES: RoomType[] = ['BANQUET', 'CONFERENCE', 'AMPHITHEATER', 'TENT', 'SIMPLE'];
+const GUEST_PRESETS = [50, 100, 150, 250, 500];
+/** Taille transmise avec une photo : l’IA la remplace par ce qu’elle mesure. */
+const PHOTO_CANVAS = { widthM: 20, heightM: 16 };
 const STUDIO_STEPS = ['Décrire la salle', 'Générer', 'Explorer le plan'];
 
 const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview'), {
@@ -87,12 +103,19 @@ const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview')
   ),
 });
 
+/** Sur téléphone et tablette, le plan est sous le formulaire : on y amène la personne. */
+function scrollToPreview(target: HTMLElement | null) {
+  if (typeof window === 'undefined' || window.matchMedia('(min-width: 1280px)').matches) return;
+  window.requestAnimationFrame(() => target?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+}
+
 export default function LandingRoomPlanAiStudio({
   id = 'studio-ia',
   defaultExpanded = false,
   lockExpanded = false,
   inline = false,
   onBlueprintChange,
+  initialGuests,
   className,
 }: {
   id?: string;
@@ -102,6 +125,8 @@ export default function LandingRoomPlanAiStudio({
   /** Posé directement dans une page (pas dans une modale) : barres collantes adaptées au site. */
   inline?: boolean;
   onBlueprintChange?: (blueprint: RoomLayoutBlueprint | null) => void;
+  /** Invités déjà connus (simulateur de budget, lien partagé). */
+  initialGuests?: number;
   className?: string;
 }) {
   const { user, access, planFeatures } = useAuth();
@@ -118,6 +143,10 @@ export default function LandingRoomPlanAiStudio({
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [roomType, setRoomType] = useState<RoomLayoutBlueprint['roomType']>('BANQUET');
+  const [guests, setGuests] = useState(() => String(Math.min(ROOM_GUESTS_MAX, Math.max(2, Math.round(initialGuests || 100)))));
+  /** Null : taille conseillée d’après les invités. Sinon, celle de la vraie salle. */
+  const [customSize, setCustomSize] = useState<{ width: string; length: string } | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<RoomPlanVisionDraft | null>(null);
@@ -138,6 +167,37 @@ export default function LandingRoomPlanAiStudio({
   const [upsell, setUpsell] = useState<LockedUpsell | null>(null);
   const allowGuestPhotos = planFeatures?.guestPhotoAvatars === true;
 
+  const guestTotal = Math.min(ROOM_GUESTS_MAX, Math.max(2, Math.round(Number(guests)) || 2));
+  const suggestedSize = useMemo(() => suggestRoomSize(roomType, guestTotal), [roomType, guestTotal]);
+  const customWidth = customSize ? parseRoomSide(customSize.width) : null;
+  const customLength = customSize ? parseRoomSide(customSize.length) : null;
+  const sizeInvalid = Boolean(customSize) && (customWidth == null || customLength == null);
+  const roomSize = customWidth != null && customLength != null
+    ? { widthM: customWidth, heightM: customLength }
+    : suggestedSize;
+  const fit = roomFit(roomType, guestTotal, roomSize.widthM, roomSize.heightM);
+  const canvasSize = intent === 'photo' ? PHOTO_CANVAS : roomSize;
+
+  const changePrompt = (next: string) => {
+    setPrompt(next);
+    const written = guestsInBrief(next);
+    if (written != null) setGuests(String(Math.min(ROOM_GUESTS_MAX, written)));
+  };
+  const changeGuests = (next: string) => {
+    setGuests(next);
+    const count = Math.round(Number(next));
+    if (count >= 2) setPrompt((current) => replaceGuestsInBrief(current, Math.min(ROOM_GUESTS_MAX, count)));
+  };
+
+  /** Plan type construit sur l’appareil : aucun jeton, il suit les chiffres saisis. */
+  const starterSeats = Math.min(guestTotal, fit.comfortGuests);
+  const { widthM: shownWidthM, heightM: shownHeightM } = roomSize;
+  const starterKey = useDeferredValue(`${roomType}|${starterSeats}|${shownWidthM}|${shownHeightM}`);
+  const starterBlueprint = useMemo(() => {
+    const [type, seats, width, length] = starterKey.split('|');
+    return buildStarterRoomPlan(type as RoomType, Number(seats), { widthM: Number(width), heightM: Number(length) });
+  }, [starterKey]);
+
   useEffect(() => {
     void fetchAiRoomPlanComposeHistory().then(setHistory);
   }, []);
@@ -154,12 +214,14 @@ export default function LandingRoomPlanAiStudio({
       setDraft(draft);
       setActiveHistoryId(typeof job.historyId === 'string' ? job.historyId : null);
       setAllowance(getAiSimulationAllowance());
-      saveRoomPlanAiDraft(draft, { prompt: job.prompt, roomType, widthM: 20, heightM: 16 });
+      saveRoomPlanAiDraft(draft, { prompt: job.prompt, roomType, widthM: draft.canvas.widthM, heightM: draft.canvas.heightM });
       void fetchAiRoomPlanComposeHistory().then(setHistory);
       const applied = previewRoomPlanDraft(draft, roomType);
       onBlueprintChange?.(applied.blueprint);
+      // La personne attend devant l’écran de chargement : on l’amène au plan. Sinon, on ne bouge pas sa page.
+      if (!roomLoaderHidden) scrollToPreview(previewRef.current);
     });
-  }, [onBlueprintChange, roomType]);
+  }, [onBlueprintChange, roomType, roomLoaderHidden]);
 
   const currentStep = busy || roomStudioJob ? 1 : draft ? 2 : 0;
 
@@ -256,10 +318,13 @@ export default function LandingRoomPlanAiStudio({
       setError(PROTOCOL_CREATIVE_DENIED);
       return;
     }
-    if (intent === 'brief' && prompt.trim().length < ROOM_PLAN_BRIEF_MIN) {
-      setError('Décrivez la salle en quelques mots (mariage, 10 tables, piste…).');
+    if (intent === 'brief' && sizeInvalid) {
+      setError(`Indiquez une largeur et une longueur entre ${ROOM_SIDE_MIN_M} et ${ROOM_SIDE_MAX_M} m, ou reprenez la taille conseillée.`);
       return;
     }
+    const brief = intent === 'brief'
+      ? roomBriefWithGuests(prompt, guestTotal, roomTypeLabels[roomType])
+      : prompt.trim();
     if (intent === 'photo' && !file) {
       setError('Ajoutez une photo JPEG, PNG ou WebP de la salle.');
       return;
@@ -275,26 +340,26 @@ export default function LandingRoomPlanAiStudio({
     showRoomLoader();
     setBusy(true);
     try {
-      const imageUrl = file ? await roomPlanFileToDataUrl(file) : undefined;
+      const imageUrl = intent === 'photo' && file ? await roomPlanFileToDataUrl(file) : undefined;
       const result = await composeRoomPlanWithAiPublic({
-        brief: prompt.trim(),
-        file,
+        brief,
+        file: intent === 'photo' ? file : null,
         roomType,
-        widthM: 20,
-        heightM: 16,
+        ...canvasSize,
       });
       if (isStudioJobAccepted(result)) {
-        trackJob(result.jobId, 'room', prompt.trim());
+        trackJob(result.jobId, 'room', brief);
         return;
       }
       setDraft(result.draft);
       setLastImageUrl(imageUrl);
       setActiveHistoryId(typeof result.historyId === 'string' ? result.historyId : null);
       setAllowance(getAiSimulationAllowance());
-      saveRoomPlanAiDraft(result.draft, { prompt: prompt.trim(), roomType, widthM: 20, heightM: 16, imageUrl });
+      saveRoomPlanAiDraft(result.draft, { prompt: brief, roomType, ...canvasSize, imageUrl });
       void fetchAiRoomPlanComposeHistory().then(setHistory);
       const applied = previewRoomPlanDraft(result.draft, roomType, { imageUrl });
       onBlueprintChange?.(applied.blueprint);
+      scrollToPreview(previewRef.current);
       playAiGenerationCompleteSound();
     } catch (err: unknown) {
       const e = err as { status?: number; message?: string };
@@ -318,8 +383,8 @@ export default function LandingRoomPlanAiStudio({
       saveRoomPlanAiDraft(draft, {
         prompt: prompt.trim(),
         roomType,
-        widthM: 20,
-        heightM: 16,
+        widthM: draft.canvas.widthM,
+        heightM: draft.canvas.heightM,
         imageUrl: lastImageUrl,
         // Le thème et les invités avec photo suivent le plan dans l’éditeur.
         guestDressCode: dressCode.id === 'mixte' ? undefined : dressCode,
@@ -344,7 +409,8 @@ export default function LandingRoomPlanAiStudio({
     setLastImageUrl(imageUrl);
     setActiveHistoryId(item.id);
     setRoomType(nextType);
-    if (item.prompt) setPrompt(item.prompt);
+    if (item.prompt) changePrompt(item.prompt);
+    scrollToPreview(previewRef.current);
     setExpanded(true);
     saveRoomPlanAiDraft(item.draft, {
       prompt: item.prompt || '',
@@ -357,7 +423,7 @@ export default function LandingRoomPlanAiStudio({
   };
 
   const applyPreset = (model: RoomPlanPromptModel) => {
-    setPrompt(model.prompt);
+    changePrompt(model.prompt);
     setRoomType(model.roomType);
     setIntent('brief');
     setStudioTab('create');
@@ -549,7 +615,8 @@ export default function LandingRoomPlanAiStudio({
                   setError('');
                 }}
                 prompt={prompt}
-                onPromptChange={setPrompt}
+                onPromptChange={changePrompt}
+                hideCapacity
                 file={file}
                 previewUrl={previewUrl}
                 onPickFile={pickFile}
@@ -561,6 +628,7 @@ export default function LandingRoomPlanAiStudio({
                 onRecharge={() => setTokenModalOpen(true)}
                 onShowExamples={() => setStudioTab('prompts')}
                 beforeBrief={(
+                <div className="space-y-5">
                 <div className="space-y-2.5">
                   <p className="font-display text-lg font-semibold text-foreground">Type de salle</p>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Type de salle">
@@ -587,6 +655,23 @@ export default function LandingRoomPlanAiStudio({
                     })}
                   </div>
                 </div>
+                {intent === 'brief' ? (
+                  <RoomSizeFields
+                    guests={guests}
+                    guestTotal={guestTotal}
+                    onGuestsChange={changeGuests}
+                    size={customSize ?? { width: String(suggestedSize.widthM), length: String(suggestedSize.heightM) }}
+                    onSizeChange={setCustomSize}
+                    onUseSuggested={() => setCustomSize(null)}
+                    custom={Boolean(customSize)}
+                    invalid={sizeInvalid}
+                    suggested={suggestedSize}
+                    fit={fit}
+                    disabled={busy}
+                    onShowPlan={() => scrollToPreview(previewRef.current)}
+                  />
+                ) : null}
+                </div>
                 )}
               />
 
@@ -602,9 +687,11 @@ export default function LandingRoomPlanAiStudio({
                 >
                   {busy ? 'Composition…' : `Générer le plan · ${AI_ROOM_PLAN_TOKEN_COST} jetons`}
                 </Button>
-                {intent === 'brief' && prompt.trim().length < ROOM_PLAN_BRIEF_MIN ? (
+                {intent === 'brief' ? (
                   <p className="mt-1.5 text-xs text-muted text-center" aria-live="polite">
-                    Décrivez la salle en quelques mots pour lancer la génération.
+                    {prompt.trim().length < ROOM_PLAN_BRIEF_MIN
+                      ? 'Le plan type est gratuit. Une description aide l’IA à le personnaliser.'
+                      : 'L’IA pose la scène, la piste, le décor et les couleurs de votre description.'}
                   </p>
                 ) : intent === 'photo' && !file ? (
                   <p className="mt-1.5 text-xs text-muted text-center" aria-live="polite">
@@ -639,22 +726,39 @@ export default function LandingRoomPlanAiStudio({
               ) : null}
             </div>
 
-            <div className="p-4 sm:p-6 space-y-3 bg-surface-muted/40 min-h-[320px]">
+            <div ref={previewRef} className="min-w-0 scroll-mt-20 p-4 sm:p-6 space-y-3 bg-surface-muted/40 min-h-[320px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-display text-base font-semibold text-foreground inline-flex items-center gap-2">
                   {preview ? (
                     <CheckCircle2 className="w-4 h-4 text-primary-solid" aria-hidden />
                   ) : null}
-                  {preview ? 'Votre plan est prêt' : 'Aperçu du plan'}
+                  {preview ? 'Votre plan est prêt' : intent === 'photo' ? 'Aperçu du plan' : 'Plan type'}
+                  {!preview && intent !== 'photo' ? (
+                    <span className="rounded-full bg-[#e3f3ec] px-2.5 py-0.5 font-sans text-xs font-semibold text-[#275a3d] dark:bg-primary/15 dark:text-primary">
+                      Gratuit
+                    </span>
+                  ) : null}
                 </p>
                 <PlanViewModeToggle force2d={force2d} onChange={setForce2d} />
               </div>
 
-              <div className="rounded-[var(--radius-card)] border border-border overflow-hidden bg-stage aspect-[16/10] min-h-[260px]">
+              <div className="rounded-[var(--radius-card)] border border-border overflow-hidden bg-stage h-80 sm:h-auto sm:aspect-[16/10]">
                 {preview ? (
                   <RoomLayoutPreview
                     blueprint={shownBlueprint ?? preview.blueprint}
                     guestSimulation={guestSim}
+                    quality="showcase"
+                    force2d={force2d}
+                    onForce2dChange={setForce2d}
+                    showDepthControls={false}
+                    showMeta={false}
+                    allowExpand
+                    expandWhen3d
+                    className="w-full h-full"
+                  />
+                ) : intent !== 'photo' ? (
+                  <RoomLayoutPreview
+                    blueprint={starterBlueprint}
                     quality="showcase"
                     force2d={force2d}
                     onForce2dChange={setForce2d}
@@ -675,6 +779,17 @@ export default function LandingRoomPlanAiStudio({
                   </div>
                 )}
               </div>
+
+              {!preview && intent !== 'photo' ? (
+                <p className="text-sm text-muted">
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {starterSeats} places · {roomSize.widthM.toLocaleString('fr-FR')} × {roomSize.heightM.toLocaleString('fr-FR')} m
+                  </span>
+                  {starterSeats < guestTotal
+                    ? ` · c’est ce que cette taille accueille à l’aise, sur ${guestTotal} invités.`
+                    : ' · disposition standard, à l’échelle. Générez le plan pour l’adapter à votre fête.'}
+                </p>
+              ) : null}
 
               {preview ? (
                 <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-card)] border border-border bg-surface p-2" aria-label="Invités simulés">
@@ -760,5 +875,129 @@ export default function LandingRoomPlanAiStudio({
         onSuccess={() => setAllowance(getAiSimulationAllowance())}
       />
     </section>
+  );
+}
+
+/** Invités et taille de la salle : le plan type suit, et l’IA reçoit les vraies dimensions. */
+function RoomSizeFields({
+  guests,
+  guestTotal,
+  onGuestsChange,
+  size,
+  onSizeChange,
+  onUseSuggested,
+  custom,
+  invalid,
+  suggested,
+  fit,
+  disabled,
+  onShowPlan,
+}: {
+  guests: string;
+  guestTotal: number;
+  onGuestsChange: (next: string) => void;
+  size: { width: string; length: string };
+  onSizeChange: (next: { width: string; length: string }) => void;
+  onUseSuggested: () => void;
+  custom: boolean;
+  invalid: boolean;
+  suggested: { widthM: number; heightM: number };
+  fit: RoomFit;
+  disabled: boolean;
+  onShowPlan: () => void;
+}) {
+  const suggestedLabel = `${suggested.widthM} × ${suggested.heightM} m`;
+  const message = invalid
+    ? `Entre ${ROOM_SIDE_MIN_M} et ${ROOM_SIDE_MAX_M} m par côté.`
+    : fit.status === 'over'
+      ? `Trop petit : ${fit.areaM2} m² pour ${fit.maxGuests} personnes au plus.`
+      : fit.status === 'tight'
+        ? `Serré : ${fit.areaM2} m² pour ${guestTotal} personnes, avec peu de place pour la scène ou la piste.`
+        : `${fit.areaM2} m² : confortable pour ${guestTotal} personnes.`;
+  return (
+    <fieldset className="space-y-2.5 min-w-0" disabled={disabled}>
+      <legend className="sr-only">Invités et taille de la salle</legend>
+      <p aria-hidden className="font-display text-lg font-semibold text-foreground">Invités et taille</p>
+      <div className="grid grid-cols-3 gap-2">
+        <Input
+          label="Invités"
+          type="number"
+          inputMode="numeric"
+          min={2}
+          max={ROOM_GUESTS_MAX}
+          value={guests}
+          onChange={(event) => onGuestsChange(event.target.value)}
+          onBlur={() => onGuestsChange(String(guestTotal))}
+          className="min-h-11"
+        />
+        <Input
+          label="Largeur (m)"
+          inputMode="decimal"
+          value={size.width}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => onSizeChange({ ...size, width: event.target.value })}
+          className="min-h-11"
+        />
+        <Input
+          label="Longueur (m)"
+          inputMode="decimal"
+          value={size.length}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => onSizeChange({ ...size, length: event.target.value })}
+          className="min-h-11"
+        />
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Raccourcis nombre d’invités">
+        {GUEST_PRESETS.map((count) => {
+          const active = guests === String(count);
+          return (
+            <button
+              key={count}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onGuestsChange(String(count))}
+              className={cn(
+                'min-h-11 min-w-11 px-3 rounded-full border text-sm font-semibold transition touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                active
+                  ? 'border-primary-solid bg-primary-solid text-primary-foreground'
+                  : 'border-border bg-surface text-foreground hover:border-primary/50',
+              )}
+            >
+              {count}
+            </button>
+          );
+        })}
+      </div>
+      <p
+        role="status"
+        className={cn(
+          'text-sm',
+          invalid || fit.status === 'over'
+            ? 'font-medium text-danger'
+            : fit.status === 'tight'
+              ? 'text-amber-700 dark:text-amber-300'
+              : 'text-muted',
+        )}
+      >
+        {message}
+        {custom ? (
+          <button
+            type="button"
+            onClick={onUseSuggested}
+            className="ml-1 inline-flex min-h-11 items-center rounded-sm font-semibold text-primary-solid dark:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          >
+            Reprendre {suggestedLabel}
+          </button>
+        ) : null}
+      </p>
+      <button
+        type="button"
+        onClick={onShowPlan}
+        className="xl:hidden inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-foreground hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      >
+        <LayoutGrid className="h-4 w-4 text-primary-solid dark:text-primary" aria-hidden />
+        Voir le plan type gratuit
+      </button>
+    </fieldset>
   );
 }
