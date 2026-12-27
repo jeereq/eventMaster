@@ -33,22 +33,24 @@ describe('capacité d’une disposition', () => {
     assert.equal(capacity, 3020);
   });
 
-  it('compte un fauteuil pour une place, mais ni un canapé ni un autre meuble', () => {
+  it('compte un fauteuil pour une place et un canapé pour ses assises, pas les autres meubles', () => {
     const canvas = { widthM: 10, heightM: 10 };
     const fixtures = [
       { kind: 'homeFurniture', homeStyle: 'armchair' },
       { kind: 'loungeSofa', label: 'Fauteuil 2 ?', w: 12, h: 9 },
       { kind: 'loungeSofa', label: 'Canapé Lounge', w: 9, h: 9 },
       { kind: 'customElement', customElement: { name: 'Fauteuil royal' } },
-      { kind: 'loungeSofa', label: 'Canapé 2 places', w: 16, h: 9 },
+      { kind: 'loungeSofa', label: 'Canapé 2 places n° 1', w: 16, h: 9 },
+      { kind: 'loungeSofa', label: 'Canapé Lounge', w: 26, h: 9.5 },
+      { kind: 'loungeSofa', sofaStyle: 'metalFrame', w: 9, h: 16 },
       { kind: 'homeFurniture', homeStyle: 'bed' },
       { kind: 'customElement', label: 'Fauteuil roulant' },
       { kind: 'column', w: 5, h: 5 },
     ];
-    assert.equal(computeLayoutCapacity({ canvas, fixtures, furniture: [{ kind: 'chair' }] }), 5);
-    assert.equal(computeLayoutCapacity({ canvas, fixtures }), 4);
+    assert.equal(computeLayoutCapacity({ canvas, fixtures, furniture: [{ kind: 'chair' }] }), 12);
+    assert.equal(computeLayoutCapacity({ canvas, fixtures }), 11);
     // Le calcul fait à l’enregistrement d’une salle suit la même règle.
-    assert.equal(calculateBlueprintCapacity({ canvas, fixtures, furniture: [{ kind: 'chair' }] } as never), 5);
+    assert.equal(calculateBlueprintCapacity({ canvas, fixtures, furniture: [{ kind: 'chair' }] } as never), 12);
   });
 
   it('ne descend jamais sous zéro', () => {

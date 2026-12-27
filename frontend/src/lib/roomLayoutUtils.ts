@@ -5,7 +5,7 @@ import { concentricRowCurvePercent, rowSeatCode, seatsGrownForTier } from './roo
 import { getTableSeatPlacement3D, tablePlateSizeMeters, type TableSeatingSide } from './tablePlanUtils.ts';
 export type { TableSeatingSide } from '@/lib/tablePlanUtils';
 import { enforceRealLayoutClearances, estimateTableSizeMeters, estimateRowSizeMeters } from './roomLayoutClearance.ts';
-import { armchairSeats } from './roomArmchairs.ts';
+import { loungeSeats } from './roomLoungeSeats.ts';
 import { standSeats } from './roomStands.ts';
 import { MAX_SEATS_BETWEEN_AISLES, exitUnits, requiredExits, requiredPmrPlaces } from './roomSafetyNorms.ts';
 
@@ -7670,7 +7670,7 @@ export function calculateBlueprintCapacity(blueprint: RoomLayoutBlueprint): numb
     if (item.kind === 'row') return sum + item.seatCount;
     if (item.kind === 'chair') return sum + 1;
     return sum + standSeats(item);
-  }, armchairSeats(blueprint));
+  }, loungeSeats(blueprint));
 }
 
 export function generateRoomBlueprint(roomType: RoomType, params: LayoutParams = {}): RoomLayoutBlueprint {

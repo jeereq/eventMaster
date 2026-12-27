@@ -14,6 +14,7 @@ type FixtureLike = {
   w?: number;
   h?: number;
   homeStyle?: string;
+  sofaStyle?: string;
   customElement?: { name?: string };
 };
 
@@ -69,19 +70,27 @@ export function standSeatCount(item: { kind: string; stand?: { seats?: unknown }
 /** Au-delà, un siège de salon est un canapé. */
 const ARMCHAIR_MAX_M = 1.1;
 const ARMCHAIR_NAME = /^\s*fauteuils?\b(?!\s+roulant)/i;
+/** « Canapé 3 places » : le nom dit combien de personnes s’y assoient. */
+const SAID_SEATS = /\b([2-9])\s*places?\b/i;
 
-/** Fauteuils posés ou importés, une place chacun : même règle que l’éditeur (`roomArmchairs.ts`). */
-export function armchairSeatCount(blueprint: Pick<BlueprintLike, 'canvas' | 'fixtures'>): number {
-  const { fixtures, canvas } = blueprint;
-  if (!Array.isArray(fixtures)) return 0;
-  return fixtures.filter((fixture) => {
-    if (fixture?.kind === 'homeFurniture') return fixture.homeStyle === 'armchair';
-    if (fixture?.kind === 'customElement') return ARMCHAIR_NAME.test(fixture.label || fixture.customElement?.name || '');
-    if (fixture?.kind !== 'loungeSofa') return false;
-    if (ARMCHAIR_NAME.test(fixture.label ?? '')) return true;
-    const longest = Math.max(((fixture.w ?? 0) / PERCENT) * (canvas?.widthM ?? 0), ((fixture.h ?? 0) / PERCENT) * (canvas?.heightM ?? 0));
-    return longest > 0 && longest <= ARMCHAIR_MAX_M;
-  }).length;
+function fixtureSeatCount(fixture: FixtureLike | null | undefined, canvas: BlueprintLike['canvas']): number {
+  const label = fixture?.label ?? '';
+  if (fixture?.kind === 'homeFurniture') return fixture.homeStyle === 'armchair' ? 1 : 0;
+  if (fixture?.kind === 'customElement') return ARMCHAIR_NAME.test(label || fixture.customElement?.name || '') ? 1 : 0;
+  if (fixture?.kind !== 'loungeSofa') return 0;
+  if (ARMCHAIR_NAME.test(label)) return 1;
+  const said = SAID_SEATS.exec(label);
+  if (said) return Number(said[1]);
+  const lengthM = Math.max(((fixture.w ?? 0) / PERCENT) * (canvas?.widthM ?? 0), ((fixture.h ?? 0) / PERCENT) * (canvas?.heightM ?? 0));
+  if (!(lengthM > 0)) return 0;
+  if (lengthM <= ARMCHAIR_MAX_M) return 1;
+  if (fixture.sofaStyle === 'metalFrame') return Math.max(1, Math.min(6, Math.round((lengthM - 0.09) / 0.85)));
+  return Math.max(1, Math.min(8, Math.round((lengthM - Math.min(0.2, lengthM * 0.1) * 2) / 0.72)));
+}
+
+/** Places des fauteuils et canapés posés ou importés : même règle que l’éditeur (`roomLoungeSeats.ts`). */
+export function loungeSeatCount({ canvas, fixtures }: Pick<BlueprintLike, 'canvas' | 'fixtures'>): number {
+  return Array.isArray(fixtures) ? fixtures.reduce((sum, fixture) => sum + fixtureSeatCount(fixture, canvas), 0) : 0;
 }
 
 export function computeLayoutCapacity(blueprint: BlueprintLike): number {
@@ -94,7 +103,7 @@ export function computeLayoutCapacity(blueprint: BlueprintLike): number {
     if (item.kind === 'row') return sum + ((item as Extract<FurnitureLike, { kind: 'row' }>).seatCount ?? 0);
     if (item.kind === 'chair') return sum + 1;
     return sum + standSeatCount(item);
-  }, armchairSeatCount(blueprint));
+  }, loungeSeatCount(blueprint));
 }
 
 /** Surface au sol estimée en m² ; `null` si les dimensions du canvas sont absentes. */

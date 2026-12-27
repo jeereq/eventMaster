@@ -12,7 +12,7 @@ import {
   seatMaterialLabels,
   tableShapeLabels,
 } from '@/lib/roomLayoutUtils';
-import { isArmchair } from '@/lib/roomArmchairs';
+import { fixtureSeats, isArmchair } from '@/lib/roomLoungeSeats';
 import { standSeats } from '@/lib/roomStands';
 
 export interface InventoryItem {
@@ -165,11 +165,12 @@ export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInvent
   for (const f of blueprint.fixtures) {
     const rawKind = f.kind as RoomFixtureKind;
     const armchair = isArmchair(f, blueprint.canvas);
-    if (armchair) individualSeats += 1;
+    const loungePlaces = fixtureSeats(f, blueprint.canvas);
+    individualSeats += loungePlaces;
     const baseName = armchair ? 'Fauteuil' : FIXTURE_LABELS[rawKind] || f.label || rawKind;
     const isStage = rawKind === 'stage' || rawKind === 'podium' || rawKind === 'screen' || rawKind === 'djBooth' || rawKind === 'speaker' || rawKind === 'instrument';
     const isAisleOrZone = rawKind === 'aisle' || rawKind === 'corridor' || rawKind === 'carpet';
-    const category: InventoryItem['category'] = armchair
+    const category: InventoryItem['category'] = loungePlaces > 0
       ? 'Assises & Chaises'
       : isStage
         ? 'Scène & Audiovisuel'
@@ -182,11 +183,12 @@ export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInvent
     const areaM2 = Math.round(widthMtr * depthMtr * 10) / 10;
 
     let specs = `${widthMtr}m × ${depthMtr}m (${areaM2} m²)`;
+    if (loungePlaces > 0) specs = `${loungePlaces} place${loungePlaces > 1 ? 's' : ''} · ${specs}`;
     if (f.heightM && f.heightM > 0) {
       specs += ` · Hauteur : ${f.heightM}m`;
     }
 
-    const key = `${rawKind}_${armchair ? 'fauteuil_' : ''}${f.label || ''}`;
+    const key = `${rawKind}_${loungePlaces || ''}_${f.label || ''}`;
     const existing = fixtureCounts.get(key) ?? {
       count: 0,
       name: f.label || baseName,

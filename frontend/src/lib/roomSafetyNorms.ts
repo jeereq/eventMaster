@@ -12,7 +12,7 @@
  * Module pur, testé avec `node --test`.
  */
 
-import { armchairSeats, type SeatFixture } from './roomArmchairs.ts';
+import { loungeSeats, type SeatFixture } from './roomLoungeSeats.ts';
 
 export type NormCheckId = 'exits' | 'exitWidth' | 'rowLength' | 'pmr' | 'density';
 
@@ -90,7 +90,7 @@ export function outlineAreaM2(bp: NormBlueprint): number {
 }
 
 function seatsOf(bp: NormBlueprint): { table: number; row: number; total: number } {
-  let table = armchairSeats(bp);
+  let table = loungeSeats(bp);
   let row = 0;
   for (const item of bp.furniture) {
     if (item.kind === 'table') table += item.capacity ?? 0;

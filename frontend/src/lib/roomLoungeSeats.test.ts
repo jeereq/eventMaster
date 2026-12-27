@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { armchairSeats, isArmchair } from './roomArmchairs.ts';
+import { fixtureSeats, isArmchair, loungeSeats } from './roomLoungeSeats.ts';
 import { calculateBlueprintCapacity, refreshBlueprintMetadata, type RoomLayoutBlueprint } from './roomLayoutUtils.ts';
 import { showcasePlanFacts } from './showcasePlanCatalog.ts';
 
@@ -18,7 +18,7 @@ const plan = {
   ],
 } as unknown as RoomLayoutBlueprint;
 
-describe('fauteuils comptés comme places', () => {
+describe('fauteuils et canapés comptés comme places', () => {
   it('fauteuil du catalogue, importé d’une vidéo ou créé à la main', () => {
     assert.equal(isArmchair({ kind: 'homeFurniture', homeStyle: 'armchair' }, canvas), true);
     assert.equal(isArmchair({ kind: 'loungeSofa', label: 'Fauteuil 2 ?', w: 9, h: 9 }, canvas), true);
@@ -31,7 +31,15 @@ describe('fauteuils comptés comme places', () => {
     assert.equal(isArmchair({ kind: 'homeFurniture', homeStyle: 'bed', label: 'Fauteuil' }, canvas), false);
     assert.equal(isArmchair({ kind: 'customElement', label: 'Fauteuil roulant' }, canvas), false);
     assert.equal(isArmchair({ kind: 'column', w: 5, h: 5 }, canvas), false);
-    assert.equal(armchairSeats(null), 0);
+    assert.equal(loungeSeats(null), 0);
+  });
+
+  it('un canapé compte ses assises : celles de son nom, sinon ses coussins', () => {
+    assert.equal(fixtureSeats({ kind: 'loungeSofa', label: 'Canapé 2 places n° 1', w: 16, h: 9 }, canvas), 2);
+    assert.equal(fixtureSeats({ kind: 'loungeSofa', label: 'Canapé Lounge', w: 26, h: 9.5 }, canvas), 3);
+    assert.equal(fixtureSeats({ kind: 'loungeSofa', label: 'Banquette', w: 9, h: 45 }, canvas), 6);
+    assert.equal(fixtureSeats({ kind: 'loungeSofa', sofaStyle: 'metalFrame', w: 9, h: 16 }, canvas), 2);
+    assert.equal(fixtureSeats({ kind: 'bar', label: 'Bar 4 places', w: 26, h: 9 }, canvas), 0);
   });
 
   it('s’ajoutent aux tables et aux chaises, partout pareil', () => {
