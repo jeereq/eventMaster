@@ -813,7 +813,9 @@ function Garden({ w, d, seed, options }: { w: number; d: number; seed: number; o
   const bw = layout.borderWidth;
   const lawnW = Math.max(0.2, w - (opts.border === 'flowers' ? 0 : bw * 2));
   const lawnD = Math.max(0.2, d - (opts.border === 'flowers' ? 0 : bw * 2));
-  const lawnMat = texturedMat('garden-lawn', surface.url, [Math.max(1, lawnW / 2), Math.max(1, lawnD / 2)], { color: surface.tint, roughness: opts.lawn === 'synthetic' ? 0.7 : 0.95, normalScale: 1.1 });
+  // Bandes de tonte d’un mètre ; ailleurs, une photo d’herbe de 3,2 m de côté.
+  const lawnTileM = opts.lawn === 'striped' ? 4 : opts.lawn === 'synthetic' ? 1.5 : 3.2;
+  const lawnMat = texturedMat('garden-lawn', surface.url, [Math.max(0.5, lawnW / lawnTileM), Math.max(0.5, lawnD / lawnTileM)], { color: surface.tint, roughness: opts.lawn === 'synthetic' ? 0.7 : 0.95, normalScale: 1.1 });
   const meadow = opts.lawn === 'meadow';
   const shrubClumps = useMemo<Clump[]>(() => layout.shrubs.map((b) => ({ p: [b.x, b.s * 0.5, b.z], s: [b.s, b.s * 0.8, b.s], seed: b.k })), [layout.shrubs]);
 

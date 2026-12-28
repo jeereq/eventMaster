@@ -507,6 +507,10 @@ export function CatalogueTableStructure({
       bevelThickness: 0.005,
     });
     geom.rotateX(-Math.PI / 2);
+    // Même repère que les autres plateaux : 0–1 sur la largeur et la profondeur.
+    const uv = geom.attributes.uv;
+    const pos = geom.attributes.position;
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, pos.getX(i) / w + 0.5, 0.5 - pos.getZ(i) / d);
     return geom;
   }, [cornerRadiusM, isRound, shape, size]);
 

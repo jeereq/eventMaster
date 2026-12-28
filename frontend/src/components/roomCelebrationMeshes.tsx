@@ -1468,7 +1468,7 @@ export function GabledStageRoof({
   const rise = halfSpan * Math.tan(pitch);
   const roofD = d + overhang * 2;
   const timber = selected ? '#c7d2fe' : '#7c5230';
-  const tiles = useMemo(() => loadTiledTexture('/floors/gen/roof-tiles.jpg', slopeLen / 1.2, roofD / 1.2), [slopeLen, roofD]);
+  const tiles = useMemo(() => loadTiledTexture('/floors/gen/roof-tiles.jpg', slopeLen / 2.6, roofD / 2.6), [slopeLen, roofD]);
   const px = w / 2 - 0.12;
   const pz = d / 2 - 0.12;
   const gable = useMemo(() => {

@@ -2,7 +2,7 @@
 """Génère les textures de sol / plateau procédurales (sans raccord) de public/floors/gen.
 
 Toutes les images sont calculées ici (bruit spectral périodique, Voronoï périodique,
-calepinages exacts) : aucune photo tierce, donc aucune question de licence.
+calepinages exacts). Les matières remplacées par de vraies photos CC0 (photo_surfaces.py) sont passées.
 Chaque texture boucle parfaitement (bords gauche/droite et haut/bas identiques).
 
 Usage : python3 scripts/textures/generate_textures.py  (depuis frontend/)
@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 import numpy as np
 from PIL import Image, ImageDraw
+
+from photo_surfaces import SURFACES
 
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'public', 'floors', 'gen')
 # Échelle de sortie : 1 = 1024 px (toutes les textures), 2 = 2048 px (generate_hd.py, sols et murs vus de près).
@@ -148,6 +150,8 @@ def normal_from_height(h: np.ndarray, strength: float) -> np.ndarray:
 
 
 def save(name: str, albedo: np.ndarray, height: np.ndarray | None = None, strength: float = 6.0, quality: int = 86):
+    if name in SURFACES:  # remplacée par une vraie photo : voir photo_surfaces.py
+        return
     os.makedirs(OUT, exist_ok=True)
     img = Image.fromarray((np.clip(albedo, 0, 1) * 255).astype(np.uint8), 'RGB')
     if PX == 1:

@@ -162,6 +162,10 @@ export function moldedDiscGeometry(r: number, thick: number, segments = 48): THR
     add(0, thick);
     const g = new THREE.LatheGeometry(pts, segments);
     g.computeVertexNormals();
+    // Matière posée à plat (0–1 sur le diamètre) : enroulée autour du centre, elle dessinait des cercles.
+    const pos = g.attributes.position;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, pos.getX(i) / (2 * r) + 0.5, 0.5 - pos.getZ(i) / (2 * r));
     return g;
   });
 }

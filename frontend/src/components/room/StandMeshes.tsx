@@ -89,10 +89,10 @@ const STONE = '/floors/gen/travertine.jpg';
 /** Matière de la structure : image, mètres couverts, teinte, rugosité. */
 const FINISH_SURFACE: Record<NonNullable<StandSpec['finish']>, readonly [string, number, string, number]> = {
   carpet: [CARPET, 1.2, '#4a2a2e', 0.98],
-  wood: [WOOD, 1.8, '#b98a5c', 0.62],
-  concrete: [CONCRETE, 2.8, '#d3cfc6', 0.92],
-  stone: [STONE, 2.6, '#bcae92', 0.9],
-  grass: [GRASS, 5, '#ffffff', 1],
+  wood: [WOOD, 2, '#b98a5c', 0.62],
+  concrete: [CONCRETE, 2.5, '#d3cfc6', 0.92],
+  stone: [STONE, 1.2, '#bcae92', 0.9],
+  grass: [GRASS, 3.2, '#ffffff', 1],
 };
 
 /** UV en mètres, donc une répétition par `tile` mètres. */
@@ -216,10 +216,10 @@ const FIELD_LIFT_M = 0.03;
 const FIELD_RELIEF: Record<FieldArea['surface'], { url: string; tileM: number; roughness: number }> = {
   grass: { url: '/floors/gen/turf-synthetic.jpg', tileM: 3, roughness: 0.95 },
   track: { url: '/floors/gen/concrete.jpg', tileM: 1.6, roughness: 0.9 },
-  parquet: { url: '/floors/gen/oak-planks.jpg', tileM: 1.8, roughness: 0.34 },
+  parquet: { url: '/floors/gen/oak-planks.jpg', tileM: 2, roughness: 0.34 },
   court: { url: '/floors/gen/epoxy-grey.jpg', tileM: 2.4, roughness: 0.4 },
   sand: { url: '/floors/gen/sand.jpg', tileM: 3, roughness: 1 },
-  kerb: { url: '/floors/gen/travertine.jpg', tileM: 2, roughness: 0.8 },
+  kerb: { url: '/floors/gen/travertine.jpg', tileM: 1.2, roughness: 0.8 },
 };
 
 function Goal({ z }: { z: number }) {

@@ -17,10 +17,22 @@ test('chaque texture HD existe en couleur et en relief, à côté de sa version 
   }
 });
 
-test('la liste suit celle du générateur', () => {
-  const script = readFileSync(new URL('scripts/textures/generate_hd.py', root), 'utf8');
-  const block = script.slice(script.indexOf('HD = ['), script.indexOf(']\n', script.indexOf('HD = [')));
-  assert.deepEqual([...block.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort(), [...HD_TEXTURES].sort());
+test('la liste réunit les matières photographiées et les motifs calculés en 2048 px', () => {
+  const read = (file: string) => readFileSync(new URL(`scripts/textures/${file}`, root), 'utf8');
+  const computed = /^HD = \[([^\]]+)\]/m.exec(read('generate_hd.py'))![1];
+  const photos = read('photo_surfaces.py').split('\n').flatMap((line) => {
+    const entry = /^ {4}'([^']+)': s\('/.exec(line);
+    return entry && !line.includes('hd=False') ? [entry[1]] : [];
+  });
+  assert.ok(photos.length > 20);
+  assert.deepEqual([...[...computed.matchAll(/'([^']+)'/g)].map((m) => m[1]), ...photos].sort(), [...HD_TEXTURES].sort());
+});
+
+test('chaque matière photographiée a sa couleur, son relief et sa rugosité', () => {
+  const names = [...readFileSync(new URL('scripts/textures/photo_surfaces.py', root), 'utf8').matchAll(/^ {4}'([^']+)': s\('/gm)].map((m) => m[1]);
+  for (const name of names) {
+    for (const suffix of ['', '-normal', '-rough']) assert.ok(existsSync(new URL(`public/floors/gen/${name}${suffix}.jpg`, root)), name + suffix);
+  }
 });
 
 test('rugosité, photos et images importées restent sur leur fichier', () => {

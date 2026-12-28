@@ -102,13 +102,13 @@ export type SurroundingsMeta = {
 
 export const OUTDOOR_SURROUNDINGS_META: Record<Exclude<OutdoorSurroundings, 'none'>, SurroundingsMeta> = {
   garden: { label: 'Jardin à la française', hint: 'Pelouse, haies taillées, cyprès et massifs fleuris.', groundUrl: '/floors/gen/grass-striped.jpg', groundTileM: 6, horizon: '#cfe0c3' },
-  park: { label: 'Parc arboré', hint: 'Grande pelouse, chênes et bosquets.', groundUrl: '/floors/gen/grass-lawn.jpg', groundTileM: 2.2, horizon: '#c9dcc0' },
+  park: { label: 'Parc arboré', hint: 'Grande pelouse, chênes et bosquets.', groundUrl: '/floors/gen/grass-lawn.jpg', groundTileM: 3.6, horizon: '#c9dcc0' },
   beach: { label: 'Plage', hint: 'Sable, palmiers et mer à l’horizon.', groundUrl: '/floors/gen/sand.jpg', groundTileM: 3, horizon: '#cfe7f2' },
-  countryside: { label: 'Campagne & vignes', hint: 'Prairie, rangées de vignes et oliviers.', groundUrl: '/floors/gen/meadow.jpg', groundTileM: 2.6, horizon: '#dfe3c6' },
-  forest: { label: 'Clairière en forêt', hint: 'Sous-bois, sapins et feuillus tout autour.', groundUrl: '/floors/gen/dirt.jpg', groundTileM: 3, horizon: '#b8c7ae' },
-  courtyard: { label: 'Cour pavée', hint: 'Pavés, murets en pierre et jardinières.', groundUrl: '/floors/gen/pavers-fan.jpg', groundTileM: 2.8, horizon: '#e2ddd3' },
+  countryside: { label: 'Campagne & vignes', hint: 'Prairie, rangées de vignes et oliviers.', groundUrl: '/floors/gen/meadow.jpg', groundTileM: 4, horizon: '#dfe3c6' },
+  forest: { label: 'Clairière en forêt', hint: 'Sous-bois, sapins et feuillus tout autour.', groundUrl: '/floors/gen/forest-floor.jpg', groundTileM: 2.4, horizon: '#b8c7ae' },
+  courtyard: { label: 'Cour pavée', hint: 'Pavés, murets en pierre et jardinières.', groundUrl: '/floors/gen/pavers-fan.jpg', groundTileM: 2.5, horizon: '#e2ddd3' },
   desert: { label: 'Désert & oasis', hint: 'Dunes, rochers et palmiers.', groundUrl: '/floors/gen/sand.jpg', groundTileM: 4, horizon: '#f0dcc0' },
-  custom: { label: 'Sur mesure', hint: 'Terrain nu : composez vous-même arbres, rochers et relief.', groundUrl: '/floors/gen/grass-lawn.jpg', groundTileM: 2.2, horizon: '#d6e2cf' },
+  custom: { label: 'Sur mesure', hint: 'Terrain nu : composez vous-même arbres, rochers et relief.', groundUrl: '/floors/gen/grass-lawn.jpg', groundTileM: 3.6, horizon: '#d6e2cf' },
 };
 
 export const OUTDOOR_SURROUNDINGS_ORDER: OutdoorSurroundings[] = [
@@ -189,22 +189,23 @@ export const DEFAULT_EXTRA_SPECIES_COUNT = 10;
 
 /** Textures de terrain proposées pour les abords. */
 export const SURROUNDING_GROUND_OPTIONS: { url: string; label: string; tileM: number }[] = [
-  { url: '/floors/gen/grass-lawn.jpg', label: 'Pelouse', tileM: 2.2 },
+  { url: '/floors/gen/grass-lawn.jpg', label: 'Pelouse', tileM: 3.6 },
   { url: '/floors/gen/grass-striped.jpg', label: 'Pelouse rayée', tileM: 6 },
-  { url: '/floors/gen/lawn-flowers.jpg', label: 'Pelouse fleurie', tileM: 2.4 },
-  { url: '/floors/gen/meadow.jpg', label: 'Prairie', tileM: 2.6 },
+  { url: '/floors/gen/lawn-flowers.jpg', label: 'Pelouse fleurie', tileM: 3.2 },
+  { url: '/floors/gen/meadow.jpg', label: 'Prairie', tileM: 4 },
   { url: '/floors/gen/turf-synthetic.jpg', label: 'Gazon synthétique', tileM: 2 },
   { url: '/floors/gen/sand.jpg', label: 'Sable', tileM: 3 },
-  { url: '/floors/gen/dirt.jpg', label: 'Terre battue', tileM: 3 },
+  { url: '/floors/gen/dirt.jpg', label: 'Terre battue', tileM: 2.4 },
+  { url: '/floors/gen/forest-floor.jpg', label: 'Sous-bois', tileM: 2.4 },
   { url: '/floors/gen/gravel-light.jpg', label: 'Gravier clair', tileM: 2 },
   { url: '/floors/gen/gravel-dark.jpg', label: 'Gravier foncé', tileM: 2 },
-  { url: '/floors/gen/pebbles.jpg', label: 'Galets', tileM: 1.6 },
-  { url: '/floors/gen/pavers-fan.jpg', label: 'Pavés en éventail', tileM: 2.8 },
+  { url: '/floors/gen/pebbles.jpg', label: 'Galets', tileM: 2 },
+  { url: '/floors/gen/pavers-fan.jpg', label: 'Pavés en éventail', tileM: 2.5 },
   { url: '/floors/gen/cobble-granite.jpg', label: 'Pavés granit', tileM: 2 },
-  { url: '/floors/gen/flagstone.jpg', label: 'Dallage pierre', tileM: 2.6 },
-  { url: '/floors/gen/limestone-slabs.jpg', label: 'Dalles calcaires', tileM: 2.4 },
+  { url: '/floors/gen/flagstone.jpg', label: 'Dallage pierre', tileM: 2 },
+  { url: '/floors/gen/limestone-slabs.jpg', label: 'Dalles calcaires', tileM: 1.8 },
   { url: '/floors/gen/deck-ipe.jpg', label: 'Terrasse bois', tileM: 2 },
-  { url: '/floors/gen/concrete.jpg', label: 'Béton', tileM: 3 },
+  { url: '/floors/gen/concrete.jpg', label: 'Béton', tileM: 2.5 },
 ];
 
 const clampNum = (v: unknown, min: number, max: number): number | undefined =>

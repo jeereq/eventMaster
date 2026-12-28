@@ -11,7 +11,8 @@ KTX2 UASTC 1,8 Mo, sans compter 250 Ko de décodeur KTX2.
 Ne sont produits que les motifs calculés posés à 1,6 m ou plus par répétition : les autres ont
 déjà plus de 700 px par mètre, et les matières issues de photos de 400 à 700 px n'ont pas de
 détail à gagner. Écartés après essai : gazons et prairie (2 Mo chacun), époxy menthe (0,8 Mo) et
-pavés en éventail (les teintes des pavés ne tombent pas aux mêmes places). Garder la liste HD égale à HD_TEXTURES dans src/lib/roomTextureDetail.ts.
+pavés en éventail (les teintes des pavés ne tombent pas aux mêmes places). Les matières photographiées ont
+leur propre version 2048 px (photo_surfaces.py). HD_TEXTURES, dans src/lib/roomTextureDetail.ts, réunit les deux listes.
 
 Usage (depuis frontend/) :
   python3 scripts/textures/generate_hd.py               # tout
@@ -33,21 +34,7 @@ from PIL import Image  # noqa: E402
 import generate_surfaces  # noqa: E402
 import generate_textures  # noqa: E402
 
-HD = [
-    # Bois
-    'parquet-oak-herringbone', 'oak-planks', 'wood-rustic', 'wood-blonde', 'wood-charcoal',
-    'herringbone-honey', 'herringbone-grey', 'herringbone-greige',
-    # Pierres, marbres, coulés
-    'marble-veined', 'marble-calacatta', 'marble-gold-shard', 'marble-checker', 'epoxy-grey',
-    'terrazzo-classic', 'terrazzo-venetian', 'concrete', 'concrete-polished',
-    'travertine', 'limestone-slabs', 'stone-tile', 'flagstone', 'brick-pavers',
-    # Textiles
-    'carpet-navy', 'carpet-red', 'carpet-neutral',
-    # Extérieur
-    'sand', 'dirt',
-    # Murs
-    'wall-plaster', 'wall-limewash', 'wall-tadelakt', 'wall-concrete', 'wall-stone', 'wall-slate',
-]
+HD = ['marble-calacatta', 'marble-gold-shard', 'epoxy-grey', 'wall-slate']
 
 JOBS = {**generate_textures.JOBS, **generate_surfaces.JOBS}
 
