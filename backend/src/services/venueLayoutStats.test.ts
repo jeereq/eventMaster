@@ -84,6 +84,22 @@ describe('surface d’une disposition', () => {
     assert.equal(circle, 118);
   });
 
+  it('additionne les salles d’un bâtiment, sans compter les coins vides ni oublier l’étage', () => {
+    const space = { ceilingM: 3 };
+    assert.equal(computeLayoutArea({
+      canvas: { widthM: 20, heightM: 10 },
+      roomOutline: { shape: 'custom', w: 100, h: 100, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 100 }] },
+      furniture: [
+        { kind: 'zone', w: 50, h: 100, space }, { kind: 'zone', w: 50, h: 50, space }, { kind: 'zone', w: 50, h: 50, space }, { kind: 'zone', w: 10, h: 10 },
+      ],
+    }), 200);
+    // Salles supprimées à la main : reste le contour tracé.
+    assert.equal(computeLayoutArea({
+      canvas: { widthM: 20, heightM: 10 },
+      roomOutline: { shape: 'custom', w: 100, h: 100, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 50, y: 50 }, { x: 50, y: 100 }, { x: 0, y: 100 }] },
+    }), 150);
+  });
+
   it('renvoie null quand les dimensions sont absentes ou invalides', () => {
     assert.equal(computeLayoutArea({}), null);
     assert.equal(computeLayoutArea({ canvas: { widthM: 0, heightM: 10 } }), null);

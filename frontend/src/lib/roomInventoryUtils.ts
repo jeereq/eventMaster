@@ -14,6 +14,7 @@ import {
 } from '@/lib/roomLayoutUtils';
 import { fixtureSeats, isArmchair } from '@/lib/roomLoungeSeats';
 import { standSeats } from '@/lib/roomStands';
+import { buildingAreaM2 } from '@/lib/roomBuildingImport';
 
 export interface InventoryItem {
   id: string;
@@ -83,7 +84,7 @@ const FIXTURE_LABELS: Partial<Record<RoomFixtureKind, string>> = {
 export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInventoryReport {
   const widthM = blueprint.canvas?.widthM ?? 20;
   const heightM = blueprint.canvas?.heightM ?? 16;
-  const totalAreaM2 = Math.round(widthM * heightM * 10) / 10;
+  const totalAreaM2 = Math.round((buildingAreaM2(blueprint) ?? widthM * heightM) * 10) / 10;
 
   let tableSeats = 0;
   let rowSeats = 0;
@@ -210,9 +211,10 @@ export function computeRoomInventory(blueprint: RoomLayoutBlueprint): RoomInvent
       const zoneName = item.label || `Zone ${item.zoneKind || 'dédiée'}`;
       const specs = item.stand
         ? `${item.stand.rows} rangs · ${standSeats(item) || 'fauteuils en rangées'}${standSeats(item) ? ' places' : ''}`
+        : item.space ? `${zWidth}m × ${zHeight}m (${zArea} m²)`
         : `${zWidth}m × ${zHeight}m (${zArea} m²) · Matière : ${item.material || 'standard'}`;
-      // Chaque tribune a sa propre capacité : on ne les regroupe pas.
-      const key = item.stand ? item.id : `${item.zoneKind}_${item.material || ''}`;
+      // Chaque tribune a sa propre capacité, chaque salle son nom : on ne les regroupe pas.
+      const key = item.stand || item.space ? item.id : `${item.zoneKind}_${item.material || ''}`;
       const existing = zoneCounts.get(key) ?? {
         count: 0,
         name: zoneName,

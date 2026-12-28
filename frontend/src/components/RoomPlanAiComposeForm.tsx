@@ -33,6 +33,9 @@ export type RoomPlanComposeVideo = {
   /** Taille connue, telle que saisie ; vide : l’IA mesure la salle. */
   size: RoomPlanVideoSizeFields;
   onSizeChange: (size: RoomPlanVideoSizeFields) => void;
+  /** Le plan contient déjà une salle : la vidéo peut en montrer une autre, du même bâtiment. */
+  join?: boolean;
+  onJoinChange?: (join: boolean) => void;
 };
 
 export type RoomPlanVideoSizeFields = { width: string; length: string; ceiling: string };
@@ -46,6 +49,7 @@ export const ROOM_VIDEO_TIPS = [
   'Filmez la salle, pas les personnes : évitez les visages, les gros plans et la table devant vous.',
   'Allumez la salle et bougez lentement : une image floue ne sert à rien.',
   '30 à 90 secondes : une vidéo de 10 secondes ne montre pas toute la salle.',
+  'Grand bâtiment : une vidéo par salle, en commençant par sa porte. Vous les assemblez ensuite sur le même plan.',
 ];
 
 function formatSeconds(total: number): string {
@@ -70,6 +74,45 @@ function withCapacity(prompt: string, capacity: number): string {
     return prompt.replace(/\b\d+\s*(personnes|convives|places|invités)\b/i, `${capacity} personnes`);
   }
   return `${prompt.trim()}, prévu pour ${capacity} personnes.`;
+}
+
+function RadioCards<T extends string>({ legend, name, value, options, disabled, onChange }: {
+  legend: string;
+  name: string;
+  value: T;
+  options: ReadonlyArray<{ id: T; label: string; hint: string }>;
+  disabled?: boolean;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-sm font-semibold text-foreground">{legend}</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {options.map((option) => (
+          <label
+            key={option.id}
+            className={cn(
+              'flex items-start gap-2.5 min-h-11 px-3 py-2.5 rounded-[var(--radius-button)] border cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50',
+              value === option.id ? 'border-primary bg-primary/10' : 'border-border bg-surface hover:border-primary/50',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              className="mt-1 accent-primary"
+              checked={value === option.id}
+              disabled={disabled}
+              onChange={() => onChange(option.id)}
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-foreground">{option.label}</span>
+              <span className="block text-xs text-muted">{option.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 export default function RoomPlanAiComposeForm({
@@ -349,39 +392,30 @@ export default function RoomPlanAiComposeForm({
             </p>
           ) : null}
 
-          <fieldset className="space-y-1.5">
-            <legend className="text-sm font-semibold text-foreground">Que reprendre de la vidéo ?</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {([
-                { id: 'full', label: 'Salle et mobilier', hint: 'Murs, ouvertures et tous les objets visibles' },
-                { id: 'architecture', label: 'Salle vide', hint: 'Murs, portes, fenêtres, colonnes et luminaires' },
-              ] as const).map((option) => {
-                const active = video.scope === option.id;
-                return (
-                  <label
-                    key={option.id}
-                    className={cn(
-                      'flex items-start gap-2.5 min-h-11 px-3 py-2.5 rounded-[var(--radius-button)] border cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50',
-                      active ? 'border-primary bg-primary/10' : 'border-border bg-surface hover:border-primary/50',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name={`${idPrefix}-video-scope`}
-                      className="mt-1 accent-primary"
-                      checked={active}
-                      disabled={busy}
-                      onChange={() => video.onScopeChange(option.id)}
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-foreground">{option.label}</span>
-                      <span className="block text-xs text-muted">{option.hint}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
+          {video.onJoinChange ? (
+            <RadioCards
+              legend="Cette vidéo montre"
+              name={`${idPrefix}-video-join`}
+              value={video.join ? 'join' : 'new'}
+              disabled={busy}
+              onChange={(next) => video.onJoinChange?.(next === 'join')}
+              options={[
+                { id: 'new', label: 'Une nouvelle salle', hint: 'Elle remplace le plan en cours' },
+                { id: 'join', label: 'Une autre salle du bâtiment', hint: 'Elle s’ajoute au plan : à côté ou à l’étage' },
+              ]}
+            />
+          ) : null}
+          <RadioCards
+            legend="Que reprendre de la vidéo ?"
+            name={`${idPrefix}-video-scope`}
+            value={video.scope}
+            disabled={busy}
+            onChange={video.onScopeChange}
+            options={[
+              { id: 'full', label: 'Salle et mobilier', hint: 'Murs, ouvertures et tous les objets visibles' },
+              { id: 'architecture', label: 'Salle vide', hint: 'Murs, portes, fenêtres, colonnes et luminaires' },
+            ]}
+          />
 
           <fieldset className="space-y-1.5">
             <legend className="text-sm font-semibold text-foreground">

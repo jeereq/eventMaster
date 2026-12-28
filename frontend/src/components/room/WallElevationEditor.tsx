@@ -69,7 +69,7 @@ function viewedMirrored(wall: RoomWallSegment, canvas: { widthM: number; heightM
   const angle = Math.atan2(ez - sz, ex - sx);
   const midX = (sx + ex) / 2;
   const midZ = (sz + ez) / 2;
-  const inSide = Math.sin(angle) * midX - Math.cos(angle) * midZ >= 0 ? 1 : -1;
+  const inSide = wall.inner ?? (Math.sin(angle) * midX - Math.cos(angle) * midZ >= 0 ? 1 : -1);
   return inSide === -1;
 }
 
@@ -127,7 +127,7 @@ export default function WallElevationEditor({
         type: 'opening',
         id: op.id,
         kind: op.kind,
-        label: `${op.kind === 'door' ? 'Porte' : 'Fenêtre'} ${i + 1}`,
+        label: op.bare ? 'Passage' : `${op.kind === 'door' ? 'Porte' : 'Fenêtre'} ${i + 1}`,
         rect: openingRect(op, lengthM),
         color: op.color,
       });

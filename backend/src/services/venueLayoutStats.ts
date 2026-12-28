@@ -1,10 +1,12 @@
 /** Contour de salle, en pourcentage du canvas (même convention que l'éditeur). */
-type OutlineLike = { shape?: string; w?: number; h?: number };
+type OutlineLike = { shape?: string; w?: number; h?: number; points?: Array<{ x?: number; y?: number }> };
 
 type FurnitureLike =
   | { kind: 'table'; capacity: number; hiddenSeatIndices?: number[] }
   | { kind: 'row'; seatCount: number }
   | { kind: 'chair' }
+  /** `space` : une salle d’un bâtiment filmé espace par espace. */
+  | { kind: 'zone'; w?: number; h?: number; space?: object }
   | { kind: string };
 
 /** Meuble posé dans la salle, avec son emprise en pour cent. */
@@ -106,16 +108,34 @@ export function computeLayoutCapacity(blueprint: BlueprintLike): number {
   }, loungeSeatCount(blueprint));
 }
 
+/** Part de sa boîte occupée par un contour tracé point par point ; 0 s’il est illisible. */
+function polygonShare(points: OutlineLike['points']): number {
+  if (!Array.isArray(points) || points.length < 3) return 0;
+  const twice = points.reduce((sum, p, i) => {
+    const q = points[(i + 1) % points.length];
+    return sum + (p.x ?? 0) * (q.y ?? 0) - (q.x ?? 0) * (p.y ?? 0);
+  }, 0);
+  return Math.min(1, Math.abs(twice) / 2 / PERCENT ** 2);
+}
+
 /** Surface au sol estimée en m² ; `null` si les dimensions du canvas sont absentes. */
 export function computeLayoutArea(blueprint: BlueprintLike): number | null {
   const widthM = blueprint.canvas?.widthM;
   const heightM = blueprint.canvas?.heightM;
   if (!isPositiveFinite(widthM) || !isPositiveFinite(heightM)) return null;
 
+  const rooms = (blueprint.furniture ?? []).filter((item): item is Extract<FurnitureLike, { kind: 'zone' }> => (
+    item.kind === 'zone' && Boolean((item as { space?: object }).space)
+  ));
+  if (rooms.length) {
+    const shares = rooms.reduce((sum, room) => sum + (isPositiveFinite(room.w) && isPositiveFinite(room.h) ? (room.w * room.h) / PERCENT ** 2 : 0), 0);
+    return Math.round(widthM * heightM * shares * AREA_DECIMALS) / AREA_DECIMALS;
+  }
+
   const outline = blueprint.roomOutline;
   const widthShare = isPositiveFinite(outline?.w) ? Math.min(outline.w, PERCENT) / PERCENT : 1;
   const heightShare = isPositiveFinite(outline?.h) ? Math.min(outline.h, PERCENT) / PERCENT : 1;
-  const fill = (outline?.shape && OUTLINE_FILL_FACTOR[outline.shape]) || 1;
+  const fill = (outline?.shape && OUTLINE_FILL_FACTOR[outline.shape]) || (outline?.shape === 'custom' && polygonShare(outline.points)) || 1;
 
   const area = widthM * heightM * widthShare * heightShare * fill;
   return Math.round(area * AREA_DECIMALS) / AREA_DECIMALS;

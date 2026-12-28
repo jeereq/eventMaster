@@ -1034,7 +1034,7 @@ export function enforceRealLayoutClearances<T extends MinimalBlueprint>(
     for (const w of blueprint.walls) {
       if (!Array.isArray(w.openings)) continue;
       for (const op of w.openings) {
-        if (op.kind === 'door') {
+        if (op.kind === 'door' && !op.bare) {
           const t = typeof op.t === 'number' ? op.t : 0.5;
           const xPct = w.start.x + t * (w.end.x - w.start.x);
           const yPct = w.start.y + t * (w.end.y - w.start.y);
@@ -1466,7 +1466,7 @@ export function enforceRealLayoutClearances<T extends MinimalBlueprint>(
 
   const updatedFurniture = (blueprint.furniture || []).map((f) => {
     const item = itemMap.get(f.id);
-    if (!item) return f;
+    if (!item || (f.kind === 'zone' && f.space)) return f;
 
     if (f.kind === 'zone') {
       const wM = pctToM_X(f.w ?? 10);

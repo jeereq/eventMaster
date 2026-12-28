@@ -38,6 +38,7 @@ import { pickVideoScreens } from '@/lib/screenTrailer';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import {
   calculateBlueprintCapacity,
+  RoomBuildingSpace,
   RoomLayoutBlueprint,
   RoomWallSegment,
   RoomWallOpening,
@@ -64,6 +65,7 @@ import {
   type BarStyle,
   isTentVenue,
 } from '@/lib/roomLayoutUtils';
+import { activeFootprint, storySlabs } from '@/lib/roomBuildingImport';
 import type { StairStyle } from '@/lib/roomStairsUtils';
 import { resolveDepthAmount } from '@/lib/roomFloorUtils';
 import { ceilingChandelierCount, resolveChandelierType } from '@/lib/roomCeilingUtils';
@@ -1393,6 +1395,9 @@ function rectShapeWithHoles(
   return shape;
 }
 
+/** Recule une dalle dans la profondeur : vue de loin, elle passait devant le sol posé 8 mm plus haut. */
+const UNDER_FLOOR = { polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 } as const;
+
 function StoryStackDecks({
   widthM,
   heightM,
@@ -1456,10 +1461,29 @@ function StoryStackDecks({
 
   // Dalles percées d’une trémie : calculées pour tous les étages d’un coup
   // (jamais de hook dans la boucle, sinon ajouter un étage fait planter React).
+  // Bâtiment posé salle par salle : chaque étage n’a de dalle que sous ses salles.
   const holeGeometries = useMemo(() => {
-    const out: Record<string, { slab: THREE.ExtrudeGeometry; surf: THREE.ShapeGeometry }> = {};
+    const out: Record<string, { slab: THREE.ExtrudeGeometry; surf: THREE.ShapeGeometry; rooms: boolean }> = {};
     stories.forEach((story, index) => {
       const holes = index > 0 ? stairHolesByStory[story.id] || [] : [];
+      const rooms = storySlabs(blueprint, story.id);
+      if (rooms.length) {
+        const shapes = rooms.map((ring) => {
+          const shape = new THREE.Shape(ring.map((p) => new THREE.Vector2(p.x - widthM / 2, heightM / 2 - p.y)));
+          const [xs, zs] = [ring.map((p) => p.x - widthM / 2), ring.map((p) => p.y - heightM / 2)];
+          for (const h of holes) {
+            if (h.minX <= Math.min(...xs) || h.maxX >= Math.max(...xs) || h.minZ <= Math.min(...zs) || h.maxZ >= Math.max(...zs)) continue;
+            shape.holes.push(new THREE.Path([[h.minX, h.minZ], [h.maxX, h.minZ], [h.maxX, h.maxZ], [h.minX, h.maxZ]].map(([x, z]) => new THREE.Vector2(x, -z))));
+          }
+          return shape;
+        });
+        const slab = new THREE.ExtrudeGeometry(shapes, { depth: slabH, bevelEnabled: false });
+        slab.rotateX(-Math.PI / 2);
+        const surf = new THREE.ShapeGeometry(shapes);
+        surf.rotateX(-Math.PI / 2);
+        out[story.id] = { slab, surf, rooms: true };
+        return;
+      }
       if (holes.length === 0) return;
       const slab = new THREE.ExtrudeGeometry(
         rectShapeWithHoles((widthM * 1.02) / 2, (heightM * 1.02) / 2, holes),
@@ -1470,10 +1494,10 @@ function StoryStackDecks({
         rectShapeWithHoles((widthM * 0.985) / 2, (heightM * 0.985) / 2, holes),
       );
       surf.rotateX(-Math.PI / 2);
-      out[story.id] = { slab, surf };
+      out[story.id] = { slab, surf, rooms: false };
     });
     return out;
-  }, [stories, stairHolesByStory, widthM, heightM]);
+  }, [blueprint, stories, stairHolesByStory, widthM, heightM]);
 
   useEffect(() => () => {
     for (const g of Object.values(holeGeometries)) {
@@ -1503,6 +1527,7 @@ function StoryStackDecks({
                   color={colors[index % colors.length]}
                   roughness={0.88}
                   metalness={0.04}
+                  {...UNDER_FLOOR}
                 />
               </mesh>
             ) : (
@@ -1512,17 +1537,19 @@ function StoryStackDecks({
                   color={colors[index % colors.length]}
                   roughness={0.88}
                   metalness={0.04}
+                  {...UNDER_FLOOR}
                 />
               </mesh>
             )}
 
             {/* Surface supérieure (plus claire si étage actif) */}
-            {surfGeo ? (
+            {holeGeometries[story.id]?.rooms ? null : surfGeo ? (
               <mesh geometry={surfGeo} position={[0, 0.002, 0]} receiveShadow>
                 <meshStandardMaterial
                   color={active ? '#fafaf9' : '#f5f5f4'}
                   roughness={0.82}
                   metalness={0.02}
+                  {...UNDER_FLOOR}
                   transparent={!active}
                   opacity={active ? 1 : 0.92}
                 />
@@ -1534,6 +1561,7 @@ function StoryStackDecks({
                   color={active ? '#fafaf9' : '#f5f5f4'}
                   roughness={0.82}
                   metalness={0.02}
+                  {...UNDER_FLOOR}
                   transparent={!active}
                   opacity={active ? 1 : 0.92}
                 />
@@ -1553,13 +1581,15 @@ function StoryStackDecks({
             ))}
 
             {/* Rebord pour lire la coupe */}
-            <mesh position={[0, -slabH / 2, heightM / 2 + 0.02]}>
-              <boxGeometry args={[widthM * 1.02, slabH * 0.95, 0.04]} />
-              <meshStandardMaterial color={active ? '#4573d2' : '#78716c'} roughness={0.6} metalness={0.15} />
-            </mesh>
+            {holeGeometries[story.id]?.rooms ? null : (
+              <mesh position={[0, -slabH / 2, heightM / 2 + 0.02]}>
+                <boxGeometry args={[widthM * 1.02, slabH * 0.95, 0.04]} />
+                <meshStandardMaterial color={active ? '#4573d2' : '#78716c'} roughness={0.6} metalness={0.15} />
+              </mesh>
+            )}
 
             {/* Poteaux d’angle entre cet étage et le suivant */}
-            {next ? (
+            {next && !holeGeometries[story.id]?.rooms ? (
               ([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz]) => (
                 <mesh
                   key={`col-${sx}-${sz}`}
@@ -2072,7 +2102,7 @@ function WallMesh({
    * Face côté pièce : la normale locale +Z du mur pointe vers (−sin a, cos a) ; on garde
    * celle qui regarde le centre de la salle (plinthes, corniche, rideaux, crémones).
    */
-  const inSide: 1 | -1 = Math.sin(angle) * midX - Math.cos(angle) * midZ >= 0 ? 1 : -1;
+  const inSide: 1 | -1 = wall.inner ?? (Math.sin(angle) * midX - Math.cos(angle) * midZ >= 0 ? 1 : -1);
   /** Plinthe interrompue aux portes (chambranles compris). */
   const plinthRuns = useMemo(() => {
     const cuts = openings
@@ -2228,7 +2258,7 @@ function WallMesh({
         /* Corniche à gorge sous le plafond */
         corniceFree && baseAndCornice ? <Cornice length={length * 0.998} y={wallH / 2} z={inSide * (thick / 2)} side={inSide} color={trimColor} /> : null
       )}
-      {openings.filter((op) => !cutaway || op.kind !== 'door').map((op) => (
+      {openings.filter((op) => !op.bare && (!cutaway || op.kind !== 'door')).map((op) => (
         <OpeningMesh
           key={op.id}
           opening={op}
@@ -2667,6 +2697,62 @@ function TableMesh({
   );
 }
 
+type StairHole = { minX: number; maxX: number; minZ: number; maxZ: number };
+const NO_STAIR_HOLES: StairHole[] = [];
+
+/** Salle d’un bâtiment : son propre sol, son nom, et un contour quand on la choisit. Rien ne s’y attrape : on déplace les meubles, pas la salle. */
+function BuildingSpaceFloor({ zone, space, widthM, heightM, hdTextures, selected, hideLabels, stairHoles, poolHoles, onPointerMissed }: {
+  zone: { x: number; y: number; w: number; h: number; label: string };
+  space: RoomBuildingSpace;
+  widthM: number;
+  heightM: number;
+  hdTextures: boolean;
+  selected: boolean;
+  hideLabels?: boolean;
+  stairHoles: StairHole[];
+  poolHoles: typeof NO_POOL_HOLES;
+  onPointerMissed: () => void;
+}) {
+  const w = (zone.w / 100) * widthM;
+  const d = (zone.h / 100) * heightM;
+  const [cx, cz] = pctToWorld(zone.x + zone.w / 2, zone.y + zone.h / 2, widthM, heightM);
+  const inRoom = (x: number, z: number) => Math.abs(x - cx) < w / 2 && Math.abs(z - cz) < d / 2;
+  // Trémies et bassins percent aussi le sol de la salle.
+  const stairs = useMemo(() => stairHoles
+    .filter((h) => inRoom(h.minX, h.minZ) && inRoom(h.maxX, h.maxZ))
+    .map((h) => ({ minX: h.minX - cx, maxX: h.maxX - cx, minZ: h.minZ - cz, maxZ: h.maxZ - cz })), [stairHoles, cx, cz, w, d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pools = useMemo(() => poolHoles
+    .filter((ring) => ring.every(([x, z]) => inRoom(x, z)))
+    .map((ring) => ring.map(([x, z]): [number, number] => [x - cx, z - cz])), [poolHoles, cx, cz, w, d]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <group position={[cx, 0.012, cz]}>
+      {space.floorType ? (
+        <FloorPlane
+          widthM={w}
+          heightM={d}
+          floorType={space.floorType}
+          floorColor={space.floorColor}
+          hdTextures={hdTextures}
+          stairHoles={stairs}
+          poolHoles={pools}
+          onPointerMissed={onPointerMissed}
+        />
+      ) : null}
+      {selected ? (
+        <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+          <planeGeometry args={[w, d]} />
+          <meshBasicMaterial color="#6366f1" transparent opacity={0.16} depthWrite={false} />
+        </mesh>
+      ) : null}
+      {!hideLabels ? (
+        <SceneLabel position={[0, 0.22, 0]}>
+          <span className="block whitespace-nowrap text-xs font-bold text-background bg-foreground/85 px-1.5 py-0.5 rounded shadow-sm">{zone.label}</span>
+        </SceneLabel>
+      ) : null}
+    </group>
+  );
+}
+
 function ZoneMesh({
   xPct,
   yPct,
@@ -2953,7 +3039,8 @@ function ResizeHandles({
       : undefined;
   const locked = Boolean(item && 'locked' in item && (item as { locked?: boolean }).locked);
   const geom = useMemo(() => {
-    if (!item || !kind) return null;
+    // Une salle de bâtiment suit ses murs : pas de poignées qui en détacheraient le sol.
+    if (!item || !kind || ('space' in item && item.space)) return null;
     const w = (item.w / 100) * widthM;
     const d = (item.h / 100) * heightM;
     const [cx, cz] = pctToWorld(item.x + item.w / 2, item.y + item.h / 2, widthM, heightM);
@@ -4274,7 +4361,12 @@ function SceneContent({
   const theme = getRoomTheme(blueprint.metadata?.roomThemeId, blueprint);
   const floorType = blueprint.metadata?.floorType ?? theme.defaultFloorType;
   const walls = resolveBlueprintWalls(blueprint);
-  const wallHeightM = walls[0]?.heightM ?? 3;
+  const footprint = useMemo(() => (blueprint.metadata.stackView ? blueprint.roomOutline : activeFootprint(blueprint)), [blueprint]);
+  /** Salles d’un bâtiment : chacune a son sol et sa hauteur de plafond. */
+  const spaceRooms = useMemo(() => blueprint.furniture.filter((f): f is Extract<typeof f, { kind: 'zone' }> & { space: RoomBuildingSpace } => (
+    f.kind === 'zone' && Boolean(f.space) && isStoryVisible(blueprint, f.storyId)
+  )), [blueprint]);
+  const wallHeightM = spaceRooms.length && walls.length ? Math.max(...walls.map((wall) => wall.heightM)) : walls[0]?.heightM ?? 3;
   const stackView = blueprint.metadata.stackView === true;
   const stories = resolveStories(blueprint);
   const focusY = stackViewFocusY(blueprint, wallHeightM);
@@ -4738,7 +4830,7 @@ function SceneContent({
   /** Murs vus de la caméra : ceux qui cachent la salle s’effacent dans l’éditeur, et aucun ne laisse voir une étiquette au travers. */
   const wallScreens = useMemo(() => {
     if (stackView || dollhouse || !isBlueprintWallsVisible(blueprint.metadata)) return [];
-    const outline = (blueprint.roomOutline ? outlinePolygonPoints(blueprint.roomOutline) : []).map((p) => {
+    const outline = (footprint ? outlinePolygonPoints(footprint) : []).map((p) => {
       const [x, z] = pctToWorld(p.x, p.y, widthM, heightM);
       return { x, z };
     });
@@ -4747,7 +4839,7 @@ function SceneContent({
       const [x1, z1] = pctToWorld(wall.end.x, wall.end.y, widthM, heightM);
       return wallScreen({ id: wall.id, x0, z0, x1, z1, topM: worldElevationForStory(blueprint, wall.storyId) + (wall.heightM ?? 3) }, outline);
     });
-  }, [blueprint, walls, widthM, heightM, stackView, dollhouse]);
+  }, [blueprint, footprint, walls, widthM, heightM, stackView, dollhouse]);
   /** Restent visibles, d’où qu’on les regarde : le mur en cours de réglage, et ceux décorés côté rue. */
   const seenWalls = useMemo(() => {
     const kept = new Set(selected.filter((s) => s.kind === 'wall').map((s) => s.id));
@@ -4760,7 +4852,7 @@ function SceneContent({
   const lightRoom = useMemo(() => {
     const floors = resolveStories(blueprint);
     // Même emprise que le toit : un débord fantôme arrêterait le soleil avant les fenêtres.
-    const outlinePts = blueprint.roomOutline ? outlinePolygonPoints(blueprint.roomOutline) : [];
+    const outlinePts = footprint ? outlinePolygonPoints(footprint) : [];
     const corners = outlinePts.length >= 3 ? outlinePts : [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
     const outline: RoofPoint[] = corners.map((p) => {
       const [x, z] = pctToWorld(p.x, p.y, widthM, heightM);
@@ -4771,7 +4863,8 @@ function SceneContent({
     const roofed = roofShown && !isRoofOpenToSky(roofStyle);
     // Cour à ciel ouvert : des murs, mais pas de plafond à poser dessus.
     const openSky = blueprint.metadata.openSky === true && !roofShown;
-    const ceiled = !dollhouse && !stackView && !roofShown && !openSky && floors.length <= 1 && walled;
+    // Salle par salle, le plafond n’est visible que d’en dessous : un étage empilé ne le cache pas.
+    const ceiled = !dollhouse && !roofShown && !openSky && walled && (spaceRooms.length > 0 || (!stackView && floors.length <= 1));
     const covered = roofed || ceiled;
     const ceilingY = (stackView ? topStoryElev : floors.length <= 1 ? floors[0]?.elevationM ?? 0 : worldElevationForStory(blueprint, resolveActiveStoryId(blueprint))) + wallHeightM;
     const roofShare = roofShown ? roofDaylightShare(roofStyle) : 0;
@@ -4788,12 +4881,22 @@ function SceneContent({
     const floorM2 = Math.abs(polygonArea(outline));
     const placed = ceiling.length > 0;
     const fabric = isTentVenue(blueprint) || roofShare >= 0.25;
-    const downlights = !placed && walled && !fabric && !openSky ? ceilingDownlights(outline, ceilingY) : [];
+    // Bâtiment : un plafond et des spots par salle ; un lustre dans l’une n’éteint pas les autres.
+    const ceilings = spaceRooms.filter((room) => !room.space.openSky).map((room) => {
+      const [x0, z0] = pctToWorld(room.x, room.y, widthM, heightM);
+      const [x1, z1] = pctToWorld(room.x + room.w, room.y + room.h, widthM, heightM);
+      const lit = ceiling.some((lamp) => lamp.x > x0 && lamp.x < x1 && lamp.z > z0 && lamp.z < z1);
+      const y = worldElevationForStory(blueprint, room.storyId) + (room.space.ceilingM ?? wallHeightM);
+      const corners4 = [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
+      return { id: room.id, y, outline: { shape: 'custom' as const, x: room.x, y: room.y, w: room.w, h: room.h }, spots: lit ? [] : ceilingDownlights(corners4, y, Math.max(6, Math.round(60 / spaceRooms.length))) };
+    });
+    const spots = spaceRooms.length ? ceilings : [{ id: 'salle', y: ceilingY, spots: placed ? [] : ceilingDownlights(outline, ceilingY) }];
+    const downlights = walled && !fabric && !openSky ? spots.flatMap((group) => group.spots) : [];
     // Tente ou plein air la nuit, sans luminaire posé : une lueur chaude (bougies, lanternes) au-dessus des tables.
     const glow: RoomLamp[] = !placed && !downlights.length && lighting.preset === 'night'
       ? [1, -1].map((s) => ({ x: s * widthM * 0.22, y: 2.9, z: s * heightM * 0.16, color: '#ffce82', intensity: walled || covered ? 9 : 1.3, reach: Math.max(widthM, heightM) * 1.1 }))
       : [];
-    const main = placed ? ceiling : downlights.length ? downlights : glow;
+    const main = placed || downlights.length ? [...ceiling, ...downlights] : glow;
     const level = lampLevel(main, floorM2) + (walled && blueprint.metadata.showUplights === true ? 0.2 : 0);
     const color = mergeLamps(main, 1)[0]?.color ?? '#fff1dc';
     const cover = {
@@ -4816,14 +4919,15 @@ function SceneContent({
       wells: roofShown && roofStyle === 'skylight' ? skylightWells(outline) : [],
       lamps: mergeLamps([...main, ...small], lampSlots),
       // Une charpente apparente n'a pas de faux plafond où les encastrer.
-      downlights: covered && (ceiled || FLAT_CEILING_ROOFS.has(roofStyle)) ? downlights : [],
+      spots: downlights.length && covered && (ceiled || FLAT_CEILING_ROOFS.has(roofStyle)) ? spots : [],
+      ceilings,
       rigs: {
         open: resolveLightRig(lighting, cover, summary, 'open'),
         outside: resolveLightRig(lighting, cover, summary, 'outside'),
         inside: resolveLightRig(lighting, cover, summary, 'inside'),
       },
     };
-  }, [blueprint, widthM, heightM, wallHeightM, topStoryElev, stackView, dollhouse, roofShown, roofStyle, ambientChandeliers, lighting, lampSlots]);
+  }, [blueprint, footprint, spaceRooms, widthM, heightM, wallHeightM, topStoryElev, stackView, dollhouse, roofShown, roofStyle, ambientChandeliers, lighting, lampSlots]);
 
   return (
     <WindowViewContext.Provider value={windowView}>
@@ -4952,7 +5056,7 @@ function SceneContent({
           floorImageFit={blueprint.metadata.floorImageFit}
           floorImageTileM={blueprint.metadata.floorImageTileM}
           floorColor={blueprint.metadata.floorColor}
-          outline={blueprint.roomOutline}
+          outline={footprint}
           onPointerMissed={() => onSelect(null)}
           stairHoles={activeStoryStairHoles}
           poolHoles={groundPoolHoles}
@@ -4977,8 +5081,8 @@ function SceneContent({
       {stackView ? (
         <group position={[0, (stories[0]?.elevationM ?? 0) + 0.01, 0]}>
           <FloorPlane
-            widthM={widthM * 0.98}
-            heightM={heightM * 0.98}
+            widthM={spaceRooms.length ? widthM : widthM * 0.98}
+            heightM={spaceRooms.length ? heightM : heightM * 0.98}
             floorType={floorType}
             floorImageUrl={blueprint.metadata.floorImageUrl}
             floorImageFit={blueprint.metadata.floorImageFit}
@@ -5016,20 +5120,23 @@ function SceneContent({
         );
       })()}
 
-      {lightRoom.ceiled || (lightRoom.roofed && !stackView && FLAT_CEILING_ROOFS.has(roofStyle)) ? (
+      {lightRoom.ceiled || (lightRoom.roofed && !stackView && FLAT_CEILING_ROOFS.has(roofStyle)) ? (spaceRooms.length ? lightRoom.ceilings : [{
+        id: 'salle', y: (stories[0]?.elevationM ?? 0) + wallHeightM, outline: blueprint.roomOutline,
+      }]).map((ceiling) => (
         <InteriorCeiling
+          key={ceiling.id}
           widthM={widthM}
           heightM={heightM}
-          y={(stories[0]?.elevationM ?? 0) + wallHeightM - 0.01}
-          outline={blueprint.roomOutline}
+          y={ceiling.y - 0.01}
+          outline={ceiling.outline}
           finish={ceilingFinishFromRoomType(blueprint.roomType)}
           bounce={lightRoom.rigs.inside.ceilingGlow}
           holes={lightRoom.wells}
           color={/^#[0-9a-f]{6}$/i.test(blueprint.metadata.wallPaintColor ?? '') ? mixHex(blueprint.metadata.wallPaintColor as string, '#ffffff', 0.7) : '#f3efe8'}
         />
-      ) : null}
+      )) : null}
 
-      {lightRoom.downlights.length ? <CeilingDownlights spots={lightRoom.downlights} ceilingY={lightRoom.ceilingY} /> : null}
+      {lightRoom.spots.map((group) => <CeilingDownlights key={group.id} spots={group.spots} ceilingY={group.y} />)}
 
       {roofShown && (
         <HiddenFromAbove enabled={!readOnly} belowM={standRowSets.length ? venueTopM : null}>
@@ -5260,6 +5367,24 @@ function SceneContent({
 
       {blueprint.furniture.filter((item) => isStoryVisible(blueprint, item.storyId)).map((item) => {
         const storyElev = worldElevationForStory(blueprint, item.storyId);
+        if (item.kind === 'zone' && item.space) {
+          return (
+            <group key={item.id} position={[0, storyElev, 0]}>
+              <BuildingSpaceFloor
+                zone={item}
+                space={item.space}
+                widthM={widthM}
+                heightM={heightM}
+                hdTextures={hdTextures}
+                selected={selected.some((s) => s.kind === 'zone' && s.id === item.id)}
+                hideLabels={hideLabels}
+                stairHoles={stackView ? NO_STAIR_HOLES : activeStoryStairHoles}
+                poolHoles={groundPoolHoles}
+                onPointerMissed={() => onSelect(null)}
+              />
+            </group>
+          );
+        }
         if (item.kind === 'zone') {
           return (
             <group key={item.id} position={[0, storyElev, 0]}>

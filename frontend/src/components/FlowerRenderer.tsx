@@ -6,7 +6,7 @@ import { FlowerType, flowerTypeLabels } from '@/lib/roomLayoutUtils';
 interface FlowerRendererProps {
   flowerType: FlowerType;
   color?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: keyof typeof sizeMap;
   imageUrl?: string | null;
   className?: string;
 }
@@ -16,6 +16,8 @@ const sizeMap = {
   sm: 'text-xl w-8 h-8',
   md: 'text-2xl w-10 h-10',
   lg: 'text-3xl w-14 h-14',
+  /** À l’échelle de sa boîte (conteneur `size`) : sur un petit plan, une plante reste une plante. */
+  fit: 'w-full h-full max-w-14 max-h-14 text-[length:clamp(6px,95cqmin,1.875rem)]',
 };
 
 const flowerEmoji: Record<FlowerType, string> = {

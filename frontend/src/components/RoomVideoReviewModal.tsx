@@ -5,10 +5,12 @@ import { AlertTriangle, Minus, Plus, Ruler, Trash2, Undo2 } from '@/components/i
 import ImportedObjectGlyph from '@/components/room/ImportedObjectGlyph';
 import ImportedPlanPicker, { type ImportedSpot } from '@/components/room/ImportedPlanPicker';
 import ImportedSeatingReview from '@/components/room/ImportedSeatingReview';
+import ImportedSpacePlacement from '@/components/room/ImportedSpacePlacement';
 import { seatingTotal, type RoomPlanSeatingBlock } from '@/lib/roomImportedSeating';
 import RoomPlanTopView from '@/components/RoomPlanTopView';
 import { Button, Input, Modal } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { canJoinSpace, nextRoomName, type SpacePlacement } from '@/lib/roomBuildingImport';
 import { canTurnImported, importedSide } from '@/lib/roomImportOrientation';
 import { previewRoomPlanDraft, type RoomPlanVisionDraft, type RoomPlanVisionItem } from '@/lib/roomPlanAi';
 import { createBlueprintFixture, type RoomLayoutBlueprint } from '@/lib/roomLayoutUtils';
@@ -76,6 +78,9 @@ export default function RoomVideoReviewModal({
   draft,
   roomType,
   reopened = false,
+  base,
+  placement: startPlacement = null,
+  pending = false,
   onClose,
   onApply,
 }: {
@@ -83,8 +88,13 @@ export default function RoomVideoReviewModal({
   roomType: RoomLayoutBlueprint['roomType'];
   /** Rouvert depuis l’éditeur : le plan a pu être modifié à la main depuis l’import. */
   reopened?: boolean;
+  /** Plan d’avant l’import : on peut y ajouter l’espace filmé comme une salle de plus. */
+  base?: RoomLayoutBlueprint;
+  placement?: SpacePlacement | null;
+  /** Rien n’est encore posé sur le plan : la salle attend sa place dans le bâtiment. */
+  pending?: boolean;
   onClose: () => void;
-  onApply: (edited: RoomPlanVisionDraft) => void;
+  onApply: (edited: RoomPlanVisionDraft, placement: SpacePlacement | null) => void;
 }) {
   const { room } = draft;
   const onlyRoom = draft.scope === 'architecture';
@@ -98,6 +108,7 @@ export default function RoomVideoReviewModal({
   const [picked, setPicked] = useState<string | null>(null);
   const [frame, setFrame] = useState<string | null>(null);
   const planRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<SpacePlacement | null>(startPlacement);
   const [blocks, setBlocks] = useState<RoomPlanSeatingBlock[]>(draft.seating ?? []);
   const startSeats = draft.venue?.capacity ?? seatingTotal(draft.seating);
   const [seats, setSeats] = useState(startSeats ? String(startSeats) : '');
@@ -165,6 +176,8 @@ export default function RoomVideoReviewModal({
     if (out && picked === id) setPicked(null);
   };
   const planBase = previewRoomPlanDraft(edited, roomType).blueprint;
+  // Un stade ou un théâtre se lit d’un seul tenant : pas de salle à poser à côté.
+  const joinable = base && !blocks.length && canJoinSpace(base) ? base : null;
   // Objets découpés dans la vidéo : créés dans l’éditeur, seule leur emprise est montrée ici.
   const plan: RoomLayoutBlueprint = edited.customObjects?.length
     ? {
@@ -181,7 +194,8 @@ export default function RoomVideoReviewModal({
         }))],
       }
     : planBase;
-  const changed = emptyRoom
+  const changed = pending || (joinable != null && JSON.stringify(placement) !== JSON.stringify(startPlacement))
+    || emptyRoom
     || Boolean(edits.seating) || edits.capacity != null
     || removed.size > 0
     || Object.values(turns).some((count) => count % 4 !== 0)
@@ -196,7 +210,9 @@ export default function RoomVideoReviewModal({
       onClose={onClose}
       size="xl"
       title={draft.source === 'video' ? 'Ce que l’IA a vu dans la vidéo' : 'Ce que l’IA a compté sur la photo'}
-      description={reopened
+      description={pending
+        ? 'Vérifiez la salle filmée, puis choisissez sa place : votre plan ne change pas avant votre accord.'
+        : reopened
         ? 'Appliquer une correction repart du plan importé : vos changements faits à la main depuis seront remplacés (Ctrl+Z les rétablit).'
         : `Corrigez la taille ou les ${blocks.length ? 'rangs' : 'objets'} : le plan se met à jour sans utiliser de jetons.`}
       footer={(
@@ -204,8 +220,8 @@ export default function RoomVideoReviewModal({
           {changed ? (
             <>
               <Button type="button" variant="secondary" className="min-h-11" onClick={onClose}>Annuler</Button>
-              <Button type="button" className="min-h-11 flex-1 sm:flex-none" onClick={() => onApply(edited)}>
-                Appliquer les corrections
+              <Button type="button" className="min-h-11 flex-1 sm:flex-none" onClick={() => onApply(edited, joinable && placement ? { ...placement, name: placement.name.trim() || nextRoomName(joinable, room?.use) } : null)}>
+                {joinable && placement ? 'Ajouter au bâtiment' : pending ? 'Remplacer le plan' : 'Appliquer les corrections'}
               </Button>
             </>
           ) : (
@@ -272,6 +288,10 @@ export default function RoomVideoReviewModal({
         </div>
 
         <div className="min-w-0 space-y-4">
+          {joinable ? (
+            <ImportedSpacePlacement base={joinable} space={plan} defaultName={nextRoomName(joinable, room?.use)} value={placement} onChange={setPlacement} />
+          ) : null}
+
           <section className="space-y-2" aria-labelledby="room-video-size">
             <h3 id="room-video-size" className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <Ruler className="w-4 h-4 text-primary-solid" aria-hidden />

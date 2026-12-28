@@ -25,7 +25,8 @@ export interface WallArtPlanStrip {
  * Côté salle d'un mur, même règle que la 3D : +1 ou -1 selon que l'intérieur est
  * à gauche ou à droite du mur parcouru du début vers la fin.
  */
-export function wallInnerSide(wall: Pick<RoomWallSegment, 'start' | 'end'>, widthM: number, heightM: number): 1 | -1 {
+export function wallInnerSide(wall: Pick<RoomWallSegment, 'start' | 'end' | 'inner'>, widthM: number, heightM: number): 1 | -1 {
+  if (wall.inner) return wall.inner;
   const sx = ((wall.start.x / 100) - 0.5) * widthM;
   const sz = ((wall.start.y / 100) - 0.5) * heightM;
   const ex = ((wall.end.x / 100) - 0.5) * widthM;

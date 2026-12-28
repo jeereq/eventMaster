@@ -608,13 +608,13 @@ export default function FixtureRenderer({
     return (
       <div
         className={`${fill ? 'relative' : 'absolute'} flex items-center justify-center ${className}`}
-        style={positionStyle}
+        style={{ ...positionStyle, containerType: 'size' }}
       >
         <FlowerRenderer
           flowerType={fixture.flowerType ?? 'boquet'}
           color={fixture.flowerColor ?? '#e11d48'}
           imageUrl={fixture.imageUrl}
-          size="lg"
+          size="fit"
         />
         {showLabel && fixture.label && (
           <span className="absolute -bottom-4 text-[8px] font-bold text-muted whitespace-nowrap bg-surface/80 px-1 rounded shadow-xs">

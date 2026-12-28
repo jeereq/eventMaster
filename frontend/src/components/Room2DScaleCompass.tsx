@@ -17,6 +17,8 @@ interface Room2DScaleCompassProps {
   showLabels?: boolean;
   /** Pixels à l’écran pour un mètre : la barre d’échelle mesure alors exactement son segment. */
   pxPerMeter?: number;
+  /** Surface réelle quand la salle n’occupe pas tout le plan (bâtiment en L, plusieurs étages). */
+  floorM2?: number;
 }
 
 function formatMeters(value: number): string {
@@ -31,10 +33,11 @@ export default function Room2DScaleCompass({
   placement = 'split',
   showLabels = true,
   pxPerMeter,
+  floorM2,
 }: Room2DScaleCompassProps) {
   const safeW = Math.max(2, widthM || 20);
   const safeH = Math.max(2, heightM || 16);
-  const areaM2 = Math.round(safeW * safeH);
+  const areaM2 = Math.round(floorM2 ?? safeW * safeH);
 
   // Déterminer un segment d'échelle adapté (ex: 2m ou 5m)
   const scaleM = pxPerMeter && pxPerMeter > 0

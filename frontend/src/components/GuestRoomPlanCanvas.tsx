@@ -261,7 +261,7 @@ export default function GuestRoomPlanCanvas({
     depthView: Boolean(depthView),
   });
   const outline = roomOutline;
-  const clipPath = outline ? getRoomOutlineClipPath(outline.shape) : undefined;
+  const clipPath = outline ? getRoomOutlineClipPath(outline.shape, outline.points) : undefined;
 
   const effectiveWalls = useMemo(() => {
     if (openSpace) return [];

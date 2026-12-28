@@ -43,6 +43,7 @@ import {
   ROOM_SIZE_MIN_M,
   parseMeters,
 } from '@/lib/roomVideoImport';
+import { buildingRooms, canJoinSpace } from '@/lib/roomBuildingImport';
 import { StudioAiTabs, type StudioAiTabId } from '@/components/StudioAiTabs';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
 import { Alert, Button, Modal } from '@/components/ui';
@@ -85,6 +86,8 @@ export default function RoomPlanAiStudioModal({
     murals: VideoMural[];
     /** Image lue, à reprendre si la personne corrige la lecture. */
     imageUrl?: string;
+    /** Une salle de plus dans le bâtiment : rien n’est posé tant que sa place n’est pas choisie. */
+    join?: boolean;
   }) => void;
 }) {
   const { site } = usePlatformSite();
@@ -115,6 +118,12 @@ export default function RoomPlanAiStudioModal({
 
   const tokenCost = intent === 'video' ? AI_ROOM_PLAN_VIDEO_TOKEN_COST : AI_ROOM_PLAN_TOKEN_COST;
 
+  /** `null` : dès deux salles assemblées, la vidéo suivante est une salle de plus. */
+  const [videoJoin, setVideoJoin] = useState<boolean | null>(null);
+  const joining = canJoinSpace(current) && (videoJoin ?? buildingRooms(current).length >= 2);
+  const joiningRef = useRef(joining);
+  useEffect(() => { joiningRef.current = joining; }, [joining]);
+  const joins = (draft: RoomPlanVisionDraft) => joiningRef.current && draft.source === 'video' && !draft.seating?.length;
   const currentRef = useRef(current);
   const capsRef = useRef(caps);
   currentRef.current = current;
@@ -139,6 +148,7 @@ export default function RoomPlanAiStudioModal({
         draft,
         selection: applied.selection,
         murals: applied.murals,
+        join: joins(draft),
       });
       if (typeof job.historyId === 'string') setActiveHistoryId(job.historyId);
       void fetchAiRoomPlanComposeHistoryStudio().then(setHistory);
@@ -315,6 +325,7 @@ export default function RoomPlanAiStudioModal({
         selection: applied.selection,
         murals: applied.murals,
         imageUrl,
+        join: joins(result.draft),
       });
       setActiveHistoryId(typeof result.historyId === 'string' ? result.historyId : null);
       void fetchAiRoomPlanComposeHistoryStudio().then(setHistory);
@@ -346,6 +357,7 @@ export default function RoomPlanAiStudioModal({
       selection: applied.selection,
       murals: applied.murals,
       imageUrl: item.imageUrl || undefined,
+      join: joins(item.draft),
     });
     onClose();
   };
@@ -453,8 +465,10 @@ export default function RoomPlanAiStudioModal({
               onScopeChange: setVideoScope,
               size: videoSize,
               onSizeChange: setVideoSize,
+              join: joining,
+              onJoinChange: canJoinSpace(current) ? setVideoJoin : undefined,
             }}
-            note={`${intent === 'video' ? '' : `Salle actuelle : ${current.canvas.widthM} × ${current.canvas.heightM} m. `}Le plan en cours est remplacé ; vous pourrez revenir en arrière avec Annuler (Ctrl+Z).`}
+            note={`${intent === 'video' ? '' : `Salle actuelle : ${current.canvas.widthM} × ${current.canvas.heightM} m. `}${intent === 'video' && joining ? 'Votre plan est gardé : après la lecture, vous choisissez où poser la nouvelle salle.' : 'Le plan en cours est remplacé ; vous pourrez revenir en arrière avec Annuler (Ctrl+Z).'}`}
           />
           </>
           ) : null}
