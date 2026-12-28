@@ -459,7 +459,7 @@ export default function RoomWallEditorPanel({
             {(selected.openings ?? []).map((op, opIndex, list) => (
               <div key={op.id} data-tour={opIndex === list.length - 1 ? 'opening-last' : undefined} className="p-3 rounded-[var(--radius-card)] border border-border bg-surface space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold">{op.kind === 'door' ? 'Porte' : 'Fenêtre'}</span>
+                  <span className="text-xs font-bold">{op.bare ? 'Passage vers la salle voisine' : op.kind === 'door' ? 'Porte' : 'Fenêtre'}</span>
                   <button
                     type="button"
                     className="inline-flex items-center justify-center min-h-11 min-w-11 text-rose-500"

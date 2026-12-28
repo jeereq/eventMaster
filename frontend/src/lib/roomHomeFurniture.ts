@@ -118,6 +118,9 @@ const END_ON_STYLES = new Set<HomeFurnitureStyle>(['bed', 'lowBed', 'toilet']);
 /** Au-delà, le meuble n’est adossé à rien : l’orientation donnée compte davantage que le mur. */
 const BACKED_M = 0.8;
 
+/** Angle de l’éditeur pour un avant tourné vers ce côté du plan. */
+const FACING_DEG = { bottom: 0, right: 90, top: 180, left: 270 } as const;
+
 type PlanBox = { x: number; y: number; w: number; h: number };
 
 /**
@@ -129,6 +132,7 @@ export function orientHomeFurniture(
   box: PlanBox,
   canvas: { widthM: number; heightM: number },
   rotation?: number,
+  faces?: 'top' | 'right' | 'bottom' | 'left',
 ): PlanBox & { rotation: number } {
   const given = rotation == null || !Number.isFinite(rotation) ? null : ((rotation % 360) + 360) % 360;
   const quarter = given == null ? null : Math.round(given / 90) * 90;
@@ -147,8 +151,13 @@ export function orientHomeFurniture(
   const upright = END_ON_STYLES.has(style) ? hM >= wM : wM >= hM;
   const fits = ratio < 1.15 ? gaps : gaps.filter(({ angle }) => (angle % 180 === 0) === upright);
   const nearest = [...fits].sort((a, b) => a.gap - b.gap)[0];
+  // Côté vu par l’IA : gardé, sauf si l’avant du meuble donnait dans le mur qui le touche.
+  const seen = faces ? fits.find(({ angle }) => angle === FACING_DEG[faces]) : undefined;
+  const front = seen ? gaps.find(({ angle }) => angle === (seen.angle + 180) % 360)!.gap : 0;
   const hinted = fits.find(({ angle }) => angle === (quarter ?? -1) % 360);
-  const angle = hinted && nearest.gap > BACKED_M ? hinted.angle : nearest.angle;
+  const angle = seen && (front >= 0.3 || seen.gap <= front + 0.3)
+    ? seen.angle
+    : hinted && nearest.gap > BACKED_M ? hinted.angle : nearest.angle;
   if (angle % 180 === 0) return { ...box, rotation: angle };
   const w = (hM / canvas.widthM) * 100;
   const h = (wM / canvas.heightM) * 100;

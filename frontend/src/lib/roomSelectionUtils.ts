@@ -316,6 +316,9 @@ export function tidyImportedFloorLayout(
     keepRealSpacing?: boolean;
   } = {},
 ): RoomLayoutBlueprint {
+  // L’aimantation arrondit au demi-pour-cent : 10 cm dans une salle de 20 m, assez pour rentrer dans un mur.
+  if (options.keepRealSpacing) return refreshBlueprintMetadata(blueprint);
+
   let next: RoomLayoutBlueprint = {
     ...blueprint,
     furniture: blueprint.furniture.map((item) => snapFloorItemPosition(item, blueprint.canvas)),
@@ -323,8 +326,6 @@ export function tidyImportedFloorLayout(
       FLOOR_FIXTURE_KINDS.has(item.kind) ? snapFloorItemPosition(item, blueprint.canvas) : item
     )),
   };
-
-  if (options.keepRealSpacing) return refreshBlueprintMetadata(next);
 
   const tables: LayoutSelectionItem[] = next.furniture
     .filter((item) => item.kind === 'table')
@@ -358,6 +359,12 @@ function splitStandBlocks(blueprint: RoomLayoutBlueprint, selection: LayoutSelec
 
 const wrapDeg = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
 
+/** Une salle de bâtiment tient à ses murs : elle ne se déplace, ne se tourne ni ne se copie comme un meuble. */
+function withoutSpaces(blueprint: RoomLayoutBlueprint, selection: LayoutSelectionItem[]): LayoutSelectionItem[] {
+  const spaces = new Set(blueprint.furniture.filter((f) => f.kind === 'zone' && f.space).map((f) => f.id));
+  return spaces.size ? selection.filter((s) => !spaces.has(s.id)) : selection;
+}
+
 /** Déplace plusieurs éléments d’un delta en %. */
 export function moveLayoutSelectionByDelta(
   blueprint: RoomLayoutBlueprint,
@@ -365,6 +372,7 @@ export function moveLayoutSelectionByDelta(
   dx: number,
   dy: number,
 ): RoomLayoutBlueprint {
+  selection = withoutSpaces(blueprint, selection);
   let next = blueprint;
   const placed = new Set(blueprint.furniture.filter(isVenuePlaced).map((f) => f.id));
   const moved = new Set(selection.filter((s) => placed.has(s.id)).map((s) => s.id));
@@ -498,7 +506,7 @@ export function duplicateLayoutSelection(
   options?: { offsetPct?: number },
 ): DuplicateLayoutResult {
   const offset = options?.offsetPct ?? DUPLICATE_OFFSET_PCT;
-  const items = selection.filter((s) => s.kind !== 'wall');
+  const items = withoutSpaces(blueprint, selection).filter((s) => s.kind !== 'wall');
   if (items.length === 0) return { blueprint, selection };
 
   const keepGroup = items.length > 1 || items.some((item) => getSelectionBounds(blueprint, item)?.groupId);
@@ -740,6 +748,7 @@ export function rotateLayoutSelection(
   selection: LayoutSelectionItem[],
   angleDeg = 90,
 ): RoomLayoutBlueprint {
+  selection = withoutSpaces(blueprint, selection);
   const { stands, rest } = splitStandBlocks(blueprint, selection);
   if (stands.length) {
     const turned = stands.reduce(
@@ -943,7 +952,7 @@ export function isItemSelected(
 export function selectAllItems(blueprint: RoomLayoutBlueprint): LayoutSelectionItem[] {
   const items: LayoutSelectionItem[] = [];
   for (const f of blueprint.furniture) {
-    if (f.kind === 'table' || f.kind === 'chair' || f.kind === 'row' || f.kind === 'zone') {
+    if (f.kind === 'table' || f.kind === 'chair' || f.kind === 'row' || (f.kind === 'zone' && !f.space)) {
       items.push({ kind: f.kind, id: f.id });
     }
   }

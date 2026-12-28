@@ -354,7 +354,9 @@ export type RoomOutlineShape =
   | 'diamond'
   | 'trapezoid'
   | 'stadium'
-  | 'cross';
+  | 'cross'
+  /** Contour libre (`points`) : bâtiment de plusieurs salles. */
+  | 'custom';
 export type { ColumnShape, ColumnMaterial, ColumnCapital, ColumnBase } from './roomColumnStyles.ts';
 import type { ColumnShape, ColumnMaterial, ColumnCapital, ColumnBase } from './roomColumnStyles.ts';
 export type FlowerType = 'rose' | 'tulipe' | 'orchidee' | 'tournesol' | 'lavande' | 'boquet' | 'personnalise';
@@ -377,6 +379,13 @@ export type SofaStyle = 'upholstered' | 'metalFrame';
 export const sofaStyleLabels: Record<SofaStyle, string> = {
   upholstered: 'Rembourré',
   metalFrame: 'Cadre métallique',
+};
+
+export type PartitionStyle = 'curved' | 'straight';
+
+export const partitionStyleLabels: Record<PartitionStyle, string> = {
+  curved: 'Arrondie et fleurie',
+  straight: 'Droite',
 };
 
 export type ZoneMaterial = 'wood' | 'carpet' | 'vinyl' | 'led' | 'marble' | 'concrete' | 'parquet' | 'epoxy' | 'grass' | 'gravel' | 'brick' | 'tile';
@@ -583,6 +592,8 @@ export interface RoomWallOpening {
   matColor?: string;
   /** Porte : finition des poignées et paumelles. */
   hardwareFinish?: import('@/lib/roomHomeFurniture').HomeMetalFinish;
+  /** Simple passage : la porte ou la fenêtre est dans le mur d’à côté (deux salles dos à dos). */
+  bare?: boolean;
   /** Rideaux (fenêtres). */
   hasCurtains?: boolean;
   curtainColor?: string;
@@ -608,6 +619,11 @@ export interface RoomWallSegment {
   trimColor?: string;
   /** Étage (maison multi-niveaux). */
   storyId?: string;
+  /**
+   * Face côté salle (+1 à gauche, −1 à droite du mur parcouru du début vers la fin). Absente : la face
+   * qui regarde le centre du plan, vrai pour une salle seule mais pas entre deux salles d’un bâtiment.
+   */
+  inner?: 1 | -1;
 }
 
 export interface ImageCropRect {
@@ -642,6 +658,16 @@ export interface SavedRoomTemplate {
   snapshot: RoomLayoutBlueprint;
 }
 
+/** Une salle d’un bâtiment : elle garde son sol et sa hauteur de plafond, même mitoyenne d’une autre. */
+export interface RoomBuildingSpace {
+  /** Sol propre à la salle ; absent = le sol général du plan. */
+  floorType?: import('@/lib/roomThemeUtils').FloorType;
+  floorColor?: string;
+  ceilingM?: number;
+  /** Cour ou terrasse : pas de plafond. */
+  openSky?: boolean;
+}
+
 export interface RoomLayoutBlueprint {
   version: 1;
   roomType: RoomType;
@@ -655,6 +681,8 @@ export interface RoomLayoutBlueprint {
     fill?: string;
     stroke?: string;
     strokeWidth?: number;
+    /** Contour libre (`shape: 'custom'`) : sommets en % de la boîte du contour. */
+    points?: Array<{ x: number; y: number }>;
   };
   /** Murs procéduraux (éditeur 2.5D / WebGL). `[]` = sans murs ; `undefined` = générés depuis le contour. */
   walls?: RoomWallSegment[];
@@ -670,6 +698,8 @@ export interface RoomLayoutBlueprint {
     label?: string;
     /** Canapé : salon rembourré (par défaut) ou structure en tube d’acier apparent. */
     sofaStyle?: SofaStyle;
+    /** Cloison : muret arrondi fleuri (par défaut) ou panneau droit, à la hauteur `heightM`. */
+    partitionStyle?: PartitionStyle;
     /** Canapé : tissu du dossier s’il diffère de l’assise (`color`). */
     backColor?: string;
     columnShape?: ColumnShape;
@@ -963,6 +993,8 @@ export interface RoomLayoutBlueprint {
         plotBorder?: PlotBorderStyle;
         /** Tribune ou gradin (zoneKind « stand ») : marches, escaliers, balcon, places. */
         stand?: import('./roomStands.ts').StandSpec;
+        /** Salle d’un bâtiment assemblé espace par espace : son sol et son plafond, sans rien poser dessus. */
+        space?: RoomBuildingSpace;
         /** Terrain de sport (zoneKind « sport ») : dimensions et tracés officiels. */
         sportField?: import('./roomSportField.ts').SportFieldKind;
         /**
@@ -1439,8 +1471,8 @@ export function resolveFurnitureSurfaceAt(
 
   for (const item of blueprint.furniture) {
     if (item.kind !== 'zone' || item.id === ignoreId) continue;
-    // Emplacement : simple marquage, le mobilier reste posé sur le sol.
-    if (item.zoneKind === 'plot' || item.zoneKind === 'stand' || item.zoneKind === 'sport') continue;
+    // Salle d’un bâtiment ou emplacement : le mobilier reste posé sur le sol.
+    if (item.space || item.zoneKind === 'plot' || item.zoneKind === 'stand' || item.zoneKind === 'sport') continue;
     if (!pointInLayoutRect(xPct, yPct, { x: item.x, y: item.y, w: item.w, h: item.h })) continue;
     const kind =
       item.zoneKind === 'dance' ? 'dance' :
@@ -2440,6 +2472,9 @@ export function outlinePolygonPoints(
         map(100, 65), map(65, 65), map(65, 100), map(35, 100),
         map(35, 65), map(0, 65), map(0, 35), map(35, 35),
       ];
+    case 'custom':
+      if ((outline.points?.length ?? 0) >= 3) return outline.points!.map((p) => map(p.x, p.y));
+      return [map(0, 0), map(100, 0), map(100, 100), map(0, 100)];
     case 'rectangle':
     default:
       return [map(0, 0), map(100, 0), map(100, 100), map(0, 100)];
@@ -7533,10 +7568,16 @@ export const roomOutlineLabels: Record<RoomOutlineShape, string> = {
   trapezoid: 'Trapèze',
   stadium: 'Capsule / stade',
   cross: 'Croix',
+  custom: 'Contour du bâtiment',
 };
 
-export function getRoomOutlineClipPath(shape: RoomOutlineShape): string | undefined {
+/** Formes proposées dans l’éditeur : le contour d’un bâtiment vient de ses salles, on ne le choisit pas. */
+export const ROOM_OUTLINE_CHOICES = (Object.keys(roomOutlineLabels) as RoomOutlineShape[]).filter((shape) => shape !== 'custom');
+
+export function getRoomOutlineClipPath(shape: RoomOutlineShape, points?: Array<{ x: number; y: number }>): string | undefined {
   switch (shape) {
+    case 'custom':
+      return points && points.length >= 3 ? `polygon(${points.map((p) => `${p.x}% ${p.y}%`).join(', ')})` : undefined;
     case 'circle':
       return 'ellipse(45% 42% at 50% 50%)';
     case 'ellipse':

@@ -137,6 +137,8 @@ export default function Room2DPlanWalls({
             ))}
 
             {openings.map((op, opIdx) => {
+              // Parement mitoyen : la porte est dessinée dans le mur d’à côté.
+              if (op.bare) return null;
               const { t1, t2 } = spanOf(op);
               const p1x = x1 + t1 * dx;
               const p1y = y1 + t1 * dy;

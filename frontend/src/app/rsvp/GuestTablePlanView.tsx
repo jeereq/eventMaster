@@ -113,6 +113,7 @@ export interface GuestPlanFixture {
 
 export interface GuestRoomOutline {
   shape: import('@/lib/roomLayoutUtils').RoomOutlineShape;
+  points?: Array<{ x: number; y: number }>;
   x: number;
   y: number;
   w: number;

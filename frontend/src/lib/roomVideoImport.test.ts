@@ -167,4 +167,12 @@ describe('lieu peint et carrelé', () => {
     assert.equal(segment.trim, 'none');
     assert.equal(importedWallSegment(wall(), [], canvas, look).bands, undefined);
   });
+
+  it('tourne un objet sans décaler les numéros des objets retirés', () => {
+    const edited = applyRoomVideoEdits(draft(), { turns: { 1: 1 }, removedItems: [0], customTurns: { 0: 1 } });
+    assert.deepEqual(edited.items.map((i) => i.label), ['Canapé 1', 'Canapé 2 ?', 'Table basse']);
+    assert.equal(edited.items[0].faces, 'bottom');
+    assert.equal(edited.items[1].faces, undefined);
+    assert.equal(edited.customObjects![0].rotation, 270);
+  });
 });

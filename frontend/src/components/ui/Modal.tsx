@@ -301,7 +301,7 @@ export default function Modal({
             {children}
           </div>
           {footer && (
-            <div className={cn('border-t border-border p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 shrink-0 flex flex-wrap gap-2 justify-end', !sober && 'bg-surface-muted/40')}>
+            <div className={cn('rounded-b-[inherit] border-t border-border p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 shrink-0 flex flex-wrap gap-2 justify-end', !sober && 'bg-surface-muted/40')}>
               {footer}
             </div>
           )}

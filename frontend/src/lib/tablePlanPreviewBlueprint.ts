@@ -281,7 +281,8 @@ export function buildTablePlanPreviewBlueprint(
     // Conserver le mobilier décoratif non-table et non-rangée de la salle (bars, scène, podium, etc.)
     // Les rangées et tables sont déjà incluses et synchronisées dans tableFurniture
     const existingDecor = (base.furniture || []).filter(
-      (f) => f && f.kind !== 'table' && f.kind !== 'row' && f.kind !== 'zone' && f.kind !== 'chair',
+      // Les salles d’un bâtiment portent leur sol et leur plafond : elles restent.
+      (f) => f && f.kind !== 'table' && f.kind !== 'row' && (f.kind !== 'zone' || Boolean(f.space)) && f.kind !== 'chair',
     );
     const combinedFurniture = [
       ...zoneFurniture,

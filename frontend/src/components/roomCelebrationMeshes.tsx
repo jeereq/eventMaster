@@ -109,6 +109,35 @@ export function TallCenterpiece({
 }
 
 /** Cloison basse courbe végétalisée. */
+/** Muret ou paravent droit : panneau plein, chant et pied assortis. */
+export function StraightPartitionMesh({ w, d, heightM = 1.1, color = '#e7e2d8', selected = false }: {
+  w: number;
+  d: number;
+  heightM?: number;
+  color?: string;
+  selected?: boolean;
+}) {
+  const h = Math.min(3, Math.max(0.6, heightM));
+  const t = Math.min(0.25, Math.max(0.07, d));
+  const shade = '#' + new THREE.Color(color).multiplyScalar(0.72).getHexString();
+  return (
+    <group>
+      <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+        <boxGeometry args={[w, h, t]} />
+        <meshStandardMaterial color={selected ? '#c7d2fe' : color} roughness={0.82} />
+      </mesh>
+      <mesh position={[0, h + 0.018, 0]} castShadow>
+        <boxGeometry args={[w + 0.03, 0.036, t + 0.03]} />
+        <meshStandardMaterial color={shade} roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 0.04, 0]} receiveShadow>
+        <boxGeometry args={[w + 0.01, 0.08, t + 0.016]} />
+        <meshStandardMaterial color={shade} roughness={0.75} />
+      </mesh>
+    </group>
+  );
+}
+
 export function CurvedPartitionMesh({
   w,
   d,

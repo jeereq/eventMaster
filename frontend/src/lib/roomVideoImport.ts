@@ -13,6 +13,7 @@ import {
 import { cleanWallBands } from './roomWallPaint.ts';
 import type { RoomPlanSeatingBlock } from './roomImportedSeating.ts';
 import type { LightingPreset } from './roomRenderQuality.ts';
+import { turnImportedItem } from './roomImportOrientation.ts';
 import type { RoomPlanVisionDraft, RoomPlanVisionItem, RoomPlanVisionRoom } from './roomPlanAi.ts';
 
 type ImportedWall = RoomPlanVisionDraft['walls'][number];
@@ -182,6 +183,9 @@ export interface RoomVideoEdits {
   /** Numéros des objets retirés, dans l’ordre du plan lu par l’IA. */
   removedItems?: number[];
   removedCustom?: number[];
+  /** Quarts de tour (sens horaire) donnés à un objet, par numéro. */
+  turns?: Record<number, number>;
+  customTurns?: Record<number, number>;
   /** Garder seulement la salle : murs, ouvertures, colonnes et luminaires. */
   emptyRoom?: boolean;
   /** Gradins recomptés à la main, et places de tout le lieu. */
@@ -221,6 +225,17 @@ export function applyRoomVideoEdits(draft: RoomPlanVisionDraft, edits: RoomVideo
     });
     items = moved;
     customObjects = customObjects.map((obj, i) => ({ ...obj, ...next[sized.length + i] }));
+  }
+  if (edits.turns) {
+    const all = items;
+    items = all.map((item, index) => (edits.turns![index] ? turnImportedItem(item, edits.turns![index], to, all, draft.outline) : item));
+  }
+  if (edits.customTurns) {
+    // L’éditeur compte dans l’autre sens : un quart de tour horaire retire 90°.
+    customObjects = customObjects.map((obj, index) => {
+      const turns = edits.customTurns![index];
+      return turns ? { ...obj, rotation: ((((obj.rotation ?? 0) - turns * 90) % 360) + 360) % 360 } : obj;
+    });
   }
   const removedItems = new Set(edits.removedItems ?? []);
   const removedCustom = new Set(edits.removedCustom ?? []);

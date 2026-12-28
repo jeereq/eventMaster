@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useSyncExternalStore } from 'react';
 import {
   getRoomOutlineClipPath,
+  outlinePolygonPoints,
   resolveBlueprintWalls,
   resolveTableColor,
   isBlueprintWallsVisible,
@@ -12,6 +13,7 @@ import {
   type SeatMaterial,
   type TableSurfaceStyle,
 } from '@/lib/roomLayoutUtils';
+import { activeFootprint } from '@/lib/roomBuildingImport';
 import { BuiltZonePlan, StandPaths } from '@/components/room/StandPlan';
 import { belongsToActiveStory } from '@/lib/roomBuildingUtils';
 import { getRoomTheme } from '@/lib/roomThemeUtils';
@@ -136,11 +138,13 @@ function TableTopShape({
 
 export interface RoomPlanTopViewProps {
   blueprint: RoomLayoutBlueprint;
-  /** Noms des tables et libellés des éléments fixes. */
-  showLabels?: boolean;
+  /** Noms des tables et libellés des éléments fixes ; « rooms » : seulement le nom des salles d’un bâtiment. */
+  showLabels?: boolean | 'rooms';
   className?: string;
   /** Invités simulés (salle remplie), dessinés vus du dessus comme en 3D. */
   guests?: SimulatedGuest[] | null;
+  /** Éléments touchables posés sur le plan, placés en % de la salle. */
+  overlay?: React.ReactNode;
 }
 
 /** Invité vu du dessus : épaules dans la couleur de la tenue, tête (cheveux ou foulard). */
@@ -163,7 +167,8 @@ function GuestGlyph({ g, W, H }: { g: SimulatedGuest; W: number; H: number }) {
  * Plan 2D vu du dessus, à l’échelle réelle de la salle : mêmes proportions,
  * même sol, mêmes tables et chaises (taille, place, couleur) que la vue 3D.
  */
-export default function RoomPlanTopView({ blueprint, showLabels = true, className, guests = null }: RoomPlanTopViewProps) {
+export default function RoomPlanTopView({ blueprint, showLabels: labels = true, className, guests = null, overlay }: RoomPlanTopViewProps) {
+  const showLabels = labels === true;
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const W = Math.max(1, blueprint.canvas.widthM || 20);
   const H = Math.max(1, blueprint.canvas.heightM || 16);
@@ -196,7 +201,11 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
   const fixtures = blueprint.fixtures.filter((f) => onStory(f.storyId));
   const furniture = blueprint.furniture.filter((item) => onStory(item.storyId));
   const walls = isBlueprintWallsVisible(meta) ? resolveBlueprintWalls(blueprint) : [];
-  const outline = blueprint.roomOutline;
+  const outline = activeFootprint(blueprint);
+  /** Bâtiment de plusieurs salles : le sol s’arrête à ses murs, les coins vides restent vides. */
+  const footprint = outline?.shape === 'custom'
+    ? `polygon(${outlinePolygonPoints(outline).map((p) => `${p.x}% ${p.y}%`).join(', ')})`
+    : undefined;
   // Images et graffitis : liseré coloré le long du mur, du côté où ils sont posés.
   const artStrips = wallArtPlanStrips(walls.filter((w) => onStory(w.storyId)), W, H);
 
@@ -248,18 +257,33 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
       style={{ containerType: 'size' }}
     >
       <div
-        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 shadow-[0_18px_40px_-18px_rgba(0,0,0,0.55)]"
+        className={cn('absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2', !footprint && 'shadow-[0_18px_40px_-18px_rgba(0,0,0,0.55)]')}
         style={{
           width: `min(calc(100cqw - 16px), calc((100cqh - 16px) * ${ratio}))`,
           aspectRatio: `${W} / ${H}`,
         }}
         data-plan-top-view
       >
-        <div className="absolute inset-0" style={floorStyle} />
+        <div className="absolute inset-0" style={{ ...floorStyle, clipPath: footprint }} />
+        {furniture.map((item) => (item.kind === 'zone' && item.space?.floorType ? (
+          <div
+            key={`sol-${item.id}`}
+            className="absolute"
+            style={{
+              left: `${item.x}%`,
+              top: `${item.y}%`,
+              width: `${item.w}%`,
+              height: `${item.h}%`,
+              ...resolveFloorTopViewStyle({
+                floorType: item.space.floorType, floorColor: item.space.floorColor, widthM: (item.w / 100) * W, heightM: (item.h / 100) * H,
+              }),
+            }}
+          />
+        ) : null))}
         {/* Voile léger : le sol garde sa matière sans brouiller tables, chaises et libellés. */}
-        <div className="absolute inset-0 pointer-events-none bg-white/25" aria-hidden />
+        <div className="absolute inset-0 pointer-events-none bg-white/25" style={{ clipPath: footprint }} aria-hidden />
 
-        {outline ? (
+        {outline && !footprint ? (
           <div
             className="absolute pointer-events-none z-0 overflow-hidden"
             style={{
@@ -269,13 +293,23 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
               height: `${outline.h}%`,
               border: `2px solid ${outline.stroke ?? theme.roomOutline.stroke}`,
               borderRadius: outline.shape === 'circle' ? '50%' : '4px',
-              clipPath: getRoomOutlineClipPath(outline.shape),
+              clipPath: getRoomOutlineClipPath(outline.shape, outline.points),
             }}
           />
         ) : null}
 
         {furniture.map((item) =>
-          item.kind === 'zone' ? (
+          item.kind === 'zone' && item.space ? (
+            labels ? (
+              <span
+                key={item.id}
+                className="pointer-events-none absolute z-[4] -translate-x-1/2 -translate-y-1/2 truncate rounded bg-foreground/80 px-1.5 py-0.5 text-[10px] font-bold leading-none text-background"
+                style={{ left: `${item.x + item.w / 2}%`, top: `${item.y + item.h / 2}%`, maxWidth: `${item.w}%` }}
+              >
+                {item.label}
+              </span>
+            ) : null
+          ) : item.kind === 'zone' ? (
             <div
               key={item.id}
               className="absolute z-[1]"
@@ -498,6 +532,7 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
             })}
           </div>
         ) : null}
+        {overlay ? <div className="absolute inset-0 z-[5]">{overlay}</div> : null}
       </div>
     </div>
   );

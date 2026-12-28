@@ -154,7 +154,7 @@ export function CatalogueInterstoryStairs({
                 <meshStandardMaterial color={selectedTint ?? '#f5f5f4'} map={wood} roughness={0.5} />
               </mesh>
               {/* Nez de marche */}
-              <mesh position={[0, stepH1 + 0.028, tread1 * 0.45]} castShadow>
+              <mesh position={[0, stepH1 + 0.028, -tread1 * 0.45]} castShadow>
                 <boxGeometry args={[w * 0.88, 0.015, 0.025]} />
                 <meshStandardMaterial color="#c4a35a" metalness={0.7} roughness={0.3} />
               </mesh>
@@ -190,7 +190,7 @@ export function CatalogueInterstoryStairs({
                 <meshStandardMaterial color={selectedTint ?? '#f5f5f4'} map={wood} roughness={0.5} />
               </mesh>
               {/* Nez de marche */}
-              <mesh position={[tread2 * 0.45, stepH2 + 0.028, 0]} castShadow>
+              <mesh position={[-tread2 * 0.45, stepH2 + 0.028, 0]} castShadow>
                 <boxGeometry args={[0.025, 0.015, w * 0.88]} />
                 <meshStandardMaterial color="#c4a35a" metalness={0.7} roughness={0.3} />
               </mesh>
@@ -238,7 +238,7 @@ export function CatalogueInterstoryStairs({
                 <meshStandardMaterial color={selectedTint ?? '#f5f5f4'} roughness={0.28} metalness={0.12} />
               </mesh>
               {/* Nez de marche galbé en laiton poli */}
-              <mesh position={[0, stepH + 0.035, tread * 0.46]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <mesh position={[0, stepH + 0.035, -tread * 0.46]} rotation={[0, 0, Math.PI / 2]} castShadow>
                 <cylinderGeometry args={[0.016, 0.016, currentW, 12]} />
                 <meshStandardMaterial color="#d4af37" metalness={0.85} roughness={0.18} />
               </mesh>
@@ -280,7 +280,7 @@ export function CatalogueInterstoryStairs({
               {/* Main courante bombée en acajou / laiton */}
               <mesh
                 position={[side * (grandW * 0.52), rise * 0.5 + railH * 0.9, 0]}
-                rotation={[incline - Math.PI / 2, 0, 0]}
+                rotation={[Math.PI / 2 - incline, 0, 0]}
                 castShadow
               >
                 <cylinderGeometry args={[0.038, 0.038, hypotenuse * 1.02, 16]} />
@@ -289,7 +289,7 @@ export function CatalogueInterstoryStairs({
               {/* Lisse basse laiton */}
               <mesh
                 position={[side * (grandW * 0.52), rise * 0.5 + railH * 0.15, 0]}
-                rotation={[incline - Math.PI / 2, 0, 0]}
+                rotation={[Math.PI / 2 - incline, 0, 0]}
                 castShadow
               >
                 <cylinderGeometry args={[0.018, 0.018, hypotenuse * 0.98, 12]} />
@@ -325,7 +325,7 @@ export function CatalogueInterstoryStairs({
     return (
       <group>
         {/* Poutre centrale crémaillère massive en acier noir mat */}
-        <mesh position={[0, rise / 2 - 0.08, 0]} rotation={[incline, 0, 0]} castShadow receiveShadow>
+        <mesh position={[0, rise / 2 - 0.08, 0]} rotation={[-incline, 0, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.22, 0.28, hypotenuse + 0.1]} />
           <meshStandardMaterial color="#18181b" metalness={0.85} roughness={0.3} />
         </mesh>
@@ -348,7 +348,7 @@ export function CatalogueInterstoryStairs({
                 />
               </mesh>
               {/* Rainure antidérapante encastrée */}
-              <mesh position={[0, 0.034, tread * 0.3]}>
+              <mesh position={[0, 0.034, -tread * 0.3]}>
                 <boxGeometry args={[w * 0.85, 0.005, 0.02]} />
                 <meshStandardMaterial color="#09090b" roughness={0.9} />
               </mesh>
@@ -360,7 +360,7 @@ export function CatalogueInterstoryStairs({
         {([-1, 1] as const).map((side) => (
           <group key={`open-glass-${side}`} position={[side * (w * 0.5 + 0.03), rise * 0.5 + railH * 0.48, 0]}>
             {/* Panneau de verre feuilleté sécurit */}
-            <mesh rotation={[incline, 0, 0]}>
+            <mesh rotation={[-incline, 0, 0]}>
               <boxGeometry args={[0.016, railH * 0.82, hypotenuse * 0.96]} />
               <meshPhysicalMaterial
                 color="#f8fafc"
@@ -374,7 +374,7 @@ export function CatalogueInterstoryStairs({
             {/* Main courante supérieure plate en inox brossé */}
             <mesh
               position={[0, railH * 0.44, 0]}
-              rotation={[incline - Math.PI / 2, 0, 0]}
+              rotation={[-incline, 0, 0]}
               castShadow
             >
               <boxGeometry args={[0.04, 0.025, hypotenuse * 0.98]} />
@@ -412,7 +412,7 @@ export function CatalogueInterstoryStairs({
         <mesh
           key={`stringer-${side}`}
           position={[side * (w / 2 + 0.04), rise / 2, 0]}
-          rotation={[incline, 0, 0]}
+          rotation={[-incline, 0, 0]}
           castShadow
           receiveShadow
         >
@@ -439,7 +439,7 @@ export function CatalogueInterstoryStairs({
               <meshStandardMaterial color={selectedTint ?? tintOnMap('#71717a', wood)} map={wood} roughness={0.75} />
             </mesh>
             {/* Marche en chêne avec chanfrein */}
-            <mesh position={[0, stepH + 0.018, tread * 0.05]} castShadow receiveShadow>
+            <mesh position={[0, stepH + 0.018, 0]} castShadow receiveShadow>
               <boxGeometry args={[w * 0.98, 0.045, tread * 0.92]} />
               <meshStandardMaterial
                 color={selectedTint ?? '#f4f4f5'}
@@ -449,12 +449,12 @@ export function CatalogueInterstoryStairs({
               />
             </mesh>
             {/* Nez de marche contrasté architectural */}
-            <mesh position={[0, stepH + 0.032, tread * 0.45]} castShadow>
+            <mesh position={[0, stepH + 0.032, -tread * 0.42]} castShadow>
               <boxGeometry args={[w * 0.98, 0.018, 0.03]} />
               <meshStandardMaterial color="#27272a" roughness={0.6} metalness={0.3} />
             </mesh>
             {/* Profilé antidérapant intégré */}
-            <mesh position={[0, stepH + 0.042, tread * 0.32]}>
+            <mesh position={[0, stepH + 0.042, -tread * 0.3]}>
               <boxGeometry args={[w * 0.88, 0.006, 0.035]} />
               <meshStandardMaterial color="#18181b" roughness={0.95} />
             </mesh>
@@ -479,7 +479,7 @@ export function CatalogueInterstoryStairs({
           {/* Main courante tubulaire ergonomique */}
           <mesh
             position={[side * (w * 0.5 + 0.02), rise * 0.5 + railH * 0.55, 0]}
-            rotation={[incline - Math.PI / 2, 0, 0]}
+            rotation={[Math.PI / 2 - incline, 0, 0]}
             castShadow
           >
             <cylinderGeometry args={[0.026, 0.026, hypotenuse * 0.98, 14]} />
@@ -488,7 +488,7 @@ export function CatalogueInterstoryStairs({
           {/* Lisse intermédiaire basse */}
           <mesh
             position={[side * (w * 0.5 + 0.02), rise * 0.5 + railH * 0.22, 0]}
-            rotation={[incline - Math.PI / 2, 0, 0]}
+            rotation={[Math.PI / 2 - incline, 0, 0]}
             castShadow
           >
             <cylinderGeometry args={[0.014, 0.014, hypotenuse * 0.92, 10]} />

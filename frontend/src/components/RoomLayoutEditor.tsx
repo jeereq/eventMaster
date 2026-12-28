@@ -86,6 +86,7 @@ import {
   type HomeFurnitureStyle,
 } from '@/lib/roomHomeFurniture';
 import { ROOM_SIZE_MIN_M } from '@/lib/roomVideoImport';
+import { buildingAreaM2, buildingRooms, joinImportedSpace, nextRoomName, type SpacePlacement } from '@/lib/roomBuildingImport';
 import { useAuth } from '@/context/AuthContext';
 import LayoutActionPanel from '@/components/LayoutActionPanel';
 import ImageCropModal from '@/components/ImageCropModal';
@@ -147,6 +148,8 @@ import {
   aisleStyleHints,
   zoneMaterialLabels,
   sofaStyleLabels,
+  partitionStyleLabels,
+  type PartitionStyle,
   type SofaStyle,
   tableBaseLabels,
   tableBaseDefaultColor,
@@ -177,6 +180,7 @@ import {
   ensureBlueprintDefaults,
   flowerTypeLabels,
   getRoomOutlineClipPath,
+  ROOM_OUTLINE_CHOICES,
   refreshBlueprintMetadata,
   roomOutlineLabels,
   roomTypeLabels,
@@ -359,6 +363,7 @@ import {
   AI_ROOM_PLAN_TOKEN_COST,
   analyzeRoomPlanFromPhoto,
   applyRoomPlanVisionDraft,
+  emptyRoomPlanSeed,
   ROOM_PLAN_PHOTO_ACCEPT,
   roomPlanPhotoError,
   type RoomPlanVisionDraft,
@@ -373,6 +378,7 @@ import {
 } from '@/lib/roomThemeUtils';
 import {
   FLOOR_CATEGORIES,
+  FLOOR_TYPE_PICKER_ORDER,
   floorsForCategory,
   floorTypeLabels,
   resolveDepthAmount,
@@ -1370,7 +1376,7 @@ export default function RoomLayoutEditor({
   const [planPath, setPlanPath] = useState<PlanCreationPathId>(focusPlanImport ? 'photo' : 'manual');
   const [studioOpen, setStudioOpen] = useState(false);
   /** Dernier plan lu dans une vidéo, et le plan d’avant : la personne peut corriger ce que l’IA a vu. */
-  const [videoImport, setVideoImport] = useState<{ draft: RoomPlanVisionDraft; base: RoomLayoutBlueprint; reviewed: boolean; imageUrl?: string } | null>(null);
+  const [videoImport, setVideoImport] = useState<{ draft: RoomPlanVisionDraft; base: RoomLayoutBlueprint; reviewed: boolean; imageUrl?: string; placement?: SpacePlacement | null; pending?: boolean } | null>(null);
   const [videoReviewOpen, setVideoReviewOpen] = useState(false);
   /** Objets de la vidéo déjà découpés : une correction ne les redécoupe pas. */
   const videoObjectCacheRef = useRef(new Map<string, CustomElementDefinition>());
@@ -2065,13 +2071,7 @@ export default function RoomLayoutEditor({
         ungroupSelection();
       } else if (key === 'a') {
         e.preventDefault();
-        const all: LayoutSelectionItem[] = [
-          ...blueprint.furniture
-            .filter((f) => f.kind === 'table' || f.kind === 'chair' || f.kind === 'row' || f.kind === 'zone')
-            .map((f) => ({ kind: f.kind as SelectableKind, id: f.id })),
-          ...blueprint.fixtures.map((f) => ({ kind: 'fixture' as const, id: f.id })),
-        ];
-        setSelection(all);
+        setSelection(selectAllItems(blueprint));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2783,16 +2783,19 @@ export default function RoomLayoutEditor({
   };
 
   /** Pose un plan composé par le Studio IA (ou corrigé après l’import d’une vidéo). */
-  const applyStudioPlan = ({ blueprint: nextRaw, warnings, draft, murals }: {
+  const applyStudioPlan = ({ blueprint: nextRaw, warnings, draft, murals, roomName }: {
     blueprint: RoomLayoutBlueprint;
     warnings: string[];
     selection: LayoutSelectionItem[];
     draft: RoomPlanVisionDraft;
     murals?: VideoMural[];
+    /** Salle ajoutée à un bâtiment. */
+    roomName?: string;
   }) => {
-    const next = sanitizeBlueprintLayout(nextRaw);
+    // Une vraie salle filmée garde ses places : une table contre le mur ne doit pas être ramenée au milieu.
+    const next = draft.source === 'video' && !draft.seating?.length ? refreshBlueprintMetadata(nextRaw) : sanitizeBlueprintLayout(nextRaw);
     updateBlueprint(next, {
-      message: `Studio IA (${next.furniture.length + next.fixtures.length} éléments)`,
+      message: roomName ? `« ${roomName} » ajouté au bâtiment` : `Studio IA (${next.furniture.length + next.fixtures.length} éléments)`,
       kind: 'template',
       context: {
         source: 'ai_studio',
@@ -2805,7 +2808,9 @@ export default function RoomLayoutEditor({
     setSelection([]);
     setAiPlanWarnings(warnings);
     setAiPlanError('');
-    setAiPlanSuccess(draft.scope === 'architecture'
+    setAiPlanSuccess(roomName
+      ? `« ${roomName} » ajouté : le bâtiment compte ${buildingRooms(next).length} salles. Filmez la suivante depuis le Studio IA.`
+      : draft.scope === 'architecture'
       ? `Salle vide importée : ${next.canvas.widthM.toLocaleString('fr-FR')} × ${next.canvas.heightM.toLocaleString('fr-FR')} m, prête à aménager.`
       : `Plan 2D/3D composé avec succès par l’IA ! ${next.furniture.length + next.fixtures.length} éléments disposés${next.metadata.totalSeats > 0 ? ` (capacité estimée : ${next.metadata.totalSeats} places)` : ''}.`);
     log(
@@ -3637,7 +3642,7 @@ export default function RoomLayoutEditor({
           kind: 'zone',
           id: f.id,
           title: f.label || 'Zone',
-          subtitle: (f.zoneKind && zoneKindLabels[f.zoneKind]) || f.zoneKind || 'Zone',
+          subtitle: f.space ? 'Salle du bâtiment' : (f.zoneKind && zoneKindLabels[f.zoneKind]) || f.zoneKind || 'Zone',
         });
       } else if (f.kind === 'chair') {
         items.push({
@@ -3853,6 +3858,7 @@ export default function RoomLayoutEditor({
       />
       {flatView && (
         <Room2DScaleCompass
+          floorM2={buildingAreaM2(blueprint)}
           widthM={blueprint.canvas.widthM}
           heightM={blueprint.canvas.heightM}
           showGrid={false}
@@ -6302,7 +6308,7 @@ export default function RoomLayoutEditor({
                 Met à jour le sol découpé et les murs 3D (L, U, hexagone, cercle…). Annulable avec Ctrl+Z.
               </p>
               <div className="grid grid-cols-3 gap-2">
-                {(Object.keys(roomOutlineLabels) as RoomOutlineShape[]).map((shape) => (
+                {ROOM_OUTLINE_CHOICES.map((shape) => (
                   <button
                     key={shape}
                     type="button"
@@ -7557,6 +7563,21 @@ export default function RoomLayoutEditor({
                 </>
               );
             })()}
+
+            {selectedFixture.kind === 'partition' ? (
+              <label className="block text-xs space-y-1">
+                <span className="font-semibold text-muted">Forme de la cloison</span>
+                <select
+                  value={selectedFixture.partitionStyle ?? 'curved'}
+                  onChange={(e) => updateFixture(selectedFixture.id, { partitionStyle: e.target.value as PartitionStyle }, 'Forme de la cloison')}
+                  className={EDITOR_FIELD}
+                >
+                  {(Object.keys(partitionStyleLabels) as PartitionStyle[]).map((id) => (
+                    <option key={id} value={id}>{partitionStyleLabels[id]}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
 
             {selectedFixture.kind === 'loungeSofa' ? (
               <div className="grid grid-cols-2 gap-2">
@@ -9471,6 +9492,33 @@ export default function RoomLayoutEditor({
       );
     }
 
+    if (selectedFurniture?.kind === 'zone' && selectedFurniture.space) {
+      const room = selectedFurniture;
+      const space = selectedFurniture.space;
+      const size = [(room.w / 100) * blueprint.canvas.widthM, (room.h / 100) * blueprint.canvas.heightM];
+      const m = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+      return (
+        <div className="p-4 bg-surface-muted rounded-[var(--radius-card)] border space-y-3">
+          <p className="text-xs font-bold uppercase text-muted">Salle du bâtiment</p>
+          <p className="text-xs text-muted">{m(size[0])} × {m(size[1])} m · {m(size[0] * size[1])} m²{space.ceilingM ? ` · plafond à ${m(space.ceilingM)} m` : ''}</p>
+          <label className="block text-xs space-y-1">
+            <span className="font-semibold text-muted">Nom</span>
+            <input value={room.label} maxLength={40} onChange={(e) => updateFurniture(room.id, { label: e.target.value })} className="w-full min-h-11 px-3 rounded-[var(--radius-button)] border text-base sm:text-sm" />
+          </label>
+          <label className="block text-xs space-y-1">
+            <span className="font-semibold text-muted">Sol</span>
+            <select
+              value={space.floorType ?? ''}
+              onChange={(e) => updateFurniture(room.id, { space: { ...space, floorType: (e.target.value || undefined) as FloorType | undefined, floorColor: undefined } }, `Sol de « ${room.label} » modifié`)}
+              className={EDITOR_FIELD}
+            >
+              <option value="">Comme le reste du bâtiment</option>
+              {FLOOR_TYPE_PICKER_ORDER.map((type) => <option key={type} value={type}>{floorTypeLabels[type]}</option>)}
+            </select>
+          </label>
+        </div>
+      );
+    }
     if (selectedFurniture?.kind === 'zone') {
       return (
         <div className="space-y-3">
@@ -12532,6 +12580,15 @@ export default function RoomLayoutEditor({
         caps={caps}
         onApplied={(applied) => {
           const { draft } = applied;
+          if (applied.join) {
+            videoObjectCacheRef.current.clear();
+            setVideoImport({
+              draft, base: blueprint, reviewed: false, pending: true, imageUrl: applied.imageUrl,
+              placement: { where: 'right', name: nextRoomName(blueprint, draft.room?.use) },
+            });
+            setVideoReviewOpen(true);
+            return;
+          }
           applyStudioPlan(applied);
           // Une photo de grande salle se relit aussi : rangs et places se corrigent sans relancer l’IA.
           if (draft.source === 'video' || draft.seating?.length) {
@@ -12549,14 +12606,31 @@ export default function RoomLayoutEditor({
         draft={videoImport.draft}
         roomType={videoImport.base.roomType}
         reopened={videoImport.reviewed}
+        base={videoImport.base}
+        placement={videoImport.placement}
+        pending={videoImport.pending}
         onClose={() => {
           setVideoImport({ ...videoImport, reviewed: true });
           setVideoReviewOpen(false);
         }}
-        onApply={(edited) => {
-          const applied = applyRoomPlanVisionDraft(videoImport.base, edited, caps, { imageUrl: videoImport.imageUrl });
-          applyStudioPlan({ ...applied, draft: edited });
-          setVideoImport({ ...videoImport, draft: edited, reviewed: true });
+        onApply={(edited, placement) => {
+          const { base, imageUrl } = videoImport;
+          if (placement) {
+            // La salle se lit seule, puis se pose contre les autres : le plan d’avant reste tel quel.
+            const space = applyRoomPlanVisionDraft(emptyRoomPlanSeed(base.roomType, edited.canvas.widthM, edited.canvas.heightM), edited, caps, { imageUrl });
+            const joined = joinImportedSpace(base, space.blueprint, placement, { murals: space.murals, customObjects: edited.customObjects });
+            applyStudioPlan({
+              blueprint: joined.blueprint,
+              warnings: [...joined.warnings, ...space.warnings],
+              selection: [],
+              draft: { ...edited, customObjects: joined.customObjects },
+              murals: joined.murals,
+              roomName: placement.name,
+            });
+          } else {
+            applyStudioPlan({ ...applyRoomPlanVisionDraft(base, edited, caps, { imageUrl }), draft: edited });
+          }
+          setVideoImport({ ...videoImport, draft: edited, reviewed: true, pending: false, placement });
           setVideoReviewOpen(false);
         }}
       />

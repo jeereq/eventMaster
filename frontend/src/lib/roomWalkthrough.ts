@@ -1,6 +1,7 @@
 import type { RoomLayoutBlueprint, RoomWallOpening, RoomWallSegment } from '@/lib/roomLayoutUtils';
 import { resolveBlueprintWalls } from '@/lib/roomLayoutUtils';
 import { entranceEyeLevelPose } from '@/lib/roomSpaces';
+import { innerOpenings } from '@/lib/roomWallPassages';
 
 export type WalkthroughWaypoint = {
   /** Position caméra monde. */
@@ -48,7 +49,8 @@ function wallDoorAnchor(
   // Normale locale +Z après rotation Y = -angle → (-sin, cos)
   let nx = -sin;
   let nz = cos;
-  if (midX * nx + midZ * nz < 0) {
+  // Bâtiment : la face côté salle est notée ; sinon l’extérieur est du côté opposé au centre du plan.
+  if (wall.inner ? wall.inner === 1 : midX * nx + midZ * nz < 0) {
     nx = -nx;
     nz = -nz;
   }
@@ -61,15 +63,21 @@ function wallDoorAnchor(
   };
 }
 
+/** On entre au rez-de-chaussée. */
+const isGroundWall = (blueprint: RoomLayoutBlueprint, wall: RoomWallSegment) => (
+  !wall.storyId || !blueprint.metadata?.stories?.length || wall.storyId === blueprint.metadata.stories[0].id
+);
+
 function findMainDoor(blueprint: RoomLayoutBlueprint): DoorAnchor | null {
   const widthM = blueprint.canvas.widthM;
   const heightM = blueprint.canvas.heightM;
   const walls = resolveBlueprintWalls(blueprint);
+  const inner = innerOpenings(walls, blueprint.canvas);
   let best: DoorAnchor | null = null;
   let bestScore = -1;
   for (const wall of walls) {
     for (const op of wall.openings ?? []) {
-      if (op.kind !== 'door') continue;
+      if (op.kind !== 'door' || inner.has(op) || !isGroundWall(blueprint, wall)) continue;
       const anchor = wallDoorAnchor(wall, op, widthM, heightM);
       const score = op.widthM * (op.style === 'double' ? 1.4 : 1);
       if (score > bestScore) {

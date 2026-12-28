@@ -13,6 +13,7 @@
  */
 
 import { loungeSeats, type SeatFixture } from './roomLoungeSeats.ts';
+import { innerOpenings } from './roomWallPassages.ts';
 
 export type NormCheckId = 'exits' | 'exitWidth' | 'rowLength' | 'pmr' | 'density';
 
@@ -27,13 +28,13 @@ export type NormCheck = {
 /** Ce qu’il faut au plan pour être vérifié (sous-ensemble du plan de salle). */
 export type NormBlueprint = {
   canvas?: { widthM: number; heightM: number };
-  roomOutline?: { shape?: string; x: number; y: number; w: number; h: number };
-  walls?: Array<{ openings?: Array<{ kind: string; widthM?: number; style?: string }> }>;
+  roomOutline?: { shape?: string; x: number; y: number; w: number; h: number; points?: Array<{ x: number; y: number }> };
+  walls?: Array<{ start?: { x: number; y: number }; end?: { x: number; y: number }; openings?: Array<{ kind: string; t?: number; widthM?: number; style?: string; bare?: boolean }> }>;
   furniture: Array<
     | { kind: 'table'; capacity?: number }
     | { kind: 'row'; seatCount?: number; aisleSplit?: boolean; pmrSeatIndices?: number[] }
     | { kind: 'chair'; chairType?: string }
-    | { kind: 'zone' }
+    | { kind: 'zone'; w?: number; h?: number; space?: object }
   >;
   fixtures?: SeatFixture[];
   metadata?: { totalSeats?: number; showWalls?: boolean };
@@ -82,10 +83,18 @@ export const MIN_AREA_PER_GUEST_M2 = { table: 1.2, row: 0.6 } as const;
 export function outlineAreaM2(bp: NormBlueprint): number {
   const w = bp.canvas?.widthM ?? 20;
   const h = bp.canvas?.heightM ?? 16;
+  // Bâtiment : la somme de ses salles, étages compris.
+  const rooms = bp.furniture.flatMap((f) => (f.kind === 'zone' && f.space ? [((f.w ?? 0) / 100) * w * ((f.h ?? 0) / 100) * h] : []));
+  if (rooms.length) return rooms.reduce((sum, m2) => sum + m2, 0);
   const o = bp.roomOutline ?? { x: 5, y: 5, w: 90, h: 90, shape: 'rectangle' };
   const rect = (o.w / 100) * w * ((o.h / 100) * h);
   if (o.shape === 'circle') return (rect * Math.PI) / 4;
   if (o.shape === 'octagon') return rect * 0.83;
+  if (o.shape === 'custom' && o.points && o.points.length > 2) {
+    const points = o.points;
+    const twice = points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]; return sum + p.x * q.y - q.x * p.y; }, 0);
+    return (Math.abs(twice) / 2 / 10_000) * rect;
+  }
   return rect;
 }
 
@@ -113,7 +122,8 @@ export function auditRoomNorms(bp: NormBlueprint): NormCheck[] {
 
   if (enclosed && seats.total > 0) {
     const need = requiredExits(seats.total);
-    const doors = (bp.walls ?? []).flatMap((w) => (w.openings ?? []).filter((o) => o.kind === 'door'));
+    const inner = innerOpenings(bp.walls, bp.canvas ?? { widthM: 20, heightM: 16 });
+    const doors = (bp.walls ?? []).flatMap((w) => (w.openings ?? []).filter((o) => o.kind === 'door' && !inner.has(o)));
     const exits = doors.filter((d) => exitUnits(d.widthM ?? 0.9) > 0);
     const units = exits.reduce((sum, d) => sum + exitUnits(d.widthM ?? 0.9), 0);
     checks.push({
