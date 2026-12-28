@@ -147,6 +147,8 @@ import {
   aisleStyleHints,
   zoneMaterialLabels,
   sofaStyleLabels,
+  partitionStyleLabels,
+  type PartitionStyle,
   type SofaStyle,
   tableBaseLabels,
   tableBaseDefaultColor,
@@ -7557,6 +7559,21 @@ export default function RoomLayoutEditor({
                 </>
               );
             })()}
+
+            {selectedFixture.kind === 'partition' ? (
+              <label className="block text-xs space-y-1">
+                <span className="font-semibold text-muted">Forme de la cloison</span>
+                <select
+                  value={selectedFixture.partitionStyle ?? 'curved'}
+                  onChange={(e) => updateFixture(selectedFixture.id, { partitionStyle: e.target.value as PartitionStyle }, 'Forme de la cloison')}
+                  className={EDITOR_FIELD}
+                >
+                  {(Object.keys(partitionStyleLabels) as PartitionStyle[]).map((id) => (
+                    <option key={id} value={id}>{partitionStyleLabels[id]}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
 
             {selectedFixture.kind === 'loungeSofa' ? (
               <div className="grid grid-cols-2 gap-2">

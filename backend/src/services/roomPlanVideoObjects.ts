@@ -217,7 +217,10 @@ export function placeVideoScreens(
     placed += 1;
     const moved: RoomPlanVisionItem = { ...withRect(item, next, draft.canvas), anchor: 'box' };
     // Plaqué à un mur, l’écran regarde la salle : l’éditeur le déduit de sa place.
-    if (wall) delete moved.rotation;
+    if (wall) {
+      delete moved.rotation;
+      delete moved.faces;
+    }
     return moved;
   });
   return { items, placed };

@@ -146,6 +146,7 @@ import {
   FloralArchMesh,
   TallCenterpiece,
   CurvedPartitionMesh,
+  StraightPartitionMesh,
   FloorDecalMesh,
   SquarePedestalMesh,
   GreeneryRunnerMesh,
@@ -247,7 +248,7 @@ type SurfaceDecor = Pick<
   | 'aisleColor' | 'aisleBorderColor' | 'petalColor' | 'petalDensity' | 'lanternSpacingM' | 'surfaceImageTileM'
   | 'corridorWalls' | 'corridorWallHeightM' | 'corridorWallColor' | 'corridorPlinths' | 'corridorSconces' | 'corridorSconceSpacingM'
   | 'hardwareFinish' | 'stringLightStyle' | 'stringLightLayout' | 'stringLightMount' | 'stageRig' | 'stageStairs'
-  | 'sofaStyle' | 'backColor'
+  | 'sofaStyle' | 'backColor' | 'partitionStyle'
   | 'columnMaterial' | 'columnCapital' | 'columnBase' | 'columnHeightM' | 'columnToCeiling' | 'columnTrimColor'
 >;
 import { CustomElementMesh } from '@/components/room/CustomElementMesh';
@@ -3468,7 +3469,9 @@ function FixtureMesh({
       ) : kind === 'arch' ? (
         <FloralArchMesh w={w} d={d} color={baseColor} selected={selected} />
       ) : kind === 'partition' ? (
-        <CurvedPartitionMesh w={w} d={d} color={baseColor} selected={selected} />
+        surfaceDecor?.partitionStyle === 'straight'
+          ? <StraightPartitionMesh w={w} d={d} heightM={podiumHeightM} color={baseColor} selected={selected} />
+          : <CurvedPartitionMesh w={w} d={d} color={baseColor} selected={selected} />
       ) : kind === 'decal' ? (
         <FloorDecalMesh w={w} d={d} kind={decalKind ?? 'rose'} color={baseColor} map={map} selected={selected} />
       ) : kind === 'pedestal' ? (

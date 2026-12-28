@@ -570,6 +570,18 @@ export default function FixtureRenderer({
     );
   }
 
+  if (isPartition && fixture.partitionStyle === 'straight') {
+    return (
+      <div className={`${fill ? 'relative' : 'absolute'} select-none ${className}`} style={positionStyle}>
+        <div className="w-full h-full rounded-[2px] border shadow-xs" style={{ backgroundColor: fixture.color ?? '#e7e2d8', borderColor: '#57534e' }} />
+        {showLabel && fixture.label && (
+          <span className="absolute -bottom-4 text-[8px] font-bold text-muted whitespace-nowrap bg-surface/80 px-1 rounded shadow-xs">
+            {fixture.label}
+          </span>
+        )}
+      </div>
+    );
+  }
   if (isPartition) {
     const tint = fixture.color ?? '#c4a4a4';
     return (

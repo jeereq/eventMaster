@@ -141,6 +141,8 @@ export interface RoomPlanTopViewProps {
   className?: string;
   /** Invités simulés (salle remplie), dessinés vus du dessus comme en 3D. */
   guests?: SimulatedGuest[] | null;
+  /** Éléments touchables posés sur le plan, placés en % de la salle. */
+  overlay?: React.ReactNode;
 }
 
 /** Invité vu du dessus : épaules dans la couleur de la tenue, tête (cheveux ou foulard). */
@@ -163,7 +165,7 @@ function GuestGlyph({ g, W, H }: { g: SimulatedGuest; W: number; H: number }) {
  * Plan 2D vu du dessus, à l’échelle réelle de la salle : mêmes proportions,
  * même sol, mêmes tables et chaises (taille, place, couleur) que la vue 3D.
  */
-export default function RoomPlanTopView({ blueprint, showLabels = true, className, guests = null }: RoomPlanTopViewProps) {
+export default function RoomPlanTopView({ blueprint, showLabels = true, className, guests = null, overlay }: RoomPlanTopViewProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const W = Math.max(1, blueprint.canvas.widthM || 20);
   const H = Math.max(1, blueprint.canvas.heightM || 16);
@@ -498,6 +500,7 @@ export default function RoomPlanTopView({ blueprint, showLabels = true, classNam
             })}
           </div>
         ) : null}
+        {overlay ? <div className="absolute inset-0 z-[5]">{overlay}</div> : null}
       </div>
     </div>
   );

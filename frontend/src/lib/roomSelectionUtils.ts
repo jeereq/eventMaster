@@ -316,6 +316,9 @@ export function tidyImportedFloorLayout(
     keepRealSpacing?: boolean;
   } = {},
 ): RoomLayoutBlueprint {
+  // L’aimantation arrondit au demi-pour-cent : 10 cm dans une salle de 20 m, assez pour rentrer dans un mur.
+  if (options.keepRealSpacing) return refreshBlueprintMetadata(blueprint);
+
   let next: RoomLayoutBlueprint = {
     ...blueprint,
     furniture: blueprint.furniture.map((item) => snapFloorItemPosition(item, blueprint.canvas)),
@@ -323,8 +326,6 @@ export function tidyImportedFloorLayout(
       FLOOR_FIXTURE_KINDS.has(item.kind) ? snapFloorItemPosition(item, blueprint.canvas) : item
     )),
   };
-
-  if (options.keepRealSpacing) return refreshBlueprintMetadata(next);
 
   const tables: LayoutSelectionItem[] = next.furniture
     .filter((item) => item.kind === 'table')

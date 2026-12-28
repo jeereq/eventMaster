@@ -379,6 +379,13 @@ export const sofaStyleLabels: Record<SofaStyle, string> = {
   metalFrame: 'Cadre métallique',
 };
 
+export type PartitionStyle = 'curved' | 'straight';
+
+export const partitionStyleLabels: Record<PartitionStyle, string> = {
+  curved: 'Arrondie et fleurie',
+  straight: 'Droite',
+};
+
 export type ZoneMaterial = 'wood' | 'carpet' | 'vinyl' | 'led' | 'marble' | 'concrete' | 'parquet' | 'epoxy' | 'grass' | 'gravel' | 'brick' | 'tile';
 
 /** Styles de texture murale pour le rendu WebGL. */
@@ -670,6 +677,8 @@ export interface RoomLayoutBlueprint {
     label?: string;
     /** Canapé : salon rembourré (par défaut) ou structure en tube d’acier apparent. */
     sofaStyle?: SofaStyle;
+    /** Cloison : muret arrondi fleuri (par défaut) ou panneau droit, à la hauteur `heightM`. */
+    partitionStyle?: PartitionStyle;
     /** Canapé : tissu du dossier s’il diffère de l’assise (`color`). */
     backColor?: string;
     columnShape?: ColumnShape;

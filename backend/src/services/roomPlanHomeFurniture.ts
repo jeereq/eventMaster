@@ -199,6 +199,7 @@ export function headBedsToWall(
       x: pct(next.x, canvas.widthM), y: pct(next.y, canvas.heightM), w: pct(next.w, canvas.widthM), h: pct(next.h, canvas.heightM),
     };
     delete turned.rotation;
+    delete turned.faces;
     return turned;
   });
 }

@@ -13,6 +13,7 @@ import { planVideoMural, type VideoMural } from '@/lib/roomVideoMurals';
 import { GRAFFITI_STYLE_LABELS, clampWallArt, createWallArt, type GraffitiStyle, type RoomWallArt } from '@/lib/roomWallArt';
 import type { FloorType } from '@/lib/roomThemeUtils';
 import { clipFloorsToRoom, hangVideoCurtains, IMPORTED_TABLE_LEGS, importedColumnLook, importedDoorLeaf, lowTvLook, standFreeScreens } from '@/lib/roomVideoLooks';
+import { chairRotation, clearChairsOfWalls, clearFixturesOfWalls, orientImportedBox, quarterTurn, turnedByHand, type PlanSide } from '@/lib/roomImportOrientation';
 import { IMPORTED_LIGHT, importedCeilingM, importedWallSegment, ROOM_SIZE_MIN_M } from '@/lib/roomVideoImport';
 import {
   VENUE_SIDE_MAX_M,
@@ -183,6 +184,10 @@ export interface RoomPlanVisionItem {
   w?: number;
   h?: number;
   rotation?: number;
+  /** Côté du plan vers lequel l’avant de l’objet regarde ; plus sûr qu’un angle. */
+  faces?: PlanSide;
+  /** Tourné à la main après l’import : `faces` ne se discute plus. */
+  turned?: boolean;
   seats?: number;
   shape?: string;
   label?: string;
@@ -1040,54 +1045,6 @@ function looksRed(color?: string): boolean {
   return r > 110 && r > g + 30 && r > b + 30;
 }
 
-/** Éléments dont le long côté est la largeur locale et dont la face avant regarde +y local. */
-const FRONT_FACING_FIXTURES = new Set<RoomPlanVisionItemKind>([
-  'door', 'entrance', 'bar', 'buffet', 'stage', 'podium', 'screen', 'djBooth', 'loungeSofa',
-  'orderCounter', 'pickupCounter', 'kitchenLine', 'displayCase', 'condimentStation', 'stylingStation', 'pizzaOven',
-]);
-
-function quarterTurn(rotation: number | undefined): number | null {
-  if (rotation == null || !Number.isFinite(rotation)) return null;
-  const snapped = Math.round(rotation / 90) * 90;
-  if (Math.abs(rotation - snapped) > 5) return null;
-  return ((snapped % 360) + 360) % 360;
-}
-
-/**
- * L’IA décrit l’empreinte telle qu’elle est dessinée (boîte alignée sur le plan).
- * Un comptoir, une scène ou une porte le long d’un mur gauche/droit arrive donc avec h > w :
- * on le tourne d’un quart de tour (dimensions locales échangées) et on tourne sa face avant
- * vers l’intérieur de la salle. Les rotations obliques de l’IA sont conservées telles quelles.
- */
-export function orientImportedBox(
-  kind: RoomPlanVisionItemKind,
-  box: { x: number; y: number; cx: number; cy: number; w: number; h: number },
-  rotation: number | undefined,
-  canvas: RoomLayoutBlueprint['canvas'],
-  center: { x: number; y: number } = { x: 50, y: 50 },
-): { x: number; y: number; w: number; h: number; rotation: number | undefined } {
-  const turn = quarterTurn(rotation);
-  if (!FRONT_FACING_FIXTURES.has(kind) || (turn == null && rotation != null)) {
-    return { x: box.x, y: box.y, w: box.w, h: box.h, rotation };
-  }
-  const wM = (box.w / 100) * canvas.widthM;
-  const hM = (box.h / 100) * canvas.heightM;
-  // Canapé ou fauteuil d’un coin salon : l’orientation donnée (face à la table basse) fait foi.
-  const keepTurn = kind === 'loungeSofa' && turn != null;
-  if (hM <= wM * 1.2) {
-    // Une rotation 90/270 avec une boîte horizontale = dimensions déjà locales : on respecte l’IA.
-    if (turn === 90 || turn === 270) return { x: box.x, y: box.y, w: box.w, h: box.h, rotation: turn };
-    // Déjà à plat : face avant vers le centre (un bar en bas de salle regarde vers le haut).
-    const next = keepTurn ? turn : box.cy > center.y + 5 ? 180 : 0;
-    return { x: box.x, y: box.y, w: box.w, h: box.h, rotation: next || undefined };
-  }
-  const next = keepTurn && (turn === 90 || turn === 270) ? turn : box.cx < center.x ? 90 : 270;
-  // Largeur locale = étendue verticale du dessin, profondeur locale = étendue horizontale.
-  const w = clampPct((hM / canvas.widthM) * 100);
-  const h = clampPct((wM / canvas.heightM) * 100);
-  return { x: box.cx - w / 2, y: box.cy - h / 2, w, h, rotation: next };
-}
-
 /**
  * Taille mesurée d’une table vue en vidéo (empreinte du plateau, sans les chaises).
  * Sans elle, l’éditeur reprend la taille type du nombre de places (une table d’hôtes
@@ -1345,6 +1302,10 @@ function applyFixtureLook(
   }
   if (item.kind === 'column') {
     next = { ...next, ...importedColumnLook(item) };
+  }
+  if (item.kind === 'partition') {
+    // Cloison vue dans un lieu réel : un panneau droit, pas le muret fleuri des réceptions.
+    next = { ...next, partitionStyle: 'straight', heightM: 1.1, color: item.color ?? '#e7e2d8' };
   }
   if (item.kind === 'loungeSofa' && item.material === 'metal') {
     next = { ...next, sofaStyle: 'metalFrame' };
@@ -1851,10 +1812,13 @@ export function applyRoomPlanVisionDraft(
     rowCount = venueSeating.furniture.filter((item) => item.kind === 'row').length;
     zoneCount = venueSeating.furniture.length - rowCount;
   }
-  const roomCenter = {
-    x: (scaledDraft.outline?.x ?? 5) + (scaledDraft.outline?.w ?? 90) / 2,
-    y: (scaledDraft.outline?.y ?? 5) + (scaledDraft.outline?.h ?? 90) / 2,
+  const roomBox = {
+    x: scaledDraft.outline?.x ?? 5, y: scaledDraft.outline?.y ?? 5, w: scaledDraft.outline?.w ?? 90, h: scaledDraft.outline?.h ?? 90,
   };
+  const roomCenter = { x: roomBox.x + roomBox.w / 2, y: roomBox.y + roomBox.h / 2 };
+  const tableBoxes = scaledDraft.items
+    .filter((item) => item.kind === 'table' || item.kind === 'coffeeTable')
+    .map((item) => itemFootprint(item, DEFAULT_FOOTPRINT.table));
 
   for (const rawItem of scaledDraft.items) {
     const kind = resolveImportedKind(rawItem);
@@ -1933,9 +1897,9 @@ export function applyRoomPlanVisionDraft(
       const footprint = itemFootprint(item, homeStyle
         ? homeFurnitureFootprintPct(homeStyle, canvas.widthM, canvas.heightM)
         : { w: created.w, h: created.h });
-      const box = homeStyle
-        ? orientHomeFurniture(homeStyle, footprint, canvas, item.rotation)
-        : orientImportedBox(kind, footprint, item.rotation, canvas, roomCenter);
+      const box = turnedByHand(item, footprint, canvas) ?? (homeStyle
+        ? orientHomeFurniture(homeStyle, footprint, canvas, item.rotation, item.faces)
+        : orientImportedBox(kind, footprint, item.rotation, canvas, roomCenter, item.faces, roomBox));
       const rot = (fixtureKind === 'door' || fixtureKind === 'entrance')
         ? normalizeDoorOrthogonal(box.rotation ?? 0)
         : box.rotation;
@@ -2045,7 +2009,7 @@ export function applyRoomPlanVisionDraft(
           chairType,
           x: initialCx,
           y: initialCy,
-          rotation: item.rotation,
+          rotation: chairRotation(box, item, tableBoxes, canvas, roomBox),
         }),
         ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
         ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
@@ -2244,6 +2208,10 @@ export function applyRoomPlanVisionDraft(
       ...(draft.room ? { showDecorPlants: false, showUplights: false } : {}),
     },
   }), { keepRealSpacing: draft.source === 'video' || Boolean(venueSeating) });
+  if (!openSpace && !venueSeating) {
+    aligned.fixtures = clearFixturesOfWalls(aligned.fixtures, walls, canvas);
+    aligned.furniture = clearChairsOfWalls(aligned.furniture, walls, canvas);
+  }
 
   return {
     blueprint: refreshBlueprintMetadata(aligned),

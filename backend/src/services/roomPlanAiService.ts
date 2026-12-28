@@ -707,6 +707,8 @@ export type RoomPlanVisionItemKind =
 
 export type RoomPlanScreenMount = 'wall' | 'floor' | 'stand';
 
+export type RoomPlanSide = 'top' | 'right' | 'bottom' | 'left';
+
 export interface RoomPlanVisionItem {
   kind: RoomPlanVisionItemKind;
   /** Coin haut-gauche de l’empreinte (0–100), sauf si `anchor` = center. */
@@ -741,6 +743,8 @@ export interface RoomPlanVisionItem {
   podiumStyle?: string;
   instrumentStyle?: string;
   /** Meuble de maison (kind="homeFurniture") : lit, armoire, portant, valises… */
+  /** Côté du plan vers lequel l’avant de l’objet regarde ; plus sûr qu’un angle, dont le sens est ambigu. */
+  faces?: RoomPlanSide;
   homeStyle?: RoomPlanHomeStyle;
   /** Écran : accroché au mur, posé par terre ou sur un meuble bas. */
   mount?: RoomPlanScreenMount;
@@ -1444,6 +1448,32 @@ function homeFurnitureKind(row: Record<string, unknown>, kind: RoomPlanVisionIte
   return style ? 'homeFurniture' : kind === 'homeFurniture' ? undefined : kind;
 }
 
+/** Angle de l’éditeur pour un avant tourné vers ce côté du plan. */
+const SIDE_DEG: Record<RoomPlanSide, number> = { bottom: 0, right: 90, top: 180, left: 270 };
+
+function sideOfRotation(rotation: number | undefined): RoomPlanSide | undefined {
+  if (rotation == null) return undefined;
+  const turn = ((Math.round(rotation) % 360) + 360) % 360;
+  return (Object.keys(SIDE_DEG) as RoomPlanSide[]).find((side) => SIDE_DEG[side] === turn);
+}
+
+/**
+ * Côté regardé lu par l’IA. Un canapé garde un angle : les étapes suivantes le tournent vers sa table basse.
+ * Pour les autres, le côté remplace l’angle droit donné avec lui, dont le sens (horaire ou non) est ambigu.
+ */
+function applyItemFacing(item: RoomPlanVisionItem, value: unknown): void {
+  const side = typeof value === 'string' && value in SIDE_DEG ? value as RoomPlanSide : undefined;
+  if (!side) return;
+  if (item.rotation != null && !sideOfRotation(item.rotation)) return;
+  if (item.kind === 'loungeSofa') {
+    item.rotation = SIDE_DEG[side];
+    delete item.faces;
+    return;
+  }
+  item.faces = side;
+  delete item.rotation;
+}
+
 function readScreenMount(value: unknown): RoomPlanScreenMount | undefined {
   return value === 'wall' || value === 'floor' || value === 'stand' ? value : undefined;
 }
@@ -1525,6 +1555,7 @@ export function parseRoomPlanVisionDraft(
         ? ((Math.round(rawRot / 90) * 90) % 360 + 360) % 360
         : Math.round(rawRot);
     }
+    applyItemFacing(item, row.faces ?? row.facing);
     const shape = resolveTableShape(row.shape)
       ?? (kind === 'table' && typeof row.kind === 'string' ? resolveTableShape(row.kind) : undefined)
       ?? (kind === 'table' && typeof row.type === 'string' ? resolveTableShape(row.type) : undefined);
@@ -1685,6 +1716,8 @@ export function parseRoomPlanVisionDraft(
 }
 
 /** Format JSON d’un plan, commun à la lecture d’une photo et d’une vidéo. */
+const ROOM_PLAN_FACES_RULE = `- "faces" = the side of the PLAN ("top", "right", "bottom" or "left") that the FRONT of the object looks at. Give it for every sofa, armchair, chair, bench, bed, bar, counter, buffet, stage, podium, screen, DJ booth, piano, wardrobe, desk, kitchen, sink, toilet, car and staircase. The front is: the way a seated person looks (sofa, chair, toilet); the foot of a bed (its head is on the opposite side); where the customers stand (bar, counter, buffet); the audience side (stage, screen, DJ booth, podium); the side you use it from (wardrobe, clothes rack, desk, kitchen, sink, piano keyboard); the bonnet of a car; for stairs, the side you walk towards while going UP. An object with its back against the top wall faces "bottom", against the left wall it faces "right". Apart from stairs, nothing faces the wall it touches.`;
+
 const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
 {
   "view": "top" | "perspective" | "unclear",
@@ -1705,7 +1738,7 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
   "items": [{
     "kind": "table"|"row"|"chair"|"zone"|"stage"|"podium"|"aisle"|"corridor"|"perimeter"|"door"|"entrance"|"carpet"|"buffet"|"column"|"stairs"|"balcony"|"chandelier"|"flower"|"arch"|"partition"|"decal"|"pedestal"|"stringLight"|"fountain"|"gazebo"|"djBooth"|"screen"|"instrument"|"bar"|"orderCounter"|"pickupCounter"|"pizzaOven"|"kitchenLine"|"displayCase"|"stylingStation"|"washBasin"|"condimentStation"|"loungeSofa"|"coffeeTable"|"car"|"parasol"|"landscape"|"homeFurniture",
     "x":0-100, "y":0-100, "w":0-100, "h":0-100, "anchor":"box",
-    "rotation":-180-180, "seats":number,
+    "faces": "top"|"right"|"bottom"|"left", "rotation":-180-180, "seats":number,
     "shape": "round"|"rectangular"|"square"|"oval"|"cocktail"|"highTop"|"arc",
     "hasCenterpiece": true,
     "stageShape": "rect"|"semiCircle",
@@ -1790,6 +1823,7 @@ Coordinate frame:
 - For EACH item: x,y = TOP-LEFT corner of the floor footprint; w = % of canvas WIDTH, h = % of canvas LENGTH (anchor="box").
 - Convert real sizes with the canvas meters: w% = meters / widthM × 100, h% = meters / heightM × 100 (a 1.8 m round table in a 30 m × 20 m room → w≈6, h≈9).
 - x,y,w,h always describe the footprint as drawn on the plan (axis-aligned). A bar, counter, stage, bench row or door running top-to-bottom simply has h > w: do not add rotation for that. rotation only for truly oblique items.
+${ROOM_PLAN_FACES_RULE}
 - Vertical photo / scan / PDF: view="top", appearance.imageRole="plan".
 - Perspective photo: view="perspective", appearance.imageRole="photo", lower confidence. Still project furniture onto the floor (near = high y, far = low y).
 - Photo of bare parquet / tile with no furniture: appearance.imageRole="texture".
@@ -1851,6 +1885,7 @@ Counting mission:
 - Theatre, amphitheater, arena, stadium: put the seats in "seating" (never as "row" items), sized for the requested capacity, with staircases every 20 to 30 seats and at least 2 m between the stage and the first row; canvas = the real size this capacity needs. Chandeliers carry chandelierStyle from the mood; a pool (kind="landscape", label="Piscine") carries poolShape.
 - w/h = real floor footprint in % of canvas width / length: w% = meters / widthM × 100, h% = meters / heightM × 100 (round 8 seats ≈ 1.8 m, cocktail ≈ 0.8 m, long banquet ≈ 2.4–3.6 m × 0.9 m).
 - x,y,w,h describe the footprint as drawn (axis-aligned): a bar, stage or door along a left/right wall has h > w; rotation only for oblique items.
+${ROOM_PLAN_FACES_RULE}
 
 ${ROOM_PLAN_SEATING_RULES}
 
@@ -1874,7 +1909,7 @@ JSON schema:
   "items": [{
     "kind": "table"|"row"|"chair"|"zone"|"stage"|"podium"|"aisle"|"corridor"|"perimeter"|"door"|"entrance"|"carpet"|"buffet"|"column"|"stairs"|"balcony"|"chandelier"|"flower"|"arch"|"partition"|"decal"|"pedestal"|"stringLight"|"fountain"|"gazebo"|"djBooth"|"screen"|"instrument"|"bar"|"orderCounter"|"pickupCounter"|"pizzaOven"|"kitchenLine"|"displayCase"|"stylingStation"|"washBasin"|"condimentStation"|"loungeSofa"|"car"|"parasol"|"landscape",
     "x":0-100, "y":0-100, "w":0-100, "h":0-100, "anchor":"box",
-    "rotation":-180-180, "seats":number,
+    "faces": "top"|"right"|"bottom"|"left", "rotation":-180-180, "seats":number,
     "shape": "round"|"rectangular"|"square"|"oval"|"cocktail"|"highTop"|"arc",
     "hasCenterpiece": true,
     "stageShape": "rect"|"semiCircle",
@@ -2089,7 +2124,7 @@ const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
   "inventory": [{ "name": "Canapé bleu", "kind": "loungeSofa" (a catalog kind, or "custom" for an object with no catalog kind), "count": 2, "frames": [0, 3, 7] }]
 - STEP 2 — "items": exactly the catalog objects of the inventory, as many items of each kind as its count, no more, no less. Add to each item "frames": the numbers of the images that show it.
 - Real scale, no stretching: keep each object's real size and the real gaps between objects (sofa depth ≈ 0.8–0.95 m, 2-seat ≈ 1.6 m, 3-seat ≈ 2.2 m, armchair ≈ 0.8 m, coffee table ≈ 0.6–1.2 m, floor tiles ≈ 0.6 m are a good ruler). If the video shows only part of the room, draw that part at real scale where it is (for example along the railing) and leave the rest of the plan empty: never spread objects out to fill the canvas.
-- Arrangement: reproduce how the objects relate — sofas facing each other or in an L around a table, back against the railing or wall, two sofas back to back — and give each sofa the "rotation" that makes it face the way it faces in the video.
+- Arrangement: reproduce how the objects relate — sofas facing each other or in an L around a table, back against the railing or wall, two sofas back to back — and give each one the side it "faces" in the video.
 - SPACING AND PLACEMENT — measure, never guess:
   · Place each object from its distance to the nearest wall and to its neighbours, in meters, then convert to %. Rulers: floor tiles (count them, ≈ 0.6 m each), ceiling grid bays or beams (count them and use the same spacing on the floor below), pendant lamps (each one usually hangs over a table, so the lamps give the table spacing), wall lights and windows (regular spacing), doors (0.9 m), people (shoulders ≈ 0.45 m, a step ≈ 0.7 m).
   · Against the wall means ON the wall line: a banquette, sofa, bar or counter that touches a wall in the video has its back edge exactly on that wall (0 m gap), not 0.5 m in front of it.
@@ -2111,7 +2146,7 @@ const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
   When a look-alike is possible, keep the most likely kind and fill certainty / alternativeKind / doubt.
 - HOME (bedroom, studio, living room, dressing room): list EVERYTHING that takes room on the floor, even when it is untidy. The bed or mattress, the clothes rack, the wardrobe, the pile of suitcases or bags and the TV are all "homeFurniture" or "screen" items, never "customObjects". Real sizes: double mattress 1.4–1.6 × 2 m, single 0.9 × 1.9 m, clothes rack 1–1.5 × 0.5 m, suitcase 0.5 × 0.3 m, 55-inch TV 1.23 m wide. A bed usually stands in a corner or with its head against a wall: draw it touching that wall. A TV on the ground has "mount": "floor", on the wall it really leans against.
 - Furniture people sit or lie on is STILL furniture: a sofa, bed or armchair partly hidden by people must be listed (estimate its full length from what shows between and behind them: back, arms, base, cushions). Never drop the sofa the filming group sits on, nor the bed somebody sleeps on.
-- Armchairs or sofa modules that touch each other (no gap between them) are drawn touching, aligned on the same line, with the same rotation.
+- Armchairs or sofa modules that touch each other (no gap between them) are drawn touching, aligned on the same line, with the same "faces".
 - Ignore: people, faces, hands, legs; everything standing ON a table (bottles, glasses, cups, plates, phones, ashtrays, menus, table numbers); cushions, pillows, blankets and throws (they belong to the sofa or the bed); handbags and coats that people carry; what is seen through windows or past a railing (other buildings, the city, the sky).
 
 Reading the frames:
@@ -2141,6 +2176,7 @@ Coordinate frame:
 - For EACH item: x,y = TOP-LEFT corner of the floor footprint; w = % of canvas WIDTH, h = % of canvas LENGTH (anchor="box").
 - Convert real sizes with the canvas meters: w% = meters / widthM × 100, h% = meters / heightM × 100.
 - x,y,w,h describe the footprint as drawn on the plan (axis-aligned): a bar, a bench or a sofa running top-to-bottom has h > w.
+${ROOM_PLAN_FACES_RULE}
 ${surveyed
     ? `
 THE ROOM IS ALREADY MEASURED AND DRAWN (see ROOM in the message): the canvas is the room, wall to wall.
@@ -2175,20 +2211,20 @@ For each custom object (ids "c0"…): "remove" when it is not really there, is a
 A low table between sofas must be "coffeeTable", never "table" (a "table" gets dining chairs).
 In a bedroom or a studio, look for what is often forgotten: clothes rack, wardrobe, pile of suitcases or bags, TV standing on the floor. Beds and these objects are "homeFurniture" with their "homeStyle"; a bed is about 2 m long, whatever the plan says. For a "screen", check "mount" ("wall", "floor" or "stand"), the wall it is really on, and "powered".
 Check that the sofa or banquette people are sitting on is in the draft: people hide it, but it is still there; add it in "missing" if absent.
-Armchairs that touch in the video must touch on the plan: same line, no gap, same rotation.
+Armchairs that touch in the video must touch on the plan: same line, no gap, same "faces".
 Check every seat: armchairs placed side by side are separate items (one back and one seat each), never merged into one sofa; a one-person lounge armchair is "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil". Split a draft sofa into armchairs with "fix" (narrower w) + "missing" (the other armchair) when the frames show separate backs.
 Check every CATEGORY with the look-alike guide (sofa / banquette "row" / lounge armchair / dining chair "chair", coffeeTable / table, bar / buffet / podium, screen vs mirror or window, column / partition). In "fix", give "kind" when the category is wrong, and "certainty" (0-1), "alternativeKind" and "doubt" (short French) when you are still unsure after looking.
 Names: "label" is the short common French name, 1 to 3 words, no color or material ("Canapé 3 places", "Table basse", "Narguilé"): fix labels that are long, descriptive or wrong. Sofas are usually 0.3–0.6 m from the low table they surround: fix any sofa drawn further away than in the video.
 
 Check sizes with scale cues: sofa seat ≈ 0.45 m high and 0.8–0.95 m deep, 3-seat sofa ≈ 2.2 m long, coffee table ≈ 0.4–0.5 m high, dining table ≈ 0.75 m high, door ≈ 2.1 m high, floor tile ≈ 0.6 m.
 Check spacing with rulers (floor tiles ≈ 0.6 m, ceiling bays, pendant lamps over tables, windows): what touches a wall in the video must touch it on the plan (back edge on the wall line), tables of one row keep the same line and the same pitch as in the video, the walkway keeps its real width, and no two objects overlap. Fix x, y of every object placed on the wrong side of the room or at the wrong distance.
-Check positions: which side of the table each sofa is on, what stands against the railing or wall, which way each sofa faces, and that nothing is spread out further apart than in the video.
+Check positions: which side of the table each sofa is on, what stands against the railing or wall, the side each sofa, bed, chair, counter, stage and screen "faces" (compare its back and its front with the walls in the frames), and that nothing is spread out further apart than in the video.
 Be strict: an object you cannot see in any frame must be removed, even if it is plausible for this kind of venue.
 
 JSON:
 {
-  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "rotation", "seats", "label", "shape", "color", "homeStyle", "mount", "powered", "certainty", "alternativeKind", "doubt" } }],
-  "missing": [{ "kind", "x", "y", "w", "h", "rotation", "seats", "label", "color", "homeStyle", "mount", "frames": [1] }],
+  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "faces", "rotation", "seats", "label", "shape", "color", "homeStyle", "mount", "powered", "certainty", "alternativeKind", "doubt" } }],
+  "missing": [{ "kind", "x", "y", "w", "h", "faces", "rotation", "seats", "label", "color", "homeStyle", "mount", "frames": [1] }],
   "customObjects": [{ "id": "c0", "verdict": "keep" | "remove", "frame": 3, "box": { "x", "y", "w", "h" }, "outline": [[x, y], …], "shape", "widthM", "depthM", "heightM", "reason": "short French reason" }],
   "warnings": ["short French notes about what could not be checked"]
 }
@@ -2414,7 +2450,8 @@ export function roomPlanVideoReviewText(input: {
       `x=${round1(box.x)} y=${round1(box.y)}`,
       box.w != null ? `w=${round1(box.w)}` : '',
       box.h != null ? `h=${round1(box.h)}${size}` : '',
-      item.rotation ? `rotation=${item.rotation}` : '',
+      item.faces ?? sideOfRotation(item.rotation) ? `faces=${item.faces ?? sideOfRotation(item.rotation)}` : '',
+      item.rotation && !sideOfRotation(item.rotation) ? `rotation=${item.rotation}` : '',
       item.seats != null ? `seats=${item.seats}` : '',
       item.shape ? `shape=${item.shape}` : '',
       item.homeStyle ? `homeStyle=${item.homeStyle}` : '',
@@ -2493,6 +2530,8 @@ export function applyRoomPlanVideoReview(
     const next: RoomPlanVisionItem = { ...item, ...(seenIn.length ? { frames: seenIn } : {}) };
     const kind = normalizeRoomPlanVisionKind(fix.kind);
     if (kind) next.kind = kind;
+    // Reclassé en canapé : son côté devient un angle, comme pour les autres canapés.
+    if (next.faces) applyItemFacing(next, next.faces);
     if (next.kind === 'homeFurniture') {
       next.homeStyle = readHomeStyle(fix.homeStyle, fix.label, fix.kind) ?? next.homeStyle ?? readHomeStyle(undefined, item.label);
       // Meuble de maison sans modèle connu : la catégorie d’origine reste la bonne.
@@ -2512,6 +2551,7 @@ export function applyRoomPlanVideoReview(
       next.anchor = 'box';
     }
     if (fix.rotation != null) next.rotation = Math.round(halfTurn(asNumber(fix.rotation, 0)));
+    applyItemFacing(next, fix.faces);
     if (fix.seats != null) next.seats = Math.round(clamp(asNumber(fix.seats, next.seats ?? 4), 1, 40));
     const label = asString(fix.label, 40);
     if (label) next.label = label;
@@ -2866,6 +2906,7 @@ export function videoBanquettesAsSofas(
     const rotation = horizontal ? (facing > 0 ? 0 : 180) : (facing > 0 ? 90 : 270);
     converted += 1;
     const next: RoomPlanVisionItem = { ...item, kind: 'loungeSofa', rotation, label: item.label || 'Banquette' };
+    delete next.faces;
     delete next.seats;
     delete next.chairStyle;
     return next;
@@ -3057,6 +3098,16 @@ export function arrangeVideoSpacing(
       i === best!.i && alone && next[i].kind === 'loungeSofa' && next[i].rotation == null ? { rotation: facing } : {}
     )));
     if (!done) walled += 1;
+  }
+
+  // Personne ne s’assoit face au mur qu’il touche : ce sens-là a été lu à l’envers.
+  for (const i of solid) {
+    const side = next[i].kind === 'loungeSofa' ? sideOfRotation(next[i].rotation) : undefined;
+    if (!side) continue;
+    const box = boxes[i]!;
+    const gaps = { top: box.y0 - room.y0, bottom: room.y1 - box.y1, left: box.x0 - room.x0, right: room.x1 - box.x1 };
+    const behind = ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' } as const)[side];
+    if (gaps[side] <= 0.15 && gaps[behind] > gaps[side] + 0.5) next[i] = { ...next[i], rotation: SIDE_DEG[behind] };
   }
 
   // 4) Tables en rangée : même ligne, intervalles réguliers (premier et dernier restent en place).
