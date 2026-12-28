@@ -1,5 +1,5 @@
 import { LANDSCAPE_STYLE_META, isPoolShape, type LandscapeStyle, type PoolShape } from '@/lib/roomOutdoorUtils';
-import { HOME_FURNITURE_META, type HomeFurnitureStyle } from '@/lib/roomHomeFurniture';
+import { HOME_FURNITURE_META, homeFurnitureFootprintPct, isHomeFurnitureStyle, orientHomeFurniture, type HomeFurnitureStyle } from '@/lib/roomHomeFurniture';
 import { api } from '@/lib/api';
 import { isStudioJobAccepted, type StudioJobAccepted } from '@/lib/studioJobs';
 import { applyServerAllowance, getOrCreateDeviceId, AI_ROOM_PLAN_TOKEN_COST, type AiAllowance } from '@/lib/aiTokens';
@@ -12,8 +12,8 @@ import { cleanWallBands, type RoomWallBand } from '@/lib/roomWallPaint';
 import { planVideoMural, type VideoMural } from '@/lib/roomVideoMurals';
 import { GRAFFITI_STYLE_LABELS, clampWallArt, createWallArt, type GraffitiStyle, type RoomWallArt } from '@/lib/roomWallArt';
 import type { FloorType } from '@/lib/roomThemeUtils';
-import { clipFloorsToRoom, IMPORTED_TABLE_LEGS, importedColumnLook, importedDoorLeaf, standFreeScreens } from '@/lib/roomVideoLooks';
-import { IMPORTED_LIGHT, importedCeilingM, importedWallSegment } from '@/lib/roomVideoImport';
+import { clipFloorsToRoom, hangVideoCurtains, IMPORTED_TABLE_LEGS, importedColumnLook, importedDoorLeaf, lowTvLook, standFreeScreens } from '@/lib/roomVideoLooks';
+import { IMPORTED_LIGHT, importedCeilingM, importedWallSegment, ROOM_SIZE_MIN_M } from '@/lib/roomVideoImport';
 import {
   VENUE_SIDE_MAX_M,
   dropCountedSeating,
@@ -173,7 +173,8 @@ export type RoomPlanVisionItemKind =
   | 'coffeeTable'
   | 'car'
   | 'parasol'
-  | 'landscape';
+  | 'landscape'
+  | 'homeFurniture';
 
 export interface RoomPlanVisionItem {
   kind: RoomPlanVisionItemKind;
@@ -209,6 +210,11 @@ export interface RoomPlanVisionItem {
   instrumentStyle?: string;
   barStyle?: string;
   chandelierStyle?: string;
+  /** Meuble de maison : lit, armoire, portant, valises… */
+  homeStyle?: string;
+  /** Écran : accroché, posé par terre ou sur un meuble bas ; `powered` = false quand il est noir. */
+  mount?: 'wall' | 'floor' | 'stand';
+  powered?: boolean;
   poolShape?: string;
   /** Rangée de gradin : 0 au pied de la scène, +1 par marche. */
   tier?: number;
@@ -231,6 +237,8 @@ export interface RoomPlanVisionOpening {
   /** Porte ou portail : couleur et matière du vantail. */
   color?: string;
   material?: 'wood' | 'metal' | 'glass';
+  /** Fenêtre : rideaux vus, avec leur couleur. */
+  curtainColor?: string;
 }
 
 export interface RoomPlanVisionWallArt {
@@ -318,6 +326,8 @@ export interface RoomPlanVisionRoom {
   light?: 'day' | 'evening' | 'night';
   /** Cour, terrasse : rien au-dessus. */
   openSky?: boolean;
+  /** Usage de la pièce : chambre, séjour, restaurant… */
+  use?: string;
   sides?: { top?: string; right?: string; bottom?: string; left?: string };
 }
 
@@ -392,6 +402,7 @@ const FIXTURE_KINDS = new Set<RoomLayoutBlueprint['fixtures'][number]['kind']>([
   'car',
   'parasol',
   'landscape',
+  'homeFurniture',
 ]);
 
 const OUTLINE_SHAPES = new Set<RoomOutlineShape>([
@@ -506,8 +517,8 @@ const VISION_KIND_ALIASES: Record<string, RoomPlanVisionItemKind> = {
   mesa: 'table',
   desk: 'table',
   bureau: 'table',
-  bed: 'table',
-  lit: 'table',
+  bed: 'homeFurniture',
+  lit: 'homeFurniture',
 
   // Sièges, banquettes & rangées
   chairs: 'chair',
@@ -753,7 +764,7 @@ const ZONE_KIND_ALIASES: Record<string, ZoneKind> = {
   salon: 'vip',
 };
 
-const CANVAS_MIN_M = 5;
+const CANVAS_MIN_M = ROOM_SIZE_MIN_M;
 const CANVAS_MAX_M = VENUE_SIDE_MAX_M;
 const CANVAS_KEEP_RELATIVE_DELTA = 0.15;
 const CANVAS_KEEP_CONFIDENCE_BELOW = 0.2;
@@ -1110,9 +1121,9 @@ export function measuredTableSize(
  * (restaurant, bar, salon). Le mur LED scénique, posé au sol, est réservé aux grands écrans.
  */
 export function importedScreenLook(
-  item: Pick<RoomPlanVisionItem, 'w' | 'h' | 'label'>,
+  item: Pick<RoomPlanVisionItem, 'w' | 'h' | 'label' | 'mount' | 'powered'>,
   canvas: RoomLayoutBlueprint['canvas'],
-): { screenKind: ScreenKind; screenElevationM: number; screenTiltDeg: number; screenRatio?: ScreenRatio } {
+): { screenPowered?: boolean; screenKind: ScreenKind; screenElevationM: number; screenTiltDeg: number; screenRatio?: ScreenRatio } {
   const label = (item.label || '').toLowerCase();
   const widthM = Math.max(((item.w ?? 0) / 100) * canvas.widthM, ((item.h ?? 0) / 100) * canvas.heightM);
   const pick = (screenKind: ScreenKind) => ({
@@ -1120,9 +1131,12 @@ export function importedScreenLook(
     screenElevationM: screenKindDefaults[screenKind].elevationM,
     screenTiltDeg: screenKindDefaults[screenKind].tiltDeg,
     ...(screenKindDefaultRatio[screenKind] ? { screenRatio: screenKindDefaultRatio[screenKind] } : {}),
+    ...(item.powered === false ? { screenPowered: false } : {}),
   });
   if (/projec|toile|cin[ée]ma/.test(label)) return pick('cinemaScreen');
   if (/led|mur d.?images|mur vid|video ?wall/.test(label)) return pick(widthM >= 3 ? 'stageLedWall' : 'videoWall');
+  const low = lowTvLook(item.mount, widthM);
+  if (low) return { ...pick('wallTv'), ...low };
   return pick(widthM > 0 && widthM <= 2.6 ? 'wallTv' : 'stageLedWall');
 }
 
@@ -1414,12 +1428,15 @@ export function importedWallOpenings(wall: ImportedWall, project: (t: number) =>
           ...(o.heightM ? { heightM: o.heightM } : {}),
           ...importedDoorLeaf(o),
         })
-      : createWallOpening('window', {
-          t: project(o.t),
-          ...(o.widthM ? { widthM: o.widthM } : {}),
-          ...(o.heightM ? { heightM: o.heightM } : {}),
-          ...(o.sillM !== undefined ? { sillM: o.sillM } : {}),
-        })));
+      : {
+          ...createWallOpening('window', {
+            t: project(o.t),
+            ...(o.widthM ? { widthM: o.widthM } : {}),
+            ...(o.heightM ? { heightM: o.heightM } : {}),
+            ...(o.sillM !== undefined ? { sillM: o.sillM } : {}),
+          }),
+          ...(o.curtainColor ? { hasCurtains: true, curtainColor: o.curtainColor } : {}),
+        }));
   }
   return [
     ...wall.doors.map((t) => createWallOpening('door', { t: project(t), style: 'single' })),
@@ -1903,7 +1920,22 @@ export function applyRoomPlanVisionDraft(
         const meta = HOME_FURNITURE_META[style];
         created = { ...created, homeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
       }
-      const box = orientImportedBox(kind, itemFootprint(item, { w: created.w, h: created.h }), item.rotation, canvas, roomCenter);
+      const homeStyle = kind === 'homeFurniture' && isHomeFurnitureStyle(item.homeStyle) ? item.homeStyle : undefined;
+      if (kind === 'homeFurniture' && !homeStyle) {
+        warnings.push(`« ${item.label || 'Meuble'} » non reconnu — à placer à la main.`);
+        continue;
+      }
+      if (homeStyle) {
+        const meta = HOME_FURNITURE_META[homeStyle];
+        // La couleur lue sur un lit est celle du linge, pas de son cadre en bois.
+        created = { ...created, homeStyle, label: meta.label, heightM: meta.heightM, color: homeStyle === 'bed' ? meta.color : item.color ?? meta.color };
+      }
+      const footprint = itemFootprint(item, homeStyle
+        ? homeFurnitureFootprintPct(homeStyle, canvas.widthM, canvas.heightM)
+        : { w: created.w, h: created.h });
+      const box = homeStyle
+        ? orientHomeFurniture(homeStyle, footprint, canvas, item.rotation)
+        : orientImportedBox(kind, footprint, item.rotation, canvas, roomCenter);
       const rot = (fixtureKind === 'door' || fixtureKind === 'entrance')
         ? normalizeDoorOrthogonal(box.rotation ?? 0)
         : box.rotation;
@@ -2098,7 +2130,7 @@ export function applyRoomPlanVisionDraft(
         withEntrance: false,
         heightM: ceilingM,
         texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
-      }),
+      }).map((wall) => (draft.source === 'video' ? { ...wall, openings: [] } : wall)),
       scaledDraft.walls,
       canvas,
       (n) => { skippedWallImages += n; },
@@ -2124,8 +2156,8 @@ export function applyRoomPlanVisionDraft(
       heightM: ceilingM,
       texture: wallTexture ?? existingWalls[0]?.texture ?? 'plaster',
     }).map((wall) => ({ ...wall, color: wallColor, storyId }));
-    // Les fenêtres du contour sont un décor par défaut : une salle de spectacle n’en a pas.
-    if (venueSeating) walls = walls.map((wall) => ({ ...wall, openings: [] }));
+    // Les fenêtres du contour sont un décor par défaut : une salle de spectacle ou filmée n’en a pas.
+    if (venueSeating || draft.source === 'video') walls = walls.map((wall) => ({ ...wall, openings: [] }));
     walls = anchorDoorsToWalls(walls, fixtures, selection, canvas);
     if (!existingWalls.length) {
       warnings.push('Contour généré automatiquement d’après l’analyse IA.');
@@ -2133,6 +2165,10 @@ export function applyRoomPlanVisionDraft(
   }
 
   if (draft.source === 'video') standFreeScreens(fixtures, openSpace ? [] : walls, canvas);
+  const curtains = draft.source === 'video'
+    ? hangVideoCurtains(walls, appearance?.curtainColor, canvas)
+    : { walls, showCurtains: appearance?.curtainColor ? true : current.metadata.showCurtains };
+  walls = curtains.walls;
 
   if (skippedWallImages > 0) {
     warnings.push(`${skippedWallImages} image${skippedWallImages > 1 ? 's' : ''} murale${skippedWallImages > 1 ? 's' : ''} repérée${skippedWallImages > 1 ? 's' : ''} : ajoutez vos photos depuis « Images et graffitis » du mur.`);
@@ -2197,7 +2233,7 @@ export function applyRoomPlanVisionDraft(
         ? true
         : undefined,
       curtainColor: appearance?.curtainColor ?? current.metadata.curtainColor,
-      showCurtains: appearance?.curtainColor ? true : current.metadata.showCurtains,
+      showCurtains: curtains.showCurtains,
       // Les lustres importés sont dessinés à leur place : pas de jeu d’ambiance en double par-dessus.
       showChandeliers: chandelierFixtures.length > 0 ? false : current.metadata.showChandeliers,
       ...(draft.room?.light

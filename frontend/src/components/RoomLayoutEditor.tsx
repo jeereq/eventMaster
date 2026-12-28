@@ -85,6 +85,7 @@ import {
   type HomeFurnitureGroup,
   type HomeFurnitureStyle,
 } from '@/lib/roomHomeFurniture';
+import { ROOM_SIZE_MIN_M } from '@/lib/roomVideoImport';
 import { useAuth } from '@/context/AuthContext';
 import LayoutActionPanel from '@/components/LayoutActionPanel';
 import ImageCropModal from '@/components/ImageCropModal';
@@ -6255,7 +6256,7 @@ export default function RoomLayoutEditor({
                       <span className="font-semibold text-muted">Largeur (m)</span>
                       <input
                         type="number"
-                        min={5}
+                        min={ROOM_SIZE_MIN_M}
                         max={VENUE_SIDE_MAX_M}
                         value={blueprint.canvas.widthM}
                         onChange={(e) => updateBlueprint(resizeVenueCanvas(blueprint, { ...blueprint.canvas, widthM: Math.min(VENUE_SIDE_MAX_M, parseFloat(e.target.value) || 5) }), { message: 'Largeur de salle modifiée', kind: 'settings' })}
@@ -6266,7 +6267,7 @@ export default function RoomLayoutEditor({
                       <span className="font-semibold text-muted">Longueur (m)</span>
                 <input
                   type="number"
-                  min={5}
+                  min={ROOM_SIZE_MIN_M}
                   max={VENUE_SIDE_MAX_M}
                   value={blueprint.canvas.heightM}
                   onChange={(e) => updateBlueprint(resizeVenueCanvas(blueprint, { ...blueprint.canvas, heightM: Math.min(VENUE_SIDE_MAX_M, parseFloat(e.target.value) || 5) }), { message: 'Longueur de salle modifiée', kind: 'settings' })}

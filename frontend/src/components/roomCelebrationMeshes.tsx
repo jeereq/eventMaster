@@ -1165,19 +1165,25 @@ export function WallTvMesh({
   const tiltRad = (tiltDeg * Math.PI) / 180;
   const emissiveColor = powered ? '#1e3a8a' : '#020617';
   const emissiveInt = powered ? 0.65 : 0;
+  // Posée par terre (appuyée au mur) ou sur un meuble : aucun support mural derrière elle.
+  const hung = elevationM - h / 2 > 0.75;
 
   return (
     <group position={[0, elevationM, 0]}>
-      {/* Support mural VESA arrière en acier noir */}
-      <mesh position={[0, 0, -0.06]} castShadow>
-        <boxGeometry args={[0.26, 0.22, 0.03]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.85} roughness={0.3} />
-      </mesh>
-      {/* Bras articulé de fixation murale */}
-      <mesh position={[0, 0, -0.03]} castShadow>
-        <boxGeometry args={[0.08, 0.08, 0.05]} />
-        <meshStandardMaterial color="#334155" metalness={0.9} roughness={0.2} />
-      </mesh>
+      {hung ? (
+        <>
+          {/* Support mural VESA arrière en acier noir */}
+          <mesh position={[0, 0, -0.06]} castShadow>
+            <boxGeometry args={[0.26, 0.22, 0.03]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.85} roughness={0.3} />
+          </mesh>
+          {/* Bras articulé de fixation murale */}
+          <mesh position={[0, 0, -0.03]} castShadow>
+            <boxGeometry args={[0.08, 0.08, 0.05]} />
+            <meshStandardMaterial color="#334155" metalness={0.9} roughness={0.2} />
+          </mesh>
+        </>
+      ) : null}
 
       {/* Ensemble téléviseur orienté et incliné */}
       <group rotation={[tiltRad, 0, 0]}>

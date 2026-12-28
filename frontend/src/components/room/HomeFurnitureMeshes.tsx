@@ -8,6 +8,7 @@
  */
 
 import { RoundedBox } from '@react-three/drei';
+import * as THREE from 'three';
 import { SurfaceMat } from '@/components/room/SurfaceMaterial';
 import { cachedGeometry, legGeometry, moldedDiscGeometry } from '@/components/room/furnitureGeometry';
 import { beddingGeometry, channelPanelGeometry, joineryBox, pillowGeometry, sofaGeometries } from '@/components/room/upholsteryGeometry';
@@ -107,6 +108,253 @@ function Bed({ w, d, color, selected }: Props) {
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
+
+/** Matelas posé sur des palettes : linge froissé, un oreiller, pas de tête de lit. */
+function LowBed({ w, d, color, selected }: Props) {
+  const palletH = 0.15;
+  const mattressH = 0.2;
+  const topY = palletH + mattressH;
+  const cover = tint(color ?? '#d9cdb8', selected);
+  const boards = Math.max(4, Math.round(d / 0.2));
+  const runners = Math.max(3, Math.round(w / 0.6) + 1);
+  const pallet = tint('#c49a68', selected);
+  return (
+    <group>
+      {Array.from({ length: runners }).map((_, i) => (
+        <mesh key={`r${i}`} position={[-w / 2 + 0.05 + (i * (w - 0.1)) / (runners - 1), palletH / 2 - 0.01, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.09, palletH - 0.02, d]} />
+          <SurfaceMat color={pallet} finish="wood" roughness={0.85} />
+        </mesh>
+      ))}
+      {Array.from({ length: boards }).map((_, i) => (
+        <mesh key={`b${i}`} position={[0, palletH - 0.01, -d / 2 + (i + 0.5) * (d / boards)]} castShadow receiveShadow>
+          <boxGeometry args={[w, 0.02, (d / boards) * 0.72]} />
+          <SurfaceMat color={i % 3 === 1 ? tint('#b58a59', selected) : pallet} finish="wood" roughness={0.85} />
+        </mesh>
+      ))}
+      <mesh position={[0, palletH + mattressH / 2, 0]} geometry={joineryBox(w - 0.06, mattressH, d - 0.06, 0.06)} castShadow receiveShadow>
+        <SurfaceMat color={LINEN} finish="linen" repeat={4} />
+      </mesh>
+      <mesh position={[0, topY + 0.004, d / 2 - 0.02 - d * 0.33]} geometry={beddingGeometry({ w: w - 0.04, len: d * 0.66, drop: 0.16, loft: 0.05, foot: true, seed: 9 })} castShadow receiveShadow>
+        <SurfaceMat color={cover} finish="linen" repeat={4} side={2} />
+      </mesh>
+      <mesh position={[-w * 0.14, topY + 0.07, -d / 2 + 0.28]} rotation={[0.12, 0.12, 0]} geometry={pillowGeometry(Math.min(0.62, w * 0.46), 0.15, 0.42, 4)} castShadow receiveShadow>
+        <SurfaceMat color="#fbf8f2" finish="linen" repeat={4} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Armoire fermée : caisson, portes battantes affleurantes et poignées. */
+function Closet({ w, d, color, selected }: Props) {
+  const h = 2.1;
+  const wood = color ?? OAK;
+  const doors = Math.max(1, Math.round(w / 0.5));
+  const doorW = (w - 0.03) / doors;
+  return (
+    <group>
+      <mesh position={[0, h / 2 + 0.03, -0.012]} geometry={joineryBox(w, h - 0.06, d - 0.024)} castShadow receiveShadow>
+        <SurfaceMat color={tint(wood, selected)} finish="wood" roughness={0.62} vertical />
+      </mesh>
+      <mesh position={[0, 0.03, 0]}>
+        <boxGeometry args={[w - 0.04, 0.06, d - 0.08]} />
+        <SurfaceMat color="#2b221a" finish="plain" roughness={0.9} />
+      </mesh>
+      {Array.from({ length: doors }).map((_, i) => {
+        const x = -w / 2 + 0.015 + (i + 0.5) * doorW;
+        // Les portes s’ouvrent par paires : la poignée est du côté de la voisine.
+        const pull = doors === 1 ? 1 : i % 2 === 0 ? 1 : -1;
+        return (
+          <group key={i} position={[x, h / 2 + 0.03, d / 2 - 0.012]}>
+            <mesh geometry={joineryBox(doorW - 0.006, h - 0.1, 0.022, 0.004)} castShadow receiveShadow>
+              <SurfaceMat color={tint(wood, selected)} finish="wood" roughness={0.6} vertical />
+            </mesh>
+            <mesh position={[pull * (doorW / 2 - 0.05), -0.02, 0.026]} castShadow>
+              <boxGeometry args={[0.012, 0.18, 0.016]} />
+              <SurfaceMat color="#6f6a63" finish="metal" />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+const SHIRTS = ['#f4f1ea', '#2f3b4c', '#c9b18c', '#8b2f38', '#5f7f9b', '#e6d8bf', '#3d4a3a', '#d6d9dd', '#7a5a45', '#1f2226'];
+
+/** Portant métallique : deux montants, une barre, des chemises sur cintres. */
+function ClothesRack({ w, d, color, selected }: Props) {
+  const h = 1.62;
+  const metal = tint(color ?? '#2b2c30', selected);
+  const barY = h - 0.03;
+  const count = Math.max(4, Math.round((w - 0.16) / 0.075));
+  return (
+    <group>
+      {([-1, 1] as const).map((s) => (
+        <group key={s} position={[s * (w / 2 - 0.02), 0, 0]}>
+          <mesh position={[0, h / 2, 0]} castShadow>
+            <cylinderGeometry args={[0.014, 0.014, h, 14]} />
+            <SurfaceMat color={metal} finish="metal" />
+          </mesh>
+          <mesh position={[0, 0.04, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.014, 0.014, d, 12]} />
+            <SurfaceMat color={metal} finish="metal" />
+          </mesh>
+        </group>
+      ))}
+      {[barY, 0.18].map((y) => (
+        <mesh key={y} position={[0, y, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+          <cylinderGeometry args={[0.013, 0.013, w - 0.04, 14]} />
+          <SurfaceMat color={metal} finish="metal" />
+        </mesh>
+      ))}
+      {Array.from({ length: count }).map((_, i) => {
+        const x = -w / 2 + 0.1 + (i + 0.5) * ((w - 0.2) / count);
+        const len = 0.72 + ((i * 7) % 5) * 0.045;
+        const wide = Math.min(d * 0.92, 0.46) * (0.9 + ((i * 3) % 4) * 0.033);
+        const fabric = tint(SHIRTS[(i * 3 + 1) % SHIRTS.length], selected);
+        return (
+          <group key={i} position={[x, barY, 0]} rotation={[0, ((i % 3) - 1) * 0.1, 0]}>
+            {/* crochet du cintre */}
+            <mesh position={[0, -0.03, 0]}>
+              <cylinderGeometry args={[0.003, 0.003, 0.07, 6]} />
+              <SurfaceMat color="#b9bcc2" finish="chrome" />
+            </mesh>
+            <mesh position={[0, -0.09, 0]} geometry={shirtGeometry(wide, len)} castShadow receiveShadow>
+              <SurfaceMat color={fabric} finish="linen" repeat={3} side={2} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/** Chemise pendue, vue de profil dans le portant : épaules tombantes, manches le long du corps. */
+function shirtGeometry(width: number, len: number) {
+  return cachedGeometry(`shirt:${Math.round(width * 100)}:${Math.round(len * 100)}`, () => {
+    const half = width / 2;
+    const body = half * 0.68;
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.05, 0);
+    shape.lineTo(-body, -0.075);
+    shape.lineTo(-half, -0.2);
+    shape.lineTo(-half * 0.97, -len * 0.74);
+    shape.lineTo(-half * 0.76, -len * 0.75);
+    shape.lineTo(-body * 0.94, -0.26);
+    shape.lineTo(-body, -len);
+    shape.lineTo(body, -len);
+    shape.lineTo(body * 0.94, -0.26);
+    shape.lineTo(half * 0.76, -len * 0.75);
+    shape.lineTo(half * 0.97, -len * 0.74);
+    shape.lineTo(half, -0.2);
+    shape.lineTo(body, -0.075);
+    shape.lineTo(0.05, 0);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+    geo.translate(0, 0, -0.009);
+    // Le portant range les chemises de profil : leur largeur suit la profondeur du meuble.
+    geo.rotateY(Math.PI / 2);
+    return geo;
+  });
+}
+
+/** Commode : trois rangs de tiroirs. */
+function Dresser({ w, d, color, selected }: Props) {
+  const h = 0.85;
+  const wood = tint(color ?? OAK, selected);
+  const cols = w > 0.9 ? 2 : 1;
+  const rowH = (h - 0.14) / 3;
+  const colW = (w - 0.04) / cols;
+  return (
+    <group>
+      <mesh position={[0, h / 2 + 0.03, -0.01]} geometry={joineryBox(w, h - 0.06, d - 0.02)} castShadow receiveShadow>
+        <SurfaceMat color={wood} finish="wood" roughness={0.6} />
+      </mesh>
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.06), 0.03, sz * (d / 2 - 0.06)]}>
+          <boxGeometry args={[0.05, 0.06, 0.05]} />
+          <Wood color={OAK_DARK} selected={selected} />
+        </mesh>
+      )))}
+      {Array.from({ length: 3 * cols }).map((_, i) => {
+        const row = Math.floor(i / cols);
+        const x = -w / 2 + 0.02 + ((i % cols) + 0.5) * colW;
+        const y = 0.09 + (row + 0.5) * rowH;
+        return (
+          <group key={i} position={[x, y, d / 2 - 0.012]}>
+            <mesh geometry={joineryBox(colW - 0.012, rowH - 0.012, 0.022, 0.004)} castShadow receiveShadow>
+              <SurfaceMat color={wood} finish="wood" roughness={0.58} />
+            </mesh>
+            <mesh position={[0, 0, 0.024]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.014, 0.011, 0.024, 16]} />
+              <SurfaceMat color={BRASS} finish="brass" />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/** Une valise rigide debout : coque nervurée, poignée et roulettes. */
+function Suitcase({ x, z = 0, w, h, d, color, turn = 0, selected }: { x: number; z?: number; w: number; h: number; d: number; color: string; turn?: number; selected?: boolean }) {
+  const shell = tint(color, selected);
+  return (
+    <group position={[x, 0, z]} rotation={[0, turn, 0]}>
+      <mesh position={[0, 0.05 + (h - 0.05) / 2, 0]} geometry={joineryBox(w, h - 0.05, d, 0.045)} castShadow receiveShadow>
+        <SurfaceMat color={shell} finish="lacquer" roughness={0.45} />
+      </mesh>
+      {([-0.3, -0.1, 0.1, 0.3] as const).map((r) => (
+        <mesh key={r} position={[r * w, 0.05 + (h - 0.05) / 2, d / 2]} geometry={joineryBox(w * 0.06, h * 0.78, 0.014, 0.005)} castShadow>
+          <SurfaceMat color={shell} finish="lacquer" roughness={0.5} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.05 + (h - 0.05) / 2, 0]}>
+        <boxGeometry args={[w + 0.003, h - 0.15, 0.012]} />
+        <SurfaceMat color="#17181b" finish="plain" roughness={0.7} />
+      </mesh>
+      <mesh position={[0, h + 0.02, 0]} geometry={joineryBox(w * 0.36, 0.022, 0.03, 0.008)} castShadow>
+        <SurfaceMat color="#17181b" finish="plain" roughness={0.6} />
+      </mesh>
+      {([-1, 1] as const).flatMap((sx) => ([-1, 1] as const).map((sz) => (
+        <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.05), 0.026, sz * (d / 2 - 0.05)]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.026, 0.026, 0.022, 14]} />
+          <SurfaceMat color="#17181b" finish="plain" roughness={0.6} />
+        </mesh>
+      )))}
+    </group>
+  );
+}
+
+/** Valises, sac souple et carton entassés, autant que l’emprise en contient. */
+function Luggage({ w, d, color, selected }: Props) {
+  const main = color ?? '#33475b';
+  const single = w < 0.75;
+  const caseD = Math.min(0.28, d * 0.55);
+  const bagW = Math.min(0.58, w * 0.5);
+  return (
+    <group>
+      <Suitcase x={single ? 0 : -w / 2 + 0.25} z={-d / 2 + caseD / 2 + 0.03} w={Math.min(0.46, w * 0.92)} h={0.7} d={caseD} color={main} turn={0.04} selected={selected} />
+      {single ? null : (
+        <>
+          {/* carton, puis sac de voyage posé dessus */}
+          <mesh position={[w / 2 - bagW / 2 - 0.02, 0.17, -d / 2 + Math.min(0.42, d * 0.8) / 2 + 0.02]} rotation={[0, -0.06, 0]} geometry={joineryBox(bagW, 0.34, Math.min(0.42, d * 0.8), 0.006)} castShadow receiveShadow>
+            <SurfaceMat color={tint('#b98f61', selected)} finish="plain" roughness={0.92} />
+          </mesh>
+          <mesh position={[w / 2 - bagW / 2 - 0.02, 0.34 + 0.13, -d / 2 + 0.22]} rotation={[0, 0.08, 0]} geometry={joineryBox(bagW * 0.96, 0.27, Math.min(0.32, d * 0.62), 0.11)} castShadow receiveShadow>
+            <SurfaceMat color={tint('#5b4636', selected)} finish="fabric" repeat={4} />
+          </mesh>
+          <mesh position={[w / 2 - bagW / 2 - 0.02, 0.6, -d / 2 + 0.22]} rotation={[0, 0.08, 0]} castShadow>
+            <torusGeometry args={[0.09, 0.011, 8, 24, Math.PI]} />
+            <SurfaceMat color="#2b211a" finish="leather" />
+          </mesh>
+          {w > 1 ? <Suitcase x={-w / 2 + 0.62} z={-d / 2 + 0.16} w={0.36} h={0.54} d={Math.min(0.22, d * 0.45)} color="#8b2f38" turn={-0.12} selected={selected} /> : null}
+        </>
+      )}
     </group>
   );
 }
@@ -537,6 +785,11 @@ function Vanity({ w, d, color, selected, metalFinish }: Props) {
 export function HomeFurnitureMesh({ style, ...props }: Props & { style: HomeFurnitureStyle }) {
   switch (style) {
     case 'bed': return <Bed {...props} />;
+    case 'lowBed': return <LowBed {...props} />;
+    case 'closet': return <Closet {...props} />;
+    case 'clothesRack': return <ClothesRack {...props} />;
+    case 'dresser': return <Dresser {...props} />;
+    case 'luggage': return <Luggage {...props} />;
     case 'nightstand': return <Nightstand {...props} />;
     case 'wardrobe': return <Wardrobe {...props} />;
     case 'desk': return <Desk {...props} />;

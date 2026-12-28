@@ -21,7 +21,8 @@ type PlanSize = { widthM: number; heightM: number };
 export const ROOM_CEILING_MIN_M = 2.1;
 /** Cage de scène ou voûte d’aréna comprises : la lecture garde 12 m pour une salle ordinaire. */
 export const ROOM_CEILING_MAX_M = 60;
-export const ROOM_SIZE_MIN_M = 5;
+/** Une chambre ou une loge fait 3 à 4 m de côté. */
+export const ROOM_SIZE_MIN_M = 2;
 export const ROOM_SIZE_MAX_M = 320;
 
 /** Hauteur de plafond relevée dans la vidéo, dans les limites d’une vraie salle. */
@@ -40,7 +41,7 @@ export const IMPORTED_LIGHT: Record<NonNullable<RoomPlanVisionRoom['light']>, Li
   night: 'night',
 };
 
-const GLASS_FRAME = '#26282b';
+export const GLASS_FRAME = '#26282b';
 /** Largeur d’un vitrage courant entre deux montants. */
 const GLASS_BAY_M = 1.5;
 

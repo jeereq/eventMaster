@@ -5,6 +5,7 @@ import {
   introViewLabel,
   isPresetIntroView,
   resolveIntroView,
+  smallRoomSetback,
   topDownIntroDistance,
 } from './roomIntroView.ts';
 
@@ -42,5 +43,13 @@ describe('roomIntroView', () => {
 
   it('ne colle jamais la caméra au sol d’une très petite pièce', () => {
     assert.equal(topDownIntroDistance({ widthM: 2, depthM: 2, fovDeg: 45, aspect: 1 }), 6);
+  });
+
+  it('recule pour une chambre, jamais pour une salle', () => {
+    assert.equal(smallRoomSetback(20, 16, false), 1);
+    assert.equal(smallRoomSetback(8, 6, false), 1);
+    assert.ok(smallRoomSetback(4.2, 4.4, false) > 1.25);
+    assert.equal(smallRoomSetback(2, 2, false), 1.35);
+    assert.equal(smallRoomSetback(4, 4, true), 1);
   });
 });

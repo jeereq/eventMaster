@@ -16,6 +16,7 @@ import {
   roomPlanVideoKeyframeUrls,
 } from './roomPlanVideo.ts';
 import {
+  ROOM_MIN_M,
   ROOM_PLAN_VIDEO_ROOM_CHECK,
   ROOM_PLAN_VIDEO_ROOM_REVIEW_SYSTEM,
   ROOM_PLAN_VIDEO_SURVEY_SYSTEM,
@@ -35,6 +36,17 @@ import {
   type RoomPlanVideoScope,
   type RoomPlanVideoSurvey,
 } from './roomPlanVideoSurvey.ts';
+import {
+  HOME_RULES,
+  bedroomScale,
+  fitRoomToBed,
+  headBedsToWall,
+  homeInventoryKind,
+  homeObjectsAsItems,
+  isHomeBed,
+  readHomeStyle,
+  type RoomPlanHomeStyle,
+} from './roomPlanHomeFurniture.ts';
 import { placeVideoScreens, realVideoSizes, resolveMuralFrames, uprightVideoSofas } from './roomPlanVideoObjects.ts';
 import {
   ROOM_PLAN_SEATING_CHECK,
@@ -61,7 +73,7 @@ type HttpError = Error & { status?: number };
 
 export const ROOM_PLAN_AI_GROUP_ID = 'ai-import';
 export const ROOM_PLAN_VISION_ITEM_MAX = 120;
-export const ROOM_PLAN_CANVAS_MIN_M = 5;
+export const ROOM_PLAN_CANVAS_MIN_M = ROOM_MIN_M;
 export const ROOM_PLAN_CANVAS_MAX_M = 80;
 export const ROOM_PLAN_DATA_URL_MAX_CHARS = 12_000_000;
 
@@ -165,6 +177,7 @@ const ITEM_KINDS = new Set([
   'car',
   'parasol',
   'landscape',
+  'homeFurniture',
 ]);
 
 /** Styles reconnus pour les éléments du rendu 3D (valeurs inconnues ignorées). */
@@ -212,8 +225,27 @@ const KIND_ALIASES: Record<string, RoomPlanVisionItemKind> = {
   mesas: 'table',
   mesassala: 'table',
   mesa: 'table',
-  bed: 'table',
-  lit: 'table',
+  bed: 'homeFurniture',
+  lit: 'homeFurniture',
+  litdouble: 'homeFurniture',
+  mattress: 'homeFurniture',
+  matelas: 'homeFurniture',
+  wardrobe: 'homeFurniture',
+  closet: 'homeFurniture',
+  armoire: 'homeFurniture',
+  dressing: 'homeFurniture',
+  dresser: 'homeFurniture',
+  commode: 'homeFurniture',
+  nightstand: 'homeFurniture',
+  chevet: 'homeFurniture',
+  clothesrack: 'homeFurniture',
+  portant: 'homeFurniture',
+  suitcase: 'homeFurniture',
+  luggage: 'homeFurniture',
+  valise: 'homeFurniture',
+  tvunit: 'homeFurniture',
+  bathtub: 'homeFurniture',
+  baignoire: 'homeFurniture',
 
   // Rangées, banquettes, cabines & canapés
   row: 'row',
@@ -670,7 +702,10 @@ export type RoomPlanVisionItemKind =
   | 'coffeeTable'
   | 'car'
   | 'parasol'
-  | 'landscape';
+  | 'landscape'
+  | 'homeFurniture';
+
+export type RoomPlanScreenMount = 'wall' | 'floor' | 'stand';
 
 export interface RoomPlanVisionItem {
   kind: RoomPlanVisionItemKind;
@@ -705,6 +740,12 @@ export interface RoomPlanVisionItem {
   pedestalStyle?: string;
   podiumStyle?: string;
   instrumentStyle?: string;
+  /** Meuble de maison (kind="homeFurniture") : lit, armoire, portant, valises… */
+  homeStyle?: RoomPlanHomeStyle;
+  /** Écran : accroché au mur, posé par terre ou sur un meuble bas. */
+  mount?: RoomPlanScreenMount;
+  /** Écran noir dans la vidéo : il reste éteint. */
+  powered?: boolean;
   barStyle?: string;
   chandelierStyle?: string;
   /** Forme du bassin (kind="landscape" piscine). */
@@ -732,6 +773,8 @@ export interface RoomPlanVisionOpening {
   /** Porte ou portail : couleur et matière du vantail. */
   color?: string;
   material?: 'wood' | 'metal' | 'glass';
+  /** Fenêtre : couleur des rideaux qui y pendent, seulement s’ils ont été vus. */
+  curtainColor?: string;
 }
 
 export const WALL_ART_GRAFFITI_STYLES = new Set([
@@ -1293,6 +1336,8 @@ export function parseWallOpenings(value: unknown): RoomPlanVisionOpening[] {
     const color = kind === 'door' ? parseHexColor(row.color) : undefined;
     if (color) opening.color = color;
     if (kind === 'door' && (row.material === 'wood' || row.material === 'metal' || row.material === 'glass')) opening.material = row.material;
+    const curtainColor = kind === 'window' ? parseHexColor(row.curtainColor) : undefined;
+    if (curtainColor) opening.curtainColor = curtainColor;
     out.push(opening);
   }
   return out;
@@ -1389,6 +1434,20 @@ function asRatioList(value: unknown, max = 4): number[] {
     .slice(0, max);
 }
 
+/** Meubles qu’un modèle range faute de mieux dans ces catégories alors que leur nom dit « Lit » ou « Armoire ». */
+const HOME_FALLBACK_KINDS = new Set<RoomPlanVisionItemKind>(['table', 'zone', 'pedestal', 'partition']);
+
+function homeFurnitureKind(row: Record<string, unknown>, kind: RoomPlanVisionItemKind | undefined): RoomPlanVisionItemKind | undefined {
+  if (kind && kind !== 'homeFurniture' && !HOME_FALLBACK_KINDS.has(kind)) return kind;
+  const style = readHomeStyle(row.homeStyle, row.label, row.name, row.kind, row.type);
+  // Sans modèle connu, l’objet est signalé « à placer à la main » plutôt que posé en lit.
+  return style ? 'homeFurniture' : kind === 'homeFurniture' ? undefined : kind;
+}
+
+function readScreenMount(value: unknown): RoomPlanScreenMount | undefined {
+  return value === 'wall' || value === 'floor' || value === 'stand' ? value : undefined;
+}
+
 export function parseRoomPlanVisionDraft(
   raw: unknown,
   known: { widthM: number; heightM: number },
@@ -1440,7 +1499,7 @@ export function parseRoomPlanVisionDraft(
     }
     if (!entry || typeof entry !== 'object') continue;
     const row = entry as Record<string, unknown>;
-    const kindRaw = normalizeRoomPlanVisionKind(row.kind ?? row.type ?? row.category ?? row.object);
+    const kindRaw = homeFurnitureKind(row, normalizeRoomPlanVisionKind(row.kind ?? row.type ?? row.category ?? row.object));
     // Un balcon garni de fauteuils est déjà compté dans les gradins.
     if (kindRaw === 'balcony' && large.seating?.some((block) => block.balcony)) continue;
     if (!kindRaw) {
@@ -1530,6 +1589,16 @@ export function parseRoomPlanVisionDraft(
     if (barStyle) item.barStyle = barStyle;
     const chandelierStyle = kind === 'chandelier' ? asKnown(row.chandelierStyle, CHANDELIER_STYLES) : undefined;
     if (chandelierStyle) item.chandelierStyle = chandelierStyle;
+    if (kind === 'homeFurniture') {
+      item.homeStyle = readHomeStyle(row.homeStyle, row.label, row.name, row.kind, row.type);
+      delete item.shape;
+      delete item.seats;
+    }
+    if (kind === 'screen') {
+      const mount = readScreenMount(row.mount);
+      if (mount) item.mount = mount;
+      if (row.powered === false) item.powered = false;
+    }
     const poolShape = kind === 'landscape' ? asKnown(row.poolShape, POOL_SHAPES) : undefined;
     if (poolShape) item.poolShape = poolShape;
     if (kind === 'row' && row.tier != null) {
@@ -1634,7 +1703,7 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
     "curtainColor": "#rrggbb"
   },
   "items": [{
-    "kind": "table"|"row"|"chair"|"zone"|"stage"|"podium"|"aisle"|"corridor"|"perimeter"|"door"|"entrance"|"carpet"|"buffet"|"column"|"stairs"|"balcony"|"chandelier"|"flower"|"arch"|"partition"|"decal"|"pedestal"|"stringLight"|"fountain"|"gazebo"|"djBooth"|"screen"|"instrument"|"bar"|"orderCounter"|"pickupCounter"|"pizzaOven"|"kitchenLine"|"displayCase"|"stylingStation"|"washBasin"|"condimentStation"|"loungeSofa"|"coffeeTable"|"car"|"parasol"|"landscape",
+    "kind": "table"|"row"|"chair"|"zone"|"stage"|"podium"|"aisle"|"corridor"|"perimeter"|"door"|"entrance"|"carpet"|"buffet"|"column"|"stairs"|"balcony"|"chandelier"|"flower"|"arch"|"partition"|"decal"|"pedestal"|"stringLight"|"fountain"|"gazebo"|"djBooth"|"screen"|"instrument"|"bar"|"orderCounter"|"pickupCounter"|"pizzaOven"|"kitchenLine"|"displayCase"|"stylingStation"|"washBasin"|"condimentStation"|"loungeSofa"|"coffeeTable"|"car"|"parasol"|"landscape"|"homeFurniture",
     "x":0-100, "y":0-100, "w":0-100, "h":0-100, "anchor":"box",
     "rotation":-180-180, "seats":number,
     "shape": "round"|"rectangular"|"square"|"oval"|"cocktail"|"highTop"|"arc",
@@ -1658,6 +1727,8 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
     "barStyle": "cocktail"|"wine"|"champagne"|"beer"|"coffee"|"whiskey"|"island"|"lShaped"|"juice"|"mocktail"|"tapas"|"tea"|"tiki"|"gin"|"dessert"|"iceCream"|"neonClub"|"oyster"|"cart",
     "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern",
     "poolShape": "rectangle"|"rounded"|"oval"|"round"|"kidney"|"lShape"|"freeform",
+    "homeStyle": "bed"|"lowBed"|"nightstand"|"wardrobe"|"closet"|"clothesRack"|"dresser"|"luggage"|"desk"|"tvUnit"|"kitchenRun"|"kitchenIsland"|"bathtub"|"shower"|"toilet"|"vanity" (kind="homeFurniture" only),
+    "mount": "wall"|"floor"|"stand", "powered": false (screens only),
     "tier": 0-30,
     "certainty": 0-1, "alternativeKind": "<other plausible kind>", "doubt": "short French reason"
   }],
@@ -1698,6 +1769,8 @@ const ROOM_PLAN_KIND_RULES = `- corridor = visible hallway / circulation. perime
 - stairs = visible indoor/outdoor stairs, spiral staircases, or container stairs.
 - aisle = floor runner / aisle. aisleStyle only if the carpet truly matches. hasPetals / hasSideLanterns only if visible.
 - stage / podium / djBooth / screen / buffet / bar / instrument / column / stairs / balcony / chandelier / flower / arch / partition / decal / pedestal / stringLight / fountain / gazebo: place them as soon as visible. Instruments (piano, drums, guitar) ON or near the stage.
+- homeFurniture = furniture of a home, hotel room or dressing room, always with its "homeStyle": bed (bed with a frame or headboard), lowBed (mattress on the floor, on pallets or on a low base), nightstand, closet (wardrobe with doors), wardrobe (open dressing), clothesRack (free-standing rail with hanging clothes), dresser (chest of drawers), luggage (suitcases, travel bags or boxes piled up: one item per pile), desk, tvUnit (low cabinet WITH its TV), kitchenRun, kitchenIsland, bathtub, shower, toilet, vanity. A bed is never a "table" nor a "zone".
+- screen: "mount" = "wall" when it hangs on the wall, "floor" when it stands on the ground or leans against a wall, "stand" when it is on a low cabinet or table. "powered": false when it is black.
 - door / entrance: only if clearly an access opening (otherwise walls.doors).`;
 
 function systemPrompt(): string {
@@ -2036,16 +2109,17 @@ const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
   · TV or projection screen → "screen" (a mirror, window or glass railing is NOT a screen); structural post → "column"; low divider wall or screen panel → "partition".
   · rug or floor covering → "carpet"; a painted or named area of the floor → "zone".
   When a look-alike is possible, keep the most likely kind and fill certainty / alternativeKind / doubt.
-- Furniture people sit on is STILL furniture: a sofa or armchair partly hidden by seated people must be listed (estimate its full length from what shows between and behind them: back, arms, base, cushions). Never drop the sofa the filming group sits on.
+- HOME (bedroom, studio, living room, dressing room): list EVERYTHING that takes room on the floor, even when it is untidy. The bed or mattress, the clothes rack, the wardrobe, the pile of suitcases or bags and the TV are all "homeFurniture" or "screen" items, never "customObjects". Real sizes: double mattress 1.4–1.6 × 2 m, single 0.9 × 1.9 m, clothes rack 1–1.5 × 0.5 m, suitcase 0.5 × 0.3 m, 55-inch TV 1.23 m wide. A bed usually stands in a corner or with its head against a wall: draw it touching that wall. A TV on the ground has "mount": "floor", on the wall it really leans against.
+- Furniture people sit or lie on is STILL furniture: a sofa, bed or armchair partly hidden by people must be listed (estimate its full length from what shows between and behind them: back, arms, base, cushions). Never drop the sofa the filming group sits on, nor the bed somebody sleeps on.
 - Armchairs or sofa modules that touch each other (no gap between them) are drawn touching, aligned on the same line, with the same rotation.
-- Ignore: people, faces, hands, legs; everything standing ON a table (bottles, glasses, cups, plates, phones, ashtrays, menus, table numbers); cushions and throws (they belong to the sofa); bags and coats; what is seen through windows or past a railing (other buildings, the city, the sky).
+- Ignore: people, faces, hands, legs; everything standing ON a table (bottles, glasses, cups, plates, phones, ashtrays, menus, table numbers); cushions, pillows, blankets and throws (they belong to the sofa or the bed); handbags and coats that people carry; what is seen through windows or past a railing (other buildings, the city, the sky).
 
 Reading the frames:
 - Build ONE merged top-view plan from all viewpoints. Track the camera path to place walls, railings, doors and furniture relative to each other (left/right turns, distance walked).
 - Frames can be rotated 90° or upside down (phone turned while filming), dark or blurred: mentally straighten each frame before reading it. Frames that show only the ceiling help for the room's extent and lighting, not as floor objects. Skip frames that are too blurred to read.
 - Use the audio track or transcript: dimensions, counts or names of areas said by the person are facts that beat visual estimates.
-- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, 200 L barrel or drum ≈ 0.58 m wide × 0.9 m high, wall TV ≈ 1–1.5 m wide, steel post ≈ 0.1 m, lattice (truss) post ≈ 0.25 m, chair or sofa seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
-- A restaurant, bar, terrace, rooftop or lounge is a valid venue: sofas and banquettes → "loungeSofa", low tables → "coffeeTable", dining tables → "table", TVs → "screen", the counter → "bar".
+- Scale cues: standard door ≈ 0.9 m wide × 2.1 m high, 200 L barrel or drum ≈ 0.58 m wide × 0.9 m high, bed ≈ 2 m long, wall TV ≈ 1–1.5 m wide, steel post ≈ 0.1 m, lattice (truss) post ≈ 0.25 m, chair or sofa seat ≈ 0.45 m high, round banquet table ≈ 1.6–1.8 m, ceiling ≈ 3–4 m.
+- A bedroom or a studio is a valid venue too, however small. A restaurant, bar, terrace, rooftop or lounge is a valid venue: sofas and banquettes → "loungeSofa", low tables → "coffeeTable", dining tables → "table", TVs → "screen", the counter → "bar".
 - OBJECTS WITH NO CATALOG KIND (billiard table, aquarium, arcade machine, statue, hookah / shisha, floor lamp, large sign, vending machine…): do NOT force them into a kind and do NOT put them in "items". List them in "customObjects" instead (max 8, only objects ≥ 0.4 m that belong to the venue, never people, never anything a catalog kind covers):
   "customObjects": [{ "name": "Billard" (short French name), "frame": number of the labelled image where the object is the SHARPEST, fully in view and not hidden by people (0 = "Image 0") — or "timeS": seconds into the video when you watch the video itself, "box": { "x": 0-1, "y": 0-1, "w": 0-1, "h": 0-1 } TIGHT box around that object only, no people and no other furniture in it (top-left origin, fractions of the frame, in the frame's own orientation), "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100 (floor footprint on the plan, same frame as items), "rotation": deg, "widthM": m, "depthM": m, "heightM": m, "elevationM": m if hung on a wall, "shape": "box" (cuboid furniture) | "cylinder" (a bulky round volume: barrel, column) | "panel" (flat on a wall: sign, painting, neon) | "cutout" (irregular or thin silhouette: hookah, statue, plant, lamp), "outline": [[x, y], …] 8 to 24 points tracing the object's silhouette in that frame (same 0-1 frame coordinates as "box", clockwise) — required for "cutout" }]
 - Set view="perspective" and appearance.imageRole="photo". Lower confidence when parts of the room were never filmed, and say which parts in "warnings" (in French).`;
@@ -2099,6 +2173,7 @@ For each draft item (ids "i0", "i1"…):
 Then list in "missing" the venue objects clearly visible in the frames that the draft forgot (same fields as the draft items), never people, never things standing on a table.
 For each custom object (ids "c0"…): "remove" when it is not really there, is a person, is smaller than 0.4 m, or a catalog kind covers it. Otherwise "keep", with the frame where it is the sharpest and fully in view, a TIGHT "box" around that object only (0-1 fractions, top-left origin, in the frame's own orientation), its "outline" (8 to 24 points along its silhouette in the same frame coordinates) when its shape is irregular or thin (hookah, statue, plant, lamp → shape "cutout"), and corrected sizes in meters when the draft is off.
 A low table between sofas must be "coffeeTable", never "table" (a "table" gets dining chairs).
+In a bedroom or a studio, look for what is often forgotten: clothes rack, wardrobe, pile of suitcases or bags, TV standing on the floor. Beds and these objects are "homeFurniture" with their "homeStyle"; a bed is about 2 m long, whatever the plan says. For a "screen", check "mount" ("wall", "floor" or "stand"), the wall it is really on, and "powered".
 Check that the sofa or banquette people are sitting on is in the draft: people hide it, but it is still there; add it in "missing" if absent.
 Armchairs that touch in the video must touch on the plan: same line, no gap, same rotation.
 Check every seat: armchairs placed side by side are separate items (one back and one seat each), never merged into one sofa; a one-person lounge armchair is "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil". Split a draft sofa into armchairs with "fix" (narrower w) + "missing" (the other armchair) when the frames show separate backs.
@@ -2112,8 +2187,8 @@ Be strict: an object you cannot see in any frame must be removed, even if it is 
 
 JSON:
 {
-  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "rotation", "seats", "label", "shape", "color", "certainty", "alternativeKind", "doubt" } }],
-  "missing": [{ "kind", "x", "y", "w", "h", "rotation", "seats", "label", "color", "frames": [1] }],
+  "checks": [{ "id": "i0", "verdict": "keep" | "remove" | "fix", "frames": [0, 2], "reason": "short French reason", "fix": { "kind", "x", "y", "w", "h", "rotation", "seats", "label", "shape", "color", "homeStyle", "mount", "powered", "certainty", "alternativeKind", "doubt" } }],
+  "missing": [{ "kind", "x", "y", "w", "h", "rotation", "seats", "label", "color", "homeStyle", "mount", "frames": [1] }],
   "customObjects": [{ "id": "c0", "verdict": "keep" | "remove", "frame": 3, "box": { "x", "y", "w", "h" }, "outline": [[x, y], …], "shape", "widthM", "depthM", "heightM", "reason": "short French reason" }],
   "warnings": ["short French notes about what could not be checked"]
 }
@@ -2244,7 +2319,7 @@ export function parseRoomPlanVideoInventory(raw: unknown): RoomPlanVideoInventor
     const row = entry as Record<string, unknown>;
     const name = asString(row.name, 60) ?? asString(row.label, 60) ?? (typeof row.kind === 'string' ? row.kind : '');
     const kindRaw = typeof row.kind === 'string' ? row.kind.trim() : '';
-    const kind = kindRaw && kindRaw.toLowerCase() !== 'custom' ? normalizeRoomPlanVisionKind(kindRaw) : undefined;
+    const kind = (kindRaw && kindRaw.toLowerCase() !== 'custom' ? normalizeRoomPlanVisionKind(kindRaw) : undefined) ?? homeInventoryKind(name);
     if (!name && !kind) continue;
     const count = Math.round(clamp(asNumber(row.count ?? row.quantity, 1), 0, 80));
     const frames = Array.isArray(row.frames)
@@ -2342,6 +2417,8 @@ export function roomPlanVideoReviewText(input: {
       item.rotation ? `rotation=${item.rotation}` : '',
       item.seats != null ? `seats=${item.seats}` : '',
       item.shape ? `shape=${item.shape}` : '',
+      item.homeStyle ? `homeStyle=${item.homeStyle}` : '',
+      item.mount ? `mount=${item.mount}` : '',
       item.color ? `color=${item.color}` : '',
     ].filter(Boolean).join(' ');
     return `i${index} ${item.kind} ${extras}`;
@@ -2416,6 +2493,16 @@ export function applyRoomPlanVideoReview(
     const next: RoomPlanVisionItem = { ...item, ...(seenIn.length ? { frames: seenIn } : {}) };
     const kind = normalizeRoomPlanVisionKind(fix.kind);
     if (kind) next.kind = kind;
+    if (next.kind === 'homeFurniture') {
+      next.homeStyle = readHomeStyle(fix.homeStyle, fix.label, fix.kind) ?? next.homeStyle ?? readHomeStyle(undefined, item.label);
+      // Meuble de maison sans modèle connu : la catégorie d’origine reste la bonne.
+      if (!next.homeStyle) next.kind = item.kind;
+    }
+    if (next.kind !== 'homeFurniture') delete next.homeStyle;
+    if (next.kind === 'screen') {
+      next.mount = readScreenMount(fix.mount) ?? next.mount;
+      if (typeof fix.powered === 'boolean') next.powered = fix.powered;
+    }
     if (['x', 'y', 'w', 'h'].some((key) => fix[key] != null)) {
       const box = itemTopLeftBox(item);
       next.x = clampPct(fix.x, box.x);
@@ -2790,17 +2877,19 @@ export function videoBanquettesAsSofas(
 const VIDEO_SOLID_KINDS = new Set<RoomPlanVisionItemKind>([
   'table', 'row', 'chair', 'loungeSofa', 'coffeeTable', 'bar', 'buffet', 'column', 'partition', 'podium',
   'djBooth', 'instrument', 'pedestal', 'fountain', 'orderCounter', 'pickupCounter', 'pizzaOven', 'kitchenLine',
-  'displayCase', 'stylingStation', 'washBasin', 'condimentStation', 'car',
+  'displayCase', 'stylingStation', 'washBasin', 'condimentStation', 'car', 'homeFurniture',
 ]);
 /** Objets qui, dans une salle réelle, se posent contre le mur quand ils en sont tout près. */
 const VIDEO_WALL_KINDS = new Set<RoomPlanVisionItemKind>([
   'loungeSofa', 'row', 'bar', 'buffet', 'displayCase', 'kitchenLine', 'orderCounter', 'pickupCounter',
-  'condimentStation', 'washBasin', 'stylingStation', 'pizzaOven',
+  'condimentStation', 'washBasin', 'stylingStation', 'pizzaOven', 'homeFurniture',
 ]);
 /** Éléments fixes du bâtiment : on déplace l’autre objet plutôt qu’eux. */
 const VIDEO_FIXED_KINDS = new Set<RoomPlanVisionItemKind>(['column', 'bar', 'kitchenLine', 'pizzaOven']);
 /** Un objet à moins de cet écart d’un mur y est adossé (l’IA estime mal les derniers décimètres). */
 const VIDEO_WALL_SNAP_M = 0.6;
+/** Meuble de coin déjà adossé : l’autre mur ne l’attire que s’il le touche presque. */
+const VIDEO_CORNER_SNAP_M = 0.4;
 /** Objets plus proches que cet écart : un même ensemble (banquette + tables, salon), déplacé d’un bloc. */
 const VIDEO_CLUSTER_GAP_M = 0.5;
 const VIDEO_LOUNGE_CLUSTER_GAP_M = 1.0;
@@ -2919,8 +3008,12 @@ export function arrangeVideoSpacing(
   for (const i of solid) clusters.set(root(i), [...(clusters.get(root(i)) ?? []), i]);
 
   // 3) Adossé au mur : l’objet le plus proche d’un mur s’y colle, et tout son ensemble le suit.
+  // Un lit ou une armoire de coin touche deux murs : un second tour règle l’autre côté.
   let walled = 0;
-  for (const members of clusters.values()) {
+  const corners = [...clusters.values()].filter((members) => members.some((i) => next[i].kind === 'homeFurniture'));
+  const snapped = new Map<number[], 'x' | 'y'>();
+  for (const members of [...clusters.values(), ...corners]) {
+    const done = snapped.get(members);
     let best: { i: number; side: 'top' | 'bottom' | 'left' | 'right'; gap: number } | null = null;
     for (const i of members) {
       if (!VIDEO_WALL_KINDS.has(next[i].kind)) continue;
@@ -2928,7 +3021,7 @@ export function arrangeVideoSpacing(
       const wide = box.x1 - box.x0;
       const deep = box.y1 - box.y0;
       // Un canapé ou une banquette s’adosse par son long côté.
-      const lengthwise = next[i].kind === 'loungeSofa' || next[i].kind === 'row';
+      const lengthwise = next[i].kind === 'loungeSofa' || next[i].kind === 'row' || (next[i].kind === 'homeFurniture' && !isHomeBed(next[i]));
       const square = Math.max(wide, deep) / Math.max(0.01, Math.min(wide, deep)) < 1.25;
       const sides = [
         { side: 'top' as const, gap: box.y0 - room.y0, ok: !lengthwise || square || wide >= deep },
@@ -2937,7 +3030,10 @@ export function arrangeVideoSpacing(
         { side: 'right' as const, gap: room.x1 - box.x1, ok: !lengthwise || square || deep >= wide },
       ];
       for (const s of sides) {
-        if (!s.ok || s.gap <= 0.02 || s.gap > VIDEO_WALL_SNAP_M) continue;
+        const axis = s.side === 'left' || s.side === 'right' ? 'x' : 'y';
+        if (!s.ok && !done) continue;
+        if (done === axis || s.gap <= 0.02 || s.gap > (done ? VIDEO_CORNER_SNAP_M : VIDEO_WALL_SNAP_M)) continue;
+        if (done && next[i].kind !== 'homeFurniture') continue;
         if (!best || s.gap < best.gap) best = { i, side: s.side, gap: s.gap };
       }
     }
@@ -2953,13 +3049,14 @@ export function arrangeVideoSpacing(
         || (a.y0 - room.y0 <= 0.05 && b.y0 - room.y0 > 0.05) || (room.y1 - a.y1 <= 0.05 && room.y1 - b.y1 > 0.05);
     });
     if (leavesWall || !target.every(insideRoom) || collides(members, target)) continue;
+    snapped.set(members, best.side === 'left' || best.side === 'right' ? 'x' : 'y');
     // Canapé seul contre le mur (sans table basse) : il tourne le dos au mur.
     const facing = best.side === 'top' ? 0 : best.side === 'bottom' ? 180 : best.side === 'left' ? 90 : 270;
     const alone = !members.some((i) => next[i].kind === 'coffeeTable');
     members.forEach((i, k) => write(i, target[k], (
       i === best!.i && alone && next[i].kind === 'loungeSofa' && next[i].rotation == null ? { rotation: facing } : {}
     )));
-    walled += 1;
+    if (!done) walled += 1;
   }
 
   // 4) Tables en rangée : même ligne, intervalles réguliers (premier et dernier restent en place).
@@ -3122,7 +3219,7 @@ export function nameVideoObjects(
   canvas?: { widthM: number; heightM: number },
 ): { items: RoomPlanVisionItem[]; customObjects: RoomPlanVisionCustomObject[]; doubtful: string[] } {
   const named = items.map((item) => {
-    let label = cleanVideoObjectName(item.label, item.kind);
+    let label = cleanVideoObjectName(item.label, item.kind) ?? (item.homeStyle && HOME_RULES[item.homeStyle].label);
     // Un « canapé » d’une seule place est un fauteuil.
     if (item.kind === 'loungeSofa' && canvas && (!label || /^canap[ée]/i.test(label))) {
       const box = itemMeterBox(item, canvas);
@@ -3410,6 +3507,9 @@ export async function analyzeRoomPlanVideo(input: {
         }
         draft = { ...draft, items: reconciled.items, warnings: [...draft.warnings, `${notes.join(' ; ')}.`] };
       }
+      const home = homeObjectsAsItems(draft.items, customObjects, draft.canvas, (url) => sentFrameUrls.indexOf(url));
+      customObjects = home.customObjects;
+      draft = { ...draft, items: home.items };
       if (survey) ({ draft, customObjects } = mergeFurnitureIntoSurvey(survey, draft, customObjects));
     }
   } finally {
@@ -3463,6 +3563,12 @@ export async function analyzeRoomPlanVideo(input: {
       };
     }
   }
+  // Un lit de 4 m trahit une salle dessinée trop grande : le lit retrouve sa taille, puis la pièce suit.
+  const bedScale = bedroomScale(draft);
+  const videoSizes = emptyRoom ? null : realVideoSizes(uprightVideoSofas(draft.items, draft.canvas), customObjects, draft.canvas);
+  if (videoSizes) {
+    ({ draft, customObjects } = fitRoomToBed({ ...draft, items: videoSizes.items }, videoSizes.customObjects, bedScale));
+  }
   if (draft.room) draft = { ...draft, warnings: [roomPlanVideoSizeNote(draft.room), ...draft.warnings] };
   // Le plan vient d’une vidéo : l’éditeur garde les écarts mesurés au lieu d’imposer les normes de réception.
   draft = { ...draft, source: 'video', frameUrls: sentFrameUrls };
@@ -3472,12 +3578,10 @@ export async function analyzeRoomPlanVideo(input: {
     return { ...draft, items: named.items };
   }
 
-  // 4) Emprises justes d’abord : canapés tournés du bon côté, objets courants à leur vraie taille.
-  const sized = realVideoSizes(uprightVideoSofas(draft.items, draft.canvas), customObjects, draft.canvas);
-  customObjects = sized.customObjects;
-  draft = { ...draft, items: sized.items };
-  if (sized.resized) {
-    draft = { ...draft, warnings: [...draft.warnings, `Tailles : ${sized.resized} objet${sized.resized > 1 ? 's' : ''} ramené${sized.resized > 1 ? 's' : ''} à ${sized.resized > 1 ? 'leur' : 'sa'} taille réelle.`] };
+  // 4) Emprises justes d’abord (plus haut) : canapés tournés du bon côté, objets courants à leur vraie taille.
+  const resized = videoSizes?.resized ?? 0;
+  if (resized) {
+    draft = { ...draft, warnings: [...draft.warnings, `Tailles : ${resized} objet${resized > 1 ? 's' : ''} ramené${resized > 1 ? 's' : ''} à ${resized > 1 ? 'leur' : 'sa'} taille réelle.`] };
   }
 
   // Coin salon : table basse sans chaises, canapés à leur vraie distance de la table.
@@ -3495,7 +3599,7 @@ export async function analyzeRoomPlanVideo(input: {
   draft = { ...draft, items: banquettes.items };
 
   // 4 ter) Espacements réels : dans les murs, adossés au mur, rangées régulières, sans chevauchement.
-  draft = { ...draft, items: placeVideoScreens(draft, videoRoomRect(draft)).items };
+  draft = { ...draft, items: headBedsToWall(placeVideoScreens(draft, videoRoomRect(draft)).items, draft.canvas, videoRoomRect(draft)) };
   const spacing = arrangeVideoSpacing({ ...draft, items: [...draft.items, ...customObjectsAsItems(customObjects, draft.canvas)] });
   customObjects = customObjectsFromItems(customObjects, spacing.items);
   draft = { ...draft, items: spacing.items.slice(0, draft.items.length) };

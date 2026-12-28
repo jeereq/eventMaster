@@ -60,3 +60,13 @@ export function topDownIntroDistance(room: { widthM: number; depthM: number; fov
     6,
   );
 }
+
+/** En dessous de cette taille, les murs comptent autant que le sol dans le cadre. */
+const SMALL_ROOM_M = 8;
+
+/** Recul supplémentaire de la vue d’ensemble d’une petite pièce (chambre, loge) : jusqu’à 35 %. */
+export function smallRoomSetback(widthM: number, depthM: number, topDown: boolean): number {
+  if (topDown) return 1;
+  const small = (SMALL_ROOM_M - Math.max(widthM, depthM)) / (SMALL_ROOM_M / 2);
+  return 1 + 0.35 * Math.min(1, Math.max(0, small));
+}

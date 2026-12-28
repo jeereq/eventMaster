@@ -32,8 +32,8 @@ export default function Room2DScaleCompass({
   showLabels = true,
   pxPerMeter,
 }: Room2DScaleCompassProps) {
-  const safeW = Math.max(5, widthM || 20);
-  const safeH = Math.max(5, heightM || 16);
+  const safeW = Math.max(2, widthM || 20);
+  const safeH = Math.max(2, heightM || 16);
   const areaM2 = Math.round(safeW * safeH);
 
   // Déterminer un segment d'échelle adapté (ex: 2m ou 5m)

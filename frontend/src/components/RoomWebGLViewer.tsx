@@ -73,6 +73,7 @@ import { cleanWallBands, clipToWallPieces } from '@/lib/roomWallPaint';
 import { SceneLabel, SceneLabelSorter } from '@/components/room/SceneLabel';
 import { SeeThroughWall } from '@/components/room/SeeThroughWall';
 import { hungOnWall, wallScreen } from '@/lib/roomSeeThroughWalls';
+import { isLowTv } from '@/lib/roomVideoLooks';
 import { PricingZoneSurface } from '@/components/room/PricingZoneMeshes';
 import { LedShowLights, type LedWallFace } from '@/components/room/LedShowMeshes';
 import { isLedShowOn, resolveLedShow } from '@/lib/roomLedShow';
@@ -210,6 +211,7 @@ import {
 import {
   isPresetIntroView,
   resolveIntroView,
+  smallRoomSetback,
   topDownIntroDistance,
   type RoomIntroPresetView,
   type RoomIntroView,
@@ -4422,7 +4424,11 @@ function SceneContent({
         (spanV / 2) * margin / halfTan,
         (widthM / 2) * margin / (halfTan * viewportAspect),
         6,
-      );
+      ) * smallRoomSetback(widthM, heightM, isTopDown);
+      // Vu du dessus, le haut des murs est plus près que le sol : dans une chambre, il sortait du cadre.
+      if (isTopDown) {
+        dist = Math.max(dist, wallHeightM + (Math.max(heightM, widthM / viewportAspect) / 2) * 1.04 / halfTan);
+      }
     }
     const elev = Math.cos(tiltRad) * dist + (stackView ? focusY * 0.35 : 0);
     const back = isTopDown ? 0.001 : Math.sin(tiltRad) * dist + heightM * (stackView ? 0.35 : 0.05);
@@ -5125,7 +5131,7 @@ function SceneContent({
         const isFixtureSelected = selected.some((s) => s.kind === 'fixture' && s.id === f.id);
         const [fixtureX, fixtureZ] = pctToWorld(f.x + f.w / 2, f.y + f.h / 2, widthM, heightM);
         // Accrochée au mur, une télévision ou une enseigne s’efface avec lui au lieu de flotter.
-        const carrier = f.screenKind === 'wallTv' || (f.customElement?.elevationM ?? 0) > 0.3
+        const carrier = (f.screenKind === 'wallTv' && !isLowTv(f)) || (f.customElement?.elevationM ?? 0) > 0.3
           ? hungOnWall(seenWalls, { x: fixtureX, z: fixtureZ, depthM: Math.min((f.w / 100) * widthM, (f.h / 100) * heightM) })
           : undefined;
         return (
