@@ -19,7 +19,7 @@ export type SeatingModel = { frame: THREE.BufferGeometry; upholstery: THREE.Buff
 export type SeatingKind =
   | 'crossback' | 'folding' | 'wishbone' | 'ghost' | 'office' | 'stool' | 'barstool' | 'pouf' | 'wheelchair'
   | 'panton' | 'scandi' | 'theater' | 'classic' | 'club' | 'lounge' | 'bergere' | 'modern' | 'windsor' | 'bistro' | 'tulip' | 'acapulco'
-  | 'throne' | 'peacock' | 'egg' | 'barrel' | 'shell' | 'ladderBack' | 'slatted' | 'parsons';
+  | 'throne' | 'peacock' | 'egg' | 'barrel' | 'shell' | 'ladderBack' | 'slatted' | 'woven' | 'parsons';
 
 const FLAT: Vec3 = [-Math.PI / 2, 0, 0];
 const SIDES = [-1, 1] as const;
@@ -1065,9 +1065,54 @@ const parsons: Builder = ({ sw, sd, seatH, backH }, fine) => {
   };
 };
 
+/** Fauteuil de terrasse en plastique tressé : coque ajourée d'un accoudoir à l'autre, jonc roulé, pieds en aluminium. */
+const woven: Builder = ({ sw, sd, seatH, backH }, fine) => {
+  const reach = 2.05;
+  const rx = sw * 0.5;
+  const rz = sd * 0.52;
+  // u : d'un accoudoir (-1) à l'autre (1) en passant par le dossier ; v : de l'assise au jonc.
+  const at = (u: number, v: number): Vec3 => {
+    const a = u * reach;
+    const flare = 0.9 + 0.2 * v;
+    const rise = 0.17 + (backH - 0.17) * Math.cos((Math.min(1, Math.abs(u)) * Math.PI) / 2) ** 1.25;
+    return [Math.sin(a) * rx * flare, seatH - 0.03 + v * rise, -Math.cos(a) * rz * flare - 0.05 * v * Math.max(0, Math.cos(a))];
+  };
+  const strands = fine ? 26 : 18;
+  const steps = fine ? 6 : 4;
+  // Les brins montent en biais dans les deux sens et se croisent en damier.
+  const strand = (i: number, dir: number): Part | null => {
+    const from = -1 + (2 * i) / strands;
+    const pts = Array.from({ length: steps + 1 }, (_, k): [number, number] => [from + dir * 0.3 * (k / steps), k / steps]);
+    const kept = pts.filter(([u]) => u >= -1 && u <= 1);
+    return kept.length > 1 ? { g: rod(kept.map(([u, v]) => at(u, v)), 0.0062, (kept.length - 1) * 2, 3) } : null;
+  };
+  const line = (v: number, r: number): Part => ({ g: rod(Array.from({ length: 21 }, (_, i) => at(-1 + i / 10, v)), r, fine ? 40 : 30, 5) });
+  const legR = 0.0135;
+  return {
+    frame: SIDES.flatMap((s): Part[] => [
+      { g: bar([s * rx * 0.72, seatH - 0.03, rz * 0.62], [s * rx * 0.9, 0, rz * 0.82], legR, 8) },
+      { g: bar([s * rx * 0.66, seatH - 0.03, -rz * 0.6], [s * rx * 0.84, 0, -rz * 0.98], legR, 8) },
+      { g: bar([s * rx * 0.7, seatH - 0.05, rz * 0.6], [s * rx * 0.66, seatH - 0.05, -rz * 0.6], 0.01) },
+    ]),
+    upholstery: [
+      ...Array.from({ length: strands + 1 }, (_, i) => [strand(i, 1), strand(i, -1)]).flat().filter((p): p is Part => p !== null),
+      line(0.33, 0.005),
+      line(0.66, 0.005),
+      // Jonc : le tour du dossier, puis les accoudoirs qui replongent devant l'assise.
+      { g: rod([
+        [-rx * 0.66, seatH - 0.02, rz * 0.8], ...Array.from({ length: 21 }, (_, i) => at(-1 + i / 10, 1)), [rx * 0.66, seatH - 0.02, rz * 0.8],
+      ], 0.017, fine ? 54 : 36, fine ? 7 : 6) },
+      { g: reshape(puffDense(rx * 1.72, rz * 1.72, 0.026), (px, py, pz) => {
+        const r = Math.min(1, Math.hypot(px / (rx * 0.86), py / (rz * 0.86)));
+        return [px, py, pz - 0.016 * (1 - r * r)];
+      }), pos: [0, seatH - 0.012, 0.01], rot: FLAT },
+    ],
+  };
+};
+
 const BUILDERS: Record<SeatingKind, Builder> = {
   crossback, folding, wishbone, ghost, office, stool, barstool, pouf, wheelchair, panton, scandi, theater, classic, club, lounge, bergere, modern, windsor, bistro, tulip, acapulco,
-  throne, peacock, egg, barrel, shell: scallop, ladderBack, slatted, parsons,
+  throne, peacock, egg, barrel, shell: scallop, ladderBack, slatted, woven, parsons,
 };
 
 /** Modèle complet d'un siège, par matière. Une matière absente du modèle rend une géométrie vide. */

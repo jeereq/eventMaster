@@ -221,7 +221,7 @@ export function OrchidStems({ height, color, y, spread }: { height: number; colo
 }
 
 /** Palmier d'intérieur (kentia) en cache-pot. `spread` = rayon maximal du feuillage. */
-export function PottedPalm({ height = 1.7, spread = 0.62, seed = 1 }: { height?: number; spread?: number; seed?: number }) {
+export function PottedPalm({ height = 1.7, spread = 0.62, seed = 1, potColor = '#d9d2c5' }: { height?: number; spread?: number; seed?: number; potColor?: string }) {
   const potH = 0.36;
   const pot = useMemo(() => {
     const pts = [[0, 0], [0.13, 0], [0.145, 0.01], [0.185, potH - 0.03], [0.195, potH - 0.02], [0.195, potH], [0.178, potH], [0.17, potH - 0.05], [0, potH - 0.05]];
@@ -247,7 +247,7 @@ export function PottedPalm({ height = 1.7, spread = 0.62, seed = 1 }: { height?:
   return (
     <group>
       <mesh geometry={pot} castShadow receiveShadow>
-        <SurfaceMat color="#d9d2c5" finish="ceramic" roughness={0.45} />
+        <SurfaceMat color={potColor} finish="ceramic" roughness={0.45} />
       </mesh>
       <mesh position={[0, potH - 0.045, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.17, 24]} />

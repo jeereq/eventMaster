@@ -50,6 +50,7 @@ import {
   readHomeStyle,
   type RoomPlanHomeStyle,
 } from './roomPlanHomeFurniture.ts';
+import { tidyVideoReading } from './roomPlanVideoDoubles.ts';
 import { placeVideoScreens, realVideoSizes, resolveMuralFrames, uprightVideoSofas } from './roomPlanVideoObjects.ts';
 import {
   ROOM_PLAN_SEATING_CHECK,
@@ -137,8 +138,13 @@ const TABLE_LEGS = new Set(['steel', 'wood', 'pedestal', 'hairpin', 'trestle']);
 const CHAIR_STYLES = new Set([
   'classic', 'chiavari', 'napoleon', 'ghost', 'lounge', 'crossback', 'louis', 'ovalBack',
   'throne', 'peacock', 'egg', 'tulip', 'ladderBack', 'barrel', 'shell', 'acapulco', 'parsons',
-  'slatted',
+  'slatted', 'woven', 'barStool',
 ]);
+/** Façade et plateau d’un comptoir. */
+const BAR_FRONTS = new Set(['tiles', 'wood', 'bamboo', 'paint', 'concrete', 'stone', 'metal', 'backlit']);
+const BAR_TOPS = new Set(['wood', 'marble', 'tiles', 'darkStone', 'metal', 'concrete']);
+/** Objets dont la hauteur change l’allure ; les autres gardent celle du catalogue. */
+const TALL_KINDS = new Set(['landscape', 'flower', 'bar']);
 const COLUMN_SHAPES = new Set(['round', 'square', 'octagonal', 'truss']);
 const COLUMN_MATERIALS = new Set(['stone', 'marble', 'concrete', 'plaster', 'wood', 'metal', 'painted']);
 const SEAT_MATERIALS = new Set(['velvet', 'wood', 'fabric', 'leather', 'plastic', 'linen']);
@@ -752,7 +758,12 @@ export interface RoomPlanVisionItem {
   material?: string;
   /** Dossier d’un canapé, quand il n’a pas la couleur de l’assise. */
   backColor?: string;
+  /** Modèle de chaise ; `barStool` = tabouret haut. */
   chairStyle?: string;
+  /** Couleur des chaises d’une table (`color` = sa nappe ou son plateau). */
+  chairColor?: string;
+  /** Hauteur mesurée (m) : arbre, plante, comptoir. */
+  heightM?: number;
   /** Piètement de la table. */
   tableLegs?: string;
   seatMaterial?: string;
@@ -777,6 +788,11 @@ export interface RoomPlanVisionItem {
   /** Écran noir dans la vidéo : il reste éteint. */
   powered?: boolean;
   barStyle?: string;
+  /** Façade et plateau du comptoir. */
+  barFront?: string;
+  barTop?: string;
+  /** Étagères ou bouteilles derrière le comptoir. */
+  barBack?: boolean;
   chandelierStyle?: string;
   /** Forme du bassin (kind="landscape" piscine). */
   poolShape?: string;
@@ -1504,6 +1520,24 @@ function readScreenMount(value: unknown): RoomPlanScreenMount | undefined {
   return value === 'wall' || value === 'floor' || value === 'stand' ? value : undefined;
 }
 
+/** Ce qui a été vu d’une chaise, d’un comptoir ou d’une plante. */
+function readSeatAndBarLook(item: RoomPlanVisionItem, row: Record<string, unknown>): void {
+  const chairStyle = asKnown(row.chairStyle, CHAIR_STYLES);
+  if (chairStyle) item.chairStyle = chairStyle;
+  const seatMaterial = asKnown(row.seatMaterial, SEAT_MATERIALS);
+  if (seatMaterial) item.seatMaterial = seatMaterial;
+  const chairColor = item.kind === 'table' ? parseHexColor(row.chairColor) : undefined;
+  if (chairColor) item.chairColor = chairColor;
+  const heightM = TALL_KINDS.has(item.kind) && row.heightM != null ? asNumber(row.heightM, 0) : 0;
+  if (heightM >= 0.2 && heightM <= 15) item.heightM = Math.round(heightM * 100) / 100;
+  if (item.kind !== 'bar') return;
+  const barFront = asKnown(row.barFront, BAR_FRONTS);
+  if (barFront) item.barFront = barFront;
+  const barTop = asKnown(row.barTop, BAR_TOPS);
+  if (barTop) item.barTop = barTop;
+  if (typeof row.barBack === 'boolean') item.barBack = row.barBack;
+}
+
 export function parseRoomPlanVisionDraft(
   raw: unknown,
   known: { widthM: number; heightM: number },
@@ -1620,12 +1654,9 @@ export function parseRoomPlanVisionDraft(
     if (columnShape) item.columnShape = columnShape;
     const columnMaterial = kind === 'column' ? asKnown(row.columnMaterial ?? row.material, COLUMN_MATERIALS) : undefined;
     if (columnMaterial) item.columnMaterial = columnMaterial;
-    const chairStyle = asKnown(row.chairStyle, CHAIR_STYLES);
-    if (chairStyle) item.chairStyle = chairStyle;
+    readSeatAndBarLook(item, row);
     const tableLegs = kind === 'table' ? asKnown(row.tableLegs, TABLE_LEGS) : undefined;
     if (tableLegs) item.tableLegs = tableLegs;
-    const seatMaterial = asKnown(row.seatMaterial, SEAT_MATERIALS);
-    if (seatMaterial) item.seatMaterial = seatMaterial;
     const aisleStyle = asKnown(row.aisleStyle, AISLE_STYLES);
     if (aisleStyle) item.aisleStyle = aisleStyle;
     if (row.hasCenterpiece === true) item.hasCenterpiece = true;
@@ -1773,7 +1804,8 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
     "material": "wood"|"carpet"|"vinyl"|"led"|"marble"|"concrete"|"parquet"|"epoxy"|"grass"|"tile"|"gravel"|"brick"|"metal"|"plastic",
     "backColor": "#rrggbb" (sofa whose back differs from its seat),
     "columnShape": "round"|"square"|"octagonal"|"truss", "columnMaterial": "stone"|"marble"|"concrete"|"plaster"|"wood"|"metal"|"painted",
-    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons"|"slatted",
+    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons"|"slatted"|"woven"|"barStool",
+    "chairColor": "#rrggbb" (chairs of a table, whose "color" is its cloth or top),
     "tableLegs": "steel"|"wood"|"pedestal"|"hairpin"|"trestle",
     "seatMaterial": "velvet"|"wood"|"fabric"|"leather"|"plastic"|"linen",
     "aisleStyle": "royalRed"|"whiteMirror"|"botanicalRunner"|"rusticWood"|"damaskGold"|"ledRunway"|"blackVelvet",
@@ -1784,9 +1816,11 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
     "podiumStyle": "speaker"|"lectern"|"couple"|"circular"|"runway"|"bandRiser"|"honor"|"steps",
     "instrumentStyle": "piano"|"keyboard"|"drums"|"guitar"|"bass"|"micStand"|"sax"|"violin"|"amp"|"speaker",
     "barStyle": "cocktail"|"wine"|"champagne"|"beer"|"coffee"|"whiskey"|"island"|"lShaped"|"juice"|"mocktail"|"tapas"|"tea"|"tiki"|"gin"|"dessert"|"iceCream"|"neonClub"|"oyster"|"cart",
+    "barFront": "tiles"|"wood"|"bamboo"|"paint"|"concrete"|"stone"|"metal"|"backlit", "barTop": "wood"|"marble"|"tiles"|"darkStone"|"metal"|"concrete", "barBack": true|false (shelves or bottles stand behind the counter),
+    "heightM": meters (landscape, flower and bar only),
     "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern",
     "poolShape": "rectangle"|"rounded"|"oval"|"round"|"kidney"|"lShape"|"freeform",
-    "homeStyle": "bed"|"lowBed"|"nightstand"|"wardrobe"|"closet"|"clothesRack"|"dresser"|"luggage"|"desk"|"tvUnit"|"kitchenRun"|"kitchenIsland"|"bathtub"|"shower"|"toilet"|"vanity" (kind="homeFurniture" only),
+    "homeStyle": "bed"|"lowBed"|"nightstand"|"wardrobe"|"closet"|"clothesRack"|"dresser"|"luggage"|"desk"|"tvUnit"|"kitchenRun"|"kitchenIsland"|"bathtub"|"shower"|"toilet"|"vanity"|"handWash" (kind="homeFurniture" only),
     "mount": "wall"|"floor"|"stand", "powered": false (screens only),
     "tier": 0-30,
     "certainty": 0-1, "alternativeKind": "<other plausible kind>", "doubt": "short French reason"
@@ -1807,8 +1841,8 @@ const ROOM_PLAN_LOOK_RULES = `Appearance rules:
 - tableSurface = visible cloth / top (linen if fabric cloth, wood if bare wood, marble if marble).
 - roofStyle = tentSwag for a framed marquee/reception tent with draped lining, pagoda for peaked pagoda/pointed tents, fabricStretch for stretch/sail canopies, gabled for a pitched tiled roof, mansard for a mansard roof, pergola for a louvred pergola, glassCanopy for a glass-roofed hall/greenhouse, dome for a dome, skylight for a flat roof with a roof lantern, coffered for coffers, flat for a flat ceiling. A tent is NOT a gazebo item: set canvas.widthM/heightM to the real tent size.
 - Chandeliers: one chandelier item per visible ceiling fixture. chandelierStyle only when recognizable: crystalCascade (crystal drops), candleCandelabra (candle arms), brassRings (metal rings/halos), bohoPampas (pampas/rattan), botanicalHalo (flowers/greenery ring), fairyCanopy (string-light canopy), lantern (lantern), modernMinimal (plain pendants). Do not invent crystal or gold.
-- bar: barStyle when the counter type is recognizable (island = counter open on all sides, lShaped = L counter, beer = tap tower, coffee = espresso machine, wine/champagne/whiskey = bottle display).
-- landscape = outdoor tree, hedge, planter, pond or swimming pool; label says which ("Piscine", "Palmier", "Haie"). For a pool, poolShape follows the visible outline (kidney = bean shape, freeform = organic).
+- bar: barStyle when the counter type is recognizable (island = counter open on all sides, lShaped = L counter, beer = tap tower, coffee = espresso machine, wine/champagne/whiskey = bottle display). barFront / barTop = the front and the top you see, color = the front. barBack = false for a plain counter with nothing behind it. Stools standing at the counter are separate "chair" items with "chairStyle": "barStool".
+- landscape = outdoor tree, hedge, planter, pond or swimming pool; label says which ("Piscine", "Palmier", "Haie"), with its heightM. An indoor plant is a "landscape" named "Plante en pot", a decorated fir tree a "landscape" named "Sapin de Noël". For a pool, poolShape follows the visible outline (kidney = bean shape, freeform = organic).
 - Stepped / raked seating (amphitheater, gradins, auditorium, stadium): counted by blocks in "seating", never as "row" items.
 - Table w/h = real floor footprint converted to % (cocktail ≈ 0.8 m, round 8 seats ≈ 1.8 m, long banquet ≈ 2.4–3.6 m × 0.9 m).
 - Walls: return every wall of the room outline when you can see them (a closed perimeter), with doors/windows as 0–1 positions along each segment.
@@ -1828,7 +1862,7 @@ const ROOM_PLAN_KIND_RULES = `- corridor = visible hallway / circulation. perime
 - stairs = visible indoor/outdoor stairs, spiral staircases, or container stairs.
 - aisle = floor runner / aisle. aisleStyle only if the carpet truly matches. hasPetals / hasSideLanterns only if visible.
 - stage / podium / djBooth / screen / buffet / bar / instrument / column / stairs / balcony / chandelier / flower / arch / partition / decal / pedestal / stringLight / fountain / gazebo: place them as soon as visible. Instruments (piano, drums, guitar) ON or near the stage.
-- homeFurniture = furniture of a home, hotel room or dressing room, always with its "homeStyle": bed (bed with a frame or headboard), lowBed (mattress on the floor, on pallets or on a low base), nightstand, closet (wardrobe with doors), wardrobe (open dressing), clothesRack (free-standing rail with hanging clothes), dresser (chest of drawers), luggage (suitcases, travel bags or boxes piled up: one item per pile), desk, tvUnit (low cabinet WITH its TV), kitchenRun, kitchenIsland, bathtub, shower, toilet, vanity. A bed is never a "table" nor a "zone".
+- homeFurniture = furniture of a home, hotel room or dressing room, always with its "homeStyle": bed (bed with a frame or headboard), lowBed (mattress on the floor, on pallets or on a low base), nightstand, closet (wardrobe with doors), wardrobe (open dressing), clothesRack (free-standing rail with hanging clothes), dresser (chest of drawers), luggage (suitcases, travel bags or boxes piled up: one item per pile), desk, tvUnit (low cabinet WITH its TV), kitchenRun, kitchenIsland, bathtub, shower, toilet, vanity, handWash (hand-wash point: a bucket with a tap on a stand, or a small basin). A bed is never a "table" nor a "zone".
 - screen: "mount" = "wall" when it hangs on the wall, "floor" when it stands on the ground or leans against a wall, "stand" when it is on a low cabinet or table. "powered": false when it is black.
 - door / entrance: only if clearly an access opening (otherwise walls.doors).`;
 
@@ -1944,7 +1978,8 @@ JSON schema:
     "material": "wood"|"carpet"|"vinyl"|"led"|"marble"|"concrete"|"parquet"|"epoxy"|"grass"|"tile"|"gravel"|"brick"|"metal"|"plastic",
     "backColor": "#rrggbb" (sofa whose back differs from its seat),
     "columnShape": "round"|"square"|"octagonal"|"truss", "columnMaterial": "stone"|"marble"|"concrete"|"plaster"|"wood"|"metal"|"painted",
-    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons"|"slatted",
+    "chairStyle": "classic"|"chiavari"|"napoleon"|"ghost"|"lounge"|"crossback"|"louis"|"ovalBack"|"throne"|"peacock"|"egg"|"tulip"|"ladderBack"|"barrel"|"shell"|"acapulco"|"parsons"|"slatted"|"woven"|"barStool",
+    "chairColor": "#rrggbb" (chairs of a table, whose "color" is its cloth or top),
     "tableLegs": "steel"|"wood"|"pedestal"|"hairpin"|"trestle",
     "seatMaterial": "velvet"|"wood"|"fabric"|"leather"|"plastic"|"linen",
     "aisleStyle": "royalRed"|"whiteMirror"|"botanicalRunner"|"rusticWood"|"damaskGold"|"ledRunway"|"blackVelvet",
@@ -2150,7 +2185,7 @@ ${englishNote.slice(0, 1400)}
 }
 Analyze the image, infer every visible element, then produce the import JSON.`;
 
-  return requestRoomPlanJson({
+  const draft = await requestRoomPlanJson({
     system: systemPrompt(),
     userText,
     imageUrl: input.imageUrl,
@@ -2161,6 +2196,8 @@ Analyze the image, infer every visible element, then produce the import JSON.`;
     model: input.model,
     spoken: rawBrief,
   });
+  // Un plan dessiné se recopie tel quel ; une photo de salle a les mêmes doublons qu’une vidéo.
+  return draft.view === 'top' ? draft : { ...draft, items: tidyVideoReading(draft.items, [], draft.canvas).items };
 }
 
 const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
@@ -2183,7 +2220,7 @@ const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
   · sofa with back and arms for 2+ people → "loungeSofa"; continuous bench / booth seat fixed to a wall → "row".
   · upholstered ONE-person lounge armchair (fauteuil, often the same model as the sofas) → "loungeSofa" with its real width (≈ 0.8–1 m) and label "Fauteuil"; a dining chair or a bar stool → "chair".
   · COUNT SEAT MODULES: two armchairs placed side by side are TWO items, not one sofa. Look at the backs and the seat cushions: one back + one seat cushion per person with a gap or seam between the backs = separate armchairs; one continuous back over several cushions = one sofa.
-  · chair with a slatted back and arms in moulded plastic or metal (garden, terrace or bar chair) → "chairStyle": "slatted"; "ladderBack" is only a wooden chair with a straw seat, "chiavari" only a thin gilded reception chair. For a "table" with chairs around it, "chairStyle" and "color" of those chairs matter as much as the table: read them from the frames, and leave chairStyle out rather than guess a reception chair. "tableLegs" says what carries the top: "steel" (metal legs at the corners), "wood" (four wooden legs), "pedestal" (one central foot), "hairpin" (thin bent rods) or "trestle".
+  · chair with a slatted back and arms in moulded plastic or metal (garden, terrace or bar chair) → "chairStyle": "slatted"; armchair with a woven or openwork plastic back that wraps around → "woven"; high stool at a counter → "barStool"; "ladderBack" is only a wooden chair with a straw seat, "chiavari" only a thin gilded reception chair. For a "table" with chairs around it, the "chairStyle" and "chairColor" of those chairs matter as much as the table: read them from the frames, and leave chairStyle out rather than guess a reception chair. "tableLegs" says what carries the top: "steel" (metal legs at the corners), "wood" (four wooden legs), "pedestal" (one central foot), "hairpin" (thin bent rods) or "trestle".
   · moulded plastic garden table (one piece, four splayed legs) → "coffeeTable" with "material": "plastic" when sofas or armchairs surround it, "table" when chairs do.
   · low table (knee height) between sofas → "coffeeTable"; dining-height table with chairs → "table"; high bar table → "table" shape "highTop".
   · counter where drinks are served → "bar"; food laid out for self-service → "buffet"; reception / cashier desk → "podium".
@@ -2628,6 +2665,7 @@ export function applyRoomPlanVideoReview(
     if (shape) next.shape = shape;
     const color = parseHexColor(fix.color);
     if (color) next.color = color;
+    readSeatAndBarLook(next, fix);
     if (fix.certainty != null) {
       const c = asNumber(fix.certainty, 1);
       next.certainty = Math.round(clamp(c > 1.5 ? c / 100 : c, 0, 1) * 100) / 100;
@@ -2837,9 +2875,11 @@ export function arrangeVideoLounge(
       j !== index && other.kind === kind && boxes[j] && meterGap(box, boxes[j]!) <= maxGap
     ));
     const lowByLabel = Boolean(item.label && LOW_TABLE_LABEL.test(item.label));
+    // Une nappe ou des chaises décrites : on y mange, même à côté d’une banquette.
+    const dining = item.surface === 'linen' || Boolean(item.chairStyle || item.chairColor);
     // Une table collée à une banquette est une table de restaurant, même si un canapé est dans la salle.
     const atBanquette = near('row', 0.5);
-    if (lowByLabel || (near('loungeSofa', 1.5) && !near('chair', 1.5) && !atBanquette)) {
+    if (lowByLabel || (!dining && near('loungeSofa', 1.5) && !near('chair', 1.5) && !atBanquette)) {
       next[index] = { ...item, kind: 'coffeeTable' };
       delete next[index].seats;
       delete next[index].chairStyle;
@@ -3937,6 +3977,11 @@ export async function analyzeRoomPlanVideo(input: {
         warnings: [...draft.warnings, 'La vérification image par image n’a pas abouti : contrôlez les objets un par un.'],
       };
     }
+  }
+  if (!emptyRoom) {
+    const tidy = tidyVideoReading(draft.items, customObjects, draft.canvas);
+    customObjects = tidy.customObjects;
+    draft = { ...draft, items: tidy.items };
   }
   // Un lit de 4 m trahit une salle dessinée trop grande : le lit retrouve sa taille, puis la pièce suit.
   const bedScale = bedroomScale(draft);

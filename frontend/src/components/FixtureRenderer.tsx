@@ -139,6 +139,25 @@ function LandscapePlanGlyph({ style, poolShape = 'rectangle', pool }: { style: L
           <circle cx="50" cy="50" r="7" fill="#7a5a34" />
         </svg>
       );
+    case 'christmasTree':
+      return (
+        <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible" aria-hidden>
+          <path d="M50 2 61 20 80 13 80 33 98 40 86 56 95 74 76 77 72 96 54 87 39 98 31 80 11 80 17 61 3 48 20 38 17 17 37 20Z" fill="#2f5a34" stroke="rgba(0,0,0,0.25)" strokeWidth="1.5" strokeLinejoin="round" />
+          {[[28, 34, '#b3202a'], [70, 30, '#d4a63a'], [78, 60, '#b3202a'], [52, 74, '#d9dde2'], [27, 64, '#d4a63a']].map(([x, y, fill], i) => <circle key={i} cx={x} cy={y} r="5" fill={String(fill)} />)}
+          <path d="M50 38 53 46 62 47 55 52 58 61 50 56 42 61 45 52 38 47 47 46Z" fill="#f4c542" />
+        </svg>
+      );
+    case 'pottedPlant':
+      return (
+        <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible" aria-hidden>
+          {Array.from({ length: 9 }, (_, i) => {
+            const a = (i / 9) * Math.PI * 2;
+            return <path key={i} d={`M50 50 Q ${50 + Math.cos(a + 0.35) * 28} ${50 + Math.sin(a + 0.35) * 28} ${50 + Math.cos(a) * 46} ${50 + Math.sin(a) * 46}`} stroke="#3f7a3a" strokeWidth="8" strokeLinecap="round" fill="none" />;
+          })}
+          <circle cx="50" cy="50" r="17" fill="#b4673f" stroke="#8a4a2c" strokeWidth="2" />
+          <circle cx="50" cy="50" r="11" fill="#3b2a1d" />
+        </svg>
+      );
     case 'hedge':
       return <div className="w-full h-full rounded-md bg-[#3d6a2c] border border-[#2b4d20] shadow-inner" style={{ backgroundImage: 'radial-gradient(circle at 30% 40%, rgba(255,255,255,0.12) 0 18%, transparent 20%)', backgroundSize: '14px 14px' }} />;
     case 'shrub':
@@ -1531,6 +1550,16 @@ function HomeFurniturePlanGlyph({ style }: { style: HomeFurnitureStyle }) {
         <rect x="0" y="0" width="100" height="100" fill="#ece7dd" />
         <ellipse cx="50" cy="55" rx="18" ry="30" fill="#fbfaf7" stroke="#d6d3d1" strokeWidth="2" />
         <circle cx="50" cy="55" r="3" fill="#9ca3af" />
+      </svg>
+    );
+  }
+  if (style === 'handWash') {
+    return (
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+        <rect x="0" y="0" width="100" height="100" fill="#e7e5e4" />
+        <circle cx="50" cy="42" r="34" fill="#8b9095" stroke="#4b5055" strokeWidth="4" />
+        <circle cx="50" cy="42" r="8" fill="#5b6066" />
+        <rect x="46" y="74" width="8" height="18" rx="3" fill="#9ca3af" />
       </svg>
     );
   }

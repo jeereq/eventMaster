@@ -782,6 +782,71 @@ function Vanity({ w, d, color, selected, metalFinish }: Props) {
   );
 }
 
+/** Profil d’un seau : fond arrondi, flancs évasés, rebord. */
+const BUCKET = [[0, 0], [0.8, 0], [0.84, 0.02], [0.95, 0.92], [1, 0.93], [1, 1], [0.95, 1]] as const;
+/** Cuvette creuse sous le robinet. */
+const BASIN = [[0, 0.12], [0.55, 0.12], [0.92, 1], [1, 1], [0.62, 0], [0, 0]] as const;
+
+function turned(profile: ReadonlyArray<readonly [number, number]>, radius: number, height: number) {
+  return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r * radius, y * height)), 40);
+}
+
+/** Lave-mains de restaurant : seau à robinet sur un trépied de métal, cuvette dessous. */
+function HandWash({ w, d, color, selected }: Props) {
+  const r = Math.min(0.22, Math.min(w, d) * 0.44);
+  const top = 1.12;
+  const bucketH = 0.42;
+  const shelf = top - bucketH;
+  const body = tint(color ?? '#6b7075', selected);
+  const bucket = cachedGeometry(`handwash:bucket:${r.toFixed(3)}`, () => turned(BUCKET, r, bucketH));
+  const basin = cachedGeometry(`handwash:basin:${r.toFixed(3)}`, () => turned(BASIN, r * 0.86, 0.13));
+  const legs = [45, 135, 225, 315].map((deg) => (deg * Math.PI) / 180);
+  return (
+    <group>
+      {legs.map((a) => (
+        <mesh key={a} position={[Math.sin(a) * r * 0.95, shelf / 2, Math.cos(a) * r * 0.95]} castShadow>
+          <cylinderGeometry args={[0.011, 0.011, shelf, 10]} />
+          <SurfaceMat color={tint('#2b2d30', selected)} finish="metal" roughness={0.5} metalness={0.5} />
+        </mesh>
+      ))}
+      {[shelf, 0.3].map((y) => (
+        <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <torusGeometry args={[r * 0.95, 0.011, 10, 40]} />
+          <SurfaceMat color={tint('#2b2d30', selected)} finish="metal" roughness={0.5} metalness={0.5} />
+        </mesh>
+      ))}
+      <mesh position={[0, shelf, 0]} geometry={bucket} castShadow receiveShadow>
+        <SurfaceMat color={body} finish="plastic" roughness={0.45} side={THREE.DoubleSide} />
+      </mesh>
+      {/* couvercle et son bouton */}
+      <mesh position={[0, top + 0.012, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[r * 0.98, r * 1.02, 0.03, 40]} />
+        <SurfaceMat color={body} finish="plastic" roughness={0.4} />
+      </mesh>
+      <mesh position={[0, top + 0.04, 0]}>
+        <cylinderGeometry args={[0.03, 0.036, 0.03, 20]} />
+        <SurfaceMat color={body} finish="plastic" roughness={0.4} />
+      </mesh>
+      {/* robinet, côté usager */}
+      <mesh position={[0, shelf + 0.07, r * 0.86 + 0.04]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.013, 0.013, 0.1, 12]} />
+        <MetalMat finish="chrome" />
+      </mesh>
+      <mesh position={[0, shelf + 0.045, r * 0.86 + 0.085]}>
+        <cylinderGeometry args={[0.011, 0.011, 0.06, 12]} />
+        <MetalMat finish="chrome" />
+      </mesh>
+      <mesh position={[0, shelf + 0.1, r * 0.86 + 0.06]}>
+        <boxGeometry args={[0.06, 0.012, 0.018]} />
+        <MetalMat finish="chrome" />
+      </mesh>
+      <mesh position={[0, 0.3, 0.05]} geometry={basin} castShadow receiveShadow>
+        <SurfaceMat color={tint('#d8dadb', selected)} finish="plastic" roughness={0.4} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
 export function HomeFurnitureMesh({ style, ...props }: Props & { style: HomeFurnitureStyle }) {
   switch (style) {
     case 'bed': return <Bed {...props} />;
@@ -805,6 +870,7 @@ export function HomeFurnitureMesh({ style, ...props }: Props & { style: HomeFurn
     case 'bathtubBuiltIn': return <BuiltInBathtub {...props} />;
     case 'clawfootTub': return <ClawfootBathtub {...props} />;
     case 'vanity': return <Vanity {...props} />;
+    case 'handWash': return <HandWash {...props} />;
     case 'toilet': return <Toilet {...props} />;
     case 'shower': return <WalkInShower {...props} />;
     case 'towelRail': return <TowelRail {...props} />;

@@ -623,6 +623,13 @@ function BarFrontFace({ kind, w, y0, y1, body, metal }: { kind: BarFront; w: num
         </group>
       );
     }
+    case 'plain':
+      return (
+        <mesh position={[0, yc, 0.006]} castShadow receiveShadow>
+          <boxGeometry args={[w, h, 0.012]} />
+          <SurfaceMat color={body} finish="plain" roughness={0.6} />
+        </mesh>
+      );
     case 'metro':
       return (
         <mesh position={[0, yc, 0.008]} castShadow receiveShadow>
@@ -1043,7 +1050,7 @@ function BarCounter({
   );
   const iceW = Math.min(0.9, cw * 0.28);
   // Rehausse : teinte neutre sous les façades rapportées, bois du bar sinon.
-  const riserColor = design.front === 'slats' ? body : '#2a211b';
+  const riserColor = design.front === 'slats' || design.front === 'plain' ? body : '#2a211b';
   return (
     <>
       {/* Rehausse côté clients : pleine hauteur jusque sous le plateau (aucun jour) */}
@@ -1762,6 +1769,28 @@ function EspressoMachine() {
   );
 }
 
+/** Comptoir seul : un bloc plein sous son plateau, façade habillée. Rien n’est posé dessus ni derrière. */
+function PlainCounter({ w, d, height, body, design }: { w: number; d: number; height: number; body: string; design: BarDesign }) {
+  const topT = TOP_THICKNESS[design.top];
+  const h = height - topT;
+  const depth = Math.max(0.2, d - 0.06);
+  return (
+    <group>
+      <mesh position={[0, h / 2, -0.015]} castShadow receiveShadow>
+        <boxGeometry args={[w - 0.06, h, depth - 0.03]} />
+        <SurfaceMat color={body} finish="plain" roughness={0.65} />
+      </mesh>
+      <group position={[0, 0, depth / 2 - 0.03]}>
+        <BarFrontFace kind={design.front} w={w - 0.06} y0={0.08} y1={h - 0.005} body={body} metal={design.metal} />
+      </group>
+      <mesh position={[0, height - topT / 2, 0]} castShadow receiveShadow>
+        <boxGeometry args={[w, topT, d]} />
+        <BarTopSurface kind={design.top} w={w} d={d} />
+      </mesh>
+    </group>
+  );
+}
+
 function EventBarBody({
   w,
   d,
@@ -1807,6 +1836,17 @@ function EventBarBody({
       ),
     [style, bottles],
   );
+
+  if (design.back === 'none' && !isIsland) {
+    return (
+      <group>
+        <PlainCounter w={w} d={d} height={height} body={body} design={design} />
+        {design.stool === 'none' ? null : Array.from({ length: stoolCount }, (_, i) => (
+          <BarStoolModel key={i} kind={design.stool} metal={design.metal} tint={stoolTint} x={((i + 0.5) / stoolCount - 0.5) * w * 0.86} z={d / 2 + 0.42} />
+        ))}
+      </group>
+    );
+  }
 
   const counterProps = { height, body, style, colors: bottles, design };
   const stool = (x: number, z: number, key: string, rotY = 0) => (

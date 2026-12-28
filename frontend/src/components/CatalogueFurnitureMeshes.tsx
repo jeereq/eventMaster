@@ -223,7 +223,7 @@ export function ChairPickVolume() {
 }
 
 /** Styles qui l'emportent sur le type de chaise (pliante, résille…), sauf tabourets, poufs, gradins et fauteuil roulant. */
-const ADDED_STYLES = ['tulip', 'acapulco', 'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'slatted', 'parsons'] as const satisfies readonly (ChairStyle & SeatingKind)[];
+const ADDED_STYLES = ['tulip', 'acapulco', 'throne', 'peacock', 'egg', 'barrel', 'shell', 'ladderBack', 'slatted', 'woven', 'parsons'] as const satisfies readonly (ChairStyle & SeatingKind)[];
 const FIXED_TYPES: ReadonlySet<ChairType> = new Set<ChairType>(['STOOL', 'THEATER', 'WHEELCHAIR', 'POUF', 'BARSTOOL']);
 
 /** Forme dédiée d'un siège ; `null` = modèles garnis (banquet, Chiavari, médaillon). */
@@ -253,7 +253,7 @@ function seatingKind(type: ChairType, style: ChairStyle | undefined): SeatingKin
 }
 
 const WOOD_SEATS: ReadonlySet<SeatingKind> = new Set<SeatingKind>(['scandi', 'crossback', 'wishbone', 'windsor', 'bistro', 'ladderBack']);
-const METAL_SEATS: ReadonlySet<SeatingKind> = new Set<SeatingKind>(['folding', 'office', 'stool', 'barstool', 'wheelchair', 'acapulco']);
+const METAL_SEATS: ReadonlySet<SeatingKind> = new Set<SeatingKind>(['folding', 'office', 'stool', 'barstool', 'wheelchair', 'acapulco', 'woven']);
 
 /** Polycarbonate transparent. */
 function GhostMat() {
@@ -306,7 +306,7 @@ export function CatalogueChairMesh({
   if (kind) {
     const model = seatingModel(kind, { sw, sh, sd, seatH, backH }, fineDetail);
     const gold = isGoldTone(visual.frameColor);
-    const resin = kind === 'slatted';
+    const resin = kind === 'slatted' || kind === 'woven';
     const plastic = kind === 'panton' || kind === 'scandi' || resin;
     const shellMat = <Mat finish={imported ? 'plain' : 'plastic'} color={imported ? '#ffffff' : seatTint} map={imported?.map ?? null} roughness={resin ? 0.58 : 0.34} metalness={0} clearcoat={resin ? 0.05 : 0.3} />;
     const seatMat = <Mat color={seatTint} map={map} normalMap={seatNormal} normalScale={fabric.normalScale} sheen={fabric.sheen} sheenRoughness={fabric.sheenRoughness} roughness={fabric.roughness} metalness={fabric.metalness} />;
@@ -316,7 +316,7 @@ export function CatalogueChairMesh({
         ? <Mat finish="plastic" color={visual.frameColor} roughness={0.3} metalness={0} clearcoat={0.4} side={THREE.DoubleSide} />
         : kind === 'panton'
         ? shellMat
-        : resin
+        : kind === 'slatted'
         ? <Mat finish="plastic" color={visual.frameColor} roughness={0.58} metalness={0} clearcoat={0.05} />
         : kind === 'peacock'
         ? <Mat finish="rattan" color={visual.frameColor} roughness={0.72} metalness={0} />

@@ -21,6 +21,7 @@ export type HomeFurnitureStyle =
   | 'bathtubBuiltIn'
   | 'clawfootTub'
   | 'vanity'
+  | 'handWash'
   | 'toilet'
   | 'shower'
   | 'towelRail'
@@ -80,6 +81,7 @@ export const HOME_FURNITURE_META: Record<HomeFurnitureStyle, HomeFurnitureMeta> 
   bathtubBuiltIn: { label: 'Baignoire encastrée', hint: 'Cuve ovale creuse dans un coffrage avec tablier.', group: 'bathroom', widthM: 1.7, depthM: 0.75, heightM: 0.56, color: '#f4f1ea' },
   clawfootTub: { label: 'Baignoire sur pieds', hint: 'Baignoire rétro laquée sur pieds griffes, robinet col de cygne.', group: 'bathroom', widthM: 1.65, depthM: 0.75, heightM: 0.75, color: '#1f3a4d' },
   vanity: { label: 'Meuble vasque', hint: 'Plan bois, vasque à poser creuse et miroir.', group: 'bathroom', widthM: 1.2, depthM: 0.5, heightM: 1.8, color: '#c9a273' },
+  handWash: { label: 'Lave-mains', hint: 'Seau à robinet sur trépied et cuvette, à l’entrée d’un restaurant ou d’une terrasse.', group: 'bathroom', widthM: 0.5, depthM: 0.5, heightM: 1.15, color: '#6b7075' },
   toilet: { label: 'WC', hint: 'WC au sol avec réservoir et abattant.', group: 'bathroom', widthM: 0.38, depthM: 0.65, heightM: 0.8, color: '#f8f6f1' },
   shower: { label: 'Douche à l’italienne', hint: 'Receveur extra-plat, paroi vitrée, pomme de pluie et mitigeur.', group: 'bathroom', widthM: 1.2, depthM: 0.9, heightM: 2.1, color: '#d9d4cb' },
   towelRail: { label: 'Sèche-serviettes', hint: 'Échelle murale avec serviette pliée.', group: 'bathroom', widthM: 0.5, depthM: 0.15, heightM: 1.35, color: '#e8dcc6' },
@@ -89,7 +91,7 @@ export const HOME_FURNITURE_ORDER: HomeFurnitureStyle[] = [
   'bed', 'lowBed', 'nightstand', 'wardrobe', 'closet', 'clothesRack', 'dresser', 'luggage', 'desk',
   'tvUnit', 'armchair', 'coffeeTable', 'coffeeTableSquare', 'plasticTable', 'rug',
   'kitchenIsland', 'kitchenRun',
-  'bathtub', 'bathtubBuiltIn', 'clawfootTub', 'vanity', 'toilet', 'shower', 'towelRail',
+  'bathtub', 'bathtubBuiltIn', 'clawfootTub', 'vanity', 'handWash', 'toilet', 'shower', 'towelRail',
 ];
 
 export const HOME_FURNITURE_GROUP_LABELS: Record<HomeFurnitureGroup, string> = {

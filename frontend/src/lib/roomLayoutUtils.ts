@@ -79,6 +79,7 @@ export type ChairStyle =
   | 'tulip'
   | 'ladderBack'
   | 'slatted'
+  | 'woven'
   | 'barrel'
   | 'shell'
   | 'acapulco'
@@ -1530,6 +1531,15 @@ type BlueprintTableItem = Extract<RoomLayoutBlueprint['furniture'][number], { ki
 /** Nombre de chaises réellement dessinées autour d’une table (aligné sur la vue 3D). */
 export const MAX_ATTACHED_TABLE_CHAIRS = 40;
 
+/** Plateau d’une table posée (largeur × profondeur, m), avant sa rotation. */
+export function tablePlateFor(table: BlueprintTableItem): [number, number] {
+  return tablePlateSizeMeters(table.shape, table.capacity, {
+    customWidthM: table.customWidthM,
+    customDepthM: table.customDepthM,
+    customRadiusM: table.customRadiusM,
+  }, table.seatingSide);
+}
+
 /**
  * Position (en % du canevas) et orientation d’un siège de table, identiques à la vue 3D :
  * une chaise détachée reste exactement là où elle était dessinée.
@@ -1539,11 +1549,7 @@ export function tableSeatCanvasPose(
   seatIndex: number,
   canvas: RoomLayoutBlueprint['canvas'],
 ): { x: number; y: number; rotation: number } {
-  const size = tablePlateSizeMeters(table.shape, table.capacity, {
-    customWidthM: table.customWidthM,
-    customDepthM: table.customDepthM,
-    customRadiusM: table.customRadiusM,
-  }, table.seatingSide);
+  const size = tablePlateFor(table);
   const seat = getTableSeatPlacement3D(table.shape, table.capacity, seatIndex, size, table.seatingSide);
   const theta = ((table.rotation ?? 0) * Math.PI) / 180;
   const wx = seat.x * Math.cos(theta) + seat.z * Math.sin(theta);
@@ -2317,6 +2323,7 @@ export const chairStyleLabels: Record<ChairStyle, string> = {
   tulip: 'Chaise tulipe (pied central)',
   ladderBack: 'Paillée champêtre (échelle)',
   slatted: 'Fauteuil de jardin à lattes',
+  woven: 'Fauteuil de terrasse tressé',
   barrel: 'Fauteuil tonneau',
   shell: 'Fauteuil coquillage (cannelé)',
   acapulco: 'Acapulco (cordage tressé)',
