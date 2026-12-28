@@ -91,6 +91,7 @@ import {
   resolveFloorMap,
   resolveTableMaterial,
   resolveZoneMaterialMap,
+  tintOnMap,
 } from '@/lib/roomWebGLMaterials';
 import { wantsHdTextures } from '@/lib/roomTextureDetail';
 import { createSlownessWatch, resolveLightingEffects, type LightingEffects } from '@/lib/roomDesktopEffects';
@@ -3827,9 +3828,10 @@ function FixtureMesh({
         <mesh position={[0, height / 2, 0]} castShadow receiveShadow>
           <boxGeometry args={[w, height, d]} />
           <meshStandardMaterial
-            color={selected ? '#c7d2fe' : map ? '#ffffff' : baseColor}
+            // La moquette du catalogue est claire : sans sa couleur, tout tapis ressortait blanc.
+            color={selected ? '#c7d2fe' : map ? (kind === 'carpet' && !imageUrl && (material ?? 'carpet') === 'carpet' ? tintOnMap(baseColor, map) : '#ffffff') : baseColor}
             map={map ?? undefined}
-            roughness={0.75}
+            roughness={kind === 'carpet' ? 0.95 : 0.75}
           />
         </mesh>
       )}

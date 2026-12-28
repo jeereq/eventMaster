@@ -80,6 +80,26 @@ test('une petite table tourne pour que ses chaises ne soient pas dans la banquet
   assert.equal(clearTableChairs([table({ rotation: 90 })], [], canvas)[0].rotation, 90);
 });
 
+test('une table de quatre trop près du mur fait un pas de côté, pas plus', () => {
+  const room = { x: 0, y: 0, w: 100, h: 100 };
+  const tight = table({ capacity: 4, y: 100 - (0.95 / canvas.heightM) * 100 });
+  const [moved] = clearTableChairs([tight], [], canvas, room) as Array<typeof tight>;
+  const seats = [0, 1, 2, 3].map((i) => tableSeatCanvasPose(moved, i, canvas));
+  for (const seat of seats) assert.ok(seat.y < 98, String(seat.y));
+  assert.ok(((tight.y - moved.y) / 100) * canvas.heightM <= 0.41);
+  near(moved.x, 50, 0.1);
+  // Bien placée, elle ne bouge pas.
+  const free = table({ capacity: 4 });
+  assert.deepEqual(clearTableChairs([free], [], canvas, room), [free]);
+});
+
+test('une chaise en plastique sans couleur lue est grise, pas bleu ardoise', () => {
+  const look = importedSeatLook({ chairStyle: 'slatted', seatMaterial: 'plastic' });
+  assert.equal(look.chairSeatColor, '#8a8985');
+  assert.equal(look.chairFrameColor, '#8a8985');
+  assert.equal(importedSeatLook({ seatMaterial: 'plastic', color: '#6b2f35' }).chairSeatColor, '#6b2f35');
+});
+
 test('le sapin de Noël et la plante en pot ne sont ni un cyprès, ni un chêne', () => {
   assert.equal(inferLandscapeStyle('Sapin de Noël'), 'christmasTree');
   assert.equal(inferLandscapeStyle('Plante en pot'), 'pottedPlant');

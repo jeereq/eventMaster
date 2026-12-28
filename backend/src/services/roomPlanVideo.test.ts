@@ -557,6 +557,12 @@ describe('coin salon filmé', () => {
     assert.equal(out.items[1].kind, 'table');
   });
 
+  it('garde une table nappée ou aux chaises décrites, même à côté d’une banquette', () => {
+    const cloth = arrangeVideoLounge([sofa(34, 20), table({ surface: 'linen' })], canvas);
+    const chairs = arrangeVideoLounge([sofa(34, 20), table({ chairStyle: 'woven' })], canvas);
+    assert.deepEqual([cloth.converted, chairs.converted], [0, 0]);
+  });
+
   it('rapproche les canapés posés loin de la table basse, sans toucher aux autres', () => {
     // Canapé au-dessus (écart 2,1 m), canapé à droite (écart 2,5 m), canapé en diagonale.
     const items = [sofa(34, 20), sofa(75, 36, 9, 22), sofa(70, 70), table({ label: 'Table basse' })];

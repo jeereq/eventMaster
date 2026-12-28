@@ -76,7 +76,7 @@ const LISTING_RULES = `WHAT TO LIST
 - Two armchairs side by side are two units, not a sofa: one back and one seat cushion per person = armchairs; one long back over several cushions = one sofa.
 - People hide furniture: list the sofa, bed or chair they use, at its full size.
 - In a home, list everything that stands on the floor, even untidy: clothes rack, wardrobe, piles of suitcases or bags, TV on the ground.
-- Skip people, whatever stands on a table, cushions, blankets, hand bags, what is seen through a window, and the building itself (walls, doors, windows, columns, stairs, partitions, ceiling lamps, tiered seating): it is already drawn.
+- Skip people, whatever stands on a table, cushions, blankets, hand bags, what is seen through a window, and the building itself (walls, doors, windows, columns, stairs, partitions, ceiling lamps, tiered seating, and every floor covering: tiles, artificial grass, paving): it is already drawn.
 
 SIZES, in meters. "widthM" = side to side for someone standing in front of the object, "depthM" = front to back.
 Sofa 1.6 (2 seats) or 2.2 (3 seats) × 0.9; armchair 0.8–1 × 0.85; coffee table 0.6–1.2; dining table for four 0.8; round table for eight 1.8; double bed 1.4–1.6 × 2, single 0.9 × 1.9; clothes rack 1–1.5 × 0.5; bar counter 0.6 deep; 55-inch TV 1.23 wide. A table is measured without its chairs.
@@ -85,11 +85,11 @@ Sofa 1.6 (2 seats) or 2.2 (3 seats) × 0.9; armchair 0.8–1 × 0.85; coffee tab
 - "loungeSofa": sofa, or one-person lounge armchair (then "name": "Fauteuil").
 - "chair": dining chair, bar stool ("chairStyle": "barStool", never counted with the bar) or office chair that belongs to no table. "row": bench or banquette fixed to a wall, or a row of loose chairs.
 - "table": table with chairs around it; "seats" = the chairs you see. "coffeeTable": knee-high table, no chairs.
-- "bar", "orderCounter", "pickupCounter", "buffet" (self-service food), "podium" (reception or cash desk, lectern), "displayCase", "kitchenLine", "pizzaOven", "condimentStation", "washBasin", "stylingStation".
+- "bar", "orderCounter", "pickupCounter", "buffet" (self-service food), "podium" (reception or cash desk, lectern), "displayCase", "kitchenLine", "pizzaOven", "condimentStation", "washBasin" (hair salon only), "stylingStation". Shelves and bottles behind a bar are part of it ("barBack": true), never a line of their own.
 - "screen": TV or projection screen, with "mount" ("wall", also when it hangs from a post, "floor" when it stands on or leans from the ground, "stand" on a cabinet) and "powered": false when black. A mirror or a window is not a screen.
 - "stage", "djBooth", "instrument" ("instrumentStyle": "piano"|"keyboard"|"drums"|"guitar"|"bass"|"micStand"|"sax"|"violin"|"amp"|"speaker").
-- "homeFurniture", always with "homeStyle": "bed", "lowBed" (mattress on the floor or on pallets), "nightstand", "wardrobe" (open), "closet" (with doors), "clothesRack", "dresser", "luggage" (one unit per pile), "desk", "tvUnit" (low cabinet with its TV), "kitchenRun", "kitchenIsland", "bathtub", "shower", "toilet", "vanity".
-- "carpet", "aisle" (floor runner), "zone" (dance floor, or marked plot of an open space, with "zoneKind": "dance"|"plot"|"custom").
+- "homeFurniture", always with "homeStyle": "bed", "lowBed" (mattress on the floor or on pallets), "nightstand", "wardrobe" (open), "closet" (with doors), "clothesRack", "dresser", "luggage" (one unit per pile), "desk", "tvUnit" (low cabinet with its TV), "kitchenRun", "kitchenIsland", "bathtub", "shower", "toilet", "vanity", "handWash" (hand-wash point: a bucket with a tap on a stand, or a small basin).
+- "carpet" (a rug that lies on the floor), "aisle" (floor runner), "zone" (dance floor, or marked plot of an open space, with "zoneKind": "dance"|"plot"|"custom").
 - "flower", "landscape" (tree, hedge, planter, pond, pool; indoors "Plante en pot", "Sapin de Noël"), "parasol", "arch", "gazebo", "fountain", "pedestal", "stringLight", "car".
 What fits none of these (billiard table, aquarium, statue, hookah, floor lamp, sign…) goes in "customObjects" instead: at most 8, 0.4 m or more.
 

@@ -16,7 +16,7 @@ type PlanSize = { widthM: number; heightM: number };
 export type RoomPlanHomeStyle =
   | 'bed' | 'lowBed' | 'nightstand' | 'wardrobe' | 'closet' | 'clothesRack' | 'dresser' | 'luggage'
   | 'desk' | 'tvUnit' | 'kitchenRun' | 'kitchenIsland'
-  | 'bathtub' | 'bathtubBuiltIn' | 'shower' | 'toilet' | 'vanity';
+  | 'bathtub' | 'bathtubBuiltIn' | 'shower' | 'toilet' | 'vanity' | 'handWash';
 
 interface HomeRule {
   label: string;
@@ -46,6 +46,7 @@ export const HOME_RULES: Record<RoomPlanHomeStyle, HomeRule> = {
   shower: { label: 'Douche', long: [0.7, 1.6], deep: [0.7, 1] },
   toilet: { label: 'WC', long: [0.6, 0.75], deep: [0.35, 0.45] },
   vanity: { label: 'Lavabo', long: [0.5, 1.8], deep: [0.4, 0.6] },
+  handWash: { label: 'Lave-mains', name: /lave[ -]?mains?|hand[ -]?wash/i, long: [0.45, 0.7], deep: [0.4, 0.6] },
 };
 
 const STYLES = Object.keys(HOME_RULES) as RoomPlanHomeStyle[];

@@ -4,8 +4,9 @@
  * Une table dont l’IA n’avait pas décrit les chaises recevait la chaise de réception blanche et dorée, et les
  * chaises isolées perdaient leur couleur. Deux chaises se mettaient à angle droit au lieu de se faire face.
  */
-import { tableSeatCanvasPose, tablePlateFor, type ChairStyle, type ChairType, type RoomLayoutBlueprint, type SeatMaterial } from './roomLayoutUtils.ts';
+import { tablePlateFor, type ChairStyle, type ChairType, type RoomLayoutBlueprint, type SeatMaterial } from './roomLayoutUtils.ts';
 import type { RoomPlanVisionItem } from './roomPlanAi.ts';
+import { getTableSeatPlacement3D } from './tablePlanUtils.ts';
 
 type Canvas = RoomLayoutBlueprint['canvas'];
 type Furniture = RoomLayoutBlueprint['furniture'][number];
@@ -28,9 +29,13 @@ const OWN_FRAME = new Set<ChairStyle>([
   'wishbone', 'crossback', 'ladderBack', 'tulip', 'ghost', 'parsons', 'woven',
 ]);
 
+const UNSEEN_PLASTIC = '#8a8985';
+
 /** Chaise décrite, traduite pour l’éditeur : jamais de dorure qui n’a pas été vue. */
 export function importedSeatLook(chair: SeenChair): SeatLook {
-  const { chairStyle, seatMaterial, color } = chair;
+  const { chairStyle, seatMaterial } = chair;
+  // Le plastique du catalogue est bleu ardoise : sans couleur lue, un gris neutre n’invente rien.
+  const color = chair.color ?? (seatMaterial === 'plastic' ? UNSEEN_PLASTIC : undefined);
   if (!chairStyle && !seatMaterial && !color) return {};
   const frame = chairStyle && OWN_FRAME.has(chairStyle) ? undefined
     : (chairStyle && ONE_COLOR.has(chairStyle)) || seatMaterial === 'plastic' ? color
@@ -67,8 +72,13 @@ export function usualSeenChair(seen: Array<SeenChair & { count: number }>): Seen
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 
-/** Demi-côté (m) d’une chaise tirée à table. */
+/** Demi-côté (m) d’une chaise tirée à table, et d’un fauteuil qui enveloppe. */
 const CHAIR_HALF_M = 0.24;
+const ARMCHAIR_HALF_M = 0.31;
+const ARMCHAIRS = new Set<ChairStyle>(['woven', 'barrel', 'lounge', 'club', 'bergere', 'egg', 'acapulco', 'peacock', 'throne', 'shell']);
+const chairHalf = (style: ChairStyle | undefined) => (style && ARMCHAIRS.has(style) ? ARMCHAIR_HALF_M : CHAIR_HALF_M);
+/** Du trait du plan à la face intérieure du mur. */
+const WALL_FACE_M = 0.08;
 /** Ce qui ne gêne pas une chaise : au sol, au plafond ou au mur. */
 const NOT_IN_THE_WAY = new Set<Fixture['kind']>([
   'carpet', 'aisle', 'corridor', 'perimeter', 'decal', 'chandelier', 'stringLight', 'door', 'entrance', 'balcony', 'parasol', 'gazebo',
@@ -85,16 +95,28 @@ function fixtureRect(f: Fixture, canvas: Canvas): Rect {
   return { x0: cx - halfW, y0: cy - halfH, x1: cx + halfW, y1: cy + halfH };
 }
 
+type Seat = { x: number; y: number; half: number };
+
 /** De combien (m) une chaise entre dans un obstacle. */
-function bite(x: number, y: number, r: Rect): number {
-  const dx = Math.min(x + CHAIR_HALF_M - r.x0, r.x1 - x + CHAIR_HALF_M);
-  const dy = Math.min(y + CHAIR_HALF_M - r.y0, r.y1 - y + CHAIR_HALF_M);
+function bite({ x, y, half }: Seat, r: Rect): number {
+  const dx = Math.min(x + half - r.x0, r.x1 - x + half);
+  const dy = Math.min(y + half - r.y0, r.y1 - y + half);
   return dx > 0 && dy > 0 ? Math.min(dx, dy) : 0;
 }
 
+/** Reste de chevauchement (m) au-delà duquel tourner la table n’a pas suffi. */
+const STILL_JAMMED_M = 0.08;
+/** Pas de côté permis : moins que l’erreur de lecture d’une position dans une vidéo. */
+const SIDE_STEPS_M = [0.1, 0.2, 0.3, 0.4];
+/** Au-delà, une salle de banquet : décaler une table casserait ses rangées. */
+const SIDE_STEP_TABLES = 30;
+/** Plus loin, une table ne gêne plus. */
+const NEAR_TABLE_M = 5;
+
 /**
  * Tourne les petites tables carrées et rondes, dont le plateau ne change pas, pour que leurs chaises ne
- * tombent ni dans la banquette voisine, ni dans un mur, ni dans les chaises de la table d’à côté.
+ * tombent ni dans la banquette voisine, ni dans un mur, ni dans les chaises de la table d’à côté. Quand
+ * cela ne suffit pas, la table fait un petit pas de côté.
  */
 export function clearTableChairs(
   furniture: RoomLayoutBlueprint['furniture'],
@@ -106,42 +128,73 @@ export function clearTableChairs(
     && (f.shape === 'square' || f.shape === 'round' || f.shape === 'highTop' || f.shape === 'cocktail');
   if (!furniture.some(turnable)) return furniture;
   const inside: Rect = {
-    x0: (room.x / 100) * canvas.widthM, y0: (room.y / 100) * canvas.heightM,
-    x1: ((room.x + room.w) / 100) * canvas.widthM, y1: ((room.y + room.h) / 100) * canvas.heightM,
+    x0: (room.x / 100) * canvas.widthM + WALL_FACE_M, y0: (room.y / 100) * canvas.heightM + WALL_FACE_M,
+    x1: ((room.x + room.w) / 100) * canvas.widthM - WALL_FACE_M, y1: ((room.y + room.h) / 100) * canvas.heightM - WALL_FACE_M,
   };
   const solids = fixtures.filter((f) => !NOT_IN_THE_WAY.has(f.kind)).map((f) => fixtureRect(f, canvas));
   const tables = new Map(furniture.flatMap((f) => (f.kind === 'table' ? [[f.id, f] as const] : [])));
-  const plates = new Map([...tables.values()].map((t) => {
+  const seen = new Map(tables);
+  const loose = furniture.flatMap((f): Seat[] => (f.kind === 'chair' ? [{ x: (f.x / 100) * canvas.widthM, y: (f.y / 100) * canvas.heightM, half: chairHalf(f.chairStyle) }] : []));
+  const plateOf = (t: Table): Rect => {
     const [w, d] = tablePlateFor(t);
-    const half = { x: w / 2, y: d / 2 };
     const cx = (t.x / 100) * canvas.widthM;
     const cy = (t.y / 100) * canvas.heightM;
-    return [t.id, { x0: cx - half.x, y0: cy - half.y, x1: cx + half.x, y1: cy + half.y }] as const;
-  }));
-  const loose = furniture.flatMap((f) => (f.kind === 'chair' ? [[(f.x / 100) * canvas.widthM, (f.y / 100) * canvas.heightM] as const] : []));
-  const seatsOf = (t: Table) => Array.from({ length: Math.min(t.capacity, 12) }, (_, i) => {
-    const pose = tableSeatCanvasPose(t, i, canvas);
-    return [(pose.x / 100) * canvas.widthM, (pose.y / 100) * canvas.heightM] as const;
-  });
-  const cost = (t: Table) => {
-    const others = [...tables.values()].filter((o) => o.id !== t.id);
-    const chairs = [...loose, ...others.flatMap(seatsOf)];
-    const blocks = [...solids, ...others.map((o) => plates.get(o.id)!)];
-    return seatsOf(t).reduce((sum, [x, y]) => sum
-      + blocks.reduce((n, r) => n + bite(x, y, r), 0)
-      + chairs.reduce((n, [cx, cy]) => n + Math.max(0, CHAIR_HALF_M * 2 - Math.hypot(cx - x, cy - y)), 0)
-      + Math.max(0, inside.x0 + CHAIR_HALF_M - x, x + CHAIR_HALF_M - inside.x1, inside.y0 + CHAIR_HALF_M - y, y + CHAIR_HALF_M - inside.y1), 0);
+    return { x0: cx - w / 2, y0: cy - d / 2, x1: cx + w / 2, y1: cy + d / 2 };
   };
-  // Deux passages : une table peut se libérer quand sa voisine a tourné.
-  for (let pass = 0; pass < 2; pass += 1) {
+  // Là où la 3D dessine les chaises : la pose « détachée » les ramène dans le plan et cacherait un mur traversé.
+  const seatsOf = (t: Table): Seat[] => Array.from({ length: Math.min(t.capacity, 12) }, (_, i) => {
+    const seat = getTableSeatPlacement3D(t.shape, t.capacity, i, tablePlateFor(t), t.seatingSide);
+    const a = ((t.rotation ?? 0) * Math.PI) / 180;
+    return {
+      x: (t.x / 100) * canvas.widthM + seat.x * Math.cos(a) + seat.z * Math.sin(a),
+      y: (t.y / 100) * canvas.heightM - seat.x * Math.sin(a) + seat.z * Math.cos(a),
+      half: chairHalf(t.chairStyle),
+    };
+  });
+  /** Gêne d’une table, à la place et dans le sens essayés, face à tout ce qui l’entoure. */
+  const jamAround = (id: string) => {
+    const at = seen.get(id)!;
+    const others = [...tables.values()].filter((o) => o.id !== id
+      && Math.hypot(((o.x - at.x) / 100) * canvas.widthM, ((o.y - at.y) / 100) * canvas.heightM) < NEAR_TABLE_M);
+    const chairs = [...loose, ...others.flatMap(seatsOf)];
+    const blocks = [...solids, ...others.map(plateOf)];
+    // Une table qui se décale n’entre ni dans les meubles, ni dans les chaises d’à côté, plus que là où elle a été vue.
+    const squeeze = (top: Rect) => chairs.reduce((n, chair) => n + bite(chair, top), 0)
+      + blocks.reduce((n, r) => n + Math.max(0, Math.min(top.x1 - r.x0, r.x1 - top.x0, top.y1 - r.y0, r.y1 - top.y0)), 0);
+    const before = squeeze(plateOf(at));
+    return (t: Table) => Math.max(0, squeeze(plateOf(t)) - before) + seatsOf(t).reduce((sum, seat) => sum
+      + blocks.reduce((n, r) => n + bite(seat, r), 0)
+      + chairs.reduce((n, chair) => n + Math.max(0, seat.half + chair.half - Math.hypot(chair.x - seat.x, chair.y - seat.y)), 0)
+      + Math.max(0, inside.x0 + seat.half - seat.x, seat.x + seat.half - inside.x1, inside.y0 + seat.half - seat.y, seat.y + seat.half - inside.y1), 0);
+  };
+  const stepped = (t: Table, step: number, deg: number): Table => {
+    const from = seen.get(t.id)!;
+    const a = (deg * Math.PI) / 180;
+    return { ...t, x: from.x + ((Math.cos(a) * step) / canvas.widthM) * 100, y: from.y + ((Math.sin(a) * step) / canvas.heightM) * 100 };
+  };
+  // Trois passages : une table peut se libérer quand sa voisine a tourné ou bougé.
+  for (let pass = 0; pass < 3; pass += 1) {
     for (const table of [...tables.values()].filter(turnable)) {
-      const base = table.rotation ?? 0;
-      let best = { table, cost: cost(table) };
-      if (best.cost < 0.02) continue;
-      for (const turn of table.shape === 'square' ? [90, 180, 270] : [30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]) {
-        const next = { ...table, rotation: (base + turn) % 360 };
-        const c = cost(next);
-        if (c < best.cost - 0.02) best = { table: next, cost: c };
+      const jam = jamAround(table.id);
+      let best = { table, jam: jam(table) };
+      if (best.jam < 0.02) continue;
+      const turns = (table.shape === 'square' ? [90, 180, 270] : [30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330])
+        .map((turn) => ({ ...table, rotation: ((table.rotation ?? 0) + turn) % 360 }));
+      for (const next of turns) {
+        const now = jam(next);
+        if (now < best.jam - 0.02) best = { table: next, jam: now };
+      }
+      if (best.jam > STILL_JAMMED_M && tables.size <= SIDE_STEP_TABLES) {
+        for (const from of [table, ...turns]) {
+          for (const step of SIDE_STEPS_M) {
+            for (let deg = 0; deg < 360; deg += 45) {
+              const next = stepped(from, step, deg);
+              // Le plus petit pas qui libère les chaises.
+              const now = jam(next) + step * 0.1;
+              if (now < best.jam - 0.02) best = { table: next, jam: now };
+            }
+          }
+        }
       }
       tables.set(table.id, best.table);
     }

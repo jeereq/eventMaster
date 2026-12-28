@@ -50,6 +50,7 @@ import {
   readHomeStyle,
   type RoomPlanHomeStyle,
 } from './roomPlanHomeFurniture.ts';
+import { tidyVideoReading } from './roomPlanVideoDoubles.ts';
 import { placeVideoScreens, realVideoSizes, resolveMuralFrames, uprightVideoSofas } from './roomPlanVideoObjects.ts';
 import {
   ROOM_PLAN_SEATING_CHECK,
@@ -1819,7 +1820,7 @@ const ROOM_PLAN_JSON_FIELDS = `Required JSON fields:
     "heightM": meters (landscape, flower and bar only),
     "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern",
     "poolShape": "rectangle"|"rounded"|"oval"|"round"|"kidney"|"lShape"|"freeform",
-    "homeStyle": "bed"|"lowBed"|"nightstand"|"wardrobe"|"closet"|"clothesRack"|"dresser"|"luggage"|"desk"|"tvUnit"|"kitchenRun"|"kitchenIsland"|"bathtub"|"shower"|"toilet"|"vanity" (kind="homeFurniture" only),
+    "homeStyle": "bed"|"lowBed"|"nightstand"|"wardrobe"|"closet"|"clothesRack"|"dresser"|"luggage"|"desk"|"tvUnit"|"kitchenRun"|"kitchenIsland"|"bathtub"|"shower"|"toilet"|"vanity"|"handWash" (kind="homeFurniture" only),
     "mount": "wall"|"floor"|"stand", "powered": false (screens only),
     "tier": 0-30,
     "certainty": 0-1, "alternativeKind": "<other plausible kind>", "doubt": "short French reason"
@@ -1861,7 +1862,7 @@ const ROOM_PLAN_KIND_RULES = `- corridor = visible hallway / circulation. perime
 - stairs = visible indoor/outdoor stairs, spiral staircases, or container stairs.
 - aisle = floor runner / aisle. aisleStyle only if the carpet truly matches. hasPetals / hasSideLanterns only if visible.
 - stage / podium / djBooth / screen / buffet / bar / instrument / column / stairs / balcony / chandelier / flower / arch / partition / decal / pedestal / stringLight / fountain / gazebo: place them as soon as visible. Instruments (piano, drums, guitar) ON or near the stage.
-- homeFurniture = furniture of a home, hotel room or dressing room, always with its "homeStyle": bed (bed with a frame or headboard), lowBed (mattress on the floor, on pallets or on a low base), nightstand, closet (wardrobe with doors), wardrobe (open dressing), clothesRack (free-standing rail with hanging clothes), dresser (chest of drawers), luggage (suitcases, travel bags or boxes piled up: one item per pile), desk, tvUnit (low cabinet WITH its TV), kitchenRun, kitchenIsland, bathtub, shower, toilet, vanity. A bed is never a "table" nor a "zone".
+- homeFurniture = furniture of a home, hotel room or dressing room, always with its "homeStyle": bed (bed with a frame or headboard), lowBed (mattress on the floor, on pallets or on a low base), nightstand, closet (wardrobe with doors), wardrobe (open dressing), clothesRack (free-standing rail with hanging clothes), dresser (chest of drawers), luggage (suitcases, travel bags or boxes piled up: one item per pile), desk, tvUnit (low cabinet WITH its TV), kitchenRun, kitchenIsland, bathtub, shower, toilet, vanity, handWash (hand-wash point: a bucket with a tap on a stand, or a small basin). A bed is never a "table" nor a "zone".
 - screen: "mount" = "wall" when it hangs on the wall, "floor" when it stands on the ground or leans against a wall, "stand" when it is on a low cabinet or table. "powered": false when it is black.
 - door / entrance: only if clearly an access opening (otherwise walls.doors).`;
 
@@ -2184,7 +2185,7 @@ ${englishNote.slice(0, 1400)}
 }
 Analyze the image, infer every visible element, then produce the import JSON.`;
 
-  return requestRoomPlanJson({
+  const draft = await requestRoomPlanJson({
     system: systemPrompt(),
     userText,
     imageUrl: input.imageUrl,
@@ -2195,6 +2196,8 @@ Analyze the image, infer every visible element, then produce the import JSON.`;
     model: input.model,
     spoken: rawBrief,
   });
+  // Un plan dessiné se recopie tel quel ; une photo de salle a les mêmes doublons qu’une vidéo.
+  return draft.view === 'top' ? draft : { ...draft, items: tidyVideoReading(draft.items, [], draft.canvas).items };
 }
 
 const ROOM_PLAN_VIDEO_RULES = `FIDELITY FIRST:
@@ -2872,9 +2875,11 @@ export function arrangeVideoLounge(
       j !== index && other.kind === kind && boxes[j] && meterGap(box, boxes[j]!) <= maxGap
     ));
     const lowByLabel = Boolean(item.label && LOW_TABLE_LABEL.test(item.label));
+    // Une nappe ou des chaises décrites : on y mange, même à côté d’une banquette.
+    const dining = item.surface === 'linen' || Boolean(item.chairStyle || item.chairColor);
     // Une table collée à une banquette est une table de restaurant, même si un canapé est dans la salle.
     const atBanquette = near('row', 0.5);
-    if (lowByLabel || (near('loungeSofa', 1.5) && !near('chair', 1.5) && !atBanquette)) {
+    if (lowByLabel || (!dining && near('loungeSofa', 1.5) && !near('chair', 1.5) && !atBanquette)) {
       next[index] = { ...item, kind: 'coffeeTable' };
       delete next[index].seats;
       delete next[index].chairStyle;
@@ -3972,6 +3977,11 @@ export async function analyzeRoomPlanVideo(input: {
         warnings: [...draft.warnings, 'La vérification image par image n’a pas abouti : contrôlez les objets un par un.'],
       };
     }
+  }
+  if (!emptyRoom) {
+    const tidy = tidyVideoReading(draft.items, customObjects, draft.canvas);
+    customObjects = tidy.customObjects;
+    draft = { ...draft, items: tidy.items };
   }
   // Un lit de 4 m trahit une salle dessinée trop grande : le lit retrouve sa taille, puis la pièce suit.
   const bedScale = bedroomScale(draft);

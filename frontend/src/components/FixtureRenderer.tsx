@@ -1553,6 +1553,16 @@ function HomeFurniturePlanGlyph({ style }: { style: HomeFurnitureStyle }) {
       </svg>
     );
   }
+  if (style === 'handWash') {
+    return (
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+        <rect x="0" y="0" width="100" height="100" fill="#e7e5e4" />
+        <circle cx="50" cy="42" r="34" fill="#8b9095" stroke="#4b5055" strokeWidth="4" />
+        <circle cx="50" cy="42" r="8" fill="#5b6066" />
+        <rect x="46" y="74" width="8" height="18" rx="3" fill="#9ca3af" />
+      </svg>
+    );
+  }
   if (style === 'toilet') {
     return (
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
