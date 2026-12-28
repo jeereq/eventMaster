@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeRoomPlanVideo, applyVideoOrientation, roomPlanProviders } from './roomPlanAiService.ts';
+import { analyzeRoomPlanVideo, applyRoomPlanVideoReview, applyVideoOrientation, parseRoomPlanVisionDraft, roomPlanProviders } from './roomPlanAiService.ts';
 import type { RoomPlanVisionDraft, RoomPlanVisionItem } from './roomPlanAiService.ts';
 import { AVAILABLE_ROOM_PLAN_MODELS } from './aiStudioModels.ts';
 import { ROOM_PLAN_VIDEO_SURVEY_SYSTEM, roomPlanVideoWallsSystem, sizedFrameUrl, type RoomPlanVideoCamera } from './roomPlanVideoSurvey.ts';
@@ -452,5 +452,48 @@ describe('analyzeRoomPlanVideo : la lecture suit le modèle actif', () => {
     assert.deepEqual(roomPlanProviders('gemini-3-flash'), ['anthropic']);
     mock([]);
     assert.deepEqual(roomPlanProviders('gpt-6-astra'), []);
+  });
+});
+
+describe('ce qui a été vu des chaises, des comptoirs et des plantes', () => {
+  const read = () => parseRoomPlanVisionDraft(planFromMetricReading({
+    inventory: [
+      { id: 't0', name: 'Table', kind: 'table', count: 1, widthM: 0.8, depthM: 0.8, seats: 2, color: '#d3202b', chairStyle: 'woven', chairColor: '#6b2f35', heightM: 0.75 },
+      { id: 't1', name: 'Tabouret de bar', kind: 'chair', count: 1, widthM: 0.45, depthM: 0.45, color: '#3f4247', chairStyle: 'barStool' },
+      { id: 't2', name: 'Comptoir carrelé', kind: 'bar', count: 1, widthM: 2, depthM: 0.6, barFront: 'tiles', barTop: 'or massif', barBack: false, heightM: 1 },
+      { id: 't3', name: 'Sapin de Noël', kind: 'landscape', count: 1, widthM: 1.1, depthM: 1.1, heightM: 2.3 },
+    ],
+  }, {
+    placed: [
+      { id: 't0', units: [{ x: 1, y: 1.5 }] },
+      { id: 't1', units: [{ x: 3, y: 1, faces: 'top' }] },
+      { id: 't2', units: [{ x: 2, y: 4.6, faces: 'top' }] },
+      { id: 't3', units: [{ x: 3.4, y: 4.2 }] },
+    ],
+  }, ROOM, CAMERAS), ROOM);
+
+  it('arrive jusqu’au plan, et une matière inconnue est ignorée', () => {
+    const [table, stool, bar, tree] = read().items;
+    assert.deepEqual([table.color, table.chairStyle, table.chairColor, table.heightM], ['#d3202b', 'woven', '#6b2f35', undefined]);
+    assert.deepEqual([stool.kind, stool.chairStyle], ['chair', 'barStool']);
+    assert.deepEqual([bar.barFront, bar.barTop, bar.barBack, bar.heightM], ['tiles', undefined, false, 1]);
+    assert.equal(tree.heightM, 2.3);
+  });
+
+  it('se corrige à la relecture', () => {
+    const { draft } = applyRoomPlanVideoReview(read(), [], {
+      checks: [
+        { id: 'i0', verdict: 'fix', fix: { chairStyle: 'slatted', chairColor: '#8d9088' } },
+        { id: 'i2', verdict: 'fix', fix: { barBack: true } },
+      ],
+    }, []);
+    assert.deepEqual([draft.items[0].chairStyle, draft.items[0].chairColor, draft.items[0].color], ['slatted', '#8d9088', '#d3202b']);
+    assert.equal(draft.items[2].barBack, true);
+  });
+
+  it('est demandé à tous les modèles', () => {
+    for (const system of [ROOM_PLAN_VIDEO_INVENTORY_SYSTEM, ROOM_PLAN_VIDEO_FURNITURE_SYSTEM]) {
+      for (const field of ['"chairColor"', '"woven"', '"barStool"', '"barBack"', '"heightM"']) assert.ok(system.includes(field), field);
+    }
   });
 });

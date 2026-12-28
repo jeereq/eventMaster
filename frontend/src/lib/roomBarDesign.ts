@@ -22,11 +22,13 @@ export type BarFront =
   | 'tiles'
   | 'bamboo'
   | 'neon'
-  | 'stripes';
+  | 'stripes'
+  | 'plain';
 
 export type BarTop = 'marble' | 'blackMarble' | 'oak' | 'walnut' | 'zinc' | 'terrazzo' | 'concrete' | 'quartz';
 
-export type BarBack = 'mirror' | 'wineWall' | 'kegs' | 'cafe' | 'amber' | 'neon' | 'tiki' | 'candy';
+/** `none` : un comptoir seul, sans rien derrière. */
+export type BarBack = 'mirror' | 'wineWall' | 'kegs' | 'cafe' | 'amber' | 'neon' | 'tiki' | 'candy' | 'none';
 
 export type BarStool = 'leather' | 'velvet' | 'wood' | 'industrial' | 'rattan' | 'none';
 
@@ -56,6 +58,7 @@ export const BAR_FRONT_LABELS: Record<BarFront, string> = {
   bamboo: 'Bambou (paillote)',
   neon: 'Lignes LED (club)',
   stripes: 'Rayures bonbon',
+  plain: 'Peinte, lisse',
 };
 
 export const BAR_TOP_LABELS: Record<BarTop, string> = {
@@ -78,6 +81,7 @@ export const BAR_BACK_LABELS: Record<BarBack, string> = {
   neon: 'Néon',
   tiki: 'Paillote bambou',
   candy: 'Bocaux de bonbons',
+  none: 'Comptoir seul (sans étagères)',
 };
 
 export const BAR_STOOL_LABELS: Record<BarStool, string> = {

@@ -79,6 +79,8 @@ const ITEM_SIZES: Array<{ kind: RoomPlanVisionItemKind; label?: RegExp; long: Ra
   { kind: 'coffeeTable', long: [0.4, 1.6], deep: [0.35, 1.1] },
   { kind: 'chair', long: [0.4, 0.75], deep: [0.4, 0.7] },
   { kind: 'column', label: /poteau|treillis|m[ée]tal|post/i, long: [0.08, 0.4], deep: [0.08, 0.4] },
+  { kind: 'landscape', label: /no[ëe]l|christmas/i, long: [0.7, 1.8], deep: [0.7, 1.8] },
+  { kind: 'landscape', label: /\bpots?\b|plante(?!r)/i, long: [0.3, 1.5], deep: [0.3, 1.5] },
   { kind: 'screen', label: /\btv\b|t[ée]l[ée]/i, ...TV_SIZE },
 ];
 

@@ -152,7 +152,7 @@ const SURVEY_WALLS = `STEP 4 — walls. The canvas IS the room: outer walls lie 
 - Never invent a door because a room "must" have one: write in "warnings" that no entrance was filmed.`;
 
 /** Colonnes, escaliers, luminaires. */
-const SURVEY_PARTS = `STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", "chandelier" for each distinct ceiling or hanging lamp, and "zone" for each part of the floor covered with another material than the main floor (artificial grass, tiles, wood deck, concrete), with "material" and "color". Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
+const SURVEY_PARTS = `STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", "chandelier" for each distinct ceiling or hanging lamp, and "zone" for each part of the floor covered with another material than the main floor (artificial grass, tiles, wood deck, concrete), with "material" and "color". Follow its edges: a covering that runs up to a wall, a bar or a row of posts is drawn up to it, without a strip of another floor in between. Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
 - A post or column has its real thickness (steel post ≈ 0.1 m, lattice post ≈ 0.25 m, masonry 0.25–0.5 m), "columnShape" ("truss" = open lattice of thin bars, like a scaffolding or stage tower) and "columnMaterial" with its "color". A thin black post is "metal", never stone.`;
 
 /** Gradins. */

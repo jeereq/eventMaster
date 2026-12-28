@@ -245,6 +245,12 @@ export function getOccupiedSeatCount(table: Pick<TablePlanTable, 'seats' | 'capa
   return Object.values(normalizeTableSeats(table.seats, table.capacity)).filter(Boolean).length;
 }
 
+/** Côté d’une table carrée (0 haut, 1 droite, 2 bas, 3 gauche) : à deux, on s’assoit face à face. */
+function squareSeatSide(capacity: number, seatIndex: number, seatsPerSide: number): number {
+  if (capacity === 2) return seatIndex === 0 ? 0 : 2;
+  return Math.floor(seatIndex / seatsPerSide) % 4;
+}
+
 export function getSeatCoordinates(
   shape: TableShape,
   capacity: number,
@@ -285,7 +291,7 @@ export function getSeatCoordinates(
 
   if (shape === 'square') {
     const seatsPerSide = Math.ceil(capacity / 4);
-    const side = Math.floor(seatIndex / seatsPerSide) % 4;
+    const side = squareSeatSide(capacity, seatIndex, seatsPerSide);
     const indexOnSide = seatIndex % seatsPerSide;
     const step = 80 / (seatsPerSide + 1);
     const offset = -40 + step * (indexOnSide + 1);
@@ -471,7 +477,7 @@ export function getTableSeatPlacement3D(
 
   if (shape === 'square') {
     const seatsPerSide = Math.ceil(n / 4);
-    const side = Math.floor(seatIndex / seatsPerSide) % 4;
+    const side = squareSeatSide(n, seatIndex, seatsPerSide);
     const indexOnSide = seatIndex % seatsPerSide;
     const half = Math.max(tw, td) / 2 + gap;
     const span = Math.max(tw, td) * 0.75;

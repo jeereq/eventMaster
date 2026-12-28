@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FoliageDetailContext, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
+import { FoliageDetailContext, PottedPalm, Sprigs, varyColor, type Sprig } from '@/components/room/BotanyMeshes';
 import { GOLDEN_ANGLE, coconutFrondGeometry, daisyGeometry, leafGeometry, leafSprigGeometry, plantRand, roseGeometry, type SprigKind } from '@/components/room/botanyGeometry';
 import { generatedDetailMaps, loadTiledTexture, roughnessWithMap } from '@/lib/roomWebGLMaterials';
 import {
@@ -308,6 +308,76 @@ function Cypress({ w, d, h, seed, conifer = false, detail = 1 }: { w: number; d:
     <group>
       <Trunk height={h * (conifer ? 0.9 : 0.4)} top={R * (conifer ? 0.03 : 0.1)} bottom={R * (conifer ? 0.09 : 0.15)} turn={seed} tint="#7d6a57" />
       <Foliage clumps={clumps} kind="conifer" tones={conifer ? FIR_TONES : CYPRESS_TONES} sprig={conifer ? Math.min(0.5, R * 0.26) : Math.min(0.24, R * 0.32)} detail={detail} up={conifer ? -0.15 : 1.4} />
+    </group>
+  );
+}
+
+const BAUBLE = new THREE.SphereGeometry(0.5, 14, 10);
+const FAIRY_LIGHT = new THREE.SphereGeometry(0.5, 6, 5);
+const BAUBLE_COLORS = ['#b3202a', '#d4a63a', '#d9dde2', '#1f4f8f', '#b3202a'];
+
+/** Étoile à cinq branches, en relief. */
+function starGeometry(): THREE.BufferGeometry {
+  const cached = geoCache.get('star');
+  if (cached) return cached;
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i += 1) {
+    const r = i % 2 ? 0.42 : 1;
+    const a = Math.PI / 2 + (i / 10) * Math.PI * 2;
+    if (i) shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.05, bevelSegments: 1 });
+  g.translate(0, 0, -0.06);
+  geoCache.set('star', g);
+  return g;
+}
+
+/** Sapin de Noël : le sapin des abords à taille d’intérieur, avec boules, guirlande lumineuse, étoile et pied. */
+function ChristmasTree({ w, d, h, seed, detail = 1 }: { w: number; d: number; h: number; seed: number; detail?: number }) {
+  const R = Math.max(0.35, Math.min(w, d) / 2);
+  const lift = h * 0.07;
+  const treeH = h * 0.93;
+  const { balls, lights } = useMemo(() => {
+    // Surface du cône : le rayon suit les étages du sapin.
+    const onTree = (t: number, a: number, out: number): [number, number, number] => {
+      const r = R * (1 - t * 0.86) * out;
+      return [Math.cos(a) * r, lift + treeH * (0.17 + t * 0.72), Math.sin(a) * r];
+    };
+    const nBalls = 34;
+    const nLights = detail >= 1 ? 90 : 48;
+    const size = Math.min(0.075, h * 0.034);
+    return {
+      balls: Array.from({ length: nBalls }, (_, i): Instance => {
+        // Plus de boules en bas, où le sapin est large.
+        const t = 1 - Math.sqrt((i + 0.6) / nBalls);
+        const s = size * (0.8 + 0.4 * plantRand(i + seed, 3));
+        return { p: onTree(t, i * GOLDEN_ANGLE + seed, 1.03), s: [s, s, s], rot: 0, color: BAUBLE_COLORS[i % BAUBLE_COLORS.length] };
+      }),
+      lights: Array.from({ length: nLights }, (_, i): Instance => {
+        const t = i / (nLights - 1);
+        return { p: onTree(t * 0.98, t * Math.PI * 2 * 6.5 + seed, 1.05), s: [0.017, 0.017, 0.017], rot: 0, color: '#ffe2a8' };
+      }),
+    };
+  }, [R, h, treeH, lift, seed, detail]);
+  const star = Math.min(0.11, h * 0.05);
+  return (
+    <group>
+      <group position={[0, lift, 0]}>
+        <Cypress w={w} d={d} h={treeH} seed={seed} conifer detail={detail} />
+      </group>
+      {/* Pied à trois branches */}
+      {[0, 1, 2].map((k) => (
+        <mesh key={k} position={[Math.cos(k * 2.094) * R * 0.2, lift * 0.55, Math.sin(k * 2.094) * R * 0.2]} rotation={[0, -k * 2.094, -0.5]} castShadow>
+          <boxGeometry args={[R * 0.46, 0.018, 0.028]} />
+          <meshStandardMaterial color="#1f2a22" roughness={0.5} metalness={0.5} />
+        </mesh>
+      ))}
+      <Instances geometry={BAUBLE} items={balls} roughness={0.18} castShadow />
+      <Instances geometry={FAIRY_LIGHT} items={lights} glow />
+      <mesh geometry={starGeometry()} position={[0, h * 1.0, 0]} scale={star}>
+        <meshStandardMaterial color="#f4c542" emissive="#f0a81e" emissiveIntensity={0.55} roughness={0.3} metalness={0.4} />
+      </mesh>
     </group>
   );
 }
@@ -769,7 +839,7 @@ function tuftGeometry(): THREE.BufferGeometry {
 type Instance = { p: [number, number, number]; s: [number, number, number]; rot: number; color: string };
 
 /** Beaucoup d’objets identiques (brins, fleurs) en un seul appel de dessin. */
-function Instances({ geometry, items, roughness = 0.8, castShadow = false, doubleSide = false }: { geometry: THREE.BufferGeometry; items: Instance[]; roughness?: number; castShadow?: boolean; doubleSide?: boolean }) {
+function Instances({ geometry, items, roughness = 0.8, castShadow = false, doubleSide = false, glow = false }: { geometry: THREE.BufferGeometry; items: Instance[]; roughness?: number; castShadow?: boolean; doubleSide?: boolean; /** Petites ampoules : visibles même dans l’ombre. */ glow?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   React.useLayoutEffect(() => {
     const mesh = ref.current;
@@ -794,7 +864,9 @@ function Instances({ geometry, items, roughness = 0.8, castShadow = false, doubl
   if (items.length === 0) return null;
   return (
     <instancedMesh key={items.length} ref={ref} args={[geometry, undefined, items.length]} castShadow={castShadow} receiveShadow>
-      <meshStandardMaterial roughness={roughness} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />
+      {glow
+        ? <meshBasicMaterial toneMapped={false} />
+        : <meshStandardMaterial roughness={roughness} side={doubleSide ? THREE.DoubleSide : THREE.FrontSide} />}
     </instancedMesh>
   );
 }
@@ -957,6 +1029,8 @@ export function LandscapeMesh({
     case 'torch': body = <Torch h={h} />; break;
     case 'fence': body = <Fence w={w} d={d} h={h} />; break;
     case 'boulder': body = <Boulders w={w} d={d} h={h} seed={seed} />; break;
+    case 'christmasTree': body = <ChristmasTree w={w} d={d} h={h} seed={seed} detail={detail} />; break;
+    case 'pottedPlant': body = <PottedPalm height={h} spread={Math.max(0.3, Math.min(w, d) / 2)} seed={seed % 7} potColor={LANDSCAPE_STYLE_META.pottedPlant.color} />; break;
     case 'garden': body = <Garden w={w} d={d} seed={seed} options={garden} />; break;
     default: body = null;
   }

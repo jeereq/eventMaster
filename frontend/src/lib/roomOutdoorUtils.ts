@@ -17,7 +17,9 @@ export type LandscapeStyle =
   | 'torch'
   | 'fence'
   | 'boulder'
-  | 'garden';
+  | 'garden'
+  | 'christmasTree'
+  | 'pottedPlant';
 
 export type LandscapeGroup = 'vegetation' | 'water' | 'ambiance';
 
@@ -47,6 +49,8 @@ export const LANDSCAPE_STYLE_META: Record<LandscapeStyle, LandscapeMeta> = {
   torch: { label: 'Torche de jardin', hint: 'Torche tiki en bambou, flamme vive.', group: 'ambiance', widthM: 0.4, depthM: 0.4, heightM: 1.7, color: '#a47a45' },
   fence: { label: 'Clôture bois', hint: 'Barrière à lattes pour fermer un enclos ou un parking.', group: 'ambiance', widthM: 6, depthM: 0.2, heightM: 1.1, color: '#b08a5a' },
   garden: { label: 'Espace vert', hint: 'Pelouse réglable : type de gazon, bordure, fleurs, arbustes, arbres et chemin.', group: 'vegetation', widthM: 8, depthM: 5, heightM: 0.05, color: '#5b8a3a' },
+  pottedPlant: { label: 'Plante en pot', hint: 'Palmier d’intérieur en pot de terre cuite.', group: 'vegetation', widthM: 1, depthM: 1, heightM: 1.5, color: '#b4673f' },
+  christmasTree: { label: 'Sapin de Noël', hint: 'Sapin décoré : boules, guirlande lumineuse et étoile.', group: 'vegetation', widthM: 1.2, depthM: 1.2, heightM: 2.1, color: '#2f5233' },
   boulder: { label: 'Rochers', hint: 'Groupe de rochers pour un décor minéral.', group: 'ambiance', widthM: 2, depthM: 1.6, heightM: 0.9, color: '#8a857c' },
 };
 
@@ -57,7 +61,7 @@ export const LANDSCAPE_GROUP_LABELS: Record<LandscapeGroup, string> = {
 };
 
 export const LANDSCAPE_STYLE_ORDER: LandscapeStyle[] = [
-  'garden', 'oak', 'palm', 'olive', 'cypress', 'hedge', 'shrub', 'planter',
+  'garden', 'oak', 'palm', 'olive', 'cypress', 'hedge', 'shrub', 'planter', 'pottedPlant', 'christmasTree',
   'pool', 'pond',
   'firePit', 'torch', 'fence', 'boulder',
 ];

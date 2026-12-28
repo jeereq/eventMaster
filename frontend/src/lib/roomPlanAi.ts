@@ -1,4 +1,7 @@
-import { LANDSCAPE_STYLE_META, isPoolShape, type LandscapeStyle, type PoolShape } from '@/lib/roomOutdoorUtils';
+import { LANDSCAPE_STYLE_META, isPoolShape, type PoolShape } from '@/lib/roomOutdoorUtils';
+import { barHasShelves, importedBarBox, importedBarLook, standStoolsAtBars } from '@/lib/roomImportedBar';
+import { importedPlantHeightM, inferLandscapeStyle, isPottedPlant } from '@/lib/roomImportedPlant';
+import { PLAIN_CHAIR, clearTableChairs, importedChairType, importedSeatLook, usualSeenChair, type SeenChair } from '@/lib/roomImportedChairs';
 import { HOME_FURNITURE_META, homeFurnitureFootprintPct, isHomeFurnitureStyle, orientHomeFurniture, type HomeFurnitureStyle } from '@/lib/roomHomeFurniture';
 import { api } from '@/lib/api';
 import { isStudioJobAccepted, type StudioJobAccepted } from '@/lib/studioJobs';
@@ -200,8 +203,13 @@ export interface RoomPlanVisionItem {
   columnMaterial?: string;
   surface?: string;
   material?: string;
+  /** Modèle de chaise ; `barStool` = tabouret haut. */
   chairStyle?: string;
+  /** Chaises d’une table (`color` = nappe ou plateau). */
+  chairColor?: string;
   seatMaterial?: string;
+  /** Hauteur mesurée (m) : arbre, plante, comptoir. */
+  heightM?: number;
   /** Piètement de la table. */
   tableLegs?: string;
   aisleStyle?: string;
@@ -214,6 +222,11 @@ export interface RoomPlanVisionItem {
   podiumStyle?: string;
   instrumentStyle?: string;
   barStyle?: string;
+  /** Façade et plateau du comptoir tels que vus. */
+  barFront?: string;
+  barTop?: string;
+  /** Étagères ou bouteilles derrière le comptoir. */
+  barBack?: boolean;
   chandelierStyle?: string;
   /** Meuble de maison : lit, armoire, portant, valises… */
   homeStyle?: string;
@@ -437,7 +450,7 @@ const CHAIR_STYLES = new Set<ChairStyle>([
   'classic', 'chiavari', 'napoleon', 'ghost', 'lounge', 'crossback', 'louis', 'ovalBack',
   'wishbone', 'tiffany', 'phoenix', 'panton', 'tolix', 'club', 'bergere', 'modern',
   'windsor', 'bistro', 'scandi',
-  'throne', 'peacock', 'egg', 'tulip', 'ladderBack', 'slatted', 'barrel', 'shell', 'acapulco', 'parsons',
+  'throne', 'peacock', 'egg', 'tulip', 'ladderBack', 'slatted', 'woven', 'barrel', 'shell', 'acapulco', 'parsons',
 ]);
 const SEAT_MATERIALS = new Set<SeatMaterial>([
   'velvet', 'wood', 'fabric', 'leather', 'plastic', 'linen',
@@ -718,27 +731,6 @@ const VISION_KIND_ALIASES: Record<string, RoomPlanVisionItemKind> = {
   rocher: 'landscape',
   rochers: 'landscape',
 };
-
-/** Devine le type d'aménagement extérieur à partir du libellé (« Palmier », « Piscine »…). */
-function inferLandscapeStyle(text: string | undefined): LandscapeStyle {
-  const t = (text ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const rules: Array<[RegExp, LandscapeStyle]> = [
-    [/palm/, 'palm'],
-    [/olivi|olive/, 'olive'],
-    [/cypr|conif|sapin|pine|fir/, 'cypress'],
-    [/haie|hedge|buis/, 'hedge'],
-    [/massif|buisson|shrub|bush/, 'shrub'],
-    [/jardini|planter|bac/, 'planter'],
-    [/piscine|pool/, 'pool'],
-    [/bassin|mare|etang|pond|lac/, 'pond'],
-    [/brasero|fire|feu|foyer/, 'firePit'],
-    [/torch/, 'torch'],
-    [/clotur|barri|fence|palissade/, 'fence'],
-    [/roch|rock|pierre|boulder/, 'boulder'],
-  ];
-  for (const [re, style] of rules) if (re.test(t)) return style;
-  return 'oak';
-}
 
 const ZONE_KIND_ALIASES: Record<string, ZoneKind> = {
   dance: 'dance',
@@ -1772,6 +1764,16 @@ function importVenueSeating(
   return { canvas: plan.canvas, draft: { ...fitted, items }, furniture };
 }
 
+/** Chaise telle que l’IA l’a décrite. */
+function seenChair(item: RoomPlanVisionItem, color: string | undefined): SeenChair {
+  return { chairStyle: asChairStyle(item.chairStyle), seatMaterial: asSeatMaterial(item.seatMaterial), color };
+}
+
+/** Plus grande dimension (m) d’un objet sur le plan. */
+function itemSpanM(item: RoomPlanVisionItem, canvas: RoomLayoutBlueprint['canvas']): number {
+  return Math.max(((item.w ?? 0) / 100) * canvas.widthM, ((item.h ?? 0) / 100) * canvas.heightM) || 1;
+}
+
 export function applyRoomPlanVisionDraft(
   current: RoomLayoutBlueprint,
   draft: RoomPlanVisionDraft,
@@ -1820,8 +1822,23 @@ export function applyRoomPlanVisionDraft(
     .filter((item) => item.kind === 'table' || item.kind === 'coffeeTable')
     .map((item) => itemFootprint(item, DEFAULT_FOOTPRINT.table));
 
+  // Lieu vu en photo ou en vidéo : rien n’est ajouté à ce que l’image montre. Un plan composé garde ses décors.
+  const seenPlace = draft.source === 'video' || draft.view === 'perspective' || appearance?.imageRole === 'photo';
+  const usualChair = usualSeenChair(scaledDraft.items.flatMap((item) => (
+    item.kind === 'table' ? [{ ...seenChair(item, item.chairColor), count: item.seats ?? 1 }]
+      : item.kind === 'chair' && importedChairType(item, chairType) === chairType ? [{ ...seenChair(item, item.color), count: 1 }] : []
+  )));
+  let plainChairs = 0;
+  const tableChairs = (item: RoomPlanVisionItem) => {
+    const look = importedSeatLook(seenChair(item, item.chairColor));
+    if (!seenPlace || item.seats === 0 || look.chairStyle || look.chairSeatColor) return look;
+    if (usualChair) return importedSeatLook(usualChair);
+    plainChairs += 1;
+    return PLAIN_CHAIR;
+  };
+
   for (const rawItem of scaledDraft.items) {
-    const kind = resolveImportedKind(rawItem);
+    const kind = rawItem.kind === 'flower' && isPottedPlant(rawItem.label) ? 'landscape' : resolveImportedKind(rawItem);
     const resolved = kind === rawItem.kind ? rawItem : { ...rawItem, kind };
     // Catégorie douteuse : le « ? » dans le nom invite à vérifier l’objet sur le plan.
     const item = isDoubtfulVisionItem(resolved) && resolved.label && !resolved.label.endsWith('?')
@@ -1869,10 +1886,13 @@ export function applyRoomPlanVisionDraft(
       }
       let created = applyFixtureLook(createNeutralFixtureForImport(fixtureKind), item);
       if (fixtureKind === 'landscape') {
-        const style = inferLandscapeStyle(item.label);
+        const style = kind === rawItem.kind ? inferLandscapeStyle(item.label) : 'pottedPlant';
         const meta = LANDSCAPE_STYLE_META[style];
-        created = { ...created, landscapeStyle: style, label: meta.label, heightM: meta.heightM, color: item.color ?? meta.color };
+        created = { ...created, landscapeStyle: style, label: meta.label, heightM: seenPlace ? importedPlantHeightM(style, item.heightM, itemSpanM(item, canvas)) : meta.heightM, color: item.color ?? meta.color };
         if (style === 'pool') created = { ...created, poolShape: inferPoolShape(item) };
+      }
+      if (fixtureKind === 'bar' && seenPlace) {
+        created = { ...created, ...importedBarLook(item) };
       }
       if (fixtureKind === 'screen') {
         created = { ...created, ...importedScreenLook(item, canvas) };
@@ -1897,9 +1917,12 @@ export function applyRoomPlanVisionDraft(
       const footprint = itemFootprint(item, homeStyle
         ? homeFurnitureFootprintPct(homeStyle, canvas.widthM, canvas.heightM)
         : { w: created.w, h: created.h });
-      const box = turnedByHand(item, footprint, canvas) ?? (homeStyle
+      const turned = turnedByHand(item, footprint, canvas) ?? (homeStyle
         ? orientHomeFurniture(homeStyle, footprint, canvas, item.rotation, item.faces)
         : orientImportedBox(kind, footprint, item.rotation, canvas, roomCenter, item.faces, roomBox));
+      const box = fixtureKind === 'bar' && seenPlace && item.barStyle !== 'island' && item.barStyle !== 'cart'
+        ? importedBarBox(turned, barHasShelves(item), canvas, roomBox)
+        : turned;
       const rot = (fixtureKind === 'door' || fixtureKind === 'entrance')
         ? normalizeDoorOrthogonal(box.rotation ?? 0)
         : box.rotation;
@@ -1941,8 +1964,7 @@ export function applyRoomPlanVisionDraft(
         ...(draft.source === 'video' ? measuredTableSize(item, shape, tableRotation, canvas) : {}),
         tableColor: item.color ?? defaultTableColor,
         tableSurface: asTableSurface(item.surface) ?? defaultSurface,
-        ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
-        ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
+        ...tableChairs(item),
         ...(item.tableLegs && IMPORTED_TABLE_LEGS[item.tableLegs] ? { tableBase: IMPORTED_TABLE_LEGS[item.tableLegs] } : {}),
         hasCenterpiece: item.hasCenterpiece === true,
         hasParasol: Boolean((item as any).hasParasol || item.label?.toLowerCase().includes('parasol') || item.label?.toLowerCase().includes('umbrella')),
@@ -1964,15 +1986,13 @@ export function applyRoomPlanVisionDraft(
       const row = {
         ...createBlueprintRow(rowCount, {
           seatCount: inferRowSeatCount(item, canvas),
-          chairType,
+          chairType: importedChairType(item, chairType),
           x: box.cx,
           y: box.cy,
           label: item.label,
         }),
         rotation: seatingRotation(item, canvas, true),
-        ...(item.color ? { chairSeatColor: item.color } : {}),
-        ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
-        ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
+        ...importedSeatLook(seenChair(item, item.color)),
         ...(typeof item.tier === 'number' && item.tier > 0
           ? { tier: item.tier, elevationM: Number((item.tier * IMPORTED_TIER_RISE_M).toFixed(2)) }
           : {}),
@@ -2006,13 +2026,13 @@ export function applyRoomPlanVisionDraft(
 
       const chair = {
         ...createBlueprintChair(chairCount, {
-          chairType,
+          chairType: importedChairType(item, chairType),
           x: initialCx,
           y: initialCy,
           rotation: chairRotation(box, item, tableBoxes, canvas, roomBox),
         }),
-        ...(asChairStyle(item.chairStyle) ? { chairStyle: asChairStyle(item.chairStyle) } : {}),
-        ...(asSeatMaterial(item.seatMaterial) ? { seatMaterial: asSeatMaterial(item.seatMaterial) } : {}),
+        ...importedSeatLook(seenChair(item, item.color)),
+        ...(item.label ? { label: item.label } : {}),
         storyId,
       };
       furniture.push(chair);
@@ -2046,6 +2066,8 @@ export function applyRoomPlanVisionDraft(
 
     warnings.push(`« ${item.label || kind} » non reconnu — non importé.`);
   }
+
+  if (plainChairs > 0) warnings.push('Chaises non décrites : un modèle simple a été posé autour des tables. Touchez une table pour en choisir un autre.');
 
   const outlineShape = OUTLINE_SHAPES.has(scaledDraft.outline?.shape as RoomOutlineShape)
     ? scaledDraft.outline.shape as RoomOutlineShape
@@ -2211,6 +2233,9 @@ export function applyRoomPlanVisionDraft(
   if (!openSpace && !venueSeating) {
     aligned.fixtures = clearFixturesOfWalls(aligned.fixtures, walls, canvas);
     aligned.furniture = clearChairsOfWalls(aligned.furniture, walls, canvas);
+  }
+  if (draft.source === 'video' && !venueSeating) {
+    aligned.furniture = clearTableChairs(standStoolsAtBars(aligned.furniture, aligned.fixtures, canvas), aligned.fixtures, canvas, openSpace ? undefined : roomBox);
   }
 
   return {

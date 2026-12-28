@@ -15,7 +15,8 @@ import { GLASS_FRAME } from './roomVideoImport.ts';
 
 /**
  * Poteau vu : forme et matière données par l’IA, sinon lues dans son nom. Un poteau d’acier n’a ni
- * base ni chapiteau ; sans matière connue, la colonne garde la pierre d’origine.
+ * base ni chapiteau. Une couleur vue sans matière est une peinture : sans elle, un poteau orangé
+ * redevenait une colonne de pierre beige. Sans rien de vu, la colonne garde la pierre d’origine.
  */
 export function importedColumnLook(
   item: Pick<RoomPlanVisionItem, 'columnShape' | 'columnMaterial' | 'label' | 'color'>,
@@ -26,7 +27,7 @@ export function importedColumnLook(
     : /treillis|truss|pylone/.test(label) ? 'truss' : /carre/.test(label) ? 'square' : undefined;
   const material: ColumnMaterial | undefined = matchesColumnMaterial(item.columnMaterial)
     ? item.columnMaterial
-    : shape === 'truss' || /metal|acier|\bfer\b/.test(label) ? 'metal' : /bois/.test(label) ? 'wood' : /beton/.test(label) ? 'concrete' : undefined;
+    : shape === 'truss' || /metal|acier|\bfer\b/.test(label) ? 'metal' : /bois/.test(label) ? 'wood' : /beton/.test(label) ? 'concrete' : item.color ? 'painted' : undefined;
   if (!shape && !material) return {};
   const plain = shape === 'truss' || material === 'metal' || material === 'concrete' || material === 'painted';
   return {
@@ -93,7 +94,38 @@ export function hangVideoCurtains(
 /** Un téléviseur plus loin que ça de tout mur plein n’y est pas accroché. */
 const SCREEN_ON_WALL_M = 0.6;
 
-/** Téléviseurs sans mur derrière eux : posés sur un pied, au lieu de flotter à hauteur d’homme. */
+/** Un poteau plus proche que ça du téléviseur le porte. */
+const SCREEN_ON_POST_M = 0.9;
+/** Centre d’un téléviseur accroché à un poteau : au-dessus des têtes. */
+const POST_TV_CENTER_M = 2.1;
+
+/** Téléviseur accroché à la face du poteau qui regarde le public, quand un poteau est juste à côté. */
+function hangOnPost(
+  screen: RoomLayoutBlueprint['fixtures'][number],
+  fixtures: RoomLayoutBlueprint['fixtures'],
+  canvas: RoomLayoutBlueprint['canvas'],
+): RoomLayoutBlueprint['fixtures'][number] | undefined {
+  const center = (f: RoomLayoutBlueprint['fixtures'][number]) => [((f.x + f.w / 2) / 100) * canvas.widthM, ((f.y + f.h / 2) / 100) * canvas.heightM] as const;
+  const [cx, cy] = center(screen);
+  const post = fixtures
+    .filter((f) => f.kind === 'column' || f.kind === 'pillar')
+    .map((f) => ({ f, at: center(f), away: Math.hypot(center(f)[0] - cx, center(f)[1] - cy) }))
+    .sort((a, b) => a.away - b.away)[0];
+  if (!post || post.away > SCREEN_ON_POST_M) return undefined;
+  const angle = ((screen.rotation ?? 0) * Math.PI) / 180;
+  // Rotation 0 : l’écran regarde vers le bas du plan.
+  const front = [Math.sin(angle), Math.cos(angle)] as const;
+  const half = Math.min((post.f.w / 100) * canvas.widthM, (post.f.h / 100) * canvas.heightM) / 2;
+  const reach = half + ((screen.h / 100) * canvas.heightM) / 2;
+  return {
+    ...screen,
+    x: ((post.at[0] + front[0] * reach) / canvas.widthM) * 100 - screen.w / 2,
+    y: ((post.at[1] + front[1] * reach) / canvas.heightM) * 100 - screen.h / 2,
+    screenElevationM: POST_TV_CENTER_M,
+  };
+}
+
+/** Téléviseurs sans mur derrière eux : accrochés au poteau voisin, sinon posés sur un pied, au lieu de flotter. */
 export function standFreeScreens(
   fixtures: RoomLayoutBlueprint['fixtures'],
   walls: RoomWallSegment[],
@@ -112,7 +144,7 @@ export function standFreeScreens(
     const cx = ((fixture.x + fixture.w / 2) / 100) * canvas.widthM;
     const cy = ((fixture.y + fixture.h / 2) / 100) * canvas.heightM;
     if (toWall(cx, cy) <= SCREEN_ON_WALL_M) return;
-    fixtures[i] = { ...fixture, screenKind: 'tvCart', screenElevationM: screenKindDefaults.tvCart.elevationM, screenTiltDeg: 0 };
+    fixtures[i] = hangOnPost(fixture, fixtures, canvas) ?? { ...fixture, screenKind: 'tvCart', screenElevationM: screenKindDefaults.tvCart.elevationM, screenTiltDeg: 0 };
   });
 }
 
