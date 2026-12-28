@@ -250,8 +250,8 @@ function PizzaOven({ w, d, selected }: Props) {
   const r = Math.min(w, d) * 0.46;
   const baseH = 0.95;
   const brick = tint('#9a3412', selected);
-  const brickMap = useMemo(() => loadTiledTexture('/floors/gen/wall-brick.jpg', 5, 1.4), []);
-  const brickNormal = useMemo(() => loadTiledTexture('/floors/gen/wall-brick-normal.jpg', 5, 1.4, true), []);
+  const brickMap = useMemo(() => loadTiledTexture('/floors/gen/wall-brick.jpg', 3.2, 0.9), []);
+  const brickNormal = useMemo(() => loadTiledTexture('/floors/gen/wall-brick-normal.jpg', 3.2, 0.9, true), []);
   return (
     <group>
       {/* socle maçonné */}

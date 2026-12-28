@@ -19,7 +19,8 @@ const canvasCache = new Map<string, THREE.CanvasTexture>();
 
 function configureMap(tex: THREE.Texture, repeatX: number, repeatY: number) {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(Math.max(0.5, repeatX), Math.max(0.5, repeatY));
+  // Moins d’une demi-répétition sur une petite surface : on garde la taille réelle, sans étirer la photo.
+  tex.repeat.set(Math.max(0.1, repeatX), Math.max(0.1, repeatY));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
@@ -51,14 +52,43 @@ function loadSvgAsCanvasTexture(url: string): THREE.Texture {
 }
 
 /** Charge la version 2048 px ; si elle manque ou échoue, reprend le fichier 1024 px dans la même texture. */
-function loadHdTexture(hdUrl: string, url: string): THREE.Texture {
-  const tex: THREE.Texture = new THREE.TextureLoader().load(hdUrl, undefined, undefined, () => {
+function loadHdTexture(hdUrl: string, url: string, onLoad: () => void): THREE.Texture {
+  const tex: THREE.Texture = new THREE.TextureLoader().load(hdUrl, onLoad, undefined, () => {
     new THREE.ImageLoader().load(url, (image) => {
       tex.image = image;
       tex.needsUpdate = true;
+      onLoad();
     });
   });
   return tex;
+}
+
+/** Une seule image en mémoire graphique par fichier : `waiting` = copies à réveiller une fois l’image arrivée. */
+const imageCache = new Map<string, { base: THREE.Texture; waiting: THREE.Texture[] | null }>();
+
+/**
+ * Texture d’un fichier photo. Le même fichier posé à une autre échelle (table, zone, sol…) est une
+ * copie légère qui partage l’image déjà chargée, au lieu d’une deuxième image complète.
+ */
+function sharedImageTexture(url: string, hdUrl: string | null, colorData: boolean): THREE.Texture {
+  const key = `${hdUrl ?? url}|${colorData ? 'data' : 'srgb'}`;
+  const known = imageCache.get(key);
+  if (known) {
+    const copy = known.base.clone();
+    if (known.waiting) {
+      copy.version = 0; // rien à envoyer tant que l’image n’est pas là
+      known.waiting.push(copy);
+    }
+    return copy;
+  }
+  const entry: { base: THREE.Texture; waiting: THREE.Texture[] | null } = { base: null as unknown as THREE.Texture, waiting: [] };
+  const wake = () => {
+    entry.waiting?.forEach((tex) => { tex.needsUpdate = true; });
+    entry.waiting = null;
+  };
+  entry.base = hdUrl ? loadHdTexture(hdUrl, url, wake) : new THREE.TextureLoader().load(url, wake);
+  imageCache.set(key, entry);
+  return entry.base;
 }
 
 /** `hd` : version 2048 px quand elle existe (sols et murs vus de près, sur ordinateur). */
@@ -70,7 +100,7 @@ export function loadTiledTexture(url: string, repeatX: number, repeatY: number, 
 
   const tex = isSvgUrl(url)
     ? loadSvgAsCanvasTexture(url)
-    : hdUrl ? loadHdTexture(hdUrl, url) : new THREE.TextureLoader().load(url);
+    : sharedImageTexture(url, hdUrl, colorData);
   configureMap(tex, repeatX, repeatY);
   // Filtrage oblique maximal : le sol reste net au loin, là où il est vu presque à plat.
   if (hdUrl) tex.anisotropy = 16;
@@ -247,27 +277,6 @@ export function resolveFloorMap(
     };
   }
 
-  if (type === 'parquetVersailles') {
-    const tileM = FLOOR_TEXTURE_REPEAT_M.parquetVersailles;
-    const { map: versTex, bumpMap: versBump, normalMap: versNormal } = makeCanvasTexture('floor:parquet-versailles-v2', PROCEDURAL_FLOOR_DRAW.parquetVersailles, 512, true, true, 2.2);
-    versTex.repeat.set(widthM / tileM, heightM / tileM);
-    if (versBump) versBump.repeat.set(widthM / tileM, heightM / tileM);
-    if (versNormal) versNormal.repeat.set(widthM / tileM, heightM / tileM);
-    return {
-      map: versTex,
-      color: floorColor && floorColor !== '#ffffff' ? floorColor : '#ffffff',
-      roughness: 0.40,
-      metalness: 0.04,
-      clearcoat: 0.35,
-      envMapIntensity: 0.65,
-      isPlan: false,
-      bumpMap: versBump ?? null,
-      bumpScale: 0.016,
-      normalMap: versNormal ?? null,
-      normalScale: 0.85,
-    };
-  }
-
   const url = floorTextureUrl(type, floorColor);
   const tileM = FLOOR_TEXTURE_REPEAT_M[type] ?? 2;
   const map = loadTiledTexture(url, widthM / tileM, heightM / tileM, false, hd);
@@ -337,11 +346,11 @@ export function resolveFloorMap(
     type === 'parquet' || type === 'chevron' || type === 'chevronGris' || type === 'chevronGreige'
     || type === 'bois' || type === 'boisPanel' || type === 'boisHex' || type === 'boisAmber'
     || type === 'boisRustique' || type === 'boisBlond' || type === 'boisPetale'
-    || type === 'boisCharcoal' || type === 'boisMarqueterie' || type === 'pointDeHongrie'
+    || type === 'boisCharcoal' || type === 'boisMarqueterie' || type === 'pointDeHongrie' || type === 'parquetVersailles'
   ) {
     roughness =
       type === 'pointDeHongrie' ? 0.32 :
-      type === 'boisAmber' ? 0.38 :
+      type === 'boisAmber' || type === 'parquetVersailles' ? 0.38 :
       type === 'boisBlond' || type === 'chevronGreige' ? 0.55 :
       type === 'boisPanel' || type === 'boisMarqueterie' ? 0.62 : 0.48;
     metalness = 0.05;
@@ -360,7 +369,7 @@ export function resolveFloorMap(
     type === 'parquet' || type === 'chevron' || type === 'chevronGris' || type === 'chevronGreige'
     || type === 'bois' || type === 'boisPanel' || type === 'boisHex' || type === 'boisAmber'
     || type === 'boisRustique' || type === 'boisBlond' || type === 'boisPetale'
-    || type === 'boisCharcoal' || type === 'boisMarqueterie' || type === 'pointDeHongrie' || type === 'dancefloorBoisVitrifié';
+    || type === 'boisCharcoal' || type === 'boisMarqueterie' || type === 'pointDeHongrie' || type === 'parquetVersailles' || type === 'dancefloorBoisVitrifié';
   return {
     map,
     color: map && floorColor ? tintOnMap(floorColor, map) : '#ffffff',
@@ -652,22 +661,22 @@ function photoWallMaterial(
 }
 export const WALL_TEXTURE_TILE_M: Record<WallTextureStyle, { w: number; h: number }> = {
   plaster: { w: 2.4, h: 2.4 },
-  brick: { w: 0.9, h: 0.9 },
-  // Huit lames par répétition : 20 cm en bardage horizontal, 15 cm en lambris vertical.
-  wood: { w: 1.6, h: 1.6 },
-  concrete: { w: 2.4, h: 2.4 },
+  brick: { w: 1.4, h: 1.4 },
+  // Huit lames par répétition : 21 cm en bardage horizontal ; douze lames de 16 cm en lambris vertical.
+  wood: { w: 2, h: 2 },
+  concrete: { w: 2.7, h: 2.7 },
   wallpaper: { w: 0.55, h: 0.55 },
   stone: { w: 2, h: 2 },
   limewash: { w: 3, h: 3 },
   tadelakt: { w: 2.5, h: 2.5 },
-  boardConcrete: { w: 1.2, h: 1.2 },
-  paintedBrick: { w: 0.9, h: 0.9 },
+  boardConcrete: { w: 2, h: 2 },
+  paintedBrick: { w: 1.8, h: 1.8 },
   fluted: { w: 0.28, h: 2.6 },
-  travertine: { w: 0.6, h: 0.6 },
+  travertine: { w: 1.2, h: 1.2 },
   slate: { w: 1.6, h: 1.6 },
-  metalCorrugated: { w: 0.35, h: 2.4 },
+  metalCorrugated: { w: 2, h: 2 },
   metroTile: { w: 0.8, h: 0.8 },
-  woodPanel: { w: 1.2, h: 2.4 },
+  woodPanel: { w: 1.9, h: 1.9 },
 };
 
 const WALL_BUMP_SCALE: Partial<Record<WallTextureStyle, number>> = {
@@ -1141,6 +1150,9 @@ export function getDoorMaterialProps(
 
 export { TABLE_DEFAULT_TEXTURE, TABLE_LINEN_TEXTURE } from '@/lib/roomTableSurface';
 
+/** Taille réelle (m) d’une répétition du placage bois des plateaux. */
+const TABLE_VENEER_TILE_M = 1.2;
+
 export function resolveTableMaterial(
   shape: TableShape,
   color?: string,
@@ -1229,10 +1241,12 @@ export function resolveTableMaterial(
 
   const isLinen = resolvedSurface === 'linen';
   const isMarble = resolvedSurface === 'marble';
-  // Nappe : trame fine (plus de répétitions) ; bois / marbre : une planche par plateau environ.
-  const repeat = isLinen ? 4 : isMarble ? 1 : 1.2;
-  const map = loadTiledTexture(url, repeat, repeat);
-  const detail = generatedDetailMaps(url, repeat, repeat);
+  // Nappe : trame fine. Bois : veinage à sa taille réelle, quelle que soit la table (par pas, pour
+  // que des tables proches partagent la même texture). Marbre : une plaque par plateau.
+  const veneer = (lengthM: number) => Math.max(0.5, Math.round(tileRepeat(lengthM, TABLE_VENEER_TILE_M) * 4) / 4);
+  const [repeatX, repeatY] = isLinen ? [4, 4] : isMarble ? [1, 1] : sizeM ? [veneer(sizeM[0]), veneer(sizeM[1])] : [1.2, 1.2];
+  const map = loadTiledTexture(url, repeatX, repeatY);
+  const detail = generatedDetailMaps(url, repeatX, repeatY);
   const normalMap = detail.normalMap ?? undefined;
   const roughnessMap = detail.roughnessMap ?? undefined;
   const baseRoughness = isMarble ? 0.12 : isLinen ? 0.92 : resolvedSurface === 'walnut' || resolvedSurface === 'darkWood' ? 0.42 : 0.48;

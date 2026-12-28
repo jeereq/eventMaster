@@ -142,13 +142,13 @@ export const POOL_LINER_META: Record<PoolLiner, { label: string; color: string; 
 };
 
 export const POOL_COPING_META: Record<PoolCoping, { label: string; color: string; texture: string; tileM: number }> = {
-  stone: { label: 'Pierre reconstituée', color: '#f3efe6', texture: '/floors/gen/limestone-slabs.jpg', tileM: 1.2 },
-  travertine: { label: 'Travertin', color: '#f4e7d1', texture: '/floors/gen/travertine.jpg', tileM: 1.6 },
-  ipe: { label: 'Bois ipé', color: '#d9b894', texture: '/floors/gen/deck-ipe.jpg', tileM: 1.4 },
-  concrete: { label: 'Béton gris', color: '#c9c7c2', texture: '/floors/gen/concrete-polished.jpg', tileM: 2 },
+  stone: { label: 'Pierre reconstituée', color: '#f3efe6', texture: '/floors/gen/limestone-slabs.jpg', tileM: 1.5 },
+  travertine: { label: 'Travertin', color: '#f4e7d1', texture: '/floors/gen/travertine.jpg', tileM: 1.2 },
+  ipe: { label: 'Bois ipé', color: '#d9b894', texture: '/floors/gen/deck-ipe.jpg', tileM: 2 },
+  concrete: { label: 'Béton gris', color: '#c9c7c2', texture: '/floors/gen/concrete-polished.jpg', tileM: 2.5 },
   marble: { label: 'Marbre blanc', color: '#ffffff', texture: '/floors/gen/marble-calacatta.jpg', tileM: 1.6 },
   slate: { label: 'Ardoise', color: '#5b6066', texture: '/floors/gen/wall-slate.jpg', tileM: 1.2 },
-  rocks: { label: 'Rochers naturels', color: '#b7b0a4', texture: '/floors/gen/flagstone.jpg', tileM: 1.4 },
+  rocks: { label: 'Rochers naturels', color: '#b7b0a4', texture: '/floors/gen/flagstone.jpg', tileM: 2 },
 };
 
 export const POOL_ACCESS_LABELS: Record<PoolAccess, string> = {

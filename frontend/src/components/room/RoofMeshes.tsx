@@ -188,6 +188,10 @@ function useFabricMaterial(color: string, opacity: number, sheen = 0.55, glow = 
   }, [color, opacity, sheen, glow]);
 }
 
+/** Taille réelle d’une répétition (m) : rangs de tuiles d’environ 33 cm, ardoises de 13 cm. */
+const ROOF_TILE_M = 2.6;
+const ROOF_SLATE_M = 3;
+
 function useTexturedMaterial(url: string, color: string, roughness: number, opacity = 1) {
   return useMemo(() => {
     const transparent = opacity < 0.97;
@@ -744,9 +748,9 @@ function GableRect({ rect, props, glass }: { rect: RoofRect; props: RoofBuildPro
     const thick = glass ? 0.02 : 0.14;
     const sides = ([-1, 1] as const).map((s) => {
       const g = new THREE.BoxGeometry(L + (glass ? 0.1 : 2 * 0.35), thick, slopeLen, 1, 1, 1);
-      // UV en mètres pour que les tuiles gardent leur taille (≈ 20 cm).
+      // UV en mètres pour que les tuiles gardent leur taille.
       const uv = g.getAttribute('uv');
-      for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * (L / 1.2), uv.getY(i) * (slopeLen / 1.2));
+      for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * (L / ROOF_TILE_M), uv.getY(i) * (slopeLen / ROOF_TILE_M));
       const m = new THREE.Matrix4().makeRotationX(s * rad);
       m.setPosition(0, rise / 2 - (oh * Math.tan(rad)) / 2 + thick / 2, (s * (S / 2 + oh)) / 2);
       g.applyMatrix4(m);
@@ -884,6 +888,7 @@ function HipRadial({ center, ring, props, pitch = 32, glass = false, material }:
   const { y, color, opacity } = props;
   const R = maxRadius(center, ring);
   const rise = R * Math.tan((pitch * Math.PI) / 180);
+  const tileM = material === 'slate' ? ROOF_SLATE_M : ROOF_TILE_M;
   const tiles = useTexturedMaterial(material === 'slate' ? '/floors/gen/roof-slate.jpg' : '/floors/gen/roof-tiles.jpg', styleColor(color, '#ffffff'), 0.75, opacity);
   const glassMat = useGlassMaterial(opacity);
   const steel = usePlainMaterial(STEEL, 0.3, 0.7);
@@ -901,11 +906,11 @@ function HipRadial({ center, ring, props, pitch = 32, glass = false, material }:
           const ez = a.z + (b.z - a.z) * u;
           return [ex + (center.x - ex) * v, y - drop + (rise + drop) * v, ez + (center.z - ez) * v];
         },
-        (u, v) => [(u - 0.5) * edge * (1 - v) / 1.2 + edge / 2.4, (v * Math.hypot(R, rise)) / 1.2],
+        (u, v) => [(u - 0.5) * edge * (1 - v) / tileM + edge / (2 * tileM), (v * Math.hypot(R, rise)) / tileM],
       );
     });
     return mergeGeometries(parts);
-  }, [ring, center, y, rise, R, glass, pitch]);
+  }, [ring, center, y, rise, R, glass, pitch, tileM]);
   const ribs = useMemo(
     () => ring.map((p) => [new THREE.Vector3(p.x, y + 0.02, p.z), new THREE.Vector3(center.x, y + rise + 0.02, center.z)] as const),
     [ring, center, y, rise],
@@ -947,7 +952,7 @@ function MansardRect({ rect, props }: { rect: RoofRect; props: RoofBuildProps })
         const top = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
         const bot = [d[0] + (c[0] - d[0]) * u, d[1] + (c[1] - d[1]) * u, d[2] + (c[2] - d[2]) * u];
         return [bot[0] + (top[0] - bot[0]) * v, bot[1] + (top[1] - bot[1]) * v, bot[2] + (top[2] - bot[2]) * v] as [number, number, number];
-      }, (u, v) => [u * lenU / 1.2, v * lenV / 1.2]);
+      }, (u, v) => [u * lenU / ROOF_SLATE_M, v * lenV / ROOF_SLATE_M]);
     const y0 = -0.05;
     const lower = [
       quad([-hw1, h1, hd1], [hw1, h1, hd1], [hw0, y0, hd0], [-hw0, y0, hd0], L, h1),

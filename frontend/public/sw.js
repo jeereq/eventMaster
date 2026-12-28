@@ -1,5 +1,6 @@
+// v5 : purge les textures 3D remplacées par des photos (mêmes adresses).
 // v4 : purge les réponses RSC mises en cache par la v3 (cause de « Connection closed »).
-const CACHE_NAME = 'eventmaster-cache-v4';
+const CACHE_NAME = 'eventmaster-cache-v5';
 /** En local (next dev), aucun cache : les fichiers changent à chaque compilation. */
 const IS_LOCAL_DEV = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 const ASSETS_TO_CACHE = [];

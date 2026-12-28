@@ -1,0 +1,9 @@
+TEXTURES DE SOLS, MURS, TABLES, TOITS ET JARDINS (gen/*.jpg, gen/*.webp)
+Photos de surfaces réelles, publiées sous licence CC0 1.0 (domaine public) : usage commercial
+autorisé, sans mention obligatoire. Recadrées, étalonnées et allégées par
+`scripts/textures/photo_surfaces.py`, qui donne la source exacte de chaque fichier.
+
+- Poly Haven (https://polyhaven.com/textures)
+- ambientCG (https://ambientcg.com)
+
+Les autres motifs du dossier sont calculés par `scripts/textures/generate_*.py` (aucune photo).

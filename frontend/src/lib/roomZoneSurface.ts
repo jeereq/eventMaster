@@ -25,16 +25,16 @@ export const ZONE_MATERIAL_COLORS: Record<ZoneMaterial, string> = {
 
 /** Textures « métriques » des zones (un motif = `tileM` mètres). */
 export const ZONE_DECK_TEXTURES: Partial<Record<ZoneMaterial, { url: string; tileM: number }>> = {
-  wood: { url: '/floors/gen/deck-ipe.jpg', tileM: 1.8 },
-  parquet: { url: '/floors/gen/oak-planks.jpg', tileM: 1.8 },
-  marble: { url: '/floors/gen/marble-veined.jpg', tileM: 1.4 },
-  concrete: { url: '/floors/gen/concrete-polished.jpg', tileM: 2.4 },
+  wood: { url: '/floors/gen/deck-ipe.jpg', tileM: 2 },
+  parquet: { url: '/floors/gen/oak-planks.jpg', tileM: 2 },
+  marble: { url: '/floors/gen/marble-veined.jpg', tileM: 2 },
+  concrete: { url: '/floors/gen/concrete-polished.jpg', tileM: 2.5 },
   epoxy: { url: '/floors/gen/epoxy-grey.jpg', tileM: 2.4 },
   grass: { url: '/floors/gen/turf-synthetic.jpg', tileM: 1.5 },
-  gravel: { url: '/floors/gen/gravel-light.jpg', tileM: 1.2 },
-  brick: { url: '/floors/gen/brick-pavers.jpg', tileM: 1.4 },
+  gravel: { url: '/floors/gen/gravel-light.jpg', tileM: 1.6 },
+  brick: { url: '/floors/gen/brick-pavers.jpg', tileM: 2 },
   carpet: { url: '/floors/gen/carpet-navy.jpg', tileM: 1.2 },
-  tile: { url: '/floors/gen/stone-tile.jpg', tileM: 2.4 },
+  tile: { url: '/floors/gen/stone-tile.jpg', tileM: 1.8 },
 };
 
 /** Texture d’une zone sans matériau métrique (étirée une fois, teintée par la couleur). */
