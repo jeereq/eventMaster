@@ -19,7 +19,9 @@ import {
   ROOM_MIN_M,
   ROOM_PLAN_VIDEO_ROOM_CHECK,
   ROOM_PLAN_VIDEO_ROOM_REVIEW_SYSTEM,
+  ROOM_PLAN_VIDEO_SIZE_SYSTEM,
   ROOM_PLAN_VIDEO_SURVEY_SYSTEM,
+  roomPlanVideoWallsSystem,
   VIDEO_STRUCTURE_KINDS,
   applyVideoRoomCheck,
   emptyDraftFromSurvey,
@@ -29,6 +31,7 @@ import {
   roomPlanVideoRoomText,
   roomPlanVideoSizeNote,
   roomPlanVideoSurveyText,
+  sizedFrameUrl,
   turnedFrameUrl,
   type RoomPlanKnownSize,
   type RoomPlanVideoCamera,
@@ -59,8 +62,31 @@ import {
   type RoomPlanSeatingBlock,
   type RoomPlanVenue,
 } from './roomPlanVenueSeating.ts';
-import { requestOpenAiJson, getOpenAiApiKey, transcribeOpenAiAudio } from './openaiJsonClient.ts';
-import { isOpenAiStudioModel } from './aiStudioModels.ts';
+import { getAnthropicApiKey, getAnthropicJsonModel, loadAnthropicImage, requestAnthropicJson } from './anthropicJsonClient.ts';
+import { requestOpenAiJson, getOpenAiApiKey, getOpenAiJsonModel, transcribeOpenAiAudio, type OpenAiEffort } from './openaiJsonClient.ts';
+import {
+  ROOM_PLAN_VIDEO_BUDGET_MS,
+  ROOM_PLAN_VIDEO_FURNITURE_SYSTEM,
+  ROOM_PLAN_VIDEO_INVENTORY_SYSTEM,
+  ROOM_PLAN_VIDEO_ORIENTATION_SYSTEM,
+  ROOM_PLAN_VIDEO_PLACEMENT_SYSTEM,
+  askInPixels,
+  fractionsFromPixels,
+  oppositeSide,
+  piecesWithFront,
+  pixelLabels,
+  planFromMetricReading,
+  readVideoOrientations,
+  reviewFromMetricReading,
+  roomPlanVideoCheckSystem,
+  roomPlanVideoCheckText,
+  roomPlanVideoFurnitureText,
+  roomPlanVideoOrientationText,
+  roomPlanVideoProfile,
+  type RoomPlanVideoOrientation,
+  type RoomPlanVideoPiece,
+} from './roomPlanVideoReading.ts';
+import { AVAILABLE_ROOM_PLAN_MODELS, isAnthropicStudioModel, isOpenAiStudioModel } from './aiStudioModels.ts';
 import {
   ROOM_PLAN_BRIEF_REFORMULATION_SYSTEM,
   applyRoomPlanEnglishSceneBrief,
@@ -1941,6 +1967,67 @@ JSON schema:
 No overlaps. Continuous circulation door → aisle → tables → stage. Maximum ${ROOM_PLAN_VISION_ITEM_MAX} items.`;
 }
 
+type RoomPlanProvider = 'anthropic' | 'openai' | 'google';
+
+/**
+ * IA à interroger, dans l’ordre : celle du modèle choisi, puis celles qui prennent le relais si elle échoue.
+ * Seules celles dont la clé est sur le serveur sont gardées.
+ */
+export function roomPlanProviders(model: string | undefined): RoomPlanProvider[] {
+  const ready: Record<RoomPlanProvider, boolean> = {
+    anthropic: Boolean(getAnthropicApiKey()),
+    openai: Boolean(getOpenAiApiKey()),
+    google: Boolean(getGeminiApiKey()),
+  };
+  if (isAnthropicStudioModel(model)) return (['anthropic', 'openai', 'google'] as const).filter((name) => ready[name]);
+  if (isOpenAiStudioModel(model)) return (['openai', 'google'] as const).filter((name) => ready[name]);
+  // Gemini choisi : une autre IA ne sert que si sa clé manque.
+  const first = (['google', 'openai', 'anthropic'] as const).find((name) => ready[name]);
+  return first ? [first] : [];
+}
+
+/** Modèle de ce fournisseur : celui choisi s’il est de lui, sinon son modèle par défaut. */
+function roomPlanModelFor(provider: RoomPlanProvider, model: string | undefined): string | undefined {
+  if (provider === 'anthropic') return getAnthropicJsonModel(model);
+  if (provider === 'openai') return getOpenAiJsonModel(isOpenAiStudioModel(model) ? model : undefined);
+  return isOpenAiStudioModel(model) || isAnthropicStudioModel(model) ? undefined : model;
+}
+
+const NO_AI_MESSAGE = 'Aucune IA n’est configurée sur le serveur (GEMINI_API_KEY, OPENAI_API_KEY ou ANTHROPIC_API_KEY).';
+
+/** Pose une question (photo ou texte) au modèle choisi ; s’il échoue, l’IA suivante prend le relais. */
+async function askRoomPlanModel(input: {
+  system: string;
+  userText: string;
+  imageUrl?: string;
+  temperature: number;
+  timeoutMs?: number;
+  failMessage: string;
+  model?: string;
+  effort?: OpenAiEffort;
+  step: string;
+}): Promise<unknown> {
+  const providers = roomPlanProviders(input.model);
+  if (!providers.length) fail(503, NO_AI_MESSAGE);
+  const { imageUrl, effort, step, ...ask } = input;
+  const imageUrls = imageUrl ? [imageUrl] : undefined;
+  for (const [index, provider] of providers.entries()) {
+    const model = roomPlanModelFor(provider, input.model);
+    try {
+      if (provider === 'anthropic') {
+        const images = imageUrl ? [await loadAnthropicImage(imageUrl)] : undefined;
+        return await requestAnthropicJson({ ...ask, images, model, effort, step });
+      }
+      if (provider === 'openai') return await requestOpenAiJson({ ...ask, imageUrls, model, effort, step });
+      return await requestGeminiJson({ ...ask, imageUrls, model });
+    } catch (error) {
+      if (index === providers.length - 1) throw error;
+      console.warn(`[roomPlanAi] ${provider} failed, trying ${providers[index + 1]}:`, (error as Error)?.message);
+    }
+  }
+  return fail(502, input.failMessage);
+}
+
 async function reformulateRoomPlanBriefToEnglish(input: {
   brief: string;
   roomType?: string;
@@ -1959,28 +2046,14 @@ async function reformulateRoomPlanBriefToEnglish(input: {
       englishSceneBrief: processed.englishSceneBrief,
     };
   }
-  const preferOpenAi = isOpenAiStudioModel(input.model);
-  if (!preferOpenAi && !getGeminiApiKey()) {
+  if (!roomPlanProviders(input.model).length) {
     return {
       originalBrief: processed.originalBrief,
       englishSceneBrief: processed.englishSceneBrief,
     };
   }
   try {
-    const parsed = preferOpenAi && getOpenAiApiKey()
-      ? await requestOpenAiJson({
-        system: ROOM_PLAN_BRIEF_REFORMULATION_SYSTEM,
-        userText: buildRoomPlanBriefReformulationUserText(processed.originalBrief, {
-          roomType: input.roomType,
-          widthM: input.widthM,
-          heightM: input.heightM,
-        }),
-        temperature: 0.25,
-        timeoutMs: 45_000,
-        failMessage: 'Room-plan brief reformulation failed.',
-        model: input.model,
-      })
-      : await requestGeminiJson({
+    const parsed = await askRoomPlanModel({
       system: ROOM_PLAN_BRIEF_REFORMULATION_SYSTEM,
       userText: buildRoomPlanBriefReformulationUserText(processed.originalBrief, {
         roomType: input.roomType,
@@ -1990,7 +2063,10 @@ async function reformulateRoomPlanBriefToEnglish(input: {
       temperature: 0.25,
       timeoutMs: 45_000,
       failMessage: 'Room-plan brief reformulation failed.',
-      model: isOpenAiStudioModel(input.model) ? undefined : input.model,
+      model: input.model,
+      // Une simple traduction : inutile d’y réfléchir longtemps.
+      effort: 'low',
+      step: 'note',
     });
     const english = parseRoomPlanEnglishSceneBriefFromJson(parsed);
     if (english.length >= 24) {
@@ -2024,43 +2100,13 @@ async function requestRoomPlanJson(input: {
   /** Texte de la personne : un lieu nommé y apporte sa capacité. */
   spoken?: string;
 }): Promise<RoomPlanVisionDraft> {
-  // Sans clé Gemini, OpenAI prend le relais même si le modèle choisi est Gemini.
-  const preferOpenAi = isOpenAiStudioModel(input.model) || (!getGeminiApiKey() && Boolean(getOpenAiApiKey()));
-  const imageUrls = input.imageUrl ? [input.imageUrl] : undefined;
-
-  const askGemini = () => requestGeminiJson({
-    system: input.system,
-    userText: input.userText,
-    imageUrls,
-    temperature: input.temperature,
-    failMessage: input.failMessage,
-    model: preferOpenAi ? undefined : input.model,
+  const { widthM: _widthM, heightM: _heightM, spoken: _spoken, ...question } = input;
+  const parsed = await askRoomPlanModel({
+    ...question,
+    // Une photo se lit en réfléchissant ; un modèle sans réflexion ignore ces réglages.
+    ...(input.imageUrl ? { effort: 'medium' as const, timeoutMs: 150_000 } : {}),
+    step: input.imageUrl ? 'photo' : 'description',
   });
-
-  const askOpenAi = () => requestOpenAiJson({
-    system: input.system,
-    userText: input.userText,
-    imageUrls,
-    temperature: input.temperature,
-    failMessage: input.failMessage,
-    model: input.model,
-  });
-
-  let parsed: unknown;
-  if (preferOpenAi && getOpenAiApiKey()) {
-    try {
-      parsed = await askOpenAi();
-    } catch (error) {
-      console.warn(
-        '[roomPlanAi] OpenAI principal failed, falling back to Gemini:',
-        (error as Error)?.message,
-      );
-      if (!getGeminiApiKey()) throw error;
-      parsed = await askGemini();
-    }
-  } else {
-    parsed = await askGemini();
-  }
 
   return parseRoomPlanVisionDraft(parsed, { widthM: input.widthM, heightM: input.heightM }, input.spoken);
 }
@@ -2159,6 +2205,28 @@ Reading the frames:
   "customObjects": [{ "name": "Billard" (short French name), "frame": number of the labelled image where the object is the SHARPEST, fully in view and not hidden by people (0 = "Image 0") — or "timeS": seconds into the video when you watch the video itself, "box": { "x": 0-1, "y": 0-1, "w": 0-1, "h": 0-1 } TIGHT box around that object only, no people and no other furniture in it (top-left origin, fractions of the frame, in the frame's own orientation), "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100 (floor footprint on the plan, same frame as items), "rotation": deg, "widthM": m, "depthM": m, "heightM": m, "elevationM": m if hung on a wall, "shape": "box" (cuboid furniture) | "cylinder" (a bulky round volume: barrel, column) | "panel" (flat on a wall: sign, painting, neon) | "cutout" (irregular or thin silhouette: hookah, statue, plant, lamp), "outline": [[x, y], …] 8 to 24 points tracing the object's silhouette in that frame (same 0-1 frame coordinates as "box", clockwise) — required for "cutout" }]
 - Set view="perspective" and appearance.imageRole="photo". Lower confidence when parts of the room were never filmed, and say which parts in "warnings" (in French).`;
 
+/** Lignes du format qui décrivent le bâtiment : inutiles, et contradictoires, quand il est déjà relevé. */
+const BUILDING_FIELD_LINES = /^\s*"(venue|seating|outline|roofStyle|columnShape|chandelierStyle)":/;
+const BUILDING_KIND_NAMES = ['door', 'entrance', 'column', 'stairs', 'balcony', 'chandelier', 'partition'];
+
+function furnitureOnlyFields(fields: string): string {
+  const kinds = new RegExp(`\\|"(${BUILDING_KIND_NAMES.join('|')})"`, 'g');
+  return fields
+    .replace(/ {2}"walls": \[\{[\s\S]*?\n {2}\}\],/, '  "walls": [],')
+    .split('\n')
+    .filter((line) => !BUILDING_FIELD_LINES.test(line))
+    .map((line) => (/^\s*"kind": /.test(line) ? line.replace(kinds, '') : line))
+    .join('\n');
+}
+
+function withoutBuildingKinds(rules: string, surveyed: boolean): string {
+  if (!surveyed) return rules;
+  return rules
+    .replace(' / column / stairs / balcony / chandelier / flower / arch / partition / decal', ' / flower / arch / decal')
+    .replace('; structural post → "column"; low divider wall or screen panel → "partition"', '')
+    .replace('Track the camera path to place walls, railings, doors and furniture relative to each other', 'Track the camera path to place the furniture relative to the walls already drawn');
+}
+
 /**
  * Consigne complète de la lecture du mobilier. Une vidéo a la sienne : les règles « photo »
  * (tables à 0,9 m des murs, alignement sur une grille, objets déduits) contredisaient le relevé réel.
@@ -2168,6 +2236,7 @@ export function roomPlanVideoSystemPrompt(surveyed: boolean): string {
   const without = (rules: string, start: RegExp) => (surveyed
     ? rules.split('\n').filter((line) => !start.test(line)).join('\n')
     : rules);
+  const fields = surveyed ? furnitureOnlyFields(ROOM_PLAN_JSON_FIELDS) : ROOM_PLAN_JSON_FIELDS;
   return `You are EventMaster’s venue surveyor (Central Africa / RDC). The input is a phone video (or ordered key frames of one, each preceded by its label "Image 0", "Image 1"…) filmed in ONE venue.
 Draw the furniture of that venue on a top plan, exactly as it stands, and return ONLY valid JSON.
 
@@ -2187,14 +2256,14 @@ THE ROOM IS ALREADY MEASURED AND DRAWN (see ROOM in the message): the canvas is 
     : `
 Walls: every wall, glass railing or balustrade seen in the video goes in "walls", with its doors and windows. Do not invent walls that were never filmed. The canvas is the room from wall to wall: measure it (floor tiles ≈ 0.6 m, doors 0.9 m, tables for four ≈ 0.8 m), never use a default size.`}
 
-${ROOM_PLAN_JSON_FIELDS}
+${fields}
 
-${without(ROOM_PLAN_LOOK_RULES, /^- (Walls|Wall openings|Wall art|Chandeliers|roofStyle)\b/)}
+${without(ROOM_PLAN_LOOK_RULES, /^- (Walls|Wall openings|Wall art|Chandeliers|roofStyle|Stepped)\b/)}
 
 Kinds:
-${without(ROOM_PLAN_KIND_RULES, /^- (stairs|door)\b/)}
+${withoutBuildingKinds(without(ROOM_PLAN_KIND_RULES, /^- (stairs|door)\b/), surveyed)}
 
-${ROOM_PLAN_VIDEO_RULES}
+${withoutBuildingKinds(ROOM_PLAN_VIDEO_RULES, surveyed)}
 - Maximum ${ROOM_PLAN_VISION_ITEM_MAX} items.`;
 }
 
@@ -2320,11 +2389,11 @@ export async function loadRoomPlanFramesAsDataUrls(urls: string[]): Promise<stri
 }
 
 /** Comme `loadRoomPlanFramesAsDataUrls`, en gardant l’adresse d’origine de chaque image lue. */
-export async function loadRoomPlanFrames(urls: string[]): Promise<Array<{ url: string; dataUrl: string }>> {
+export async function loadRoomPlanFrames(urls: string[], side?: number): Promise<Array<{ url: string; dataUrl: string }>> {
   const loadOne = async (url: string): Promise<string | null> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const img = await loadGeminiInlineImage(url, 'Impossible de lire une image de la vidéo.');
+        const img = await loadGeminiInlineImage(side ? sizedFrameUrl(url, side) : url, 'Impossible de lire une image de la vidéo.');
         return `data:${img.inline_data.mime_type};base64,${img.inline_data.data}`;
       } catch (error) {
         if (attempt === 1) {
@@ -2629,6 +2698,103 @@ function itemMeterBox(item: RoomPlanVisionItem, canvas: { widthM: number; height
   const x0 = (box.x / 100) * canvas.widthM;
   const y0 = (box.y / 100) * canvas.heightM;
   return { x0, y0, x1: x0 + (box.w / 100) * canvas.widthM, y1: y0 + (box.h / 100) * canvas.heightM };
+}
+
+/** Un dos à moins de cette distance d’un mur dit déjà le sens de l’objet. */
+const BACK_TO_WALL_M = 0.25;
+
+/**
+ * Sens vus dans les images, reportés sur le plan. Une image suffit pour retourner un meuble posé à l’envers ;
+ * pour un quart de tour, deux images doivent le dire. Un meuble déjà adossé à un mur garde son sens.
+ */
+export function applyVideoOrientation(
+  draft: RoomPlanVisionDraft,
+  orientations: RoomPlanVideoOrientation[],
+): { draft: RoomPlanVisionDraft; turned: number } {
+  const { widthM, heightM } = draft.canvas;
+  const room = videoRoomRect(draft);
+  const seen = new Map(orientations.map((orientation) => [orientation.index, orientation]));
+  let turned = 0;
+  const items = draft.items.map((item, index) => {
+    const view = seen.get(index);
+    const now = item.faces ?? sideOfRotation(item.rotation);
+    if (!view || view.side === now || (item.rotation != null && !sideOfRotation(item.rotation))) return item;
+    const box = itemMeterBox(item, draft.canvas);
+    const flipped = now && view.side === oppositeSide(now);
+    if (now && !flipped && view.votes < 2) return item;
+    if (now && box) {
+      const back = {
+        top: box.y0 - room.y0,
+        left: box.x0 - room.x0,
+        bottom: room.y1 - box.y1,
+        right: room.x1 - box.x1,
+      }[oppositeSide(now)];
+      if (back <= BACK_TO_WALL_M) return item;
+    }
+    const next = { ...item };
+    // Quart de tour : largeur et profondeur s’échangent autour du centre.
+    if (now && !flipped && box) {
+      const w = Math.min(box.y1 - box.y0, widthM);
+      const h = Math.min(box.x1 - box.x0, heightM);
+      next.x = round1((clamp((box.x0 + box.x1 - w) / 2, 0, widthM - w) / widthM) * 100);
+      next.y = round1((clamp((box.y0 + box.y1 - h) / 2, 0, heightM - h) / heightM) * 100);
+      next.w = round1((w / widthM) * 100);
+      next.h = round1((h / heightM) * 100);
+      next.anchor = 'box';
+    }
+    applyItemFacing(next, view.side);
+    if (now) turned += 1;
+    return next;
+  });
+  return { draft: { ...draft, items }, turned };
+}
+
+/** Le brouillon décrit en mètres, par le centre et face à l’objet : l’unité des consignes « steps » et « lean ». */
+function videoPieces(draft: RoomPlanVisionDraft): RoomPlanVideoPiece[] {
+  return draft.items.map((item, index) => {
+    const box = itemMeterBox(item, draft.canvas);
+    const faces = item.faces ?? sideOfRotation(item.rotation);
+    const sideways = faces === 'left' || faces === 'right';
+    const [w, h] = box ? [box.x1 - box.x0, box.y1 - box.y0] : [undefined, undefined];
+    return {
+      id: `i${index}`,
+      kind: item.kind,
+      label: item.label,
+      x: box ? (box.x0 + box.x1) / 2 : (item.x / 100) * draft.canvas.widthM,
+      y: box ? (box.y0 + box.y1) / 2 : (item.y / 100) * draft.canvas.heightM,
+      widthM: sideways ? h : w,
+      depthM: sideways ? w : h,
+      faces,
+      frames: item.frames,
+      notes: [
+        item.homeStyle ? `homeStyle ${item.homeStyle}` : '',
+        item.seats != null ? `${item.seats} seats` : '',
+        item.mount ? `mount ${item.mount}` : '',
+        item.color ?? '',
+      ].filter(Boolean),
+    };
+  });
+}
+
+/** Un objet découpé dans la vidéo, décrit pour la relecture ; son cadre suit l’unité que l’IA sait lire. */
+function customObjectText(
+  object: RoomPlanVisionCustomObject,
+  index: number,
+  canvas: { widthM: number; heightM: number },
+  frameUrls: string[],
+  sizes?: Array<{ width: number; height: number } | null>,
+): string {
+  const frame = frameUrls.indexOf(object.frameUrl);
+  const size = sizes?.[frame];
+  const { box } = object;
+  const cut = size
+    ? `x=${Math.round(box.x * size.width)} y=${Math.round(box.y * size.height)} w=${Math.round(box.w * size.width)} h=${Math.round(box.h * size.height)} px`
+    : `x=${box.x} y=${box.y} w=${box.w} h=${box.h}`;
+  const centre = [
+    Math.round((object.x + (object.w ?? 0) / 2) * canvas.widthM) / 100,
+    Math.round((object.y + (object.h ?? 0) / 2) * canvas.heightM) / 100,
+  ];
+  return `c${index} "${object.name}" centre (${centre.join(', ')}), ${object.widthM} × ${object.depthM} m, ${object.heightM} m high, shape ${object.shape}, ${frame >= 0 ? `Image ${frame} box ${cut}` : 'no frame chosen yet'}`;
 }
 
 /** Écart bord à bord (m) entre deux emprises ; 0 si elles se touchent. */
@@ -3321,6 +3487,9 @@ export function roomPlanVideoReviewWarning(result: { removed: number; fixed: num
       : 'Vérifié image par image : chaque objet a été retrouvé dans la vidéo.';
 }
 
+/** Temps laissé au minimum à une lecture, même quand l’import a déjà été long. */
+const VIDEO_READING_MIN_MS = 45_000;
+
 export async function analyzeRoomPlanVideo(input: {
   /** Vidéo importée : sert au son (narration) et, pour Gemini, à la lecture complète. */
   videoUrl?: string;
@@ -3345,8 +3514,14 @@ export async function analyzeRoomPlanVideo(input: {
   const roomType = input.roomType && ROOM_TYPES.has(input.roomType) ? input.roomType : 'CUSTOM';
   const durationS = clampRoomPlanVideoSeconds(input.durationS);
   const rawBrief = (input.brief || '').trim().slice(0, 1500);
+  const failMessage = 'Impossible d’analyser la vidéo de la salle.';
+  const deadline = Date.now() + ROOM_PLAN_VIDEO_BUDGET_MS;
+  const providers = roomPlanProviders(input.model);
+  if (!providers.length) fail(503, NO_AI_MESSAGE);
+  // La façon de lire dépend du modèle qui va vraiment répondre.
+  let profile = roomPlanVideoProfile(roomPlanModelFor(providers[0], input.model));
   let englishNote = '';
-  if (rawBrief.length >= 8) {
+  if (rawBrief.length >= 8 && profile.logic === 'standard') {
     const reformed = await reformulateRoomPlanBriefToEnglish({
       brief: rawBrief,
       roomType,
@@ -3356,7 +3531,6 @@ export async function analyzeRoomPlanVideo(input: {
     });
     englishNote = reformed.englishSceneBrief;
   }
-  const failMessage = 'Impossible d’analyser la vidéo de la salle.';
   const known = input.knownSize;
   const emptyRoom = input.scope === 'architecture';
   const fallbackSize = known
@@ -3367,13 +3541,11 @@ export async function analyzeRoomPlanVideo(input: {
   let sentFrameUrls = frameUrls.length > 0
     ? frameUrls
     : roomPlanVideoKeyframeUrls(input.videoUrl!, durationS);
-  /** Images lues par OpenAI (data URLs) ; null quand Gemini lit la vidéo. */
-  let openAiFrames: string[] | null = null;
+  /** Les mêmes, téléchargées (data URLs) pour OpenAI et Claude ; null quand Gemini lit la vidéo. */
+  let stills: string[] | null = null;
   let transcript = '';
-  // OpenAI ne lit pas la vidéo : images clés + transcription de la narration.
-  // Il sert aussi quand aucune clé Gemini n’est configurée.
-  const preferOpenAi = Boolean(getOpenAiApiKey()) && (isOpenAiStudioModel(input.model) || !getGeminiApiKey());
-  if (preferOpenAi) {
+  // OpenAI et Claude ne lisent pas la vidéo : images clés, et transcription de la narration si OpenAI est là.
+  if (providers[0] !== 'google') {
     try {
       const [spoken, frames] = await Promise.all([
         input.videoUrl
@@ -3383,7 +3555,7 @@ export async function analyzeRoomPlanVideo(input: {
             prompt: 'Visite d’une salle de réception : dimensions en mètres, scène, portes, tables.',
           })
           : Promise.resolve(''),
-        loadRoomPlanFrames(sentFrameUrls),
+        loadRoomPlanFrames(sentFrameUrls, profile.frameSide),
       ]);
       if (frames.length < 2) {
         fail(502, 'Impossible de lire les images de la vidéo. Réessayez, ou filmez en MP4.');
@@ -3391,20 +3563,30 @@ export async function analyzeRoomPlanVideo(input: {
       transcript = spoken;
       // Les numéros d’image cités par l’IA portent sur les images réellement envoyées.
       sentFrameUrls = frames.map((frame) => frame.url);
-      openAiFrames = frames.map((frame) => frame.dataUrl);
+      stills = frames.map((frame) => frame.dataUrl);
     } catch (error) {
-      console.warn('[roomPlanAi] OpenAI video frames failed:', (error as Error)?.message);
+      console.warn('[roomPlanAi] video frames failed:', (error as Error)?.message);
       if (!getGeminiApiKey()) throw error;
+      profile = roomPlanVideoProfile(undefined);
     }
   }
 
-  const geminiModel = isOpenAiStudioModel(input.model) ? undefined : input.model;
+  const geminiModel = roomPlanModelFor('google', input.model);
   let geminiVideo: Awaited<ReturnType<typeof prepareGeminiVideoPart>> | null = null;
   let geminiVideoTried = false;
+  /** IA en panne (clé refusée, surcharge, délai) : on ne la rappelle pas pour les lectures suivantes. */
+  const down = new Set<RoomPlanProvider>();
+  /** IA qui ont vraiment répondu : si ce n’est pas celle du modèle choisi, le plan le dit. */
+  const answered = new Set<RoomPlanProvider>();
   type VideoQuestion = {
+    /** Nom de la lecture, pour le journal. */
+    step: string;
     system: string;
-    /** `frames` : nombre d’images envoyées ; absent quand l’IA regarde la vidéo elle-même. */
-    text: (frames?: number) => string;
+    /**
+     * `frames` : nombre d’images envoyées ; absent quand l’IA regarde la vidéo elle-même.
+     * `sizes` : taille de chaque image, quand l’IA lit ses repères en pixels.
+     */
+    text: (frames?: number, sizes?: Array<{ width: number; height: number } | null>) => string;
     temperature: number;
     timeoutMs: number;
     failMessage: string;
@@ -3413,24 +3595,46 @@ export async function analyzeRoomPlanVideo(input: {
   };
   /** Pose une question sur la vidéo ; dit aussi si les réponses citent des numéros d’image. */
   const askVideo = async (question: VideoQuestion): Promise<{ answer: unknown; byFrame: boolean }> => {
-    const { text, imagesOnly, ...ask } = question;
-    if (openAiFrames) {
+    const { text, imagesOnly, step, ...ask } = question;
+    const timeoutMs = profile.timeoutMs
+      ? Math.min(profile.timeoutMs, Math.max(VIDEO_READING_MIN_MS, deadline - Date.now()))
+      : ask.timeoutMs;
+    const readers = stills ? providers.filter((name) => name !== 'google' && !down.has(name)) : [];
+    for (const [index, provider] of readers.entries()) {
       try {
+        const shared = { ...ask, timeoutMs, model: roomPlanModelFor(provider, input.model), effort: profile.effort, step };
+        if (provider === 'anthropic') {
+          const images = await Promise.all(stills!.map((url) => loadAnthropicImage(url)));
+          const sizes = images.map((image) => image.size);
+          const answer = await requestAnthropicJson({
+            ...shared,
+            system: askInPixels(ask.system),
+            userText: text(sizes.length, sizes),
+            images,
+            imageLabels: pixelLabels(sizes),
+            reuseImages: true,
+          });
+          answered.add(provider);
+          return { answer: fractionsFromPixels(answer, sizes), byFrame: true };
+        }
         const answer = await requestOpenAiJson({
-          ...ask,
-          userText: text(openAiFrames.length),
-          imageUrls: openAiFrames,
-          imageLabels: frameLabels(openAiFrames.length),
-          maxImages: openAiFrames.length,
-          model: isOpenAiStudioModel(input.model) ? input.model : undefined,
+          ...shared,
+          userText: text(stills!.length),
+          imageUrls: stills!,
+          imageLabels: frameLabels(stills!.length),
+          maxImages: stills!.length,
         });
+        answered.add(provider);
         return { answer, byFrame: true };
       } catch (error) {
-        if (!getGeminiApiKey()) throw error;
-        console.warn('[roomPlanAi] OpenAI video reading failed:', (error as Error)?.message);
+        if (index === readers.length - 1 && !getGeminiApiKey()) throw error;
+        if ([429, 503, 504].includes((error as HttpError)?.status ?? 0)) down.add(provider);
+        console.warn(`[roomPlanAi] ${provider} video reading failed (${step}):`, (error as Error)?.message);
       }
     }
-    if (!geminiVideoTried && input.videoUrl && !imagesOnly) {
+    // Hors parcours d’origine, les consignes parlent d’images numérotées : Gemini les reçoit aussi.
+    const byImages = imagesOnly || profile.logic !== 'standard';
+    if (!geminiVideoTried && input.videoUrl && !byImages) {
       geminiVideoTried = true;
       try {
         geminiVideo = await prepareGeminiVideoPart(input.videoUrl);
@@ -3439,8 +3643,9 @@ export async function analyzeRoomPlanVideo(input: {
         console.warn('[roomPlanAi] video part unavailable, using key frames:', (error as Error)?.message);
       }
     }
-    if (geminiVideo && !imagesOnly) {
+    if (geminiVideo && !byImages) {
       const answer = await requestGeminiJson({ ...ask, userText: text(), mediaParts: [geminiVideo.part], model: geminiModel });
+      answered.add('google');
       return { answer, byFrame: false };
     }
     const answer = await requestGeminiJson({
@@ -3451,7 +3656,87 @@ export async function analyzeRoomPlanVideo(input: {
       maxImages: sentFrameUrls.length,
       model: geminiModel,
     });
+    answered.add('google');
     return { answer, byFrame: true };
+  };
+
+  /** Relevé de la salle. Un petit modèle le fait en deux lectures : la taille, puis les murs. */
+  const surveyRoom = async (): Promise<{ raw: Record<string, unknown>; byFrame: boolean }> => {
+    const about = { durationS, transcript, rawBrief, known };
+    if (profile.logic === 'steps') {
+      try {
+        const sizeAnswer = await askVideo({
+          step: 'mesures',
+          system: ROOM_PLAN_VIDEO_SIZE_SYSTEM,
+          text: (frames) => roomPlanVideoSurveyText({ ...about, frames }),
+          temperature: 0.1,
+          timeoutMs: 150_000,
+          failMessage,
+        });
+        const size = unwrapVisionRoot(sizeAnswer.answer);
+        const canvas = size.canvas as { widthM?: unknown } | undefined;
+        if (!canvas?.widthM && !Array.isArray(size.rulers)) fail(502, 'La taille de la salle n’a pas été lue.');
+        const frames = sentFrameUrls.length;
+        const measured = readRoomPlanVideoSurvey(size, parseRoomPlanVisionDraft({ ...size, items: [], walls: [], view: 'perspective' }, fallbackSize), { frames, known });
+        const tiered = size.tiered === true || Boolean(knownVenueText(`${rawBrief} ${transcript}`));
+        const roomText = roomPlanVideoRoomText({ ...emptyDraftFromSurvey(measured), walls: [], items: [] }, measured.cameras);
+        const { answer } = await askVideo({
+          step: 'murs',
+          system: roomPlanVideoWallsSystem(tiered),
+          text: (count) => roomPlanVideoSurveyText({ ...about, frames: count, roomText }),
+          temperature: 0.1,
+          timeoutMs: 150_000,
+          failMessage,
+        });
+        const walls = unwrapVisionRoot(answer);
+        if (!Array.isArray(walls.walls) || !walls.walls.length) fail(502, 'Les murs n’ont pas été lus.');
+        const notes = [size.warnings, walls.warnings].flatMap((list) => (Array.isArray(list) ? list : []));
+        return { raw: { ...walls, ...size, warnings: notes }, byFrame: true };
+      } catch (error) {
+        console.warn('[roomPlanAi] survey in two steps failed, reading the room at once:', (error as Error)?.message);
+      }
+    }
+    const { answer, byFrame } = await askVideo({
+      step: 'salle',
+      system: ROOM_PLAN_VIDEO_SURVEY_SYSTEM,
+      text: (frames) => roomPlanVideoSurveyText({ ...about, frames }),
+      temperature: 0.1,
+      timeoutMs: 150_000,
+      failMessage,
+    });
+    return { raw: unwrapVisionRoot(answer), byFrame };
+  };
+
+  /**
+   * Mobilier compté puis placé en mètres dans la salle relevée : en deux lectures pour un petit modèle, en une
+   * pour un grand. Renvoie null si la réponse est inutilisable : la lecture d’origine prend alors le relais.
+   */
+  const furnishRoom = async (base: RoomPlanVisionDraft, cameras: RoomPlanVideoCamera[]): Promise<Record<string, unknown> | null> => {
+    const about = { durationS, transcript, rawBrief, roomType, roomText: roomPlanVideoRoomText(base, cameras, true) };
+    const read = async (step: string, system: string, listing?: Record<string, unknown>) => {
+      const { answer } = await askVideo({
+        step,
+        system,
+        text: (frames) => roomPlanVideoFurnitureText({ ...about, frames: frames ?? sentFrameUrls.length, listing }),
+        temperature: 0.2,
+        timeoutMs: 180_000,
+        failMessage,
+      });
+      return unwrapVisionRoot(answer);
+    };
+    try {
+      if (profile.logic === 'lean') {
+        const all = await read('mobilier', ROOM_PLAN_VIDEO_FURNITURE_SYSTEM);
+        return planFromMetricReading(all, all, base.canvas, cameras);
+      }
+      const listing = await read('inventaire', ROOM_PLAN_VIDEO_INVENTORY_SYSTEM);
+      const counted = [listing.inventory, listing.customObjects].some((list) => Array.isArray(list) && list.length > 0);
+      const placing = counted ? await read('placement', ROOM_PLAN_VIDEO_PLACEMENT_SYSTEM, listing) : {};
+      return planFromMetricReading(listing, placing, base.canvas, cameras);
+    } catch (error) {
+      console.warn('[roomPlanAi] metric furniture reading failed:', (error as Error)?.message);
+      return null;
+    }
   };
 
   let draft: RoomPlanVisionDraft;
@@ -3461,14 +3746,7 @@ export async function analyzeRoomPlanVideo(input: {
   try {
     // 1) La salle d’abord, vide : taille mesurée sur des repères, murs, ouvertures, colonnes, plafond.
     try {
-      const { answer, byFrame } = await askVideo({
-        system: ROOM_PLAN_VIDEO_SURVEY_SYSTEM,
-        text: (frames) => roomPlanVideoSurveyText({ durationS, frames, transcript, rawBrief, known }),
-        temperature: 0.1,
-        timeoutMs: 150_000,
-        failMessage,
-      });
-      const raw = unwrapVisionRoot(answer);
+      const { raw, byFrame } = await surveyRoom();
       if (raw.canvas || raw.rulers || raw.seating || (Array.isArray(raw.walls) && raw.walls.length > 0)) {
         const parsed = parseRoomPlanVisionDraft({ ...raw, view: 'perspective' }, fallbackSize, `${rawBrief} ${transcript}`);
         const notes = Array.isArray(raw.warnings)
@@ -3497,15 +3775,15 @@ export async function analyzeRoomPlanVideo(input: {
     if (turned.length) {
       const upright = await Promise.all(turned.map(async (camera) => {
         const url = turnedFrameUrl(sentFrameUrls[camera.frame], camera.turn);
-        const [frame] = await loadRoomPlanFrames([url]);
+        const [frame] = await loadRoomPlanFrames([url], profile.frameSide);
         return frame ? { index: camera.frame, ...frame } : null;
       }));
       sentFrameUrls = [...sentFrameUrls];
-      if (openAiFrames) openAiFrames = [...openAiFrames];
+      if (stills) stills = [...stills];
       for (const frame of upright) {
         if (!frame) continue;
         sentFrameUrls[frame.index] = frame.url;
-        if (openAiFrames) openAiFrames[frame.index] = frame.dataUrl;
+        if (stills) stills[frame.index] = frame.dataUrl;
       }
     }
 
@@ -3517,7 +3795,9 @@ export async function analyzeRoomPlanVideo(input: {
     } else {
       // 2) Le mobilier, posé dans la salle relevée.
       const base = survey ? emptyDraftFromSurvey(survey) : null;
-      const { answer, byFrame } = await askVideo({
+      const metric = base && survey && profile.logic !== 'standard' ? await furnishRoom(base, survey.cameras) : null;
+      const { answer, byFrame } = metric ? { answer: metric, byFrame: true } : await askVideo({
+        step: 'mobilier',
         system: roomPlanVideoSystemPrompt(Boolean(survey)),
         text: (frames) => roomPlanVideoUserText({
           roomType,
@@ -3572,21 +3852,64 @@ export async function analyzeRoomPlanVideo(input: {
   // 3) Relecture : la salle et chaque objet sont confrontés aux images (retirés, corrigés, oubliés).
   if (sentFrameUrls.length >= 2) {
     try {
-      const { answer: review } = await askVideo({
-        system: emptyRoom ? ROOM_PLAN_VIDEO_ROOM_REVIEW_SYSTEM : ROOM_PLAN_VIDEO_REVIEW_SYSTEM,
-        text: (frames) => roomPlanVideoReviewText({
-          draft,
-          customObjects,
-          frameUrls: sentFrameUrls,
-          inventory,
-          frames: frames ?? sentFrameUrls.length,
-          cameras: survey?.cameras,
-        }),
-        temperature: 0.1,
-        timeoutMs: 120_000,
-        failMessage: 'Vérification de la vidéo impossible.',
-        imagesOnly: true,
-      });
+      const read = { temperature: 0.1, timeoutMs: 120_000, failMessage: 'Vérification de la vidéo impossible.', imagesOnly: true };
+      let review: unknown;
+      let turned = 0;
+      if (emptyRoom || profile.logic === 'standard') {
+        ({ answer: review } = await askVideo({
+          ...read,
+          step: 'relecture',
+          system: emptyRoom ? ROOM_PLAN_VIDEO_ROOM_REVIEW_SYSTEM : ROOM_PLAN_VIDEO_REVIEW_SYSTEM,
+          text: (frames) => roomPlanVideoReviewText({
+            draft,
+            customObjects,
+            frameUrls: sentFrameUrls,
+            inventory,
+            frames: frames ?? sentFrameUrls.length,
+            cameras: survey?.cameras,
+          }),
+        }));
+      } else {
+        const cameras = survey?.cameras ?? [];
+        const roomText = roomPlanVideoRoomText({ ...draft, items: [] }, cameras, true);
+        const pieces = videoPieces(draft);
+        const fronts = cameras.length ? piecesWithFront(pieces) : [];
+        const apart = Boolean(profile.orientationApart);
+        // Les deux vérifications partent ensemble : elles ne dépendent pas l’une de l’autre.
+        const [checked, oriented] = await Promise.allSettled([
+          askVideo({
+            ...read,
+            step: 'relecture',
+            system: roomPlanVideoCheckSystem({ withOrientation: !apart && fronts.length > 0, tiered: Boolean(draft.seating?.length) }),
+            text: (frames, sizes) => roomPlanVideoCheckText({
+              frames: frames ?? sentFrameUrls.length,
+              durationS,
+              roomText,
+              pieces,
+              customObjects: customObjects.map((object, index) => customObjectText(object, index, draft.canvas, sentFrameUrls, sizes)),
+            }),
+          }),
+          apart && fronts.length
+            ? askVideo({
+              ...read,
+              step: 'sens',
+              system: ROOM_PLAN_VIDEO_ORIENTATION_SYSTEM,
+              text: (frames) => roomPlanVideoOrientationText({ frames: frames ?? sentFrameUrls.length, durationS, roomText, pieces: fronts }),
+            })
+            : null,
+        ]);
+        const answers = checked.status === 'fulfilled' ? unwrapVisionRoot(checked.value.answer) : {};
+        const views = oriented.status === 'fulfilled' && oriented.value ? unwrapVisionRoot(oriented.value.answer) : answers;
+        // Les sens d’abord : la relecture peut retirer des objets, et leurs numéros changeraient.
+        ({ draft, turned } = applyVideoOrientation(draft, readVideoOrientations(views.orientations, cameras)));
+        if (checked.status === 'rejected') throw checked.reason;
+        review = reviewFromMetricReading(
+          answers,
+          draft.items.map((item) => ({ kind: item.kind, ...itemTopLeftBox(item), faces: item.faces ?? sideOfRotation(item.rotation) })),
+          draft.canvas,
+          cameras,
+        );
+      }
       const root = unwrapVisionRoot(review);
       const result = applyRoomPlanVideoReview(draft, customObjects, review, sentFrameUrls);
       const checkedRoom = applyVideoRoomCheck(result.draft, result.customObjects, root.room, parseWallOpenings, root.seating);
@@ -3602,6 +3925,7 @@ export async function analyzeRoomPlanVideo(input: {
         warnings: [
           ...result.draft.warnings,
           roomPlanVideoReviewWarning(result, checkedRoom.draft.items.length + customObjects.length),
+          ...(turned ? [`Sens vérifié : ${turned} meuble${turned > 1 ? 's' : ''} tourné${turned > 1 ? 's' : ''} comme dans la vidéo.`] : []),
           ...(checkedRoom.notes.length ? [`Salle vérifiée : ${checkedRoom.notes.join(', ')}.`] : []),
           ...reviewNotes,
         ].slice(0, 14),
@@ -3619,6 +3943,13 @@ export async function analyzeRoomPlanVideo(input: {
   const videoSizes = emptyRoom ? null : realVideoSizes(uprightVideoSofas(draft.items, draft.canvas), customObjects, draft.canvas);
   if (videoSizes) {
     ({ draft, customObjects } = fitRoomToBed({ ...draft, items: videoSizes.items }, videoSizes.customObjects, bedScale));
+  }
+  const chosen = isAnthropicStudioModel(input.model) ? 'anthropic' : isOpenAiStudioModel(input.model) ? 'openai' : null;
+  const others = [...answered].filter((name) => name !== chosen);
+  if (chosen && others.length) {
+    const label = AVAILABLE_ROOM_PLAN_MODELS.find((entry) => entry.id === input.model)?.label.split(' (')[0] ?? input.model;
+    const names = { anthropic: 'Claude', openai: 'OpenAI', google: 'Gemini' };
+    draft = { ...draft, warnings: [`${label} n’a pas répondu${answered.has(chosen) ? ' à toutes les étapes' : ''} : ${others.map((name) => names[name]).join(' puis ')} a pris le relais.`, ...draft.warnings] };
   }
   if (draft.room) draft = { ...draft, warnings: [roomPlanVideoSizeNote(draft.room), ...draft.warnings] };
   // Le plan vient d’une vidéo : l’éditeur garde les écarts mesurés au lieu d’imposer les normes de réception.

@@ -117,47 +117,54 @@ export const VIDEO_STRUCTURE_KINDS = new Set<RoomPlanVisionItemKind>([
 /** Le relevé donne aussi les parties du sol qui changent de matière. */
 const isSurveyed = (item: RoomPlanVisionItem) => VIDEO_STRUCTURE_KINDS.has(item.kind) || (item.kind === 'zone' && Boolean(item.material));
 
-export const ROOM_PLAN_VIDEO_SURVEY_SYSTEM = `You are a building surveyor. From the frames of a phone video filmed in ONE venue, you draw the EMPTY ROOM: its real size, walls, openings, columns, ceiling and light. Return ONLY valid JSON.
-Ignore all furniture and people, except as rulers to measure distances. Furniture is drawn later by someone else inside the room you measure, so a wrong size ruins the whole plan.
+/** Consignes du relevé, par morceaux : un petit modèle les reçoit en deux lectures, les autres en une seule. */
+const SURVEY_INTRO = `You are a building surveyor. From the frames of a phone video filmed in ONE venue, you draw the EMPTY ROOM: its real size, walls, openings, columns, ceiling and light. Return ONLY valid JSON.
+Ignore all furniture and people, except as rulers to measure distances. Furniture is drawn later by someone else inside the room you measure, so a wrong size ruins the whole plan.`;
 
-STEP 1 — "cameras": one entry per frame, before anything else.
+/** Où regarde chaque image. */
+const SURVEY_CAMERAS = `STEP 1 — "cameras": one entry per frame, before anything else.
 - "turn": clockwise rotation in degrees (0, 90, 180 or 270) that puts the floor back at the bottom of the image. Phones are often turned while filming: hanging lamps, plants, people and door frames show where "down" is.
 - "facing": side of the plan the camera looks at, "ceiling" or "floor" when it only shows that. "x","y": where the camera stands on the plan (0-100).
 - "readable": false when the frame is too blurred, too dark, or shows only a face or an object held in the hand.
-- "shows": what is behind the furniture in this frame, in short French ("baie vitrée, ville derrière").
+- "shows": what is behind the furniture in this frame, in short French ("baie vitrée, ville derrière").`;
 
-STEP 2 — orientation, used by every other step. y=0 (top of the plan) is the side the camera faces in the widest readable frame; x=0 is the left side when looking at that side. "sides" says what stands along each side ("bar et écrans", "baie vitrée", "entrée"). Turning the camera to the right from "top" faces "right", then "bottom", then "left": follow the turns from frame to frame, and never mirror the room.
+/** Orientation commune à toutes les étapes. */
+const SURVEY_SIDES = `STEP 2 — orientation, used by every other step. y=0 (top of the plan) is the side the camera faces in the widest readable frame; x=0 is the left side when looking at that side. "sides" says what stands along each side ("bar et écrans", "baie vitrée", "entrée"). Turning the camera to the right from "top" faces "right", then "bottom", then "left": follow the turns from frame to frame, and never mirror the room.`;
 
-STEP 3 — "rulers": MEASURE the room, never guess a round number and never reuse a default size.
+/** Mesure de la salle. */
+const SURVEY_RULERS = `STEP 3 — "rulers": MEASURE the room, never guess a round number and never reuse a default size.
 - Find 2 to 6 rulers in different frames. Count a repeated element along a side, then multiply: floor tiles (0.6 m; small 0.3–0.45, large 0.8–1.2: compare with a chair seat, 0.45 m), ceiling bays or beams (compare one bay with the tables below), windows and posts of a glass wall (usually 1–1.5 m), lamps hung over tables (one table and its chairs ≈ 1.5–1.8 m), banquette seats (0.6 m per person), dining tables for four (0.7–0.9 m).
 - Known sizes: door 0.9 × 2.1 m, seated person 1.3 m high, standing person 1.7 m, dining table 0.75 m high, bar counter 1.1 m high, 2-seat sofa 1.6 m, 3-seat sofa 2.2 m, bed or mattress 1.9–2 m long and 0.9 m (single), 1.4 m or 1.6 m (double) wide, wooden pallet 1.2 × 0.8 m and 0.15 m high, 55-inch TV 1.23 × 0.7 m, 43-inch TV 0.96 × 0.55 m, suitcase 0.5 × 0.75 m, clothes rack 1.6 m high.
 - SMALL ROOMS EXIST: a bedroom is usually 3–4 m × 3–5 m, a bathroom 1.5–2.5 m, a studio 4–5 m. Compare the room with its bed: a room in which the bed takes half of the width is only 4 m wide. Never enlarge a small room to 5 or 10 m.
 - Distance by perspective: with a phone held upright, an object of real height H that fills the fraction f of the image height is about H ÷ (1.3 × f) meters away. The same object twice as small in the image is twice as far (identical lamps, chairs, posts).
 - "canvas": inside size of the room from wall to wall, widthM along x, heightM along y — the middle of what your rulers give. Check it against the number of tables and people: a restaurant needs about 1.5 m² per seat.
 - "ceilingM": floor to ceiling, from a door (2.1 m) or a standing person (1.7 m).
-- "sizeSource": "said" when the person says the size in the audio or the note, "measured" when at least two rulers agree within 20 %, otherwise "estimated". "sizeConfidence" 0-1. "partial": true when part of the room was never filmed.
+- "sizeSource": "said" when the person says the size in the audio or the note, "measured" when at least two rulers agree within 20 %, otherwise "estimated". "sizeConfidence" 0-1. "partial": true when part of the room was never filmed.`;
 
-STEP 4 — walls. The canvas IS the room: outer walls lie exactly on x=0, x=100, y=0 or y=100. Return the closed perimeter, one segment per straight wall, clockwise from the top-left corner. Recesses and inner walls are extra segments with their real coordinates.
+/** Murs, portes et fenêtres. */
+const SURVEY_WALLS = `STEP 4 — walls. The canvas IS the room: outer walls lie exactly on x=0, x=100, y=0 or y=100. Return the closed perimeter, one segment per straight wall, clockwise from the top-left corner. Recesses and inner walls are extra segments with their real coordinates.
 - "type": "wall" (solid), "glass" (glazed from floor to ceiling), "railing" (balustrade or low glass rail, nothing above it), "open" (no wall: the room continues or opens onto a terrace). A side that was never filmed is "wall", without any opening, and is named in "warnings".
 - A yard, a terrace, a garden bar or a covered courtyard also has walls: boundary walls, the façade of the building, a metal gate (a "door" with its real width, 3–5 m for a car gate). Only sides that really continue are "open". Say in "appearance.roofStyle" what covers it, and nothing when it is open to the sky.
 - "heightM" for a railing or a low wall. "color" and "texture" of EACH wall as painted: two walls of a yard rarely have the same color. "color" is the main color of the wall.
 - "bands": horizontal strips painted along a wall in other colors (dark base, white or black stripe, colored top), from the floor up, in meters.
 - "openings": only doors and windows you can point at in a frame. t = centre along the segment from start (0) to end (1), with real sizes in meters, and for a door or a gate the "color" and "material" ("wood", "metal" or "glass") of its leaf. Do not list windows for a "glass" wall, only its doors.
 - "art": murals, neon signs, graffiti or framed pictures clearly visible on this wall (t = centre along the wall, yM = height of its centre, widthM, heightM). For a painted wall or a picture ("kind": "image"), also give "frame" = the image where it is the sharpest and least hidden, and "corners" = the four corners of a clean part of it in that image, with no person, furniture, TV or post in front ([x, y] fractions of the image, clockwise from its top-left corner as painted). "coversWall": true when the same painting goes on along the whole wall.
-- Never invent a door because a room "must" have one: write in "warnings" that no entrance was filmed.
+- Never invent a door because a room "must" have one: write in "warnings" that no entrance was filmed.`;
 
-STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", "chandelier" for each distinct ceiling or hanging lamp, and "zone" for each part of the floor covered with another material than the main floor (artificial grass, tiles, wood deck, concrete), with "material" and "color". Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
-- A post or column has its real thickness (steel post ≈ 0.1 m, lattice post ≈ 0.25 m, masonry 0.25–0.5 m), "columnShape" ("truss" = open lattice of thin bars, like a scaffolding or stage tower) and "columnMaterial" with its "color". A thin black post is "metal", never stone.
+/** Colonnes, escaliers, luminaires. */
+const SURVEY_PARTS = `STEP 5 — "items": ONLY parts of the building — "column", "stairs", "balcony", "partition" (fixed inner divider), "entrance", "chandelier" for each distinct ceiling or hanging lamp, and "zone" for each part of the floor covered with another material than the main floor (artificial grass, tiles, wood deck, concrete), with "material" and "color". Count each one ONCE even if it appears in several frames. No furniture, no bar, no screen, no plants. A balcony with seats is not an item: it goes in "seating" (step 6).
+- A post or column has its real thickness (steel post ≈ 0.1 m, lattice post ≈ 0.25 m, masonry 0.25–0.5 m), "columnShape" ("truss" = open lattice of thin bars, like a scaffolding or stage tower) and "columnMaterial" with its "color". A thin black post is "metal", never stone.`;
 
-STEP 6 — "venue" and "seating". Tiered or fixed seating belongs to the building: you measure it too.
+/** Gradins. */
+const SURVEY_SEATING = `STEP 6 — "venue" and "seating". Tiered or fixed seating belongs to the building: you measure it too.
 ${ROOM_PLAN_SEATING_RULES}
-For a theatre or a stadium, the seating gives the best rulers of all (rows × row depth, seats × seat width): use it in STEP 3. A parterre of 28 rows is about 27 m deep.
+For a theatre or a stadium, the seating gives the best rulers of all (rows × row depth, seats × seat width): use it in STEP 3. A parterre of 28 rows is about 27 m deep.`;
 
-STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light: a white wall filmed in the shade looks grey or beige, but it is still white. Compare it with something white in the same frame (ceiling, window frame, sheet, socket): same tint = "wallColor" "#f5f3ee". Same for a light tiled floor. "curtainColor" only for curtains really seen; when they hang at a window, write their color on that window's "curtainColor" in "openings" instead, on that window only. "use": what the room is for, from its furniture. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only). "openSky": true only when most of the venue has nothing above it (courtyard, terrace, garden).
+/** Matières et lumière. */
+const SURVEY_LOOK = `STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light: a white wall filmed in the shade looks grey or beige, but it is still white. Compare it with something white in the same frame (ceiling, window frame, sheet, socket): same tint = "wallColor" "#f5f3ee". Same for a light tiled floor. "curtainColor" only for curtains really seen; when they hang at a window, write their color on that window's "curtainColor" in "openings" instead, on that window only. "use": what the room is for, from its furniture. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only). "openSky": true only when most of the venue has nothing above it (courtyard, terrace, garden).`;
 
-JSON:
-{
-  "cameras": [{ "frame": 0, "turn": 0|90|180|270, "readable": true, "facing": "top"|"right"|"bottom"|"left"|"ceiling"|"floor", "x": 0-100, "y": 0-100, "shows": "short French" }],
+/** Première moitié du JSON : images, repères et taille. */
+const SURVEY_SIZE_JSON = `  "cameras": [{ "frame": 0, "turn": 0|90|180|270, "readable": true, "facing": "top"|"right"|"bottom"|"left"|"ceiling"|"floor", "x": 0-100, "y": 0-100, "shows": "short French" }],
   "sides": { "top": "short French", "right": "…", "bottom": "…", "left": "…" },
   "rulers": [{ "what": "short French, e.g. 14 carreaux de 60 cm le long du bar", "axis": "width"|"length"|"height", "meters": number, "frames": [2, 5] }],
   "canvas": { "widthM": number, "heightM": number },
@@ -167,8 +174,10 @@ JSON:
   "partial": true|false,
   "light": "day"|"evening"|"night",
   "openSky": true|false,
-  "use": "bedroom"|"living"|"kitchen"|"bathroom"|"office"|"restaurant"|"hall"|"terrace"|"other",
-  ${ROOM_PLAN_SEATING_FIELDS},
+  "use": "bedroom"|"living"|"kitchen"|"bathroom"|"office"|"restaurant"|"hall"|"terrace"|"other",`;
+
+/** Seconde moitié du JSON : murs, parties du bâtiment et matières. */
+const SURVEY_WALLS_JSON = `  ${ROOM_PLAN_SEATING_FIELDS},
   "outline": { "shape": "rectangle"|"square"|"circle"|"ellipse"|"lShape"|"uShape"|"hexagon"|"octagon"|"trapezoid"|"stadium", "x": 0, "y": 0, "w": 100, "h": 100 },
   "walls": [{ "start": { "x", "y" }, "end": { "x", "y" }, "type": "wall"|"glass"|"railing"|"open", "heightM": m, "color": "#rrggbb", "texture": "plaster"|"brick"|"wood"|"concrete"|"wallpaper"|"stone"|"tadelakt"|"travertine"|"metroTile"|"woodPanel",
     "openings": [{ "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m, "color": hex, "material": "wood"|"metal"|"glass", "curtainColor": "#rrggbb" (windows only) }],
@@ -182,9 +191,56 @@ JSON:
     "curtainColor": "#rrggbb"
   },
   "confidence": 0-1,
+  "warnings": ["short French notes: what was not filmed or stays uncertain"]`;
+
+/** Repère des coordonnées. */
+const SURVEY_FOOTNOTE = `For items, x,y = top-left corner of the footprint, w = % of the room width, h = % of the room length.`;
+
+export const ROOM_PLAN_VIDEO_SURVEY_SYSTEM = [
+  SURVEY_INTRO,
+  SURVEY_CAMERAS,
+  SURVEY_SIDES,
+  SURVEY_RULERS,
+  SURVEY_WALLS,
+  SURVEY_PARTS,
+  SURVEY_SEATING,
+  SURVEY_LOOK,
+  `JSON:\n{\n${SURVEY_SIZE_JSON}\n${SURVEY_WALLS_JSON}\n}\n${SURVEY_FOOTNOTE}`,
+].join('\n\n');
+
+/** Relevé en deux temps, pour un petit modèle : 1) où regarde chaque image et la taille de la salle… */
+export const ROOM_PLAN_VIDEO_SIZE_SYSTEM = `You are a building surveyor. From the numbered frames of a phone video filmed in ONE venue, you do two things only: say where the camera looks in each frame, then MEASURE the room. Walls and furniture are drawn later by others, from your answer. Return ONLY valid JSON.
+
+${SURVEY_CAMERAS}
+
+${SURVEY_SIDES}
+
+${SURVEY_RULERS}
+- Theatre, amphitheatre or stadium: rows × row depth and seats × seat width are the best rulers.
+
+Also give "tiered" (true when a frame shows tiered or fixed rows of seats: theatre, amphitheatre, stands), "use" (what the room is for, from its furniture), "light" ("day", "evening" = dim warm lighting, "night" = dark outside, lamps only) and "openSky" (true only when most of the venue has nothing above it).
+
+JSON:
+{
+${SURVEY_SIZE_JSON}
+  "tiered": true|false,
   "warnings": ["short French notes: what was not filmed or stays uncertain"]
+}`;
+
+/** … 2) les murs, les ouvertures et les parties du bâtiment, dans la salle mesurée. */
+export function roomPlanVideoWallsSystem(tiered: boolean): string {
+  // Les gradins ne concernent que les théâtres et les stades : ailleurs, ces règles encombrent la consigne.
+  const json = tiered ? SURVEY_WALLS_JSON : SURVEY_WALLS_JSON.replace(`  ${ROOM_PLAN_SEATING_FIELDS},\n`, '');
+  return [
+    `You are a building surveyor. The room of this phone video is already measured (see ROOM in the message): keep its size and its sides. You draw the EMPTY ROOM: walls, doors, windows, columns, ceiling lamps, colors. Ignore furniture and people. Return ONLY valid JSON.
+Use the camera list: it says which side of the plan each frame looks at. Never mirror the room.`,
+    SURVEY_WALLS,
+    SURVEY_PARTS,
+    ...(tiered ? [SURVEY_SEATING] : []),
+    SURVEY_LOOK,
+    `JSON:\n{\n${json}\n}\n${SURVEY_FOOTNOTE}`,
+  ].join('\n\n');
 }
-For items, x,y = top-left corner of the footprint, w = % of the room width, h = % of the room length.`;
 
 export function roomPlanVideoSurveyText(input: {
   durationS: number;
@@ -192,6 +248,8 @@ export function roomPlanVideoSurveyText(input: {
   transcript?: string;
   rawBrief: string;
   known?: RoomPlanKnownSize;
+  /** Salle déjà mesurée, en toutes lettres : il ne reste que ses murs à relever. */
+  roomText?: string;
 }): string {
   const source = input.frames
     ? `You receive ${input.frames} key frames in chronological order from a ${Math.round(input.durationS)} s walkthrough video, each preceded by its label ("Image 0" is the first).`
@@ -204,10 +262,10 @@ export function roomPlanVideoSurveyText(input: {
     input.frames && input.transcript
       ? `WHAT THE PERSON SAID WHILE FILMING (a size said out loud is a fact and beats any measure):\n"""\n${input.transcript.slice(0, 2000)}\n"""`
       : '',
-    size,
+    input.roomText ?? size,
     input.rawBrief ? `NOTE FROM THE PERSON (facts about the room; ignore wishes about furniture):\n"""\n${input.rawBrief.slice(0, 1500)}\n"""` : '',
     knownVenueText(`${input.rawBrief} ${input.transcript ?? ''}`),
-    'Survey the empty room and return the JSON.',
+    input.roomText ? 'Draw the walls, openings and building parts of this room and return the JSON.' : 'Survey the empty room and return the JSON.',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -584,30 +642,36 @@ const TYPE_TEXT: Record<NonNullable<RoomPlanVisionWall['type']>, string> = {
 };
 
 /** Le relevé en toutes lettres, pour les lectures suivantes (mobilier, vérification). */
-export function roomPlanVideoRoomText(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'walls' | 'items' | 'room' | 'venue' | 'seating'>, cameras: RoomPlanVideoCamera[]): string {
+export function roomPlanVideoRoomText(draft: Pick<RoomPlanVisionDraft, 'canvas' | 'walls' | 'items' | 'room' | 'venue' | 'seating'>, cameras: RoomPlanVideoCamera[], metric = false): string {
   const { widthM, heightM } = draft.canvas;
   const { room } = draft;
+  // En mètres, l’IA n’a plus de pourcentages à convertir : elle place ce qu’elle mesure.
+  const at = (x: number, y: number) => (metric
+    ? `(${Math.round(x * widthM) / 100} m, ${Math.round(y * heightM) / 100} m)`
+    : `(${x}, ${y})`);
   const walls = draft.walls.map((wall, index) => {
     const openings = (wall.openings ?? []).map((o, k) => (
       `w${index}.o${k} ${o.kind} at t=${o.t}${o.widthM ? `, ${o.widthM} m wide` : ''}`
     ));
-    return `w${index} ${TYPE_TEXT[wall.type ?? 'wall']} from (${wall.start.x}, ${wall.start.y}) to (${wall.end.x}, ${wall.end.y})${openings.length ? ` — ${openings.join('; ')}` : ''}`;
+    return `w${index} ${TYPE_TEXT[wall.type ?? 'wall']} from ${at(wall.start.x, wall.start.y)} to ${at(wall.end.x, wall.end.y)}${openings.length ? ` — ${openings.join('; ')}` : ''}`;
   });
   const structure = draft.items
     .filter(isSurveyed)
-    .map((item) => `${item.kind}${item.label ? ` "${item.label}"` : ''} x=${pct(item.x)} y=${pct(item.y)}`);
+    .map((item) => `${item.kind}${item.label ? ` "${item.label}"` : ''} ${metric ? `at ${at(item.x, item.y)}` : `x=${pct(item.x)} y=${pct(item.y)}`}`);
   const sides = room?.sides
     ? (['top', 'right', 'bottom', 'left'] as const)
       .filter((key) => room.sides?.[key])
-      .map((key) => `${key} (${key === 'top' ? 'y=0' : key === 'bottom' ? 'y=100' : key === 'left' ? 'x=0' : 'x=100'}): ${room.sides?.[key]}`)
+      .map((key) => `${key} (${key === 'top' ? 'y=0' : key === 'left' ? 'x=0' : key === 'bottom' ? `y=${metric ? heightM : 100}` : `x=${metric ? widthM : 100}`}): ${room.sides?.[key]}`)
     : [];
   const views = cameras.map((camera) => {
     if (!camera.readable) return `Image ${camera.frame}: unreadable, skip it`;
-    const from = camera.x != null && camera.y != null ? ` from (${camera.x}, ${camera.y})` : '';
+    const from = camera.x != null && camera.y != null ? ` from ${at(camera.x, camera.y)}` : '';
     return `Image ${camera.frame}: looks ${camera.facing === 'ceiling' || camera.facing === 'floor' ? 'at the' : 'towards'} ${camera.facing ?? 'an unknown side'}${from}${camera.shows ? ` — ${camera.shows}` : ''}`;
   });
   const lines = [
-    `ROOM: ${widthM} m wide (x) × ${heightM} m long (y)${room?.ceilingM ? `, ceiling ${room.ceilingM} m` : ''}${room?.partial ? ', only partly filmed' : ''}. The canvas is the room, wall to wall: x=0 left wall, x=100 right wall, y=0 top wall, y=100 bottom wall. 1 m = ${Math.round(1000 / widthM) / 10} % in x and ${Math.round(1000 / heightM) / 10} % in y.`,
+    `ROOM: ${widthM} m wide (x) × ${heightM} m long (y)${room?.ceilingM ? `, ceiling ${room.ceilingM} m` : ''}${room?.partial ? ', only partly filmed' : ''}. ${metric
+      ? `Positions are in meters: x from the left wall (0) to the right wall (${widthM}), y from the top wall (0) to the bottom wall (${heightM}).`
+      : `The canvas is the room, wall to wall: x=0 left wall, x=100 right wall, y=0 top wall, y=100 bottom wall. 1 m = ${Math.round(1000 / widthM) / 10} % in x and ${Math.round(1000 / heightM) / 10} % in y.`}`,
     room?.rulers.length ? `MEASURED WITH: ${room.rulers.map((r) => `${r.what} = ${r.meters} m (${r.axis})`).join('; ')}.` : '',
     sides.length ? `SIDES:\n${sides.join('\n')}` : '',
     walls.length ? `WALLS:\n${walls.join('\n')}` : '',
@@ -790,6 +854,14 @@ export function turnedFrameUrl(url: string, turn: RoomPlanVideoCamera['turn']): 
   if (!turn || index < 0 || !url.startsWith('https://res.cloudinary.com/')) return url;
   const head = url.slice(0, index + IMAGE_UPLOAD_SEGMENT.length);
   return `${head}a_${turn}/${url.slice(index + IMAGE_UPLOAD_SEGMENT.length)}`;
+}
+
+/** Même image Cloudinary, ramenée à `side` px de grand côté : plus nette que nécessaire, elle coûte sans rien montrer. */
+export function sizedFrameUrl(url: string, side: number): string {
+  const index = url.indexOf(IMAGE_UPLOAD_SEGMENT);
+  if (index < 0 || !url.startsWith('https://res.cloudinary.com/')) return url;
+  const head = url.slice(0, index + IMAGE_UPLOAD_SEGMENT.length);
+  return `${head}c_limit,w_${side},h_${side},q_auto:best/${url.slice(index + IMAGE_UPLOAD_SEGMENT.length)}`;
 }
 
 /** Taille saisie dans le formulaire : deux côtés plausibles, sinon rien. */

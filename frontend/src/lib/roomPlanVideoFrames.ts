@@ -1,7 +1,7 @@
 /**
  * Extraction des images clés d’une vidéo de salle, directement dans le navigateur.
  *
- * Pourquoi : envoyer 8 à 16 photos légères (≈ 150 Ko chacune) est bien plus fiable sur
+ * Pourquoi : envoyer 8 à 16 photos légères (≈ 250 Ko chacune) est bien plus fiable sur
  * les données mobiles qu’une vidéo entière, et l’IA lit ces images sans dépendre des
  * transformations vidéo du serveur.
  *
@@ -13,8 +13,9 @@
 export const ROOM_VIDEO_FRAMES_MIN = 8;
 export const ROOM_VIDEO_FRAMES_MAX = 16;
 const MAX_SECONDS = 90;
-const FRAME_MAX_SIDE = 1024;
-const FRAME_QUALITY = 0.82;
+/** Assez fin pour compter des carreaux au sol et lire un petit meuble au fond : les IA récentes voient ces détails. */
+const FRAME_MAX_SIDE = 1440;
+const FRAME_QUALITY = 0.8;
 /** Écart (s) visé entre deux vignettes parcourues, et leur nombre maximal. */
 const SCAN_STEP_S = 0.3;
 const SCAN_MAX = 90;

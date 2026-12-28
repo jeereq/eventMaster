@@ -31,12 +31,16 @@ import {
   sanitizeAiStudioModels,
   type AiStudioModelsSettings,
 } from './aiStudioModels';
+import { getAnthropicApiKey } from './anthropicJsonClient';
+import { getGeminiApiKey } from './geminiJsonClient';
+import { getOpenAiApiKey } from './openaiJsonClient';
 import { setSmsRuntimeCredentials } from './sms/smsConfig';
 
 export {
   AVAILABLE_INVITATION_MODELS,
   AVAILABLE_ROOM_PLAN_MODELS,
   DEFAULT_AI_STUDIO_MODELS,
+  isAnthropicStudioModel,
   isOpenAiStudioModel,
   sanitizeAiStudioModels,
 } from './aiStudioModels';
@@ -947,6 +951,8 @@ export function maskSecretsForAdmin(settings: PlatformSettings): PlatformSetting
   sendgridConfigured: boolean;
   ultramsgConfigured: boolean;
   smsConfigured: boolean;
+  /** Clés d’IA présentes sur le serveur (jamais leur valeur). */
+  aiProvidersConfigured: { google: boolean; openai: boolean; anthropic: boolean };
 } {
   const mask = (v: string) => (v && v.length > 8 ? `${v.slice(0, 4)}…${v.slice(-4)}` : v ? '••••••••' : '');
   const hasValidDreamDigitalUrl = (() => {
@@ -981,6 +987,11 @@ export function maskSecretsForAdmin(settings: PlatformSettings): PlatformSetting
     sendgridConfigured: Boolean(settings.sendgridApiKey?.trim() && settings.sendgridFrom?.trim()),
     ultramsgConfigured: Boolean(settings.ultramsgInstanceId?.trim() && settings.ultramsgToken?.trim()),
     smsConfigured,
+    aiProvidersConfigured: {
+      google: Boolean(getGeminiApiKey()),
+      openai: Boolean(getOpenAiApiKey()),
+      anthropic: Boolean(getAnthropicApiKey()),
+    },
   };
 }
 
@@ -1001,6 +1012,8 @@ export function mergeSettingsUpdate(
     'flexPayCardToken',
   ];
   const next: Record<string, unknown> = { ...body };
+  // Lu sur le serveur à chaque affichage : jamais enregistré.
+  delete next.aiProvidersConfigured;
   for (const key of secretKeys) {
     const val = next[key];
     if (typeof val !== 'string' || !val.trim() || val.includes('…') || val.includes('••••')) {
