@@ -1441,6 +1441,45 @@ function HomeFurniturePlanGlyph({ style }: { style: HomeFurnitureStyle }) {
       </svg>
     );
   }
+  if (style === 'lowBed') {
+    return (
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+        <rect x="0" y="0" width="100" height="100" fill="#c49a68" />
+        <rect x="4" y="3" width="92" height="94" rx="5" fill="#f3eee4" />
+        <rect x="14" y="7" width="44" height="16" rx="5" fill="#fbf8f2" stroke="#d6cbb6" />
+        <rect x="4" y="34" width="92" height="63" rx="4" fill="#d9cdb8" />
+      </svg>
+    );
+  }
+  if (style === 'clothesRack') {
+    return (
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+        <rect x="0" y="0" width="100" height="100" fill="#f1f5f9" />
+        <line x1="2" y1="50" x2="98" y2="50" stroke="#2b2c30" strokeWidth="6" />
+        {['#2f3b4c', '#c9b18c', '#8b2f38', '#5f7f9b', '#e6d8bf', '#3d4a3a', '#7a5a45'].map((fill, i) => (
+          <rect key={fill} x={9 + i * 12} y="10" width="7" height="80" rx="2" fill={fill} />
+        ))}
+      </svg>
+    );
+  }
+  if (style === 'closet' || style === 'dresser') {
+    return (
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+        <rect x="0" y="84" width="100" height="16" fill="#b98d5c" />
+        <line x1="50" y1="0" x2="50" y2="100" stroke="#8a6a45" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (style === 'luggage') {
+    return (
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+        <rect x="0" y="0" width="100" height="100" fill="#f1f5f9" />
+        <rect x="3" y="8" width="42" height="56" rx="6" fill="#33475b" />
+        <rect x="52" y="6" width="45" height="80" rx="3" fill="#b98f61" />
+        <rect x="55" y="16" width="39" height="52" rx="10" fill="#5b4636" />
+      </svg>
+    );
+  }
   if (style === 'wardrobe' || style === 'kitchenRun' || style === 'tvUnit') {
     return (
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">

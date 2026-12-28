@@ -11,6 +11,7 @@ import {
   type TableBaseStyle,
 } from './roomLayoutUtils.ts';
 import type { RoomPlanVisionItem, RoomPlanVisionOpening } from './roomPlanAi.ts';
+import { GLASS_FRAME } from './roomVideoImport.ts';
 
 /**
  * Poteau vu : forme et matière données par l’IA, sinon lues dans son nom. Un poteau d’acier n’a ni
@@ -42,6 +43,53 @@ export const IMPORTED_TABLE_LEGS: Record<string, TableBaseStyle> = {
   steel: 'steelLegs', wood: 'fourLegs', pedestal: 'pedestal', hairpin: 'hairpin', trestle: 'trestle',
 };
 
+/** Hauteur du meuble bas sous un téléviseur posé dessus. */
+const TV_STAND_M = 0.5;
+/** Centre d’un téléviseur posé par terre ou sur un meuble bas : au-dessus, il est accroché. */
+const LOW_TV_CENTER_M = 1.1;
+
+/** Téléviseur vu par terre, appuyé contre un mur, ou posé sur un meuble : pas de support mural. */
+export function lowTvLook(
+  mount: RoomPlanVisionItem['mount'],
+  widthM: number,
+): { screenElevationM: number; screenTiltDeg: number } | undefined {
+  if (mount !== 'floor' && mount !== 'stand') return undefined;
+  const heightM = (Math.min(1.9, Math.max(0.8, widthM)) * 9) / 16;
+  const base = mount === 'stand' ? TV_STAND_M : 0.01;
+  return {
+    screenElevationM: Math.min(LOW_TV_CENTER_M, Math.round((base + heightM / 2) * 100) / 100),
+    screenTiltDeg: mount === 'floor' ? -6 : 0,
+  };
+}
+
+export function isLowTv(fixture: Pick<RoomLayoutBlueprint['fixtures'][number], 'screenKind' | 'screenElevationM'>): boolean {
+  return fixture.screenKind === 'wallTv' && (fixture.screenElevationM ?? screenKindDefaults.wallTv.elevationM) <= LOW_TV_CENTER_M;
+}
+
+/** En dessous, une pièce de maison : de grands rideaux sur deux murs y seraient inventés. */
+const DRAPED_ROOM_MIN_M = 6;
+
+/**
+ * Rideaux filmés : à la fenêtre où ils pendent. Une seule couleur pour toute la salle en posait deux
+ * grands, sur deux murs, même quand la vidéo n’en montrait qu’un.
+ */
+export function hangVideoCurtains(
+  walls: RoomWallSegment[],
+  color: string | undefined,
+  canvas: RoomLayoutBlueprint['canvas'],
+): { walls: RoomWallSegment[]; showCurtains: boolean } {
+  const windows = walls.flatMap((wall) => (wall.openings ?? []).filter((opening) => opening.kind === 'window' && opening.frameColor !== GLASS_FRAME));
+  if (!color || windows.some((opening) => opening.hasCurtains)) return { walls, showCurtains: false };
+  if (!windows.length) return { walls, showCurtains: Math.min(canvas.widthM, canvas.heightM) >= DRAPED_ROOM_MIN_M };
+  return {
+    showCurtains: false,
+    walls: walls.map((wall) => ({
+      ...wall,
+      openings: wall.openings?.map((opening) => (windows.includes(opening) ? { ...opening, hasCurtains: true, curtainColor: color } : opening)),
+    })),
+  };
+}
+
 /** Un téléviseur plus loin que ça de tout mur plein n’y est pas accroché. */
 const SCREEN_ON_WALL_M = 0.6;
 
@@ -60,7 +108,7 @@ export function standFreeScreens(
     return Math.hypot(ax + dx * t - cx, ay + dy * t - cy);
   }), Infinity);
   fixtures.forEach((fixture, i) => {
-    if (fixture.kind !== 'screen' || fixture.screenKind !== 'wallTv') return;
+    if (fixture.kind !== 'screen' || fixture.screenKind !== 'wallTv' || isLowTv(fixture)) return;
     const cx = ((fixture.x + fixture.w / 2) / 100) * canvas.widthM;
     const cy = ((fixture.y + fixture.h / 2) / 100) * canvas.heightM;
     if (toWall(cx, cy) <= SCREEN_ON_WALL_M) return;

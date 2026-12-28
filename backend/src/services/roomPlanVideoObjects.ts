@@ -10,6 +10,7 @@ import type {
   RoomPlanVisionWall,
 } from './roomPlanAiService.ts';
 import type { RoomPlanVideoCamera } from './roomPlanVideoSurvey.ts';
+import { HOME_RULES } from './roomPlanHomeFurniture.ts';
 
 type PlanSize = { widthM: number; heightM: number };
 type MeterRect = { x: number; y: number; w: number; h: number };
@@ -68,6 +69,8 @@ export function uprightVideoSofas(items: RoomPlanVisionItem[], canvas: PlanSize)
 
 type Range = readonly [number, number];
 
+const TV_SIZE = { long: [0.7, 1.9] as Range, deep: [0.05, 0.15] as Range };
+
 /** Tailles du commerce : grand côté et petit côté au sol, en mètres. */
 const ITEM_SIZES: Array<{ kind: RoomPlanVisionItemKind; label?: RegExp; long: Range; deep: Range }> = [
   { kind: 'loungeSofa', label: /fauteuil|armchair/i, long: [0.6, 1.1], deep: [0.55, 1.05] },
@@ -76,7 +79,7 @@ const ITEM_SIZES: Array<{ kind: RoomPlanVisionItemKind; label?: RegExp; long: Ra
   { kind: 'coffeeTable', long: [0.4, 1.6], deep: [0.35, 1.1] },
   { kind: 'chair', long: [0.4, 0.75], deep: [0.4, 0.7] },
   { kind: 'column', label: /poteau|treillis|m[ée]tal|post/i, long: [0.08, 0.4], deep: [0.08, 0.4] },
-  { kind: 'screen', label: /\btv\b|t[ée]l[ée]/i, long: [0.7, 1.9], deep: [0.05, 0.15] },
+  { kind: 'screen', label: /\btv\b|t[ée]l[ée]/i, ...TV_SIZE },
 ];
 
 /** Objets hors catalogue dont tout le monde connaît la taille. */
@@ -90,7 +93,27 @@ const OBJECT_SIZES: Array<{ name: RegExp; width: Range; height: Range }> = [
   { name: /extincteur/i, width: [0.12, 0.25], height: [0.35, 0.75] },
   { name: /ventilateur/i, width: [0.3, 0.8], height: [0.35, 1.6] },
   { name: /lampadaire/i, width: [0.2, 0.7], height: [1.1, 2.2] },
+  { name: /carton|caisse(?! enregistreuse)/i, width: [0.3, 1.2], height: [0.25, 1.4] },
+  { name: /miroir/i, width: [0.3, 1.5], height: [0.4, 2.1] },
+  { name: /machine [àa] laver|lave-linge/i, width: [0.55, 0.65], height: [0.8, 0.95] },
 ];
+
+/** Un objet hors catalogue ne prend pas plus de cette part du petit côté de la salle. */
+const OBJECT_ROOM_SHARE = 0.6;
+
+/** Objet inconnu plus grand que la salle ne le permet : réduit d’un bloc, sans changer ses proportions. */
+function cappedObject(obj: RoomPlanVisionCustomObject, canvas: PlanSize): RoomPlanVisionCustomObject {
+  if (obj.shape === 'panel' || obj.elevationM) return obj;
+  const k = (OBJECT_ROOM_SHARE * Math.min(canvas.widthM, canvas.heightM)) / Math.max(obj.widthM, obj.depthM);
+  return k >= 1 ? obj : { ...obj, widthM: cm(obj.widthM * k), depthM: cm(obj.depthM * k), heightM: cm(obj.heightM * k) };
+}
+
+function itemSizeRule(item: RoomPlanVisionItem): { long: Range; deep: Range } | undefined {
+  if (item.kind === 'homeFurniture') return item.homeStyle ? HOME_RULES[item.homeStyle] : undefined;
+  // Posé par terre ou sur un meuble, un écran est toujours un téléviseur.
+  if (item.kind === 'screen' && (item.mount === 'floor' || item.mount === 'stand')) return TV_SIZE;
+  return ITEM_SIZES.find((entry) => entry.kind === item.kind && (!entry.label || entry.label.test(item.label ?? '')));
+}
 
 /** À moins de cet écart du bord de la salle, l’objet touche le mur : il y reste en changeant de taille. */
 const WALL_TOUCH_M = 0.15;
@@ -104,6 +127,15 @@ function resizeRect(rect: MeterRect, w: number, h: number, canvas: PlanSize): Me
   return { x: place(rect.x, rect.w, w, canvas.widthM), y: place(rect.y, rect.h, h, canvas.heightM), w, h };
 }
 
+/** Au-delà de cet excès, la mesure ne dit plus rien : la taille moyenne vaut mieux que la plus grande. */
+const ABSURD_SIZE_RATIO = 1.25;
+/** Un lit ou une armoire a des tailles plus régulières qu’un canapé. */
+const ABSURD_HOME_RATIO = 1.15;
+
+function commonSize(value: number, [min, max]: Range, absurd: number): number {
+  return value > max * absurd && max / min < 3 ? Math.max(min, (min + max) / 2) : clamp(value, min, max);
+}
+
 /**
  * Ramène à leur vraie taille les objets que l’IA a lus trop grands ou trop petits : un « canapé
  * 2 places » de 3,2 m ou un fût de 1,2 m de large prennent la place de deux et se chevauchent.
@@ -115,12 +147,13 @@ export function realVideoSizes(
 ): { items: RoomPlanVisionItem[]; customObjects: RoomPlanVisionCustomObject[]; resized: number } {
   let resized = 0;
   const nextItems = items.map((item) => {
-    const rule = ITEM_SIZES.find((entry) => entry.kind === item.kind && (!entry.label || entry.label.test(item.label ?? '')));
+    const rule = itemSizeRule(item);
     const rect = rule && meterRect(item, canvas);
     if (!rule || !rect) return item;
     const flat = rect.w >= rect.h;
-    const long = clamp(Math.max(rect.w, rect.h), rule.long[0], rule.long[1]);
-    const deep = Math.min(long, clamp(Math.min(rect.w, rect.h), rule.deep[0], rule.deep[1]));
+    const absurd = item.kind === 'homeFurniture' ? ABSURD_HOME_RATIO : ABSURD_SIZE_RATIO;
+    const long = commonSize(Math.max(rect.w, rect.h), rule.long, absurd);
+    const deep = Math.min(long, commonSize(Math.min(rect.w, rect.h), rule.deep, absurd));
     const w = flat ? long : deep;
     const h = flat ? deep : long;
     if (Math.abs(w - rect.w) < 0.05 && Math.abs(h - rect.h) < 0.05) return item;
@@ -129,10 +162,10 @@ export function realVideoSizes(
   });
   const nextObjects = customObjects.map((obj) => {
     const rule = OBJECT_SIZES.find((entry) => entry.name.test(obj.name));
-    if (!rule) return obj;
-    const widthM = cm(clamp(obj.widthM, rule.width[0], rule.width[1]));
-    const heightM = cm(clamp(obj.heightM, rule.height[0], rule.height[1]));
-    const depthM = obj.shape === 'cylinder' ? widthM : cm(Math.min(obj.depthM, rule.width[1]));
+    const capped = rule ? obj : cappedObject(obj, canvas);
+    const widthM = rule ? cm(clamp(obj.widthM, rule.width[0], rule.width[1])) : capped.widthM;
+    const heightM = rule ? cm(clamp(obj.heightM, rule.height[0], rule.height[1])) : capped.heightM;
+    const depthM = !rule ? capped.depthM : obj.shape === 'cylinder' ? widthM : cm(Math.min(obj.depthM, rule.width[1]));
     if (widthM === obj.widthM && heightM === obj.heightM && depthM === obj.depthM) return obj;
     resized += 1;
     const rect = {

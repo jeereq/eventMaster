@@ -36,6 +36,8 @@ export type RoomPlanVideoLight = 'day' | 'evening' | 'night';
 /** D’où vient la taille : saisie par la personne, dite dans la vidéo, mesurée sur des repères, ou simple estimation. */
 export type RoomPlanVideoSizeSource = 'user' | 'said' | 'measured' | 'estimated';
 
+export type RoomPlanVideoUse = 'bedroom' | 'living' | 'kitchen' | 'bathroom' | 'office' | 'restaurant' | 'hall' | 'terrace' | 'other';
+
 export interface RoomPlanVideoRuler {
   /** Repère en français : « 14 carreaux de 60 cm le long du bar ». */
   what: string;
@@ -57,6 +59,8 @@ export interface RoomPlanVideoRoom {
   light?: RoomPlanVideoLight;
   /** Cour, terrasse : rien au-dessus de la plus grande partie du lieu. */
   openSky?: boolean;
+  /** Pièce de maison ou lieu de réception : donne une taille plausible quand rien n’est mesuré. */
+  use?: RoomPlanVideoUse;
   /** Ce qui se trouve le long de chaque côté du plan, en français. */
   sides?: { top?: string; right?: string; bottom?: string; left?: string };
 }
@@ -94,7 +98,8 @@ export interface RoomPlanKnownSize {
   ceilingM?: number;
 }
 
-const ROOM_MIN_M = 5;
+/** Une chambre ou une loge fait 3 à 4 m : à 5 m minimum, elle était toujours trop grande. */
+export const ROOM_MIN_M = 2;
 const ROOM_MAX_M = 80;
 /** Demi-épaisseur d’un mur : son axe est dessiné à cette distance du bord de la toile. */
 const WALL_INSET_M = 0.1;
@@ -125,7 +130,8 @@ STEP 2 — orientation, used by every other step. y=0 (top of the plan) is the s
 
 STEP 3 — "rulers": MEASURE the room, never guess a round number and never reuse a default size.
 - Find 2 to 6 rulers in different frames. Count a repeated element along a side, then multiply: floor tiles (0.6 m; small 0.3–0.45, large 0.8–1.2: compare with a chair seat, 0.45 m), ceiling bays or beams (compare one bay with the tables below), windows and posts of a glass wall (usually 1–1.5 m), lamps hung over tables (one table and its chairs ≈ 1.5–1.8 m), banquette seats (0.6 m per person), dining tables for four (0.7–0.9 m).
-- Known sizes: door 0.9 × 2.1 m, seated person 1.3 m high, standing person 1.7 m, dining table 0.75 m high, bar counter 1.1 m high, 2-seat sofa 1.6 m, 3-seat sofa 2.2 m.
+- Known sizes: door 0.9 × 2.1 m, seated person 1.3 m high, standing person 1.7 m, dining table 0.75 m high, bar counter 1.1 m high, 2-seat sofa 1.6 m, 3-seat sofa 2.2 m, bed or mattress 1.9–2 m long and 0.9 m (single), 1.4 m or 1.6 m (double) wide, wooden pallet 1.2 × 0.8 m and 0.15 m high, 55-inch TV 1.23 × 0.7 m, 43-inch TV 0.96 × 0.55 m, suitcase 0.5 × 0.75 m, clothes rack 1.6 m high.
+- SMALL ROOMS EXIST: a bedroom is usually 3–4 m × 3–5 m, a bathroom 1.5–2.5 m, a studio 4–5 m. Compare the room with its bed: a room in which the bed takes half of the width is only 4 m wide. Never enlarge a small room to 5 or 10 m.
 - Distance by perspective: with a phone held upright, an object of real height H that fills the fraction f of the image height is about H ÷ (1.3 × f) meters away. The same object twice as small in the image is twice as far (identical lamps, chairs, posts).
 - "canvas": inside size of the room from wall to wall, widthM along x, heightM along y — the middle of what your rulers give. Check it against the number of tables and people: a restaurant needs about 1.5 m² per seat.
 - "ceilingM": floor to ceiling, from a door (2.1 m) or a standing person (1.7 m).
@@ -147,7 +153,7 @@ STEP 6 — "venue" and "seating". Tiered or fixed seating belongs to the buildin
 ${ROOM_PLAN_SEATING_RULES}
 For a theatre or a stadium, the seating gives the best rulers of all (rows × row depth, seats × seat width): use it in STEP 3. A parterre of 28 rows is about 27 m deep.
 
-STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only). "openSky": true only when most of the venue has nothing above it (courtyard, terrace, garden).
+STEP 7 — "appearance": floor, wall and ceiling as really seen, colors corrected for dim or colored light: a white wall filmed in the shade looks grey or beige, but it is still white. Compare it with something white in the same frame (ceiling, window frame, sheet, socket): same tint = "wallColor" "#f5f3ee". Same for a light tiled floor. "curtainColor" only for curtains really seen; when they hang at a window, write their color on that window's "curtainColor" in "openings" instead, on that window only. "use": what the room is for, from its furniture. "light": "day", "evening" (dim warm lighting) or "night" (dark outside, lamps only). "openSky": true only when most of the venue has nothing above it (courtyard, terrace, garden).
 
 JSON:
 {
@@ -161,10 +167,11 @@ JSON:
   "partial": true|false,
   "light": "day"|"evening"|"night",
   "openSky": true|false,
+  "use": "bedroom"|"living"|"kitchen"|"bathroom"|"office"|"restaurant"|"hall"|"terrace"|"other",
   ${ROOM_PLAN_SEATING_FIELDS},
   "outline": { "shape": "rectangle"|"square"|"circle"|"ellipse"|"lShape"|"uShape"|"hexagon"|"octagon"|"trapezoid"|"stadium", "x": 0, "y": 0, "w": 100, "h": 100 },
   "walls": [{ "start": { "x", "y" }, "end": { "x", "y" }, "type": "wall"|"glass"|"railing"|"open", "heightM": m, "color": "#rrggbb", "texture": "plaster"|"brick"|"wood"|"concrete"|"wallpaper"|"stone"|"tadelakt"|"travertine"|"metroTile"|"woodPanel",
-    "openings": [{ "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m, "color": hex, "material": "wood"|"metal"|"glass" }],
+    "openings": [{ "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m, "color": hex, "material": "wood"|"metal"|"glass", "curtainColor": "#rrggbb" (windows only) }],
     "bands": [{ "fromM": 0, "toM": 0.9, "color": "#rrggbb" }],
     "art": [{ "kind": "image"|"graffiti", "t": 0-1, "yM": m, "widthM": m, "heightM": m, "coversWall": true, "frame": 2, "corners": [[x, y], [x, y], [x, y], [x, y]], "text": "...", "style": "bubble"|"drip"|"neon"|"stencil"|"wild"|"chrome"|"retro"|"tag"|"throwup"|"comic", "fillColor": "#rrggbb" }] }],
   "items": [{ "kind": "column"|"stairs"|"balcony"|"partition"|"entrance"|"chandelier"|"zone", "x": 0-100, "y": 0-100, "w": 0-100, "h": 0-100, "rotation": deg, "label": "short French name", "color": "#rrggbb", "columnShape": "round"|"square"|"octagonal"|"truss", "columnMaterial": "stone"|"marble"|"concrete"|"plaster"|"wood"|"metal"|"painted", "material": "grass"|"tile"|"wood"|"concrete"|"gravel"|"brick"|"carpet"|"marble" (zones only), "chandelierStyle": "crystalCascade"|"brassRings"|"bohoPampas"|"botanicalHalo"|"fairyCanopy"|"candleCandelabra"|"modernMinimal"|"lantern", "frames": [1, 4] }],
@@ -405,6 +412,15 @@ function onEdge(value: number, inset: number): number {
   return pct(value);
 }
 
+const VIDEO_USES = new Set<RoomPlanVideoUse>(['bedroom', 'living', 'kitchen', 'bathroom', 'office', 'restaurant', 'hall', 'terrace', 'other']);
+/** Pièces de maison : taille courante quand rien n’est mesuré, et plus grand côté crédible. */
+const HOME_ROOM_M: Partial<Record<RoomPlanVideoUse, { width: number; length: number; max: number }>> = {
+  bedroom: { width: 3.6, length: 4.2, max: 8 },
+  living: { width: 4.5, length: 5.5, max: 14 },
+  kitchen: { width: 3, length: 4, max: 9 },
+  bathroom: { width: 2.2, length: 2.8, max: 6 },
+};
+
 /**
  * Lit le relevé de l’IA. `parsed` est le même JSON déjà passé par le lecteur de plans
  * (murs, ouvertures, objets et matières contrôlés). La salle est recalée pour remplir la toile.
@@ -425,10 +441,15 @@ export function readRoomPlanVideoSurvey(
     const mid = Math.floor(values.length / 2);
     return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
   };
-  // Taille lue, sinon médiane des repères, sinon la toile par défaut du lecteur de plans.
+  const use = VIDEO_USES.has(raw.use as RoomPlanVideoUse) ? (raw.use as RoomPlanVideoUse) : undefined;
+  const home = use && !isLargeVenue(venue) ? HOME_ROOM_M[use] : undefined;
+  const said = raw.sizeSource === 'said';
+  // Taille lue, sinon médiane des repères, sinon celle d’une pièce de ce genre, sinon la toile par défaut.
   const side = (given: unknown, axis: 'width' | 'length', fallback: number) => {
     const value = finite(given);
-    return dm(clamp(value != null && value > 1 ? value : median(axis) ?? fallback, ROOM_MIN_M, sideMax(venue)));
+    const read = value != null && value > 1 ? value : median(axis);
+    if (read == null) return dm(clamp(home?.[axis] ?? fallback, ROOM_MIN_M, sideMax(venue)));
+    return dm(clamp(read, ROOM_MIN_M, home && !said ? home.max : sideMax(venue)));
   };
   const widthM = known?.widthM ?? side(canvasRaw.widthM, 'width', parsed.canvas.widthM);
   const lengthM = known?.lengthM ?? side(canvasRaw.heightM ?? canvasRaw.lengthM, 'length', parsed.canvas.heightM);
@@ -445,12 +466,13 @@ export function readRoomPlanVideoSurvey(
     widthM,
     lengthM,
     sizeSource,
-    sizeConfidence: known ? 1 : sized ? unit(raw.sizeConfidence, sizeSource === 'estimated' ? 0.35 : 0.6) : 0.1,
+    sizeConfidence: known ? 1 : sized ? unit(raw.sizeConfidence, sizeSource === 'estimated' ? 0.35 : 0.6) : UNMEASURED_CONFIDENCE,
     rulers,
   };
   if (ceilingRaw != null && ceilingRaw > 1.5) room.ceilingM = dm(clamp(ceilingRaw, ROOM_CEILING_MIN_M, ceilingMax(venue)));
   if (raw.partial === true) room.partial = true;
   if (typeof raw.openSky === 'boolean') room.openSky = raw.openSky;
+  if (use) room.use = use;
   if (raw.light === 'day' || raw.light === 'evening' || raw.light === 'night') room.light = raw.light;
   const sidesRaw = raw.sides && typeof raw.sides === 'object' ? (raw.sides as Record<string, unknown>) : {};
   const sides: NonNullable<RoomPlanVideoRoom['sides']> = {};
@@ -603,7 +625,7 @@ export const ROOM_PLAN_VIDEO_ROOM_CHECK = `ROOM CHECK — "room" in the JSON. Re
 - "addOpenings": doors and windows clearly visible but forgotten, with their wall id.
 - "walls": walls whose "type" is wrong ("wall", "glass", "railing", "open").
 - "reason": short French explanation of what you changed.
-"room": { "widthM": m, "lengthM": m, "ceilingM": m, "removeOpenings": ["w0.o1"], "addOpenings": [{ "wall": "w1", "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m }], "walls": [{ "id": "w2", "type": "glass" }], "reason": "…" }`;
+"room": { "widthM": m, "lengthM": m, "ceilingM": m, "removeOpenings": ["w0.o1"], "addOpenings": [{ "wall": "w1", "kind": "door"|"window", "t": 0-1, "widthM": m, "heightM": m, "sillM": m, "curtainColor": "#rrggbb" }], "walls": [{ "id": "w2", "type": "glass" }], "reason": "…" }`;
 
 export const ROOM_PLAN_VIDEO_ROOM_REVIEW_SYSTEM = `You are a strict surveyor who checks the plan of an EMPTY room drawn from a phone video.
 You receive the key frames of the video (each preceded by its label "Image 0", "Image 1"…) and the DRAFT of the room. Return ONLY valid JSON.
@@ -631,6 +653,8 @@ export interface RoomPlanVideoRoomCheckResult {
 
 /** Écart en dessous duquel les deux mesures disent la même chose. */
 const SAME_SIZE_RATIO = 1.06;
+/** Certitude d’une taille que rien n’a mesurée (toile par défaut ou pièce type). */
+const UNMEASURED_CONFIDENCE = 0.1;
 /** Au-delà, l’une des deux lectures se trompe d’échelle : on ne suit pas aveuglément la seconde. */
 const WILD_SIZE_RATIO = 2.2;
 
@@ -699,11 +723,16 @@ export function applyVideoRoomCheck(
   // Taille : deux mesures indépendantes valent mieux qu’une. Une taille donnée par la personne ne bouge pas.
   const nextRoom: RoomPlanVideoRoom = { ...room };
   if (room.sizeSource !== 'user' && room.sizeSource !== 'said') {
+    // Première lecture sans aucune mesure : la seconde, si elle en a une, fait foi.
+    const unmeasured = room.sizeConfidence <= UNMEASURED_CONFIDENCE;
     const cross = (current: number, measured: unknown): number => {
       const value = finite(measured);
       if (value == null || value <= 1) return current;
+      if (unmeasured) return dm(clamp(value, ROOM_MIN_M, sideMax(draft.venue)));
       const ratio = Math.max(value / current, current / value);
-      if (ratio <= SAME_SIZE_RATIO || ratio > WILD_SIZE_RATIO) return current;
+      if (ratio <= SAME_SIZE_RATIO) return current;
+      // Une chambre lue trois fois trop grande : la mesure la plus petite est la plus crédible des deux.
+      if (ratio > WILD_SIZE_RATIO && !(room.use && HOME_ROOM_M[room.use] && value < current)) return current;
       return dm(clamp(Math.sqrt(value * current), ROOM_MIN_M, sideMax(draft.venue)));
     };
     nextRoom.widthM = cross(room.widthM, check.widthM);
@@ -716,9 +745,9 @@ export function applyVideoRoomCheck(
     });
     if (changed) {
       notes.push(`taille recoupée : ${metres(nextRoom.widthM)} × ${metres(nextRoom.lengthM)} m au lieu de ${metres(room.widthM)} × ${metres(room.lengthM)} m`);
-      nextRoom.sizeConfidence = Math.min(room.sizeConfidence, 0.5);
+      nextRoom.sizeConfidence = unmeasured ? 0.35 : Math.min(room.sizeConfidence, 0.5);
     }
-    if (wild) {
+    if (wild && !unmeasured) {
       nextRoom.sizeSource = 'estimated';
       nextRoom.sizeConfidence = Math.min(room.sizeConfidence, 0.25);
     }

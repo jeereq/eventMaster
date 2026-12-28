@@ -565,8 +565,8 @@ export function detectLayoutClearanceConflicts(
   blueprint: MinimalBlueprint,
   customClearances?: Partial<typeof REAL_CLEARANCE_METERS>,
 ): ClearanceAnalysisReport {
-  const widthM = Math.max(5, blueprint.canvas?.widthM || 20);
-  const heightM = Math.max(5, blueprint.canvas?.heightM || 16);
+  const widthM = Math.max(2, blueprint.canvas?.widthM || 20);
+  const heightM = Math.max(2, blueprint.canvas?.heightM || 16);
   const clearances = { ...REAL_CLEARANCE_METERS, ...customClearances };
 
   const pctToM_X = (pct: number) => (pct / 100) * widthM;
@@ -897,8 +897,8 @@ export function enforceRealLayoutClearances<T extends MinimalBlueprint>(
     clearances?: Partial<typeof REAL_CLEARANCE_METERS>;
   },
 ): T {
-  const widthM = Math.max(5, blueprint.canvas?.widthM || 20);
-  const heightM = Math.max(5, blueprint.canvas?.heightM || 16);
+  const widthM = Math.max(2, blueprint.canvas?.widthM || 20);
+  const heightM = Math.max(2, blueprint.canvas?.heightM || 16);
 
   const pctToM_X = (pct: number) => (pct / 100) * widthM;
   const pctToM_Y = (pct: number) => (pct / 100) * heightM;
