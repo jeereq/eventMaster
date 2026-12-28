@@ -42,6 +42,14 @@ import {
 } from '@/lib/audioNotifications';
 
 import {
+  ROOM_PLAN_MODELS,
+  ROOM_PLAN_PROVIDERS,
+  missingModelKey,
+  roomPlanModel,
+  type RoomPlanProvider,
+} from '@/lib/roomPlanModels';
+
+import {
   DEFAULT_DONATIONS_ACCESS,
   type DonationsAccess,
   type DonationAccessMode,
@@ -94,6 +102,7 @@ export type AdminPlatformSettingsValues = Record<string, unknown> & {
   customSmsApiKey?: string;
   customSmsSenderId?: string;
   smsConfigured?: boolean;
+  aiProvidersConfigured?: Partial<Record<RoomPlanProvider, boolean>>;
   audioNotifications?: typeof DEFAULT_AUDIO_NOTIFICATIONS;
   studioVisibility?: {
     budget?: boolean;
@@ -434,6 +443,9 @@ export default function AdminPlatformSettings({
   const patch = (partial: Partial<AdminPlatformSettingsValues>) => {
     onChange({ ...value, ...partial });
   };
+
+  const roomModel = roomPlanModel(value.aiStudioModels?.roomPlanModel);
+  const roomModelMissingKey = missingModelKey(roomModel.id, value.aiProvidersConfigured);
 
   const requestMaintenanceToggle = (checked: boolean) => {
     if (checked && !value.maintenanceMode) {
@@ -991,19 +1003,13 @@ export default function AdminPlatformSettings({
                       Plans &amp; Salles 2D / 3D (Raisonnement)
                     </label>
                     <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300">
-                      {value.aiStudioModels?.roomPlanModel?.includes('gpt') || value.aiStudioModels?.roomPlanModel?.includes('luna')
-                        ? 'OpenAI'
-                        : value.aiStudioModels?.roomPlanModel?.includes('flash')
-                          ? 'Agile'
-                          : value.aiStudioModels?.roomPlanModel?.includes('2.5')
-                            ? 'Gemini 2.5'
-                            : 'Spatial Pro'}
+                      {roomModel.badge}
                     </span>
                   </div>
 
                   <select
                     id="ai-room-plan-model"
-                    value={value.aiStudioModels?.roomPlanModel || 'gemini-3.1-pro-preview'}
+                    value={roomModel.id}
                     onChange={(e) =>
                       patch({
                         aiStudioModels: {
@@ -1015,35 +1021,23 @@ export default function AdminPlatformSettings({
                     }
                     className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary min-h-11 cursor-pointer transition shadow-2xs"
                   >
-                    <optgroup label="Google Gemini">
-                      <option value="gemini-3.1-pro-preview">
-                        Gemini 3.1 Pro Preview (Raisonnement spatial &amp; cotation métrique)
-                      </option>
-                      <option value="gemini-3-flash">
-                        Gemini 3 Flash (Génération agile &amp; rapide)
-                      </option>
-                      <option value="gemini-2.5-pro">
-                        Gemini 2.5 Pro (Haute précision textuelle)
-                      </option>
-                      <option value="gemini-2.5-flash">
-                        Gemini 2.5 Flash (Standard stable)
-                      </option>
-                    </optgroup>
-                    <optgroup label="OpenAI">
-                      <option value="gpt-6-astra">
-                        GPT-6 Astra (OpenAI · Raisonnement spatial avancé)
-                      </option>
-                      <option value="gpt-5.6-luna">
-                        GPT-5.6 Luna (OpenAI · Raisonnement spatial)
-                      </option>
-                      <option value="gpt-4o">
-                        GPT-4o (OpenAI · Vision &amp; plans de salle)
-                      </option>
-                    </optgroup>
+                    {ROOM_PLAN_PROVIDERS.map((provider) => (
+                      <optgroup key={provider.id} label={provider.label}>
+                        {ROOM_PLAN_MODELS.filter((model) => model.provider === provider.id).map((model) => (
+                          <option key={model.id} value={model.id}>{model.label}</option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
 
+                  {roomModelMissingKey ? (
+                    <p role="status" className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-semibold leading-relaxed text-amber-700 dark:text-amber-300">
+                      <ShieldAlert className="mt-0.5 w-3.5 h-3.5 shrink-0" aria-hidden />
+                      {roomModelMissingKey}
+                    </p>
+                  ) : null}
                   <p className="text-xs text-muted leading-relaxed">
-                    Modèle d&apos;analyse textuelle et topologique pour convertir les briefs et photos en blueprints de salle avec distances de circulation.
+                    {roomModel.video} <span className="whitespace-nowrap">Coût {roomModel.cost}.</span>
                   </p>
                 </div>
 

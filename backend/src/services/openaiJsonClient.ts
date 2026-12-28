@@ -50,6 +50,24 @@ export function openAiLocksSampling(model: string): boolean {
   return !openAiSupportsCustomTemperature(model);
 }
 
+/** Niveau de réflexion demandé à un modèle qui raisonne avant de répondre. */
+export type OpenAiEffort = 'low' | 'medium' | 'high' | 'xhigh';
+
+/** Modèles qui raisonnent avant de répondre : le niveau de réflexion s’y règle. */
+export function openAiReasons(model: string | undefined): boolean {
+  const id = String(model || '').trim().toLowerCase();
+  if (id.includes('chat')) return false;
+  return /^gpt-[5-9]/.test(id) || /^o[134](-|$)/.test(id) || id.includes('luna') || id.includes('astra');
+}
+
+function isEffortUnsupportedError(message: string): boolean {
+  return /reasoning[_. ]?effort/i.test(message);
+}
+
+/** Panne passagère d’OpenAI (trop de demandes, serveur occupé) : une seule nouvelle tentative. */
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRY_DELAY_MS = 2500;
+
 function isTemperatureUnsupportedError(message: string): boolean {
   return /temperature/i.test(message) && /unsupported|does not support|only the default/i.test(message);
 }
@@ -60,6 +78,7 @@ function openAiChatBody(params: {
   userContent: unknown;
   temperature?: number;
   includeTemperature: boolean;
+  effort?: OpenAiEffort;
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: params.model,
@@ -72,6 +91,7 @@ function openAiChatBody(params: {
   if (params.includeTemperature && params.temperature !== undefined) {
     body.temperature = params.temperature;
   }
+  if (params.effort) body.reasoning_effort = params.effort;
   return body;
 }
 
@@ -103,6 +123,10 @@ export async function requestOpenAiJson(input: {
   maxImages?: number;
   /** Légende placée juste avant chaque image (« Image 0 »…), pour que l’IA puisse les citer sans se tromper. */
   imageLabels?: string[];
+  /** Niveau de réflexion ; ignoré par les modèles qui ne raisonnent pas. */
+  effort?: OpenAiEffort;
+  /** Nom de l’étape dans le journal : durée et jetons consommés, pour comparer les modèles. */
+  step?: string;
 }): Promise<unknown> {
   const key = getOpenAiApiKey();
   if (!key) {
@@ -127,8 +151,12 @@ export async function requestOpenAiJson(input: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 90_000);
 
-  const post = async (includeTemperature: boolean) => {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+  const startedAt = Date.now();
+  let withTemperature = openAiSupportsCustomTemperature(model);
+  let effort = openAiReasons(model) ? input.effort : undefined;
+
+  const post = async () => {
+    const send = () => fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -141,16 +169,27 @@ export async function requestOpenAiJson(input: {
           system: input.system,
           userContent,
           temperature,
-          includeTemperature,
+          includeTemperature: withTemperature,
+          effort,
         }),
       ),
     });
+    let response = await send();
+    if (RETRY_STATUS.has(response.status)) {
+      await new Promise((resolve) => { setTimeout(resolve, RETRY_DELAY_MS); });
+      response = await send();
+    }
     const payload = (await response.json().catch(() => ({}))) as {
       error?: { message?: string };
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
     };
     if (!response.ok) {
       fail(502, payload.error?.message || failMessage);
+    }
+    if (input.step) {
+      const { usage } = payload;
+      console.info(`[openaiJson] ${input.step} ${model}${effort ? ` (${effort})` : ''} : ${Math.round((Date.now() - startedAt) / 1000)} s, ${usage?.prompt_tokens ?? '?'} jetons lus, ${usage?.completion_tokens ?? '?'} écrits dont ${usage?.completion_tokens_details?.reasoning_tokens ?? 0} de réflexion`);
     }
     const raw = payload.choices?.[0]?.message?.content || '';
     if (!raw.trim()) fail(502, failMessage);
@@ -160,20 +199,18 @@ export async function requestOpenAiJson(input: {
   };
 
   try {
-    return await post(openAiSupportsCustomTemperature(model));
-  } catch (error) {
-    const message = (error as Error)?.message || '';
-    // Toujours retenter sans temperature si l’API la refuse (nouveaux modèles non listés).
-    if (isTemperatureUnsupportedError(message)) {
+    // Un réglage refusé par le modèle (température, réflexion) est retiré, puis la demande repart.
+    for (;;) {
       try {
-        return await post(false);
-      } catch (retryError) {
-        if ((retryError as HttpError)?.status) throw retryError;
-        fail(502, (retryError as Error)?.message || failMessage);
+        return await post();
+      } catch (error) {
+        const message = (error as Error)?.message || '';
+        if (withTemperature && isTemperatureUnsupportedError(message)) withTemperature = false;
+        else if (effort && isEffortUnsupportedError(message)) effort = undefined;
+        else if ((error as HttpError)?.status) throw error;
+        else fail(502, message || failMessage);
       }
     }
-    if ((error as HttpError)?.status) throw error;
-    fail(502, message || failMessage);
   } finally {
     clearTimeout(timer);
   }

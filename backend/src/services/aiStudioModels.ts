@@ -27,8 +27,12 @@ export const AVAILABLE_ROOM_PLAN_MODELS = [
   { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Haute précision textuelle)', badge: 'Précision', provider: 'google' },
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Standard stable)', badge: 'Stable', provider: 'google' },
   { id: 'gpt-6-astra', label: 'GPT-6 Astra (OpenAI · Raisonnement spatial avancé)', badge: 'OpenAI', provider: 'openai' },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra (OpenAI · Raisonnement visuel)', badge: 'OpenAI', provider: 'openai' },
   { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna (OpenAI · Raisonnement spatial)', badge: 'OpenAI', provider: 'openai' },
   { id: 'gpt-4o', label: 'GPT-4o (OpenAI · Vision & plans de salle)', badge: 'OpenAI', provider: 'openai' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 (Anthropic · Raisonnement visuel avancé)', badge: 'Anthropic', provider: 'anthropic' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 (Anthropic · Équilibre précision et coût)', badge: 'Anthropic', provider: 'anthropic' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (Anthropic · Rapide et économique)', badge: 'Anthropic', provider: 'anthropic' },
 ] as const;
 
 /** Modèles texte capables de chercher sur internet (Google Search pour Gemini, recherche web pour OpenAI). */
@@ -46,6 +50,10 @@ export function isOpenAiStudioModel(model?: string | null): boolean {
   const id = String(model || '').trim().toLowerCase();
   if (!id) return false;
   return id.startsWith('gpt-') || id.includes('openai') || id.includes('luna') || id.includes('astra');
+}
+
+export function isAnthropicStudioModel(model?: string | null): boolean {
+  return String(model || '').trim().toLowerCase().startsWith('claude-');
 }
 
 export function sanitizeAiStudioModels(raw: unknown): AiStudioModelsSettings {

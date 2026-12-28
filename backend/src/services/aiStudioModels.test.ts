@@ -4,6 +4,7 @@ import {
   AVAILABLE_INVITATION_MODELS,
   AVAILABLE_PRICE_RESEARCH_MODELS,
   AVAILABLE_ROOM_PLAN_MODELS,
+  isAnthropicStudioModel,
   isOpenAiStudioModel,
   sanitizeAiStudioModels,
 } from './aiStudioModels.ts';
@@ -16,6 +17,22 @@ describe('isOpenAiStudioModel', () => {
     assert.equal(isOpenAiStudioModel('gpt-4o'), true);
     assert.equal(isOpenAiStudioModel('gemini-3-pro-image'), false);
     assert.equal(isOpenAiStudioModel(''), false);
+  });
+});
+
+describe('modèles de lecture des salles', () => {
+  it('chaque modèle proposé est rattaché à une seule entreprise', () => {
+    for (const { id, provider } of AVAILABLE_ROOM_PLAN_MODELS) {
+      assert.equal(isOpenAiStudioModel(id), provider === 'openai', id);
+      assert.equal(isAnthropicStudioModel(id), provider === 'anthropic', id);
+    }
+  });
+
+  it('accepte Terra et Claude pour les salles seulement', () => {
+    for (const id of ['gpt-6.1-terra', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']) {
+      assert.equal(sanitizeAiStudioModels({ roomPlanModel: id }).roomPlanModel, id);
+      assert.notEqual(sanitizeAiStudioModels({ invitationModel: id }).invitationModel, id);
+    }
   });
 });
 
