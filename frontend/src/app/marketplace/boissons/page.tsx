@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { Wine } from '@/components/icons';
+import PublicEmptyState from '@/components/PublicEmptyState';
 import { api } from '@/lib/api';
 import PublicPageShell, { PublicPageHero } from '@/components/PublicPageShell';
 import MarketplacePublicNav from '@/components/MarketplacePublicNav';
@@ -14,7 +14,7 @@ import CatalogueFilterBar, {
 import { useCatalogueView } from '@/components/CatalogueViewToggle';
 import { CatalogueResultsSkeleton } from '@/components/CatalogueResults';
 import MarketplaceCatalogueSkeleton from '@/components/MarketplaceCatalogueSkeleton';
-import { Input, Pagination, usePageSize, usePaginateItems } from '@/components/ui';
+import { Button, Input, Pagination, usePageSize, usePaginateItems } from '@/components/ui';
 import { useCatalogueQueryState } from '@/lib/catalogueQuery';
 import {
   EMPTY_CATALOGUE_GEO,
@@ -94,7 +94,7 @@ function matchesOffer(offer: PublicBeverageOffer, filters: DrinkFilters, search:
 function MarketplaceDrinksPageInner() {
   const { mode, setView, gridCols, setGridCols } = useCatalogueView('grid', 'em-catalogue-view-drinks', { respectMobileList: true });
   const browse = mode === 'list' ? 'list' : 'grid';
-  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, setPage } = useCatalogueQueryState(QUERY_OPTS);
+  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, hasCriteria, clearSearch, setPage } = useCatalogueQueryState(QUERY_OPTS);
   const [brands, setBrands] = useState<BeverageBrandRow[]>([]);
   const [offers, setOffers] = useState<PublicBeverageOffer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -187,13 +187,13 @@ function MarketplaceDrinksPageInner() {
         compact
         title="Boissons"
         tone="deep"
-        description="Bières, vins, champagnes. Le prix le plus bas d’un prestataire."
         tabs={<MarketplacePublicNav variant="tabs" active="drinks" />}
       />
 
       <div className="page-container py-3 md:py-10 flex-1 space-y-3 md:space-y-6">
-        <div className="sticky top-[var(--em-site-header)] z-20 -mx-1 px-1 py-0 md:py-1 bg-background/90">
+        <div className="sticky top-[var(--em-site-header)] z-20 py-2 bg-background">
           <CatalogueFilterBar
+            variant="site"
             search={q}
             onSearchChange={setQ}
             searchPlaceholder="Prestataire, marque…"
@@ -291,17 +291,14 @@ function MarketplaceDrinksPageInner() {
             label="Chargement des propositions"
           />
         ) : error && visibleOffers.length === 0 ? null : visibleOffers.length === 0 ? (
-          <div className="text-center py-16 px-6 border border-dashed border-border rounded-[var(--radius-card)] bg-surface">
-            <Wine className="w-10 h-10 text-muted mx-auto mb-3" aria-hidden="true" />
-            <h2 className="font-semibold text-foreground">
-              {offers.length === 0 ? 'Aucune proposition publiée' : 'Aucune proposition pour ces filtres'}
-            </h2>
-            <p className="text-sm text-muted mt-2 max-w-md mx-auto leading-relaxed">
-              {offers.length === 0
-                ? 'Les offres des prestataires apparaîtront ici.'
-                : 'Élargissez la marque ou le prix.'}
-            </p>
-          </div>
+          <PublicEmptyState
+            title={hasCriteria ? 'Aucune boisson pour cette recherche' : 'Aucune boisson en ligne'}
+            action={hasCriteria ? (
+              <Button type="button" variant="secondary" className="min-h-11" onClick={clearSearch}>
+                Effacer les filtres
+              </Button>
+            ) : undefined}
+          />
         ) : (
           <DrinkProposals
             offers={pageItems}
@@ -324,11 +321,8 @@ function MarketplaceDrinksPageInner() {
 
       <PublicCtaBand
         title="Vous vendez ces boissons ?"
-        description="Publiez vos marques et vos prix."
         primaryHref="/register?kind=VENDOR&intent=vendor"
         primaryLabel="Devenir prestataire"
-        secondaryHref="/contact"
-        secondaryLabel="Nous contacter"
       />
     </PublicPageShell>
   );
@@ -340,7 +334,6 @@ export default function MarketplaceDrinksPage() {
       <MarketplaceCatalogueSkeleton
         active="drinks"
         title="Boissons"
-        description="Bières, vins, champagnes. Le prix le plus bas d’un prestataire."
         label="Chargement des propositions"
       />
     )}>

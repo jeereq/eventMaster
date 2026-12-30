@@ -268,10 +268,10 @@ export default function FilmDetailClient({
                     ) : null}
                   </div>
                   {days.length === 0 ? (
-                    <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted">Aucune séance à venir pour l’instant.</p>
+                    <p className="text-[15px] text-muted">Aucune séance à venir.</p>
                   ) : (
                     <>
-                      <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:px-0" role="tablist" aria-label="Jour">
+                      <div className="-mx-[var(--em-gutter,0.75rem)] flex gap-2 overflow-x-auto px-[var(--em-gutter,0.75rem)] pb-1 scrollbar-none sm:mx-0 sm:px-0" role="tablist" aria-label="Jour">
                         {days.map((d) => {
                           const on = d.day === current?.day;
                           const chip = dayChip(d.sessions[0].date);

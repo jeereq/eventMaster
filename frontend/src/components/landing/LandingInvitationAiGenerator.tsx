@@ -64,12 +64,17 @@ import {
   extractItemVariants,
 } from '@/lib/aiTemplateComposeHistory';
 import AiTemplateComposeHistoryList from '@/components/AiTemplateComposeHistoryList';
-import PromptModelSelector from '@/components/PromptModelSelector';
+import StudioExampleList from '@/components/StudioExampleList';
+import { INVITATION_PROMPT_MODELS, PROMPT_CATEGORIES } from '@/config/invitationPromptModels';
 import {
-  StudioAiTabs,
+  STUDIO_LABEL,
   StudioHowTo,
+  StudioQuietLinks,
+  StudioSegmented,
+  StudioTokenPill,
   StudioToolbar,
-  studioActionBarClass,
+  studioChoiceTone,
+  studioQuietActionBarClass,
   type StudioAiTabId,
 } from '@/components/StudioAiTabs';
 import {
@@ -103,6 +108,8 @@ import { cn } from '@/lib/cn';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
 import { useStudioJobs, useStudioLoaderOverlay } from '@/context/StudioJobsContext';
+
+const INVITATION_EXAMPLE_FAMILIES = PROMPT_CATEGORIES.map(({ id, shortLabel }) => ({ id, label: shortLabel }));
 
 function contentToLandingTemplate(
   content: TemplateAiComposeContent,
@@ -306,6 +313,10 @@ export default function LandingInvitationAiGenerator({
   const [selectedModelPhoto, setSelectedModelPhoto] = useState<InvitationModelPhoto | null>(null);
   const [promptHistory, setPromptHistory] = useState<string[]>(['']);
   const [promptHistoryIndex, setPromptHistoryIndex] = useState<number>(0);
+  /** Un exemple a remplacé la description : « Annuler » devient utile. */
+  const [promptReplaced, setPromptReplaced] = useState(false);
+  /** Ce qui manque ne s’affiche qu’après un essai de création. */
+  const [blockedShown, setBlockedShown] = useState(false);
   const [composeMode, setComposeMode] = useState<'create' | 'modify'>('create');
   const [coupleFaceSwap, setCoupleFaceSwap] = useState(false);
   const pendingCoupleIdentityRef = useRef<InvitationIdentity>({});
@@ -419,6 +430,7 @@ export default function LandingInvitationAiGenerator({
       return next;
     });
     if (logLabel) {
+      setPromptReplaced(true);
       logAction('prompt_change', logLabel, newPrompt.slice(0, 60) + (newPrompt.length > 60 ? '…' : ''), newPrompt);
     }
   };
@@ -754,6 +766,19 @@ export default function LandingInvitationAiGenerator({
     setConfirmOpen(true);
   };
 
+  /** Le bouton reste actif : s’il manque quelque chose, on le dit et on y amène la personne. */
+  const submitCompose = () => {
+    if (!protocolLocked && composeBlockedReason) {
+      setBlockedShown(true);
+      const sourceMissing = composeUiMode === 'faces'
+        || (composeUiMode === 'modify' && files.length === 0 && !selectedModelPhoto);
+      document.getElementById(`${id}-compose-${sourceMissing ? 'source' : composeUiMode === 'create' ? 'card-info-title' : 'prompt'}`)?.focus();
+      return;
+    }
+    setBlockedShown(false);
+    requestGenerate();
+  };
+
   const handleGenerate = async () => {
     if (busy) return;
     if (protocolLocked) {
@@ -830,6 +855,10 @@ export default function LandingInvitationAiGenerator({
         ].filter(Boolean).join(', ');
         promptToSend = `Modifier le modèle en appliquant les nouveaux textes (${textParts}). Conserver le style graphique et les ornements.`;
       }
+    } else if (coupleFaceSwap) {
+      // La consigne de base n’est pas affichée : elle suit la précision saisie, qui passe en premier
+      // car certains moteurs ne lisent que le début du texte.
+      promptToSend = `${promptToSend.replace(/[.\s]+$/, '')}. ${COUPLE_FACE_SWAP_DEFAULT_PROMPT}`;
     }
 
     const seq = ++generationSeq.current;
@@ -1492,7 +1521,7 @@ export default function LandingInvitationAiGenerator({
       aria-busy={busy}
       aria-labelledby={`${id}-title`}
       className={cn(
-        'rounded-[1.25rem] border border-border bg-surface shadow-sm overflow-clip scroll-mt-20 transition-all duration-300',
+        'rounded-[8px] border border-border bg-surface overflow-clip scroll-mt-20',
         className,
       )}
     >
@@ -1597,34 +1626,42 @@ export default function LandingInvitationAiGenerator({
               <h2 id={`${id}-title`} className="sr-only">
                 Créer une invitation
               </h2>
-              <StudioToolbar
-                steps={['Votre brief', 'Création', 'Retouches']}
-                current={currentStep}
-                allowance={allowance}
-                sticky={!inline}
-                showTokens={!inline}
-              >
-                {!canAffordAiAction(allowance, composeTokenCost) ? (
-                  <Button type="button" size="sm" variant="secondary" onClick={() => setTokenModalOpen(true)}>
-                    Recharger
-                  </Button>
-                ) : null}
-              </StudioToolbar>
+              {currentStep > 0 ? (
+                <StudioToolbar
+                  steps={['Vos textes', 'Création', 'Retouches']}
+                  current={currentStep}
+                  allowance={allowance}
+                  sticky={!inline}
+                  showTokens={false}
+                />
+              ) : null}
             </>
           )}
 
           <div
             id={`${id}-body`}
-            className="grid grid-cols-1 xl:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)] gap-0 xl:divide-x divide-border"
+            className={cn(
+              'grid grid-cols-1 [--studio-pad:clamp(18px,2.6vw,32px)]',
+              previewTemplate ? 'xl:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)]' : 'xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]',
+            )}
           >
         {/* Compose */}
-        <div className="p-4 sm:p-6 space-y-4 flex flex-col">
-          <StudioAiTabs
-            value={studioTab}
-            onChange={setStudioTab}
-            historyCount={history.length}
-            disabled={busy}
-          />
+        <div className="min-w-0 p-[var(--studio-pad)]">
+          {studioTab !== 'create' ? (
+            <div className="mb-3 flex items-center justify-between gap-4">
+              <h3 className="font-display text-2xl text-foreground">{studioTab === 'history' ? 'Historique' : 'Exemples'}</h3>
+              <StudioQuietLinks value={studioTab} onChange={setStudioTab} idPrefix={id} disabled={busy} />
+            </div>
+          ) : !inline ? (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <StudioTokenPill allowance={allowance} />
+              {!canAffordAiAction(allowance, composeTokenCost) ? (
+                <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => setTokenModalOpen(true)}>
+                  Recharger
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {studioTab === 'create' ? (
           <>
@@ -1653,9 +1690,12 @@ export default function LandingInvitationAiGenerator({
           ) : null}
           <InvitationAiComposeForm
             idPrefix={`${id}-compose`}
-            columns={1}
+            light
             mode={composeUiMode}
-            onModeChange={selectComposeUiMode}
+            onModeChange={(next) => {
+              setBlockedShown(false);
+              selectComposeUiMode(next);
+            }}
             busy={busy}
             stage={stage}
             busyHint="La création continue même si vous quittez cet écran ; la carte s’affiche ici dès qu’elle est prête."
@@ -1680,10 +1720,12 @@ export default function LandingInvitationAiGenerator({
             structured={structuredBrief}
             onStructuredChange={setStructuredBrief}
             hasTexts={briefHasTexts}
-            prompt={prompt}
+            prompt={prompt.trim() === COUPLE_FACE_SWAP_DEFAULT_PROMPT ? '' : prompt}
             onPromptChange={(next) => updatePromptWithHistory(next)}
             promptTools={(
               <>
+                {promptReplaced ? (
+                  <>
                     {/* Boutons d'action annuler/rétablir */}
                     <button
                       type="button"
@@ -1707,14 +1749,16 @@ export default function LandingInvitationAiGenerator({
                       <Redo2 className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Rétablir</span>
                     </button>
+                  </>
+                ) : null}
+                {composeUiMode === 'faces' ? null : (
+                  <StudioQuietLinks value={studioTab} onChange={setStudioTab} idPrefix={id} disabled={busy} only="prompts" />
+                )}
               </>
             )}
             styleIntro={composeMode === 'create' && !coupleFaceSwap ? (
-                        <div className="space-y-1.5" role="group" aria-label="Inspirations festives instantanées">
-                          <span className="text-xs text-muted font-medium flex items-center gap-1">
-                            <Sparkles className="w-3 h-3 text-primary" />
-                            Inspirations festives en 1 clic :
-                          </span>
+                        <div role="group" aria-label="Inspirations">
+                          <span className={STUDIO_LABEL} aria-hidden>Inspirations</span>
                           <div className="flex flex-wrap gap-1.5">
                             {QUICK_INVITATION_INSPIRATIONS.map((item) => {
                               const active = prompt === item.prompt;
@@ -1728,15 +1772,13 @@ export default function LandingInvitationAiGenerator({
                                     setArtStyle(item.artStyle);
                                     persistInvitationArtStyle(item.artStyle);
                                   }}
+                                  aria-pressed={active}
                                   className={cn(
-                                    'text-xs font-semibold px-2.5 py-1 min-h-[44px] rounded-full border transition cursor-pointer inline-flex items-center gap-1.5 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                                    active
-                                      ? 'border-primary bg-primary-solid text-primary-foreground shadow-2xs'
-                                      : 'border-border bg-surface hover:border-primary/50 hover:bg-surface-muted text-foreground',
+                                    'min-h-11 rounded-[6px] border-[1.5px] px-3.5 text-sm font-medium transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                                    studioChoiceTone(active),
                                   )}
                                 >
-                                  <span>{item.emoji}</span>
-                                  <span>{item.label}</span>
+                                  {item.label}
                                 </button>
                               );
                             })}
@@ -1761,96 +1803,67 @@ export default function LandingInvitationAiGenerator({
           {protocolLocked ? <Alert variant="info">{PROTOCOL_CREATIVE_DENIED}</Alert> : null}
 
           {/* Directement dans la colonne : la barre reste visible pendant toute la saisie. */}
-          <div className={studioActionBarClass(inline)}>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                  <Button
-                    type="button"
-                    className="w-full sm:flex-1 min-h-11"
-                    onClick={requestGenerate}
-                    disabled={protocolLocked || busy || Boolean(composeBlockedReason)}
-                    leftIcon={
-                      busy ? (
-                        <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
-                      ) : (
-                        <Wand2 className="w-4 h-4" />
-                      )
-                    }
-                  >
-                    {busy ? 'Création…' : invitationComposeActionLabel(composeUiMode, composeTokenCost)}
-                  </Button>
-                  {result ? (
-                    <Button type="button" variant="secondary" className="min-h-11" onClick={resetResult} disabled={busy}>
-                      Recommencer
-                    </Button>
-                  ) : null}
-                </div>
-                {composeBlockedReason ? (
-                  <p className="mt-2 text-xs text-muted text-center" role="status" aria-live="polite">
-                    {composeBlockedReason}
-                  </p>
-                ) : null}
-              </div>
+          <div className={studioQuietActionBarClass(inline)}>
+            {blockedShown && composeBlockedReason ? (
+              <p className="mb-2 text-sm font-medium text-danger" role="alert">
+                {composeBlockedReason}
+              </p>
+            ) : null}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <Button
+                type="button"
+                className="w-full sm:flex-1 min-h-[52px] text-[15px] sm:text-base"
+                onClick={submitCompose}
+                disabled={protocolLocked || busy}
+                leftIcon={
+                  busy ? (
+                    <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
+                  ) : (
+                    <Wand2 className="hidden sm:block w-4 h-4" aria-hidden />
+                  )
+                }
+              >
+                {busy ? 'Création…' : invitationComposeActionLabel(composeUiMode, composeTokenCost)}
+              </Button>
+              {result ? (
+                <Button type="button" variant="secondary" className="min-h-[52px]" onClick={resetResult} disabled={busy}>
+                  Recommencer
+                </Button>
+              ) : null}
+            </div>
+          </div>
               </>
               ) : null}
 
               {studioTab === 'history' ? (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-surface border border-border text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setHistorySubTab('generations')}
-                      className={cn(
-                        'flex-1 min-h-11 py-1 px-2.5 rounded-md text-xs transition cursor-pointer',
-                        historySubTab === 'generations'
-                          ? 'bg-primary-solid text-primary-foreground font-bold shadow-2xs'
-                          : 'text-muted hover:text-foreground',
-                      )}
-                    >
-                      Cartes ({history.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setHistorySubTab('actions')}
-                      className={cn(
-                        'flex-1 min-h-11 py-1 px-2.5 rounded-md text-xs transition cursor-pointer',
-                        historySubTab === 'actions'
-                          ? 'bg-primary-solid text-primary-foreground font-bold shadow-2xs'
-                          : 'text-muted hover:text-foreground',
-                      )}
-                    >
-                      Actions ({actionHistory.length})
-                    </button>
-                  </div>
-
-                  {historySubTab === 'generations' && (
-                    <AiTemplateComposeHistoryList
-                      items={history}
-                      activeId={activeHistoryId}
-                      onOpen={openHistoryItem}
-                      className="pt-1"
-                      listClassName="max-h-72 sm:max-h-80"
-                      showEmpty
-                      emptyAction={(
-                        <button
-                          type="button"
-                          onClick={() => setStudioTab('create')}
-                          className="min-h-11 px-3 text-xs font-semibold text-primary hover:underline"
-                        >
-                          Créer une carte
-                        </button>
-                      )}
+                <div className="space-y-4">
+                  {actionHistory.length > 0 ? (
+                    <StudioSegmented
+                      label="Historique"
+                      value={historySubTab}
+                      options={[
+                        { id: 'generations', label: `Cartes (${history.length})` },
+                        { id: 'actions', label: `Actions (${actionHistory.length})` },
+                      ] as const}
+                      onChange={setHistorySubTab}
                     />
+                  ) : null}
+                  {historySubTab === 'generations' && (
+                    history.length > 0 ? (
+                      <AiTemplateComposeHistoryList
+                        items={history}
+                        activeId={activeHistoryId}
+                        onOpen={openHistoryItem}
+                        listClassName="max-h-[min(28rem,52vh)]"
+                      />
+                    ) : (
+                      <p className="text-[15px] text-muted">Aucune carte pour l’instant.</p>
+                    )
                   )}
 
                   {historySubTab === 'actions' && (
                     <div className="space-y-2 max-h-72 sm:max-h-80 overflow-y-auto overscroll-contain pr-1">
-                      {actionHistory.length === 0 ? (
-                        <div className="p-6 text-center text-xs text-muted border border-dashed border-border rounded-[var(--radius-card)]">
-                          <Clock className="w-5 h-5 mx-auto mb-1 text-muted/60" />
-                          Aucune action enregistrée pour cette session.
-                        </div>
-                      ) : (
-                        actionHistory.map((act) => (
+                      {actionHistory.map((act) => (
                           <div
                             key={act.id}
                             className="flex items-start justify-between gap-2 p-2.5 rounded-[var(--radius-card)] border border-border bg-surface shadow-2xs text-xs"
@@ -1879,23 +1892,22 @@ export default function LandingInvitationAiGenerator({
                               </button>
                             )}
                           </div>
-                        ))
-                      )}
+                      ))}
                     </div>
                   )}
                 </div>
               ) : null}
 
               {studioTab === 'prompts' ? (
-                <PromptModelSelector
-                  intent={isModifyMode ? 'clone' : 'create'}
-                  layout="panel"
+                <StudioExampleList
+                  examples={INVITATION_PROMPT_MODELS}
+                  categories={INVITATION_EXAMPLE_FAMILIES}
                   defaultCategory={isModifyMode ? 'clone' : 'coutumier'}
-                  onSelectPrompt={(selected) => {
-                    updatePromptWithHistory(selected, 'Exemple de brief appliqué');
+                  isSelected={(model) => prompt.trim() === model.prompt.trim()}
+                  onSelect={(model) => {
+                    updatePromptWithHistory(model.prompt, 'Exemple appliqué');
                     setStudioTab('create');
                   }}
-                  selectedPrompt={prompt}
                   disabled={busy}
                 />
               ) : null}
@@ -1904,36 +1916,15 @@ export default function LandingInvitationAiGenerator({
         {/* Preview rail */}
         <aside
           ref={resultRef}
-          className="bg-surface-muted/35 p-4 sm:p-6 flex flex-col xl:min-h-[min(80vh,48rem)]"
+          className="min-w-0 bg-[#f3f1ec] dark:bg-surface-muted/40 p-[var(--studio-pad)] flex flex-col max-xl:border-t xl:border-l border-border"
           aria-live="polite"
         >
-          <div className="mb-3">
-            <p className="text-xs font-bold text-foreground inline-flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5 text-primary" />
-              Votre carte
-            </p>
-          </div>
-
+          {studioTab === 'create' && (history.length > 0 || actionHistory.length > 0) ? (
+            <StudioQuietLinks value={studioTab} onChange={setStudioTab} idPrefix={id} disabled={busy} only="history" className="self-end" />
+          ) : null}
           {previewTemplate ? (
             <div className="flex-1 flex flex-col gap-3 min-h-0 animate-fade-in motion-reduce:animate-none">
-              <div className="p-3 sm:p-3.5 rounded-2xl border border-emerald-500/40 bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100 flex items-center justify-between gap-3 text-xs shadow-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="p-1 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-foreground truncate">Invitation composée avec succès par l’IA !</p>
-                    <p className="text-xs text-muted-foreground dark:text-muted truncate">
-                      {coupleFaceSwap
-                        ? 'Visages du couple intégrés · expressions, décor et mise en page conservés.'
-                        : 'Structure éditable prête · vous pouvez personnaliser chaque élément.'}
-                    </p>
-                  </div>
-                </div>
-                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md text-xs font-extrabold uppercase bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 shrink-0">
-                  Studio IA
-                </span>
-              </div>
+              <h3 className="font-display text-2xl text-foreground">Votre carte est prête</h3>
 
               {/* Commutateur de vue à 5 modes */}
               <div
@@ -2285,12 +2276,6 @@ export default function LandingInvitationAiGenerator({
                 </div>
               )}
 
-              <p className="text-xs text-muted leading-relaxed">
-                {lastStageMeta?.backgroundReady
-                  ? 'Fond généré + structure texte / réponse à l’invitation prêts à éditer.'
-                  : 'Structure prête. Affinez le fond dans le studio si besoin.'}
-              </p>
-
               <div className="mt-auto flex flex-col gap-2 pt-1">
                 <Button
                   type="button"
@@ -2322,10 +2307,10 @@ export default function LandingInvitationAiGenerator({
               </div>
             </div>
           ) : (
-            <div className="flex-1 xl:flex-none xl:sticky xl:top-28 flex flex-col items-center justify-center text-center gap-4 px-2 py-4">
+            <div className="py-2 xl:sticky xl:top-28 xl:py-10">
               <InvitationDraftPreview
                 brief={structuredBrief}
-                photoUrl={selectedModelPhoto?.imageUrl || incomingPreview || undefined}
+                photoUrl={selectedModelPhoto?.imageUrl || incomingPreview || (composeUiMode === 'modify' ? previews[0] : undefined)}
               />
             </div>
           )}

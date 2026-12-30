@@ -304,6 +304,26 @@ export function useCatalogueQueryState<T extends CatalogueGeoState>(opts: {
     [inputQ, replaceQuery],
   );
 
+  /** Recherche ou filtre en cours : une liste vide peut alors venir d’un choix trop étroit. */
+  const emptyFilters = useMemo(
+    () => opts.merge(parseGeoFromSearch(new URLSearchParams()), { ...opts.emptyExtra }),
+    // merge/emptyExtra are stable per page
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const hasCriteria = useMemo(() => {
+    const key = (filters: T, search: string) => serializeCatalogueQuery({ q: search, page: 1, geo: filters, extra: opts.split(filters) });
+    return key(parsed.filters, parsed.q) !== key(emptyFilters, '');
+    // split is stable per page
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsed, emptyFilters]);
+  // Le champ de recherche suit l’adresse : l’y vider en plus relancerait une recherche avec les anciens filtres.
+  const clearSearch = useCallback(() => {
+    draftPausedRef.current = false;
+    setDraft(emptyFilters);
+    replaceQuery(emptyFilters, '', 1);
+  }, [emptyFilters, replaceQuery]);
+
   useEffect(() => {
     rememberCatalogueReturn(searchKey ? `${pathname}?${searchKey}` : pathname);
   }, [pathname, searchKey]);
@@ -326,6 +346,8 @@ export function useCatalogueQueryState<T extends CatalogueGeoState>(opts: {
     setDraft,
     page: parsed.page,
     applyFilters,
+    hasCriteria,
+    clearSearch,
     setPage: (nextPage: number) => replaceQuery(parsed.filters, parsed.q, nextPage),
   };
 }

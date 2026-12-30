@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { MessageSquareQuote, Star, Store } from '@/components/icons';
+import { MessageSquareQuote } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { ratingLabel, type MarketplaceReview, type RatingSummary } from '@/lib/marketplaceReviews';
@@ -15,12 +14,11 @@ function formatDay(value: string) {
 
 /**
  * Avis vérifiés (laissés après une réservation terminée) d'une salle, d'une prestation
- * ou de tout un prestataire, avec lien vers la vitrine du prestataire.
+ * ou de tout un prestataire. Rien ne s’affiche tant qu’il n’y en a pas.
  */
 export default function ListingReviews({
   kind,
   slug,
-  vendorSlug,
   vendorName,
   showSubject = false,
   prominent = false,
@@ -28,10 +26,9 @@ export default function ListingReviews({
 }: {
   kind: 'venue' | 'service' | 'vendor';
   slug: string;
-  vendorSlug?: string | null;
   vendorName?: string | null;
   showSubject?: boolean;
-  /** Section de page (vitrine) : titre plus grand et état vide illustré. */
+  /** Section de page (vitrine) : titre plus grand. */
   prominent?: boolean;
   id?: string;
 }) {
@@ -57,17 +54,7 @@ export default function ListingReviews({
     };
   }, [kind, slug]);
 
-  const vitrineLink = vendorSlug && kind !== 'vendor' ? (
-    <Link
-      href={`/marketplace/vitrine/${encodeURIComponent(vendorSlug)}`}
-      className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-[var(--radius-button)]"
-    >
-      <Store className="h-4 w-4" aria-hidden />
-      Voir toutes les offres de {vendorName || 'ce prestataire'}
-    </Link>
-  ) : null;
-
-  if (!loaded) return vitrineLink;
+  if (!loaded || reviews.length === 0) return null;
 
   return (
     <section id={id} aria-labelledby={`reviews-${kind}-${slug}`} className={cn('space-y-3', id && 'scroll-mt-32')}>
@@ -80,54 +67,35 @@ export default function ListingReviews({
             Avis clients
           </h2>
           {summary?.average != null ? <ReviewStars rating={summary.average} /> : null}
-          {prominent && !summary?.count ? null : <span className="text-xs text-muted">{ratingLabel(summary)}</span>}
+          <span className="text-xs text-muted">{ratingLabel(summary)}</span>
         </div>
-        {vitrineLink}
       </div>
-      {reviews.length === 0 ? (
-        prominent ? (
-          <div className="space-y-2 rounded-2xl border border-dashed border-border bg-surface/30 px-4 py-10 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-              <Star className="h-5 w-5" aria-hidden />
+      <ul className="space-y-3">
+        {reviews.map((review) => (
+          <li key={review.id} className="rounded-[var(--radius-card)] border border-border bg-surface p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <ReviewStars rating={review.rating} />
+              <span className="text-sm font-semibold text-foreground">{review.authorName}</span>
+              <span className="text-xs text-muted">{formatDay(review.createdAt)}</span>
             </div>
-            <p className="text-sm font-bold text-foreground">Pas encore d’avis</p>
-            <p className="mx-auto max-w-sm text-xs text-muted">
-              Les avis sont laissés par des clients après une réservation terminée sur EventMaster : ils sont tous vérifiés.
-            </p>
-          </div>
-        ) : (
-          <p className="text-xs text-muted">
-            Les avis sont laissés par des clients après une réservation terminée sur EventMaster.
-          </p>
-        )
-      ) : (
-        <ul className="space-y-3">
-          {reviews.map((review) => (
-            <li key={review.id} className="rounded-[var(--radius-card)] border border-border bg-surface p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <ReviewStars rating={review.rating} />
-                <span className="text-sm font-semibold text-foreground">{review.authorName}</span>
-                <span className="text-xs text-muted">{formatDay(review.createdAt)}</span>
-              </div>
-              {showSubject && review.subject ? (
-                <p className="mt-1 text-xs text-muted">{review.subject.title}</p>
-              ) : null}
-              {review.comment ? (
-                <p className="mt-2 whitespace-pre-line text-sm text-foreground/90">{review.comment}</p>
-              ) : null}
-              {review.vendorReply ? (
-                <div className="mt-3 flex gap-2 rounded-xl bg-surface-muted p-3">
-                  <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">{vendorName ? `Réponse de ${vendorName}` : 'Réponse du prestataire'}</p>
-                    <p className="mt-0.5 whitespace-pre-line text-xs text-foreground/80">{review.vendorReply}</p>
-                  </div>
+            {showSubject && review.subject ? (
+              <p className="mt-1 text-xs text-muted">{review.subject.title}</p>
+            ) : null}
+            {review.comment ? (
+              <p className="mt-2 whitespace-pre-line text-sm text-foreground/90">{review.comment}</p>
+            ) : null}
+            {review.vendorReply ? (
+              <div className="mt-3 flex gap-2 rounded-xl bg-surface-muted p-3">
+                <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                <div>
+                  <p className="text-xs font-semibold text-foreground">{vendorName ? `Réponse de ${vendorName}` : 'Réponse du prestataire'}</p>
+                  <p className="mt-0.5 whitespace-pre-line text-xs text-foreground/80">{review.vendorReply}</p>
                 </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

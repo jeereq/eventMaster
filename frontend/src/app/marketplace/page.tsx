@@ -58,7 +58,7 @@ const QUERY_OPTS = {
 
 function MarketplaceHubPageInner() {
   const { mode, setView, gridCols, setGridCols } = useCatalogueView();
-  const { q: query, setQ: setQuery, searchQ, applied, draft, setDraft, page, applyFilters, setPage } = useCatalogueQueryState(QUERY_OPTS);
+  const { q: query, setQ: setQuery, searchQ, applied, draft, setDraft, page, applyFilters, hasCriteria, clearSearch, setPage } = useCatalogueQueryState(QUERY_OPTS);
   const [venues, setVenues] = useState<PublicVenue[]>([]);
   const [services, setServices] = useState<PublicService[]>([]);
   const [events, setEvents] = useState<PublicEventCard[]>([]);
@@ -133,7 +133,6 @@ function MarketplaceHubPageInner() {
                 : 'hub'
       }
       heroTitle="Marketplace"
-      heroDescription="Salles, prestataires, matériel, boissons, événements et cinéma."
       // Films à l'affiche en tête de la marketplace (sans filtre, ou filtre Événements).
       aboveResults={(mode === 'grid' || mode === 'list') && (applied.kind === 'all' || applied.kind === 'event') && !searchQ.trim() ? <FilmsStrip /> : undefined}
       belowResults={!loading && !searchQ.trim() ? <RealisationsStrip /> : undefined}
@@ -143,8 +142,8 @@ function MarketplaceHubPageInner() {
       items={visible}
       markers={markers}
       loading={loading}
-      emptyTitle="Aucun résultat"
-      emptyDescription="Élargissez la ville, le prix ou les mots-clés."
+      emptyTitle={hasCriteria ? 'Aucune fiche pour cette recherche' : 'Aucune fiche en ligne'}
+      onClearSearch={hasCriteria ? clearSearch : undefined}
       page={page}
       pageSize={pageSize}
       onPageChange={setPage}
@@ -157,11 +156,8 @@ function MarketplaceHubPageInner() {
       showKindLegend
       cta={{
         title: 'Vous proposez une salle ou un métier ?',
-        description: 'Publiez votre fiche.',
         primaryHref: '/register?kind=VENDOR&intent=vendor',
         primaryLabel: 'Créer un compte pro',
-        secondaryHref: '/contact',
-        secondaryLabel: 'Nous contacter',
       }}
       renderFilters={(variant) => (
         <CatalogueFilterBar
@@ -215,8 +211,7 @@ export default function MarketplaceHubPage() {
     <Suspense fallback={(
       <MarketplaceCatalogueSkeleton
         active="hub"
-        title="Salles, prestataires, matériel, boissons et événements"
-        description="Explorez le marketplace EventMaster : salles, prestataires, matériel (chaises, habits, véhicules, sono) avec retrait ou livraison, boissons, et événements publics. Affinez par ville, commune, prix ou autour de vous."
+        title="Marketplace"
       />
     )}>
       <MarketplaceHubPageInner />

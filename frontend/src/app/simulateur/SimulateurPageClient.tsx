@@ -1,18 +1,13 @@
 'use client';
-import { ChannelText } from '@/components/ChannelText';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import StudioLoadingPanel from '@/components/StudioLoadingPanel';
-import Link from 'next/link';
-import PublicPageShell from '@/components/PublicPageShell';
+import PublicPageShell, { PublicPageHero, type PublicBandTone } from '@/components/PublicPageShell';
 import PublicCtaBand from '@/components/PublicCtaBand';
 import { Alert, Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import {
-  AI_INVITATION_COMPOSE_TOKEN_COST,
-  AI_ROOM_PLAN_TOKEN_COST,
-  AI_SIMULATION_TOKEN_COST,
   claimAiTokenCheckoutReturn,
   getAiSimulationAllowance,
   createEmptyAiAllowance,
@@ -25,19 +20,9 @@ import { useAuth } from '@/context/AuthContext';
 import { resolveUsdExchangeRateCdf, enabledMarketplaceCities } from '@/lib/platformCities';
 import { LISTING_EVENT_TYPES, type ListingEventTypeId } from '@/lib/listingDetails';
 import type { EventPrepAiDefaults } from '@/components/EventPrepAiSimulator';
-import {
-  Store,
-  Sparkles,
-  Wallet,
-  Users,
-  Box,
-  Clock,
-  LayoutGrid,
-  QrCode,
-  Share2,
-  X,
-} from '@/components/icons';
-import AiSimulationCounter, { isAiSimulationThresholdReached } from '@/components/AiSimulationCounter';
+import PublicEmptyState from '@/components/PublicEmptyState';
+import { folderTab } from '@/components/ui/segmented';
+import { isAiSimulationThresholdReached } from '@/components/AiSimulationCounter';
 import { cn } from '@/lib/cn';
 
 const EventPrepAiSimulator = dynamic(() => import('@/components/EventPrepAiSimulator'), {
@@ -86,80 +71,35 @@ const AiTokenPurchaseModal = dynamic(
 
 export type SimulatorStudioTab = 'budget' | 'invite' | 'room';
 
-const STUDIOS: Array<{
-  id: SimulatorStudioTab;
-  title: string;
-  cost: string;
-}> = [
-  { id: 'budget', title: 'Budget', cost: `${AI_SIMULATION_TOKEN_COST} jeton${AI_SIMULATION_TOKEN_COST > 1 ? 's' : ''}` },
-  { id: 'invite', title: 'Invitation', cost: `dès ${AI_INVITATION_COMPOSE_TOKEN_COST} jetons` },
-  { id: 'room', title: 'Plan de salle', cost: `${AI_ROOM_PLAN_TOKEN_COST} jetons` },
+/** Un aplat et une question par studio, comme les cartes de l’accueil. */
+const STUDIOS: Array<{ id: SimulatorStudioTab; label: string; title: string; tone: PublicBandTone }> = [
+  { id: 'budget', label: 'Budget', title: 'Combien coûte votre fête ?', tone: 'yellow' },
+  { id: 'invite', label: 'Invitation', title: 'Créez votre invitation', tone: 'pink' },
+  { id: 'room', label: 'Plan de salle', title: 'Dessinez votre salle', tone: 'blue' },
 ];
-
-/** Titre de l’en-tête : il change avec le studio ouvert. */
-const STUDIO_HEADINGS: Record<SimulatorStudioTab, { title: string; text: string }> = {
-  budget: {
-    title: 'Combien coûte votre fête ?',
-    text: 'Quelques questions, puis 3 formules chiffrées. Sans compte pour essayer.',
-  },
-  invite: {
-    title: 'Créez votre invitation',
-    text: 'Une carte 9:16 prête pour WhatsApp, avec le lien de réponse de chaque invité.',
-  },
-  room: {
-    title: 'Dessinez votre salle',
-    text: 'Décrivez la fête ou déposez une photo de la salle. Le plan s’ouvre en 2D et en 3D.',
-  },
-};
 
 /** Bandeau de fin de page : la suite logique du studio ouvert, pas un message unique pour les trois. */
 const STUDIO_NEXT_STEP: Record<SimulatorStudioTab, (isLoggedIn: boolean) => React.ComponentProps<typeof PublicCtaBand>> = {
   budget: (isLoggedIn) => ({
     title: 'Retenez un pack, puis demandez vos devis',
-    description: 'Enregistrez vos formules et contactez directement les professionnels.',
-    highlights: [
-      { icon: Sparkles, label: '3 formules chiffrées en FC & USD' },
-      { icon: Store, label: 'Salles, métiers et matériel certifiés' },
-      { icon: Wallet, label: 'Jetons rechargeables en Mobile Money' },
-    ],
     primaryHref: isLoggedIn ? '/dashboard/catalogue' : '/register?kind=CLIENT&intent=seeker&action=ai_simulator',
     primaryLabel: isLoggedIn ? 'Voir mes packs' : 'Créer un compte client',
-    secondaryHref: '/marketplace',
-    secondaryLabel: 'Voir le marketplace',
   }),
   invite: (isLoggedIn) => ({
     title: 'Envoyez votre carte et suivez les réponses',
-    description: 'Partagez l’invitation par WhatsApp, SMS ou e-mail et voyez qui vient, en direct.',
-    highlights: [
-      { icon: Share2, label: 'WhatsApp, SMS et e-mail' },
-      { icon: Users, label: 'Réponses des invités en direct' },
-      { icon: QrCode, label: 'Pass QR à l’entrée' },
-    ],
     primaryHref: isLoggedIn ? '/dashboard' : '/register?kind=ORGANIZER&intent=personal&action=template',
     primaryLabel: isLoggedIn ? 'Aller à mon espace' : 'Créer mon compte',
-    secondaryHref: '/modeles',
-    secondaryLabel: 'Voir les modèles',
   }),
   room: (isLoggedIn) => ({
     title: 'Placez vos invités sur le plan',
-    description: 'Retouchez le plan dans l’éditeur, puis attribuez une table à chaque invité.',
-    highlights: [
-      { icon: LayoutGrid, label: 'Éditeur 2D et visite 3D' },
-      { icon: Users, label: 'Placement des invités par table' },
-      { icon: Box, label: 'Plans témoins à adapter' },
-    ],
     primaryHref: isLoggedIn ? '/dashboard' : '/register?kind=ORGANIZER&intent=personal&action=room_editor',
     primaryLabel: isLoggedIn ? 'Aller à mon espace' : 'Créer mon compte',
-    secondaryHref: '/plans-3d',
-    secondaryLabel: 'Voir les plans 3D',
   }),
 };
 
+/** Briefs ouverts par les liens de l’accueil (/simulateur?scenario=…). */
 type ScenarioBrief = {
   id: string;
-  name: string;
-  shortName: string;
-  type: string;
   eventType: ListingEventTypeId;
   city: string;
   commune: string;
@@ -171,9 +111,6 @@ type ScenarioBrief = {
 const SCENARIOS: ScenarioBrief[] = [
   {
     id: 'mariage-kin',
-    name: 'Mariage Élégance · Kinshasa',
-    shortName: 'Mariage Kinshasa (150 pers.)',
-    type: 'Mariage & Réception',
     eventType: 'wedding',
     city: 'Kinshasa',
     commune: 'Gombe',
@@ -183,9 +120,6 @@ const SCENARIOS: ScenarioBrief[] = [
   },
   {
     id: 'anniversaire-lshi',
-    name: 'Anniversaire & Soirée · Lubumbashi',
-    shortName: 'Anniversaire Lubumbashi (80 pers.)',
-    type: 'Fête & Anniversaire',
     eventType: 'birthday',
     city: 'Lubumbashi',
     commune: '',
@@ -195,9 +129,6 @@ const SCENARIOS: ScenarioBrief[] = [
   },
   {
     id: 'gala-pro',
-    name: 'Gala d’Entreprise · Kinshasa',
-    shortName: 'Gala d’Entreprise (250 pers.)',
-    type: 'Conférence & Gala Pro',
     eventType: 'gala',
     city: 'Kinshasa',
     commune: '',
@@ -230,7 +161,6 @@ export default function SimulateurPageClient() {
   const [checkoutNotice, setCheckoutNotice] = useState<'success' | 'canceled' | 'pending' | 'failed' | null>(null);
   const [allowance, setAllowance] = useState<AiAllowance>(createEmptyAiAllowance);
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
-  const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
   const [liveDefaults, setLiveDefaults] = useState<EventPrepAiDefaults | undefined>(undefined);
   const [preferDefaults, setPreferDefaults] = useState(false);
   /** Invités repris du budget ou du lien, pour ouvrir le plan de salle à la bonne taille. */
@@ -243,15 +173,7 @@ export default function SimulateurPageClient() {
   const isStudioBlocked = (tab: SimulatorStudioTab) =>
     tab === 'budget' ? isBudgetBlocked : tab === 'invite' ? isInviteBlocked : isRoomBlocked;
 
-  const isCurrentStudioBlocked = isStudioBlocked(activeStudio);
   const tokensLow = !allowance.unlimited && isAiSimulationThresholdReached(allowance);
-
-  const visibleScenarios = useMemo(() => {
-    const filtered = SCENARIOS.filter((item) =>
-      marketplaceCities.includes(item.city as 'Kinshasa' | 'Lubumbashi'),
-    );
-    return filtered.length > 0 ? filtered : SCENARIOS;
-  }, [marketplaceCities]);
 
   useEffect(() => {
     const claim = claimAiTokenCheckoutReturn();
@@ -289,7 +211,6 @@ export default function SimulateurPageClient() {
     const paramScenario = params.get('scenario');
     const scenarioMatch = paramScenario ? SCENARIOS.find((s) => s.id === paramScenario) : undefined;
     if (scenarioMatch) {
-      setSelectedScenarioId(scenarioMatch.id);
       setLiveDefaults(scenarioToDefaults(scenarioMatch, exchangeRate));
       setPreferDefaults(true);
     } else {
@@ -339,155 +260,59 @@ export default function SimulateurPageClient() {
     document.getElementById(`studio-tab-${nextTab}`)?.focus();
   };
 
-  const handleSelectScenario = (scenario: ScenarioBrief) => {
-    if (scenario.id === selectedScenarioId) {
-      handleClearScenario();
-      return;
-    }
-    setSelectedScenarioId(scenario.id);
-    setLiveDefaults(scenarioToDefaults(scenario, exchangeRate));
-    setPreferDefaults(true);
-  };
-
-  const handleClearScenario = () => {
-    setSelectedScenarioId(null);
-    setLiveDefaults(undefined);
-    setPreferDefaults(false);
-  };
-
-  /* Exemples prêts à l’emploi : colonne de droite sur ordinateur, bandeau défilant sur mobile. */
-  const examplesNode = (
-    <section aria-labelledby="scenarios-heading" className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="scenarios-heading" className="text-sm font-semibold text-muted">
-          Pas d’idée ? Partez d’un exemple
-        </h2>
-        {selectedScenarioId ? (
-          <button
-            type="button"
-            onClick={handleClearScenario}
-            className="min-h-11 px-2 inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-foreground rounded-[var(--radius-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden />
-            Effacer
-          </button>
-        ) : null}
-      </div>
-      <div
-        className="flex gap-2 overflow-x-auto -mx-3 px-3 pb-1 sm:mx-0 sm:px-0 lg:flex-col lg:overflow-visible scrollbar-none touch-pan-x"
-        role="group"
-        aria-label="Exemples de projets"
-      >
-        {visibleScenarios.map((scenario) => {
-          const isSelected = scenario.id === selectedScenarioId;
-          return (
-            <button
-              key={scenario.id}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => handleSelectScenario(scenario)}
-              className={cn(
-                'min-w-[16rem] lg:min-w-0 shrink-0 flex items-center justify-between gap-3 rounded-[14px] border px-3.5 py-3 text-left transition-colors cursor-pointer touch-manipulation',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-                isSelected
-                  ? 'border-primary-solid bg-[#e3f3ec] dark:bg-primary/15'
-                  : 'border-border bg-surface hover:border-primary/40',
-              )}
-            >
-              <span className="min-w-0 flex flex-col">
-                <b className="text-sm font-semibold text-foreground truncate">{scenario.type}</b>
-                <span className="text-sm text-muted tabular-nums">
-                  {scenario.guests} invités · {scenario.city}
-                </span>
-              </span>
-              <span className="shrink-0 text-sm font-semibold text-primary-solid whitespace-nowrap">
-                {isSelected ? 'Choisi ✓' : 'Utiliser →'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
+  const studio = STUDIOS.find((item) => item.id === activeStudio) || STUDIOS[0];
 
   return (
     <PublicPageShell faqHref="/faq" mobileFooterPad>
-      {/* ─── EN-TÊTE DES STUDIOS : titre du studio ouvert, solde, onglets en languettes ─── */}
-      <section className="bg-[#1f4a33] text-white">
-        <div className="page-container pt-4 md:pt-8">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="min-w-0 space-y-1">
-              <h1 className="font-display text-2xl md:text-4xl font-semibold leading-tight tracking-[-0.02em]">
-                {STUDIO_HEADINGS[activeStudio].title}
-              </h1>
-              <p className="text-sm md:text-base text-[#d7f6e9]"><ChannelText text={STUDIO_HEADINGS[activeStudio].text} /></p>
-            </div>
-
-            {!allowance.unlimited ? (
-              /* Un seul endroit pour le solde et la recharge, commun aux trois studios. */
-              <button
-                type="button"
-                onClick={() => setPurchaseModalOpen(true)}
-                className={cn(
-                  'shrink-0 inline-flex items-center gap-2.5 min-h-11 pl-3.5 pr-1.5 py-1.5 rounded-full bg-[#0b5e48] text-sm text-white tabular-nums transition touch-manipulation',
-                  'hover:bg-[#0f6b52] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbbf24] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1f4a33]',
-                  tokensLow && 'ring-1 ring-[#fbbf24]/70',
-                )}
-                aria-label={`${allowance.totalRemaining} jeton${allowance.totalRemaining > 1 ? 's' : ''} IA restant${allowance.totalRemaining > 1 ? 's' : ''}. Recharger`}
-              >
-                <span>
-                  <b className="font-semibold">{allowance.totalRemaining}</b> jeton{allowance.totalRemaining > 1 ? 's' : ''}
-                </span>
-                <span className="rounded-full bg-white px-3 py-1.5 font-semibold text-[#1f4a33]">Recharger</span>
-              </button>
-            ) : null}
-          </div>
-
-          {/* ─── CHOIX DU STUDIO ─── */}
-          <div
-            role="tablist"
-            aria-label="Choix du studio"
-            className="mt-4 md:mt-6 flex gap-1"
+      <PublicPageHero
+        compact
+        tone={studio.tone}
+        title={studio.title}
+        aside={!allowance.unlimited ? (
+          /* Un seul endroit pour le solde et la recharge, commun aux trois studios. */
+          <button
+            type="button"
+            onClick={() => setPurchaseModalOpen(true)}
+            className={cn(
+              'group inline-flex min-h-[46px] items-center gap-3.5 rounded-[8px] bg-[#fff] p-[5px] pl-4 text-[15px] text-[#14201e] tabular-nums touch-manipulation',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14201e] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent',
+              tokensLow && 'ring-2 ring-[#b94c1e]',
+            )}
+            aria-label={`${allowance.totalRemaining} jeton${allowance.totalRemaining > 1 ? 's' : ''} IA restant${allowance.totalRemaining > 1 ? 's' : ''}. Recharger`}
           >
-            {STUDIOS.map((studio) => {
-              const selected = activeStudio === studio.id;
-              const blocked = isStudioBlocked(studio.id);
+            <span>
+              <b className="font-semibold">{allowance.totalRemaining}</b> jeton{allowance.totalRemaining > 1 ? 's' : ''}
+            </span>
+            <span className="inline-flex min-h-9 items-center rounded-[5px] bg-[#2c5a45] px-3.5 font-semibold text-white transition-colors group-hover:bg-[#1f4433]">Recharger</span>
+          </button>
+        ) : null}
+        tabs={(
+          <div role="tablist" aria-label="Choix du studio" className="flex gap-1">
+            {STUDIOS.map((item) => {
+              const selected = activeStudio === item.id;
               return (
                 <button
-                  key={studio.id}
+                  key={item.id}
                   type="button"
                   role="tab"
-                  id={`studio-tab-${studio.id}`}
-                  aria-controls={`studio-panel-${studio.id}`}
+                  id={`studio-tab-${item.id}`}
+                  aria-controls={`studio-panel-${item.id}`}
                   aria-selected={selected}
                   tabIndex={selected ? 0 : -1}
-                  onClick={() => handleSwitchStudio(studio.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, studio.id)}
-                  className={cn(
-                    'flex-1 sm:flex-none inline-flex items-center justify-center gap-2.5 min-h-12 px-2 sm:px-5 rounded-t-xl font-semibold text-sm sm:text-base transition-colors cursor-pointer touch-manipulation',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#fbbf24]',
-                    selected ? 'bg-background text-foreground' : 'text-[#d7f6e9] hover:bg-white/10 hover:text-white',
-                  )}
+                  onClick={() => handleSwitchStudio(item.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, item.id)}
+                  className={folderTab(selected, 'flex-1 sm:flex-none px-2 sm:px-[18px] cursor-pointer whitespace-nowrap', false)}
                 >
-                  {studio.title}
-                  <span
-                    className={cn(
-                      'hidden sm:inline text-xs font-medium tabular-nums',
-                      blocked
-                        ? (selected ? 'text-amber-700 dark:text-amber-300' : 'text-[#fcd34d]')
-                        : (selected ? 'text-primary-solid dark:text-primary' : 'text-[#b0eed5]'),
-                    )}
-                  >
-                    {blocked ? 'Bientôt' : studio.cost}
-                  </span>
+                  {item.label}
+                  {isStudioBlocked(item.id) ? <span className="max-sm:sr-only text-xs font-medium">Bientôt</span> : null}
                 </button>
               );
             })}
           </div>
-        </div>
-      </section>
+        )}
+      />
 
-      <div className="page-container pt-5 sm:pt-7 pb-8 sm:pb-12 space-y-5">
+      <div className="page-container space-y-5 pt-[clamp(20px,2.5vw,32px)] pb-[clamp(28px,4vw,56px)]">
         {/* Messages d'achat de jetons */}
         {checkoutNotice === 'success' ? (
           <Alert variant="success">Jetons IA crédités. Vous pouvez lancer votre simulation.</Alert>
@@ -502,15 +327,6 @@ export default function SimulateurPageClient() {
           <Alert variant="warning">Paiement refusé : aucun jeton n’a été ajouté. Vous pouvez réessayer.</Alert>
         ) : null}
 
-        {!isCurrentStudioBlocked && activeStudio !== 'budget' && isAiSimulationThresholdReached(allowance) ? (
-          <div className="max-w-xl">
-            <AiSimulationCounter
-              allowance={allowance}
-              onBuy={() => setPurchaseModalOpen(true)}
-            />
-          </div>
-        ) : null}
-
         {/* ─── STUDIO BUDGET ─── */}
         {activeStudio === 'budget' && (
           <div
@@ -520,10 +336,9 @@ export default function SimulateurPageClient() {
             className="space-y-4 animate-in fade-in duration-200 motion-reduce:animate-none"
           >
             {isBudgetBlocked ? (
-              <ComingSoonPanel
+              <PublicEmptyState
                 title="Le simulateur de budget arrive bientôt"
-                text="En attendant, parcourez les salles et prestataires du catalogue."
-                actions={(
+                action={(
                   <Button href="/marketplace" variant="primary" size="sm" className="min-h-11">
                     Explorer le catalogue
                   </Button>
@@ -541,7 +356,6 @@ export default function SimulateurPageClient() {
                     defaultOpen
                     defaults={liveDefaults}
                     preferDefaults={preferDefaults}
-                    examples={examplesNode}
                     onDrawRoom={isRoomBlocked ? undefined : (guests) => {
                       setRoomGuests(guests);
                       handleSwitchStudio('room');
@@ -563,18 +377,17 @@ export default function SimulateurPageClient() {
             className="animate-in fade-in duration-200 motion-reduce:animate-none"
           >
             {isInviteBlocked ? (
-              <ComingSoonPanel
+              <PublicEmptyState
                 title="Le studio d’invitations arrive bientôt"
-                text="En attendant, choisissez parmi nos modèles prêts à l’emploi."
-                actions={(
-                  <>
+                action={(
+                  <div className="flex flex-wrap gap-2.5">
                     <Button href="/modeles" variant="primary" size="sm" className="min-h-11">
                       Voir les modèles
                     </Button>
                     <Button href="/marketplace" variant="secondary" size="sm" className="min-h-11">
                       Voir les prestataires
                     </Button>
-                  </>
+                  </div>
                 )}
               />
             ) : (
@@ -592,18 +405,17 @@ export default function SimulateurPageClient() {
             className="animate-in fade-in duration-200 motion-reduce:animate-none"
           >
             {isRoomBlocked ? (
-              <ComingSoonPanel
+              <PublicEmptyState
                 title="Le studio de plans arrive bientôt"
-                text="En attendant, explorez les plans témoins ou ouvrez l’éditeur manuel."
-                actions={(
-                  <>
+                action={(
+                  <div className="flex flex-wrap gap-2.5">
                     <Button href="/plans-3d" variant="primary" size="sm" className="min-h-11">
                       Voir les plans 3D
                     </Button>
                     <Button href="/dashboard/rooms" variant="secondary" size="sm" className="min-h-11">
                       Ouvrir l’éditeur
                     </Button>
-                  </>
+                  </div>
                 )}
               />
             ) : (
@@ -630,25 +442,3 @@ export default function SimulateurPageClient() {
 }
 
 /** Studio masqué par l’administration : message court et pistes pour continuer. */
-function ComingSoonPanel({
-  title,
-  text,
-  actions,
-}: {
-  title: string;
-  text: string;
-  actions: React.ReactNode;
-}) {
-  return (
-    <div className="rounded-[1.25rem] border border-border bg-surface p-6 sm:p-10 text-center space-y-4">
-      <span className="w-12 h-12 rounded-2xl bg-[#d7f6e9] text-primary-solid dark:bg-primary/15 inline-flex items-center justify-center">
-        <Clock className="w-6 h-6" aria-hidden />
-      </span>
-      <div className="space-y-1.5 max-w-md mx-auto">
-        <h2 className="font-display text-lg sm:text-xl font-semibold text-foreground">{title}</h2>
-        <p className="text-sm text-muted">{text}</p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-2.5">{actions}</div>
-    </div>
-  );
-}

@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Building2, KeyRound, Sparkles } from '@/components/icons';
+import { ArrowRight, Building2, Armchair, Store } from '@/components/icons';
+import CoverImage from '@/components/marketplace/CoverImage';
 import { formatFc } from '@/config/landingPricing';
 import { cn } from '@/lib/cn';
 import {
@@ -43,24 +44,15 @@ export function relatedVenueHref(venue: PublicVenue, embedded?: boolean) {
 
 function OfferIcon({ kind }: { kind: RelatedOfferKind }) {
   if (kind === 'venue') return <Building2 className="w-5 h-5 text-primary" aria-hidden />;
-  if (kind === 'rental') return <KeyRound className="w-5 h-5 text-primary" aria-hidden />;
-  return <Sparkles className="w-5 h-5 text-festive-accent" aria-hidden />;
+  if (kind === 'rental') return <Armchair className="w-5 h-5 text-primary" aria-hidden />;
+  return <Store className="w-5 h-5 text-festive-accent" aria-hidden />;
 }
 
-const PLACEHOLDER_LABEL: Record<RelatedOfferKind, string> = {
-  venue: 'Photos de la salle bientôt en ligne',
-  service: 'Photos bientôt en ligne',
-  rental: 'Photos du matériel bientôt en ligne',
-};
-
-/** Visuel de remplacement quand l’offre n’a pas encore de photo : jamais un grand bloc vide. */
+/** Sans photo (ou photo introuvable) : l’icône du métier sur un aplat. */
 function OfferCoverPlaceholder({ kind }: { kind: RelatedOfferKind }) {
   return (
-    <div className="relative flex h-full min-h-[8rem] w-full flex-col items-center justify-center gap-2 overflow-hidden bg-gradient-to-br from-primary/15 via-surface-muted to-surface sm:absolute sm:inset-0">
-      <span className="relative inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-surface/80 shadow-[var(--shadow-soft)]">
-        <OfferIcon kind={kind} />
-      </span>
-      <span className="relative text-xs font-medium text-muted">{PLACEHOLDER_LABEL[kind]}</span>
+    <div className="flex h-full w-full items-center justify-center bg-surface-muted">
+      <OfferIcon kind={kind} />
     </div>
   );
 }
@@ -102,8 +94,8 @@ export function RelatedOfferCard({
     >
       <div className={cn('relative aspect-[16/10] overflow-hidden bg-surface-muted', wide && 'sm:aspect-auto sm:min-h-[13rem] sm:w-[46%] sm:shrink-0')}>
         {cover ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <CoverImage
+            fallback={<OfferCoverPlaceholder kind={kind} />}
             src={sizedMediaUrl(cover, wide ? 720 : 360)}
             srcSet={listingSrcSet(cover, [360, 720])}
             sizes={wide ? '(min-width: 640px) 46vw, 100vw' : '(min-width: 1024px) 360px, (min-width: 640px) 45vw, 100vw'}
@@ -163,8 +155,8 @@ export function RelatedOfferRow({
     >
       <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-button)] bg-surface-muted">
         {cover ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <CoverImage
+            fallback={<OfferCoverPlaceholder kind={kind} />}
             src={sizedMediaUrl(cover, 160)}
             srcSet={listingSrcSet(cover, [160, 280])}
             sizes="56px"
@@ -174,9 +166,7 @@ export function RelatedOfferRow({
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center">
-            <OfferIcon kind={kind} />
-          </div>
+          <OfferCoverPlaceholder kind={kind} />
         )}
       </div>
       <div className="min-w-0 flex-1">

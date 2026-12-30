@@ -22,8 +22,8 @@ import {
 } from '@/lib/marketplace';
 import { roomTypeLabels, type RoomType } from '@/lib/roomLayoutUtils';
 import type { MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
-import { Building2 } from '@/components/icons';
 import MarketplaceActivityFeed from '@/components/marketplace/MarketplaceActivityFeed';
+import { listingHasActivity } from '@/lib/listingActivity';
 import ListingReviews from '@/components/marketplace/ListingReviews';
 import { trackListingView } from '@/lib/marketplaceReviews';
 import { goToListingInquire } from '@/lib/listingInquire';
@@ -88,11 +88,9 @@ export default function MarketplaceVenueDetailPage({ initial = null }: { initial
         backLabel="Toutes les salles"
         loading={loading}
         error={error || (!loading && !venue ? 'Salle introuvable.' : '')}
-        errorIcon={<Building2 className="w-10 h-10 text-muted mx-auto mb-3" />}
         errorMessage="Salle introuvable."
         onRetry={() => setReloadNonce((n) => n + 1)}
         heroUrl={venue?.photos[0]}
-        fallbackIcon={<Building2 className="w-12 h-12" />}
         chip={venue ? (roomTypeLabels[venue.roomType as RoomType] || venue.roomType) : ''}
         title={venue?.headline || ''}
         subtitle={venue?.orgName || ''}
@@ -121,15 +119,18 @@ export default function MarketplaceVenueDetailPage({ initial = null }: { initial
           <div className="flex flex-col gap-8">
             <ListingDetailIntro
               facts={[
+                venue.orgSlug && venue.orgName
+                  ? { label: 'Prestataire', value: venue.orgName, href: `/marketplace/vitrine/${encodeURIComponent(venue.orgSlug)}` }
+                  : null,
                 formatLocationLine(venue) ? { label: 'Lieu', value: formatLocationLine(venue) } : null,
                 venue.address ? { label: 'Adresse', value: venue.address } : null,
                 venue.capacity ? { label: 'Capacité', value: `${venue.capacity} places` } : null,
-              ].filter(Boolean) as Array<{ label: string; value: string }>}
+              ].filter((fact) => fact !== null)}
               description={venue.description}
               onItinerary={venue.latitude != null && venue.longitude != null ? () => startRoute(item.id) : undefined}
             />
             <ListingPublicDetails details={venue.details} kind="venue" />
-            <ListingReviews kind="venue" slug={venue.slug} vendorSlug={venue.orgSlug} vendorName={venue.orgName} />
+            <ListingReviews kind="venue" slug={venue.slug} vendorName={venue.orgName} />
           </div>
         ) : null}
         availability={venue ? (
@@ -147,25 +148,21 @@ export default function MarketplaceVenueDetailPage({ initial = null }: { initial
           />
         ) : null}
         relationStatus={venue?.slug ? <ListingRelationStatus kind="venue" slug={venue.slug} /> : null}
-        map={venue && item ? (
-          venue.latitude != null && venue.longitude != null ? (
-            <ListingMapPanel
-              mapRef={mapRef}
-              marker={catalogueItemToMapMarker(item)}
-              city={venue.city}
-              locationLine={formatLocationLine(venue)}
-              address={venue.address}
-              wantRoute={wantRoute}
-              onStartRoute={() => {
-                setWantRoute(true);
-                mapRef.current?.startDirectionsFor(item.id);
-              }}
-            />
-          ) : (
-            <p className="text-sm text-muted">Aucune position n’a encore été indiquée pour cette salle.</p>
-          )
+        map={venue && item && venue.latitude != null && venue.longitude != null ? (
+          <ListingMapPanel
+            mapRef={mapRef}
+            marker={catalogueItemToMapMarker(item)}
+            city={venue.city}
+            locationLine={formatLocationLine(venue)}
+            address={venue.address}
+            wantRoute={wantRoute}
+            onStartRoute={() => {
+              setWantRoute(true);
+              mapRef.current?.startDirectionsFor(item.id);
+            }}
+          />
         ) : null}
-        activity={venue ? (
+        activity={venue && listingHasActivity(venue, 'venue') ? (
           <MarketplaceActivityFeed
             scope={{ kind: 'venue', slug: venue.slug }}
             authorLabel={venue.headline || venue.orgName || 'Cette salle'}

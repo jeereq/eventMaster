@@ -1,15 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  CreditCard,
-  Loader2,
-  ShieldCheck,
-  Smartphone,
-} from '@/components/icons';
-import { Modal, Button, ConfirmDialog } from '@/components/ui';
+import { CheckCircle2 } from '@/components/icons';
+import { Alert, Modal, Button, ConfirmDialog } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { FlexPayMobileOperatorId } from '@/lib/flexPayOperators';
 import type { BillingCycle, PlanId } from '@/config/landingPricing';
@@ -177,16 +170,13 @@ export default function SubscriptionFlexPayModal({
         onClose();
       }}
       size="sm"
-      title={retryRequestId ? 'Reprendre le paiement' : isRenew ? 'Renouveler le forfait' : 'Payer l’abonnement'}
-      description={`${planName}${priceLabel ? ` · ${priceLabel}` : ''} · FlexPay`}
+      title={step === 'success' ? 'Paiement validé' : retryRequestId ? 'Reprendre le paiement' : isRenew ? 'Renouveler le forfait' : 'Payer l’abonnement'}
+      description={[planName, priceLabel].filter(Boolean).join(' · ')}
     >
       {step === 'success' && (
-        <div className="py-8 text-center space-y-3 animate-fade-in">
-          <div className="w-14 h-14 rounded-full bg-primary/15 text-primary flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-          <h4 className="text-base font-bold text-foreground">Paiement validé</h4>
-          <p className="text-xs text-muted">{successMessage}</p>
+        <div className="flex items-start gap-3 py-2 animate-fade-in motion-reduce:animate-none" role="status">
+          <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-primary" aria-hidden />
+          <p className="text-[15px] text-foreground">{successMessage}</p>
         </div>
       )}
 
@@ -211,24 +201,7 @@ export default function SubscriptionFlexPayModal({
       )}
 
       {step === 'form' && (
-        <form onSubmit={handleSubmit} className="space-y-4 pt-1">
-          <div className="p-3.5 rounded-2xl bg-primary/10 border border-primary/25 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-foreground truncate">{planName}</p>
-              <p className="text-xs text-muted">
-                {isRenew ? 'Renouvellement' : retryRequestId ? 'Nouvelle tentative' : 'Activation du forfait'}
-              </p>
-            </div>
-            {priceLabel ? (
-              <div className="text-right shrink-0">
-                <span className="text-sm font-black text-primary block">{chargeLabel || priceLabel}</span>
-                <span className="text-xs text-muted">
-                  {paymentMethod === 'mobile' && currency === 'USD' ? 'TTC (USD)' : 'TTC (FC)'}
-                </span>
-              </div>
-            ) : null}
-          </div>
-
+        <form onSubmit={handleSubmit} className="space-y-5">
           <PaymentAccountPicker
             method={paymentMethod}
             onMethodChange={setPaymentMethod}
@@ -237,45 +210,17 @@ export default function SubscriptionFlexPayModal({
             phone={phone}
             onPhoneChange={setPhone}
             amountFc={amountFc || undefined}
-            amountHint="Montant du forfait prélevé"
             currency={currency}
             onCurrencyChange={setCurrency}
           />
 
           {error ? (
-            <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <Alert variant="error" className="!p-3 text-sm">{error}</Alert>
           ) : null}
 
-          <div className="pt-2 border-t border-border space-y-2">
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              fullWidth
-              loading={loading}
-              leftIcon={
-                loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : paymentMethod === 'card' ? (
-                  <CreditCard className="w-4 h-4" />
-                ) : (
-                  <Smartphone className="w-4 h-4" />
-                )
-              }
-              className="font-bold shadow-sm shadow-primary/30"
-            >
-              {paymentMethod === 'card'
-                ? `Payer ${priceLabel || 'par carte'}`
-                : `Payer ${chargeLabel || priceLabel || 'par Mobile Money'}`}
-            </Button>
-            <div className="flex items-center justify-center gap-1.5 text-xs text-muted text-center pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-              <span>Paiement réel FlexPay · Orange, M-Pesa, Airtel, Afrimoney, Visa / Mastercard</span>
-            </div>
-          </div>
+          <Button type="submit" variant="primary" fullWidth loading={loading} className="min-h-[52px] text-base">
+            {`Payer ${paymentMethod === 'card' ? priceLabel : chargeLabel || priceLabel}`.trim()}
+          </Button>
         </form>
       )}
     </Modal>

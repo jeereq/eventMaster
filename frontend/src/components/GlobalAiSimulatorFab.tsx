@@ -52,6 +52,8 @@ export default function GlobalAiSimulatorFab() {
   const [coversAction, setCoversAction] = useState(false);
   /** Page d’un événement : icône seule sur ordinateur, masqué sur mobile (« Simulateur » est dans la barre du bas). */
   const iconOnly = /^\/dashboard\/events\/[^/]+/.test(pathname);
+  /** Pages publiques : l’icône suffit, le nom reste dans l’infobulle. */
+  const labelHidden = !pathname.startsWith('/dashboard');
 
   const hidden =
     Boolean(access?.isProtocolOnly) ||
@@ -168,7 +170,7 @@ export default function GlobalAiSimulatorFab() {
           pathname.startsWith('/dashboard') && 'max-md:hidden',
           iconOnly
             ? 'hidden md:inline-flex items-center justify-center w-12 h-12 rounded-full'
-            : 'inline-flex items-center gap-3 min-h-12 p-1.5 rounded-full lg:pr-5',
+            : cn('inline-flex items-center gap-3 min-h-12 p-1.5 rounded-full', !labelHidden && 'lg:pr-5'),
           'cursor-pointer touch-manipulation text-left',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           placement.mood === 'celebrate' ? 'text-stage-foreground' : 'text-foreground',
@@ -186,7 +188,7 @@ export default function GlobalAiSimulatorFab() {
         >
           <Icon className="h-[18px] w-[18px]" aria-hidden />
         </span>
-        <span className={cn('min-w-0 text-sm font-bold tracking-tight', iconOnly ? 'sr-only' : 'max-lg:sr-only')}>{placement.label}</span>
+        <span className={cn('min-w-0 text-sm font-bold tracking-tight', iconOnly || labelHidden ? 'sr-only' : 'max-lg:sr-only')}>{placement.label}</span>
         {showCounter && !iconOnly ? (
           <span
             className={cn(

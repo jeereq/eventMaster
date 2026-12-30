@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { AlertCircle, ImagePlus, PenLine, Upload, Users, Video, X } from '@/components/icons';
 import { ROOM_PLAN_PHOTO_ACCEPT, ROOM_PLAN_VIDEO_ACCEPT, ROOM_PLAN_VIDEO_MAX_SECONDS } from '@/lib/roomPlanAi';
 import { Button, Input } from '@/components/ui';
+import { STUDIO_FIELD, STUDIO_LABEL, StudioSegmented } from '@/components/StudioAiTabs';
 import { cn } from '@/lib/cn';
 
 /**
@@ -132,9 +133,10 @@ export default function RoomPlanAiComposeForm({
   onRecharge,
   onShowExamples,
   beforeBrief,
+  briefTools,
   note,
   video,
-  hideCapacity = false,
+  light = false,
 }: {
   idPrefix: string;
   intent: RoomPlanComposeIntent;
@@ -154,19 +156,39 @@ export default function RoomPlanAiComposeForm({
   onShowExamples: () => void;
   /** Champs propres à l’hôte, posés avant la description (ex. type de salle). */
   beforeBrief?: React.ReactNode;
+  /** Studios publics : lien posé à droite du titre de la description. */
+  briefTools?: React.ReactNode;
   /** Rappel affiché sous le formulaire (ex. salle actuelle, plan remplacé). */
   note?: React.ReactNode;
   /** Ajoute le point de départ « Vidéo » (absent du simulateur public). */
   video?: RoomPlanComposeVideo;
-  /** L’hôte demande déjà le nombre d’invités : pas de second raccourci. */
-  hideCapacity?: boolean;
+  /** Studios publics : sans aide, sans idées ni compteur ; l’hôte demande déjà le nombre d’invités. */
+  light?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const briefField = (
+    <textarea
+      id={`${idPrefix}-brief`}
+      rows={intent === 'brief' && !light ? 4 : 2}
+      maxLength={1500}
+      value={prompt}
+      disabled={busy}
+      onChange={(event) => onPromptChange(event.target.value)}
+      placeholder={intent === 'video'
+        ? 'Ex. Grand Théâtre de Kinshasa, 2 000 places, un balcon. Ou : la salle fait 25 m sur 14, scène au fond…'
+        : intent === 'photo'
+        ? 'Ex. Stade des Martyrs, tribune officielle à gauche. Ou : garder la scène au fond, 10 tables rondes…'
+        : 'Ex. Mariage de 120 invités, tables rondes, piste de danse au centre, estrade d’honneur…'}
+      className={light
+        ? cn(STUDIO_FIELD, 'min-h-24 resize-y py-3')
+        : 'w-full rounded-[var(--radius-button)] border border-border bg-surface px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 resize-y'}
+    />
+  );
 
   return (
-    <div className="space-y-4">
+    <div className={light ? 'space-y-5' : 'space-y-4'}>
       <input
         ref={fileRef}
         type="file"
@@ -195,6 +217,18 @@ export default function RoomPlanAiComposeForm({
         />
       ) : null}
 
+      {light ? (
+        <StudioSegmented
+          label="Point de départ"
+          value={intent}
+          options={[
+            { id: 'brief', label: 'Décrire la salle' },
+            { id: 'photo', label: 'Partir d’une photo' },
+          ]}
+          onChange={onIntentChange}
+          disabled={busy}
+        />
+      ) : (
       <div
         role="radiogroup"
         aria-label="Point de départ"
@@ -237,6 +271,7 @@ export default function RoomPlanAiComposeForm({
           );
         })}
       </div>
+      )}
 
       {intent === 'photo' ? (
         <div
@@ -252,7 +287,8 @@ export default function RoomPlanAiComposeForm({
             if (dropped) onPickFile(dropped);
           }}
           className={cn(
-            'rounded-[var(--radius-card)] border-2 border-dashed transition overflow-hidden',
+            'rounded-[var(--radius-card)] transition overflow-hidden',
+            light ? 'border-[1.5px]' : 'border-2 border-dashed',
             isDraggingOver ? 'border-primary bg-primary/10' : 'border-border bg-surface',
           )}
         >
@@ -263,7 +299,8 @@ export default function RoomPlanAiComposeForm({
               <div className="min-w-0 flex-1 space-y-2">
                 <p className="text-sm font-semibold text-foreground truncate">{file?.name}</p>
                 <p className="text-xs text-muted">
-                  {file ? `${(file.size / (1024 * 1024)).toFixed(2)} Mo` : ''} · l’IA reprend les murs, les tables et le décor visibles.
+                  {file ? `${(file.size / (1024 * 1024)).toFixed(2)} Mo` : ''}
+                  {light ? null : ' · l’IA reprend les murs, les tables et le décor visibles.'}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>
@@ -275,6 +312,19 @@ export default function RoomPlanAiComposeForm({
                 </div>
               </div>
             </div>
+          ) : light ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              className="flex min-h-[72px] w-full items-center gap-3 px-4 text-left touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+            >
+              <ImagePlus className="h-6 w-6 shrink-0 text-primary-solid dark:text-primary" aria-hidden />
+              <span>
+                <span className="block text-[15px] font-semibold text-foreground">Ajouter la photo de la salle</span>
+                <span className="block text-[13px] text-muted">JPEG, PNG ou WebP, 8 Mo max</span>
+              </span>
+            </button>
           ) : (
             <button
               type="button"
@@ -456,32 +506,30 @@ export default function RoomPlanAiComposeForm({
 
       {beforeBrief}
 
-      <label className="block space-y-1.5" htmlFor={`${idPrefix}-brief`}>
-        <span className="flex items-center justify-between gap-2">
-          <span className="font-display text-lg font-semibold text-foreground">
-            {intent === 'brief' ? 'Votre événement' : 'Précisions (facultatif)'}
+      {light ? (
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={`${idPrefix}-brief`} className={STUDIO_LABEL}>
+              {intent === 'brief' ? 'Décrivez la fête en une phrase' : 'Précisions (facultatif)'}
+            </label>
+            {briefTools ? <span className="-mb-2 -mt-4 flex items-center">{briefTools}</span> : null}
+          </div>
+          {briefField}
+        </div>
+      ) : (
+        <label className="block space-y-1.5" htmlFor={`${idPrefix}-brief`}>
+          <span className="flex items-center justify-between gap-2">
+            <span className="font-display text-lg font-semibold text-foreground">
+              {intent === 'brief' ? 'Votre événement' : 'Précisions (facultatif)'}
+            </span>
+            <span className="text-xs text-muted tabular-nums">{prompt.length}/1500</span>
           </span>
-          <span className="text-xs text-muted tabular-nums">{prompt.length}/1500</span>
-        </span>
-        <textarea
-          id={`${idPrefix}-brief`}
-          rows={intent === 'brief' ? 4 : 2}
-          maxLength={1500}
-          value={prompt}
-          disabled={busy}
-          onChange={(event) => onPromptChange(event.target.value)}
-          placeholder={intent === 'video'
-            ? 'Ex. Grand Théâtre de Kinshasa, 2 000 places, un balcon. Ou : la salle fait 25 m sur 14, scène au fond…'
-            : intent === 'photo'
-            ? 'Ex. Stade des Martyrs, tribune officielle à gauche. Ou : garder la scène au fond, 10 tables rondes…'
-            : 'Ex. Mariage de 120 invités, tables rondes, piste de danse au centre, estrade d’honneur…'}
-          className="w-full rounded-[var(--radius-button)] border border-border bg-surface px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 resize-y"
-        />
-      </label>
+          {briefField}
+        </label>
+      )}
 
-      {intent === 'brief' ? (
+      {intent === 'brief' && !light ? (
         <div className="space-y-2">
-          {hideCapacity ? null : (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-muted font-semibold flex items-center gap-1 mr-0.5">
               <Users className="w-3.5 h-3.5 text-primary" aria-hidden />
@@ -499,7 +547,6 @@ export default function RoomPlanAiComposeForm({
               </button>
             ))}
           </div>
-          )}
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-muted font-semibold mr-0.5">Idées</span>
             {ROOM_SCENARIOS.map((sc) => (

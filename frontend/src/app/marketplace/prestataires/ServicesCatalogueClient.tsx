@@ -54,7 +54,7 @@ const QUERY_OPTS = {
 
 function MarketplaceServicesPageInner({ initial }: { initial: PublicService[] | null }) {
   const { mode, setView, gridCols, setGridCols } = useCatalogueView();
-  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, setPage } = useCatalogueQueryState(QUERY_OPTS);
+  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, hasCriteria, clearSearch, setPage } = useCatalogueQueryState(QUERY_OPTS);
   const [services, setServices] = useState<PublicService[]>(initial ?? []);
   const [loading, setLoading] = useState(!initial);
   // Première page déjà rendue par le serveur (liens lisibles par les moteurs) : pas d'écran d'attente
@@ -135,7 +135,6 @@ function MarketplaceServicesPageInner({ initial }: { initial: PublicService[] | 
     <CatalogueSearchLayout
       activeNav="services"
       heroTitle="Prestataires"
-      heroDescription="Traiteurs, décorateurs, DJ et photographes."
       mode={mode}
       onViewChange={setView}
       gridCols={gridCols}
@@ -143,8 +142,8 @@ function MarketplaceServicesPageInner({ initial }: { initial: PublicService[] | 
       markers={markers}
       loading={loading}
       error={error}
-      emptyTitle="Aucun prestataire"
-      emptyDescription="Élargissez la ville ou le métier."
+      emptyTitle={hasCriteria ? 'Aucun prestataire pour cette recherche' : 'Aucun prestataire en ligne'}
+      onClearSearch={hasCriteria ? clearSearch : undefined}
       page={page}
       pageSize={pageSize}
       onPageChange={setPage}
@@ -156,11 +155,8 @@ function MarketplaceServicesPageInner({ initial }: { initial: PublicService[] | 
       searchOriginLabel={applied.proximity === 'around' ? 'Vous êtes ici' : 'Lieu de recherche'}
       cta={{
         title: 'Vous proposez un métier ?',
-        description: 'Publiez votre fiche.',
         primaryHref: '/register?kind=VENDOR&intent=vendor&action=services',
         primaryLabel: 'Proposer mes services',
-        secondaryHref: '/contact',
-        secondaryLabel: 'Nous contacter',
       }}
       renderFilters={(variant) => (
         <CatalogueFilterBar

@@ -56,10 +56,7 @@ export default function ListingActivityHighlights({
   return (
     <section className={cn('space-y-3', !prominent && 'pt-4 border-t border-border', className)}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h2 className={prominent ? 'font-display text-lg font-semibold text-foreground sm:text-xl' : 'text-sm font-semibold text-foreground'}>{title}</h2>
-          <p className={cn(prominent ? 'text-sm' : 'text-xs', 'text-muted')}>Récents clichés de {authorLabel}</p>
-        </div>
+        <h2 className={cn('min-w-0 font-semibold text-foreground', prominent ? 'font-display text-lg sm:text-xl' : 'text-sm')}>{title}</h2>
         {onViewAllActivity ? (
           <button
             type="button"

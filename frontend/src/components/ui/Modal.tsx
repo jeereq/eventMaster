@@ -271,7 +271,7 @@ export default function Modal({
           style={viewportMaxHeight && placement !== 'right' ? { maxHeight: viewportMaxHeight } : undefined}
         >
           {showHeader && (
-            <div className={cn('flex items-start justify-between gap-4 shrink-0', sober ? 'px-5 pt-5 pb-1 sm:px-6 sm:pt-6' : 'p-5 sm:p-6 border-b border-border')}>
+            <div className={cn('flex justify-between gap-4 shrink-0', description ? 'items-start' : 'items-center', sober ? 'px-5 pt-5 pb-1 sm:px-6 sm:pt-6' : 'p-5 sm:p-6 border-b border-border')}>
               <div className="min-w-0">
                 {title && (
                   <h2 id={titleId} className="text-lg font-bold text-foreground tracking-tight break-words">

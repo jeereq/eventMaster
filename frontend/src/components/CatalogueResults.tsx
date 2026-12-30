@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Building2, Calendar, KeyRound, Sparkles } from '@/components/icons';
+import { ArrowRight, Building2, Calendar, Armchair, Store } from '@/components/icons';
+import CoverImage from '@/components/marketplace/CoverImage';
 import { cn } from '@/lib/cn';
 import { EmptyState, listStackClass, StatusPill, useSoberUi } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -24,8 +25,8 @@ const GRID_CLASS: Record<CatalogueGridCols, string> = {
 
 function kindIcon(kind: CatalogueDisplayKind) {
   if (kind === 'event') return Calendar;
-  if (kind === 'rental') return KeyRound;
-  if (kind === 'service') return Sparkles;
+  if (kind === 'rental') return Armchair;
+  if (kind === 'service') return Store;
   return Building2;
 }
 
@@ -51,11 +52,16 @@ function Cover({
   const displayKind = catalogueItemDisplayKind(item);
   const accent = catalogueKindAccent(displayKind);
   const Icon = kindIcon(displayKind);
+  const placeholder = (
+    <div className={cn('flex items-center justify-center', accent.cover, className)}>
+      <Icon className="w-10 h-10" strokeWidth={2.2} />
+    </div>
+  );
   if (item.coverUrl) {
     const srcSet = listingSrcSet(item.coverUrl, [...widths]);
     return (
-      // eslint-disable-next-line @next/next/no-img-element -- Cloudinary/Unsplash srcset, pas de hop next/image
-      <img
+      <CoverImage
+        fallback={placeholder}
         src={sizedMediaUrl(item.coverUrl, fallbackWidth)}
         srcSet={srcSet}
         sizes={sizes}
@@ -69,11 +75,7 @@ function Cover({
       />
     );
   }
-  return (
-    <div className={cn('flex items-center justify-center', accent.cover, className)}>
-      <Icon className="w-10 h-10" strokeWidth={2.2} />
-    </div>
-  );
+  return placeholder;
 }
 
 function VisibilityMark({ item }: { item: CatalogueItem }) {

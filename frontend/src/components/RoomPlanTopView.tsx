@@ -518,7 +518,7 @@ export default function RoomPlanTopView({ blueprint, showLabels: labels = true, 
               return (
                 <span
                   key={`${item.id}-label`}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 max-w-[9rem] truncate whitespace-nowrap rounded-full border border-slate-900/10 bg-white/90 px-1.5 py-px font-semibold leading-tight text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.35)] tabular-nums"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 max-w-[9rem] truncate whitespace-nowrap rounded-full border border-slate-900/10 bg-[#fff]/90 px-1.5 py-px font-semibold leading-tight text-[#0f172a] shadow-[0_1px_3px_rgba(15,23,42,0.35)] tabular-nums"
                   style={{
                     left: `${(top.cx / W) * 100}%`,
                     top: `${(top.cy / H) * 100}%`,

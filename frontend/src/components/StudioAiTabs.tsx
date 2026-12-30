@@ -7,6 +7,74 @@ import { aiTokenBalanceLabel, type AiAllowance } from '@/lib/aiTokens';
 
 export type StudioAiTabId = 'create' | 'history' | 'prompts';
 
+/** Champs, libellés et liens des studios publics (budget, invitation, plan de salle). */
+export const STUDIO_FIELD =
+  'block w-full min-h-12 rounded-[6px] border-[1.5px] border-border bg-background px-3.5 text-base sm:text-[15px] text-foreground placeholder:text-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:border-primary-solid disabled:opacity-60';
+export const STUDIO_LABEL = 'mb-1.5 block text-[13px] font-semibold text-foreground';
+export const STUDIO_LINK =
+  'inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary-solid dark:text-primary underline decoration-1 decoration-[#b9b5ac] underline-offset-4 hover:decoration-current rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+/** Choix sélectionné ou non : pastilles, exemples. */
+export function studioChoiceTone(active: boolean) {
+  return active
+    ? 'border-primary-solid bg-[#e3f3ec] text-[#275a3d] dark:bg-primary/15 dark:text-primary'
+    : 'border-border bg-surface text-foreground hover:border-primary/50';
+}
+/** Interrupteur segmenté d’un studio public (type de carte, point de départ). */
+export function StudioSegmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<{ id: T; label: string }>;
+  onChange: (next: T) => void;
+  disabled?: boolean;
+}) {
+  const refs = useRef<Partial<Record<T, HTMLButtonElement | null>>>({});
+  const move = (event: React.KeyboardEvent, index: number) => {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = options[(index + step + options.length) % options.length].id;
+    onChange(next);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-[8px] bg-surface-muted p-1"
+    >
+      {options.map((option, index) => {
+        const active = option.id === value;
+        return (
+          <button
+            key={option.id}
+            ref={(node) => { refs.current[option.id] = node; }}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            tabIndex={active ? 0 : -1}
+            disabled={disabled}
+            onClick={() => { if (!active) onChange(option.id); }}
+            onKeyDown={(event) => move(event, index)}
+            className={cn(
+              'min-h-11 min-w-0 rounded-[6px] px-2 py-1.5 text-center text-sm leading-tight transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60',
+              active ? 'bg-surface font-semibold text-foreground' : 'text-muted hover:text-foreground',
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const TABS: Array<{
   id: StudioAiTabId;
   label: string;
@@ -112,6 +180,58 @@ export function StudioAiTabs({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Studios publics : « Exemples » et « Historique » en simples liens, pour laisser la saisie seule à l’écran.
+ * Dans ces deux vues, un seul lien ramène à la composition.
+ */
+export function StudioQuietLinks({
+  value,
+  onChange,
+  idPrefix,
+  disabled = false,
+  only,
+  className,
+}: {
+  value: StudioAiTabId;
+  onChange: (id: StudioAiTabId) => void;
+  idPrefix: string;
+  disabled?: boolean;
+  /** Un seul des deux liens, posé à côté de ce qu’il concerne (exemples près du texte, historique près du résultat). */
+  only?: 'prompts' | 'history';
+  className?: string;
+}) {
+  const links: Array<{ id: StudioAiTabId; label: string }> = value === 'create'
+    ? ([{ id: 'prompts', label: 'Exemples' }, { id: 'history', label: 'Historique' }] as const).filter((link) => !only || link.id === only)
+    : [{ id: 'create', label: 'Retour' }];
+  /** Le lien cliqué disparaît : le focus passe au lien qui fait le chemin inverse. */
+  const open = (next: StudioAiTabId) => {
+    const target = next === 'create' ? value : 'create';
+    onChange(next);
+    requestAnimationFrame(() => document.getElementById(`${idPrefix}-link-${target}`)?.focus());
+  };
+
+  return (
+    <div className={cn('-mr-2 flex shrink-0 items-center gap-1', className)}>
+      {links.map((link) => (
+        <button
+          key={link.id}
+          id={`${idPrefix}-link-${link.id}`}
+          type="button"
+          disabled={disabled}
+          onClick={() => open(link.id)}
+          className={cn(
+            'inline-flex min-h-11 items-center rounded-[6px] px-2 text-sm font-medium text-primary-solid dark:text-primary touch-manipulation',
+            'underline decoration-1 decoration-[#b9b5ac] underline-offset-4 hover:decoration-current',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50',
+          )}
+        >
+          {link.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -271,18 +391,13 @@ export function StudioToolbar({
   );
 }
 
-/**
- * Barre d’action collée en bas de la colonne de saisie.
- * Posée dans la page (`inline`), elle se cale au-dessus de la barre de navigation mobile.
- */
-export function studioActionBarClass(inline: boolean) {
+/** Barre d’action d’un studio public : collée en bas sur téléphone et tablette, posée sous le formulaire sur ordinateur. */
+export function studioQuietActionBarClass(inline: boolean) {
   return cn(
-    'sticky z-30 mt-auto -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 border-t border-border',
-    'bg-surface shadow-[0_-10px_28px_-16px_rgba(0,0,0,0.2)]',
+    'mt-6 max-xl:sticky max-xl:z-30 max-xl:-mx-[var(--studio-pad)] max-xl:border-t max-xl:border-border max-xl:bg-surface max-xl:px-[var(--studio-pad)] max-xl:pt-3',
     inline
-      // pb-5 : l’aide sous le bouton reste lisible au-dessus du bouton central bombé de la barre mobile.
-      ? 'bottom-[calc(var(--em-site-bottom-nav)+var(--em-site-install-bar))] md:bottom-0 pb-5 md:pb-3'
-      : 'bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+      ? 'max-xl:bottom-[calc(var(--em-site-bottom-nav)+var(--em-site-install-bar))] md:max-xl:bottom-0 max-md:pb-5 md:max-xl:pb-3'
+      : 'max-xl:bottom-0 max-xl:pb-[max(0.75rem,env(safe-area-inset-bottom))]',
   );
 }
 

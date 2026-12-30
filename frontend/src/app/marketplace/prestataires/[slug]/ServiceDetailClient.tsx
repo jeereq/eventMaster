@@ -23,8 +23,8 @@ import {
   type PublicService,
 } from '@/lib/marketplace';
 import type { MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
-import { Sparkles, KeyRound } from '@/components/icons';
 import MarketplaceActivityFeed from '@/components/marketplace/MarketplaceActivityFeed';
+import { listingHasActivity } from '@/lib/listingActivity';
 import ListingReviews from '@/components/marketplace/ListingReviews';
 import { trackListingView } from '@/lib/marketplaceReviews';
 
@@ -91,11 +91,9 @@ export default function MarketplaceServiceDetailPage({ initial = null }: { initi
         backLabel={isRental ? 'Tout le matériel & équipements' : 'Tous les prestataires'}
         loading={loading}
         error={error || (!loading && !service ? (isRental ? 'Fiche matériel introuvable.' : 'Prestation introuvable.') : '')}
-        errorIcon={isRental ? <KeyRound className="w-10 h-10 text-muted mx-auto mb-3" /> : <Sparkles className="w-10 h-10 text-muted mx-auto mb-3" />}
         errorMessage={isRental ? 'Fiche matériel introuvable.' : 'Prestation introuvable.'}
         onRetry={() => setReloadNonce((n) => n + 1)}
         heroUrl={service?.photos[0]}
-        fallbackIcon={isRental ? <KeyRound className="w-12 h-12" /> : <Sparkles className="w-12 h-12" />}
         chip={service?.categoryLabel || ''}
         title={service?.title || ''}
         subtitle={service?.orgName || ''}
@@ -119,14 +117,17 @@ export default function MarketplaceServiceDetailPage({ initial = null }: { initi
         <div className="flex flex-col gap-8">
             <ListingDetailIntro
               facts={[
+                service.orgSlug && service.orgName
+                  ? { label: 'Prestataire', value: service.orgName, href: `/marketplace/vitrine/${encodeURIComponent(service.orgSlug)}` }
+                  : null,
                 formatLocationLine(service) ? { label: 'Zone', value: formatLocationLine(service) } : null,
                 mobilityLabel ? { label: 'Déplacement', value: mobilityLabel } : null,
-              ].filter(Boolean) as Array<{ label: string; value: string }>}
+              ].filter((fact) => fact !== null)}
               description={service.description}
               onItinerary={service.latitude != null && service.longitude != null ? () => startRoute(item.id) : undefined}
             />
             <ListingPublicDetails details={service.details} kind={isRental ? 'rental' : 'service'} />
-            <ListingReviews kind="service" slug={service.slug} vendorSlug={service.orgSlug} vendorName={service.orgName} />
+            <ListingReviews kind="service" slug={service.slug} vendorName={service.orgName} />
           </div>
         ) : null}
         availability={service ? (
@@ -144,24 +145,20 @@ export default function MarketplaceServiceDetailPage({ initial = null }: { initi
           />
         ) : null}
         relationStatus={service?.slug ? <ListingRelationStatus kind="service" slug={service.slug} /> : null}
-        map={service && item ? (
-          service.latitude != null && service.longitude != null ? (
-            <ListingMapPanel
-              mapRef={mapRef}
-              marker={catalogueItemToMapMarker(item)}
-              city={service.city}
-              locationLine={formatLocationLine(service)}
-              wantRoute={wantRoute}
-              onStartRoute={() => {
-                setWantRoute(true);
-                mapRef.current?.startDirectionsFor(item.id);
-              }}
-            />
-          ) : (
-            <p className="text-sm text-muted">Aucune position n’a encore été indiquée pour {isRental ? 'ce matériel' : 'cette prestation'}.</p>
-          )
+        map={service && item && service.latitude != null && service.longitude != null ? (
+          <ListingMapPanel
+            mapRef={mapRef}
+            marker={catalogueItemToMapMarker(item)}
+            city={service.city}
+            locationLine={formatLocationLine(service)}
+            wantRoute={wantRoute}
+            onStartRoute={() => {
+              setWantRoute(true);
+              mapRef.current?.startDirectionsFor(item.id);
+            }}
+          />
         ) : null}
-        activity={service?.orgSlug ? (
+        activity={service?.orgSlug && listingHasActivity(service, 'service') ? (
           <MarketplaceActivityFeed
             scope={{ kind: 'vendor', slug: service.orgSlug }}
             authorLabel={service.orgName || 'Ce prestataire'}

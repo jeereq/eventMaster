@@ -3,11 +3,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowDown, ArrowLeft, Check, MapPin, Share2, Store, Users } from '@/components/icons';
+import { ArrowDown, ArrowLeft, Check, MapPin, Share2, Users } from '@/components/icons';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import PublicPageShell from '@/components/PublicPageShell';
-import { Button, EmptyState, Skeleton } from '@/components/ui';
+import PublicEmptyState from '@/components/PublicEmptyState';
+import { Button, Skeleton } from '@/components/ui';
 import MarketplaceActivityFeed from '@/components/marketplace/MarketplaceActivityFeed';
 import ListingActivityHighlights from '@/components/marketplace/ListingActivityHighlights';
 import ListingReviews from '@/components/marketplace/ListingReviews';
@@ -45,15 +46,6 @@ function OfferGrid({ count, children }: { count: number; children: React.ReactNo
   return (
     <div className={cn('grid grid-cols-1 gap-4', count === 1 ? 'lg:max-w-4xl' : 'sm:grid-cols-2 lg:grid-cols-3')}>
       {children}
-    </div>
-  );
-}
-
-function StatTile({ value, label }: { value: React.ReactNode; label: string }) {
-  return (
-    <div className="rounded-2xl border border-border bg-background/60 px-3.5 py-3">
-      <p className="font-display text-xl font-semibold tabular-nums text-foreground">{value}</p>
-      <p className="text-xs text-muted">{label}</p>
     </div>
   );
 }
@@ -107,6 +99,9 @@ export default function VendorShowcaseClient({
   const trades = Array.from(new Set([...prestations, ...rentals].map((s) => s.categoryLabel).filter(Boolean)));
   const maxCapacity = venues.reduce((max, v) => Math.max(max, v.capacity || 0), 0);
   const hasRating = Boolean(rating?.count && rating.average != null);
+  const hasReviews = Boolean(rating?.count);
+  // L’aperçu couvre le même périmètre que le fil : vide, il n’y a pas de réalisation à montrer.
+  const hasActivity = !vendor || !Array.isArray(vendor.activityPreview) || vendor.activityPreview.length > 0;
 
   async function share() {
     if (typeof window === 'undefined' || !vendor) return;
@@ -130,8 +125,8 @@ export default function VendorShowcaseClient({
 
   const sections = [
     offerCount ? { id: 'offres', label: 'Offres', count: offerCount } : null,
-    { id: 'avis', label: 'Avis', count: rating?.count || undefined },
-    { id: 'realisations', label: 'Réalisations' },
+    hasReviews ? { id: 'avis', label: 'Avis', count: rating?.count } : null,
+    hasActivity ? { id: 'realisations', label: 'Réalisations' } : null,
   ].filter(Boolean) as Array<{ id: string; label: string; count?: number }>;
 
   return (
@@ -153,22 +148,19 @@ export default function VendorShowcaseClient({
             </div>
           </div>
         ) : error || !vendor ? (
-          <EmptyState illustration="notFound"
-            icon={<Store className="h-7 w-7" />}
+          <PublicEmptyState
             title="Prestataire introuvable"
-            description={error || 'Cette vitrine n’existe pas ou n’est plus en ligne.'}
             action={<Button href="/marketplace">Voir le catalogue</Button>}
           />
         ) : (
           <>
-            <header className="relative overflow-hidden rounded-[1.75rem] border border-border bg-surface shadow-[var(--shadow-soft)]">
-              <div aria-hidden className="h-24 bg-gradient-to-b from-primary/25 via-primary/10 to-transparent sm:h-28" />
-              <div className="space-y-5 px-5 pb-6 sm:px-8 sm:pb-8">
-                <div className="-mt-12 flex flex-col gap-4 sm:-mt-14 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:gap-5">
+            <header>
+              <div className="space-y-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
                     <span
                       aria-hidden
-                      className="inline-flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-primary-solid font-display text-2xl font-semibold text-primary-foreground shadow-[var(--shadow-soft)] ring-4 ring-surface sm:h-24 sm:w-24 sm:text-3xl"
+                      className="inline-flex h-20 w-20 shrink-0 items-center justify-center rounded-[8px] bg-primary-solid font-display text-2xl font-semibold text-primary-foreground"
                     >
                       {initialsOf(vendor.displayName)}
                     </span>
@@ -202,7 +194,7 @@ export default function VendorShowcaseClient({
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col gap-2 min-[420px]:flex-row">
-                    {offerCount ? (
+                    {offerCount && hasActivity ? (
                       <Button href="#offres" leftIcon={<ArrowDown className="h-4 w-4" aria-hidden />}>
                         Voir les offres
                       </Button>
@@ -219,19 +211,10 @@ export default function VendorShowcaseClient({
                 </div>
 
                 {vendor.bio ? <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed text-foreground/85">{vendor.bio}</p> : null}
-
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-                  {venues.length ? <StatTile value={venues.length} label={venues.length > 1 ? 'Salles' : 'Salle'} /> : null}
-                  {prestations.length ? <StatTile value={prestations.length} label={prestations.length > 1 ? 'Prestations' : 'Prestation'} /> : null}
-                  {rentals.length ? <StatTile value={rentals.length} label="Matériel à louer" /> : null}
-                  <StatTile
-                    value={hasRating ? `${rating!.average!.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}/5` : 'Nouveau'}
-                    label={hasRating ? `${rating!.count} avis vérifiés` : 'Pas encore d’avis'}
-                  />
-                </div>
               </div>
             </header>
 
+            {sections.length > 1 ? (
             <nav
               aria-label="Sections de la vitrine"
               className="sticky top-[var(--em-site-header)] z-20 -mx-4 border-b border-border bg-background/90 px-4 sm:-mx-6 sm:px-6"
@@ -250,6 +233,7 @@ export default function VendorShowcaseClient({
                 ))}
               </ul>
             </nav>
+            ) : null}
 
             {/* Le travail de l'équipe d'abord : ses dernières photos, puis ses offres. */}
             <ListingActivityHighlights
@@ -326,16 +310,18 @@ export default function VendorShowcaseClient({
                 ) : null}
               </div>
             ) : (
-              <EmptyState
-                icon={<Store className="h-7 w-7" />}
-                title="Aucune offre publiée pour le moment"
-                description={`${vendor.displayName} n’a pas encore mis de salle ni de prestation en ligne. Revenez bientôt ou parcourez le catalogue.`}
-                action={<Button href="/marketplace" variant="secondary">Parcourir le catalogue</Button>}
+              <PublicEmptyState
+                title="Aucune offre en ligne"
+                action={<Button href="/marketplace" variant="secondary">Voir le catalogue</Button>}
               />
             )}
 
-            <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-8">
-              <ListingReviews kind="vendor" slug={vendor.slug} vendorName={vendor.displayName} showSubject prominent id="avis" />
+            {hasReviews || hasActivity ? (
+            <div className={cn('grid grid-cols-1 gap-10 lg:gap-8', hasReviews && hasActivity && 'lg:grid-cols-2')}>
+              {hasReviews ? (
+                <ListingReviews kind="vendor" slug={vendor.slug} vendorName={vendor.displayName} showSubject prominent id="avis" />
+              ) : null}
+              {hasActivity ? (
               <section id="realisations" aria-labelledby="realisations-title" className="scroll-mt-32 space-y-3">
                 <h2 id="realisations-title" className="font-display text-lg font-semibold text-foreground sm:text-xl">
                   Toutes les réalisations
@@ -345,7 +331,9 @@ export default function VendorShowcaseClient({
                   authorLabel={vendor.displayName}
                 />
               </section>
+              ) : null}
             </div>
+            ) : null}
           </>
         )}
       </div>

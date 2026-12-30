@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   AlertCircle,
+  ChevronDown,
   Edit3,
   ImageIcon,
   Loader2,
@@ -26,7 +27,8 @@ import type { InvitationContextSource } from '@/lib/invitationContextSource';
 import type { InvitationModelPhoto } from '@/lib/invitationModelPhoto';
 import type { AiSpeedMode } from '@/lib/templateAiCompose';
 import { cn } from '@/lib/cn';
-import { StudioStepHeading } from '@/components/StudioAiTabs';
+import { STUDIO_FIELD, STUDIO_LABEL, STUDIO_LINK, StudioSegmented, StudioStepHeading } from '@/components/StudioAiTabs';
+import { StudioAddPhotoTile, StudioPhotoTile } from '@/components/StudioPhotoTiles';
 
 const InvitationContextSourcePicker = dynamic(() => import('@/components/InvitationContextSourcePicker'), { ssr: false });
 const InvitationArtStylePicker = dynamic(() => import('@/components/InvitationArtStylePicker'), { ssr: false });
@@ -112,15 +114,46 @@ export function invitationComposeIntro(mode: InvitationComposeMode): string {
   return 'Décrivez la fête : l’IA crée le fond de la carte.';
 }
 
+/** Ligne repliée des studios publics. */
+function StudioDisclosure({
+  id,
+  label,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-t border-border">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+        className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[6px] text-left text-sm font-semibold text-foreground touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        {label}
+        <ChevronDown className={cn('h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open ? <div id={id} className="space-y-5 pb-5 pt-1">{children}</div> : null}
+    </div>
+  );
+}
+
 export default function InvitationAiComposeForm({
   idPrefix,
-  columns = 2,
+  light = false,
   mode,
   onModeChange,
   busy,
   stage,
   busyHint = 'L’intelligence artificielle traite la composition. Vous pouvez patienter ici ou fermer la fenêtre : le travail continuera en tâche de fond et s’ouvrira dans l’éditeur dès qu’il sera prêt.',
-  hideRepeatedHints = false,
+  hideRepeatedHints: hideHints = false,
   error,
   onDismissError,
   onRetry,
@@ -157,8 +190,8 @@ export default function InvitationAiComposeForm({
   onSpeedModeChange,
 }: {
   idPrefix: string;
-  /** 2 = deux colonnes sur grand écran (fenêtre de l’éditeur) ; 1 = colonne étroite (studios publics). */
-  columns?: 1 | 2;
+  /** Studios publics : l’essentiel à l’écran, le reste replié. */
+  light?: boolean;
   mode: InvitationComposeMode;
   onModeChange: (mode: InvitationComposeMode) => void;
   busy: boolean;
@@ -208,8 +241,12 @@ export default function InvitationAiComposeForm({
   const incomingInputRef = useRef<HTMLInputElement>(null);
   const [detailsSection, setDetailsSection] = useState<'texts' | 'style'>('texts');
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  /** Transformer / visages : les textes de la carte restent repliés tant qu’il n’y en a pas. */
+  const [textsOpen, setTextsOpen] = useState<boolean | null>(null);
   const [dragging, setDragging] = useState(false);
   const isFaces = mode === 'faces';
+  const hideRepeatedHints = hideHints || light;
   const sectionTitles =
     mode === 'faces'
       ? ['Type de création', 'Carte et photos du couple', 'Textes et consignes']
@@ -227,9 +264,14 @@ export default function InvitationAiComposeForm({
     onPromptChange(prompt ? `${prompt.trim()} ${tag}` : tag);
   };
 
-  return (
-    <>
- {error ? (
+  const promptPlaceholder = isFaces
+   ? 'Optionnel : préciser qui est à gauche / à droite, ou garder une tenue…'
+   : mode === 'modify'
+     ? 'Ex. Passer en or et ivoire, remplacer les fleurs par du wax, garder la mise en page…'
+     : 'Ex. Mariage coutumier chic à Kinshasa, tons or et ivoire, fleurs blanches, lumière chaude…';
+  const fieldLabel = 'text-sm font-semibold text-muted';
+
+  const errorNotice = error ? (
    <div
      role="alert"
      aria-live="assertive"
@@ -274,53 +316,12 @@ export default function InvitationAiComposeForm({
        </button>
      </div>
    </div>
- ) : null}
- <div className={columns === 2 ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10 xl:gap-12 lg:items-start space-y-6 lg:space-y-0' : 'space-y-6'}>
- <div className="space-y-6">
- <div>
- <StudioStepHeading step={1} title={sectionTitles[0]} done className="mb-3" />
- {/* Interrupteur segmenté : un seul type de création à la fois, l’explication suit en dessous. */}
- <div
-   role="radiogroup"
-   aria-label="Type de création"
-   className="grid grid-cols-3 gap-0.5 rounded-[10px] bg-surface-muted p-[3px]"
- >
-   {INVITATION_COMPOSE_MODES.map((option) => {
-     const active = mode === option.id;
-     const ModeIcon = option.icon;
-     return (
-       <button
-         key={option.id}
-         type="button"
-         role="radio"
-         aria-checked={active}
-         disabled={busy}
-         onClick={() => { if (option.id !== mode) onModeChange(option.id); }}
-         className={cn(
-           'min-w-0 min-h-11 px-2 py-1.5 rounded-lg text-sm leading-tight font-semibold text-center transition inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60',
-           active
-             ? 'bg-surface text-foreground shadow-[0_1px_3px_rgba(23,22,20,0.12)]'
-             : 'text-muted hover:text-foreground',
-         )}
-       >
-         <ModeIcon className="hidden sm:block w-4 h-4 shrink-0" aria-hidden />
-         <span className="min-w-0">{option.label}</span>
-       </button>
-     );
-   })}
- </div>
- {!hideRepeatedHints ? (
-   <p className="mt-2 text-xs text-muted leading-relaxed">
-     {INVITATION_COMPOSE_MODES.find((option) => option.id === mode)?.hint}
-   </p>
- ) : null}
- </div>
+ ) : null;
 
- {isFaces ? (
- <div className="space-y-3">
-   <StudioStepHeading step={2} title={sectionTitles[1]} />
+  const facesFields = (
+    <>
    <div>
-     <label htmlFor={`${idPrefix}-incoming`} className="text-sm font-semibold text-muted">Carte à modifier</label>
+     <label htmlFor={`${idPrefix}-incoming`} className={fieldLabel}>Carte à modifier</label>
      <input
        id={`${idPrefix}-incoming`}
        ref={incomingInputRef}
@@ -370,7 +371,7 @@ export default function InvitationAiComposeForm({
      </button>
      <div className="mt-3">
        <InvitationModelPhotoPicker
-         id={`${idPrefix}-model-incoming`}
+           id={`${idPrefix}-model-incoming`}
          selectedId={modelPhoto?.id || null}
          models={models}
          disabled={busy}
@@ -383,7 +384,7 @@ export default function InvitationAiComposeForm({
      </div>
    </div>
    <div>
-     <label htmlFor={`${idPrefix}-couple-photos`} className="text-sm font-semibold text-muted">Photos du couple (1 ou 2)</label>
+     <label htmlFor={`${idPrefix}-couple-photos`} className={fieldLabel}>Photos du couple (1 ou 2)</label>
      <input
        id={`${idPrefix}-couple-photos`}
        ref={filesInputRef}
@@ -464,11 +465,12 @@ export default function InvitationAiComposeForm({
        <span>Harmonisation réaliste active : carnation, lumière et contours du cou fondus au décor.</span>
      </div>
    </div>
- </div>
- ) : (
- <div className="space-y-3">
- <StudioStepHeading step={2} title={sectionTitles[1]} done={mode === 'modify' ? Boolean(modelPhoto || incomingFile || currentCardUrl) : files.length > 0} />
- {mode === 'modify' ? (
+    </>
+  );
+
+  const referenceFields = (
+    <>
+  {mode === 'modify' ? (
    <>
      {currentCardUrl && !modelPhoto && files.length === 0 ? (
        <div className="flex items-center gap-3 rounded-[var(--radius-card)] border border-primary/30 bg-primary/5 p-3">
@@ -494,7 +496,7 @@ export default function InvitationAiComposeForm({
      Ajoutez des photos qui inspirent l’ambiance (lieu, tenue, couleurs). Elles guident l’IA sans être copiées.
    </p>
  )}
- <label htmlFor={`${idPrefix}-optional-photos`} className="text-sm font-semibold text-muted">
+ <label htmlFor={`${idPrefix}-optional-photos`} className={fieldLabel}>
    {mode === 'modify' ? 'Ou la photo de la carte à transformer' : 'Photos d’inspiration (1 à 4)'}
  </label>
  <input
@@ -521,7 +523,7 @@ export default function InvitationAiComposeForm({
  if (dropped.length) onAddFiles(dropped);
  }}
  onClick={() => filesInputRef.current?.click()}
- className={`mt-1.5 min-h-36 w-full flex flex-col items-center justify-center gap-2 p-8 border-2 border-dashed rounded-[var(--radius-card)] text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+ className={`mt-1.5 min-h-36 p-8 w-full flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-[var(--radius-card)] text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
  dragging
  ? 'border-primary bg-primary/15 text-primary'
  : 'border-primary/30 hover:border-primary hover:bg-primary/5 text-primary'
@@ -561,6 +563,416 @@ export default function InvitationAiComposeForm({
  ))}
  </div>
  )}
+    </>
+  );
+
+  const embedSwitch = (
+ <div className="mt-3 flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-surface">
+   <div>
+     <span className="block text-xs font-bold text-foreground">Textes modifiables après la création</span>
+     {!hideRepeatedHints || embedText ? (
+       <span className="block text-xs text-muted">
+         {embedText
+           ? 'Non : l’IA dessine les textes dans l’image, ils ne se modifient plus.'
+           : 'Oui : l’image reste sans texte, noms et date restent modifiables dans l’éditeur.'}
+       </span>
+     ) : null}
+   </div>
+   <button
+     type="button"
+     role="switch"
+     aria-checked={!embedText}
+     disabled={busy}
+     onClick={() => onEmbedTextChange(!embedText)}
+     className={`min-h-9 px-3 rounded-lg text-xs font-bold transition border ${
+       !embedText
+         ? 'bg-primary-solid text-primary-foreground border-primary shadow-xs'
+         : 'bg-surface-muted text-muted hover:text-foreground border-border'
+     }`}
+   >
+     {!embedText ? 'Oui (conseillé)' : 'Non'}
+   </button>
+ </div>
+  );
+
+  const advancedToggle = (
+ <button
+   type="button"
+   aria-expanded={advancedOpen}
+   disabled={busy}
+   onClick={() => setAdvancedOpen((open) => !open)}
+   className="mt-4 min-h-11 w-full inline-flex items-center justify-between gap-2 px-3 rounded-[var(--radius-button)] border border-border bg-surface text-sm font-semibold text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+ >
+   <span>Options avancées</span>
+   <span className="text-xs font-medium text-muted">{advancedOpen ? 'Masquer' : 'Style, jetons, variations'}</span>
+ </button>
+  );
+
+  const advancedFields = advancedOpen ? (
+ <div className="mt-3 space-y-3 rounded-[var(--radius-card)] border border-border bg-surface-muted/40 p-4">
+ <div className="flex items-center gap-1.5 flex-wrap">
+ <span className="text-xs font-semibold text-muted flex items-center gap-1">
+ <Tag className="w-3 h-3 text-primary" />
+ Insérer dans le brief
+ </span>
+ {[
+ { tag: '{{firstName}}', label: 'Prénom' },
+ { tag: '{{lastName}}', label: 'Nom' },
+ { tag: '{{date}}', label: 'Date' },
+ { tag: '{{location}}', label: 'Lieu' },
+ { tag: '{{title}}', label: 'Événement' },
+ ].map((v) => (
+ <button
+ key={v.tag}
+ type="button"
+ disabled={busy}
+ onClick={() => insertVariable(v.tag)}
+ className="min-h-11 px-3 rounded-md text-xs font-bold border border-border bg-surface hover:border-primary/40 hover:bg-primary/5 text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+ title={`Insérer ${v.tag}`}
+ >
+ {v.label}
+ </button>
+ ))}
+ </div>
+ <InvitationArtStylePicker
+ id={`${idPrefix}-art-style`}
+ value={artStyle}
+ onChange={onArtStyleChange}
+ disabled={busy}
+ />
+ <InvitationContextSourcePicker
+ id={`${idPrefix}-context`}
+ value={contextSource}
+ onChange={onContextSourceChange}
+ disabled={busy}
+ canUseOrg={canUseOrg}
+ />
+
+ <div className="pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+   <div>
+     <span className="block text-sm font-bold text-foreground">Vitesse</span>
+     <span className="block text-xs text-muted">Rapide ou plus net</span>
+   </div>
+   <div className="flex items-center gap-1 bg-surface p-1 rounded-lg border border-border">
+     <button
+       type="button"
+       disabled={busy}
+       onClick={() => onSpeedModeChange('fast')}
+       className={`min-h-11 px-3 text-xs font-bold rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${speedMode === 'fast' ? 'bg-primary-solid text-primary-foreground shadow-xs' : 'text-muted hover:text-foreground'}`}
+       title="Génération en 4 à 8 secondes"
+     >
+       Rapide
+     </button>
+     <button
+       type="button"
+       disabled={busy}
+       onClick={() => onSpeedModeChange('quality')}
+       className={`min-h-11 px-3 text-xs font-bold rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${speedMode === 'quality' ? 'bg-primary-solid text-primary-foreground shadow-xs' : 'text-muted hover:text-foreground'}`}
+       title="Image plus nette, un peu plus longue"
+     >
+       Plus nette
+     </button>
+   </div>
+ </div>
+
+ </div>
+ ) : null;
+
+  const busyNotice = busy ? (
+   <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 flex items-center gap-3.5 shadow-sm">
+     <div className="relative shrink-0">
+       <span className="absolute inset-0 rounded-full animate-ping bg-primary/20" />
+       <Loader2 className="w-5 h-5 animate-spin text-primary relative" />
+     </div>
+     <div className="min-w-0 flex-1">
+       <p className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
+         <Sparkles className="w-3.5 h-3.5 text-primary" />
+         {stage || 'Génération de l’invitation IA…'}
+       </p>
+       <p className="text-xs text-muted mt-0.5 leading-snug">
+         {busyHint}
+       </p>
+     </div>
+   </div>
+ ) : stage ? (
+ <p className="text-xs font-bold text-primary flex items-center gap-2">
+ <Loader2 className="w-3.5 h-3.5 animate-spin" />
+ {stage}
+ </p>
+ ) : null;
+
+  if (light) {
+    const photosInput = (
+      <input
+        id={`${idPrefix}-optional-photos`}
+        ref={filesInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        hidden
+        onChange={handleFilesSelected}
+      />
+    );
+    const photoTiles = previewUrls.map((url, i) => (
+      <StudioPhotoTile
+        key={url}
+        url={url}
+        alt={`Photo ${i + 1}`}
+        removeLabel={`Retirer la photo ${i + 1}`}
+        onRemove={() => onRemoveFile(i)}
+        disabled={busy}
+      />
+    ));
+    const cardFields = (
+      <InvitationCardInfoFields
+        id={`${idPrefix}-card-info`}
+        value={structured}
+        onChange={onStructuredChange}
+        showReplaceToggles={mode !== 'create'}
+        disabled={busy}
+        light
+      />
+    );
+    const source = mode === 'modify' ? (
+      <>
+        {photosInput}
+        <InvitationModelPhotoPicker
+          light
+          title="Carte de départ"
+          id={`${idPrefix}-model-photos`}
+          selectedId={modelPhoto?.id || null}
+          models={models}
+          disabled={busy}
+          onSelect={(photo) => onModelPhotoChange(photo)}
+          onClear={() => onModelPhotoChange(null)}
+          leading={(
+            <>
+              {photoTiles}
+              {files.length < 4 ? (
+                <StudioAddPhotoTile label="Ma carte" disabled={busy} onPick={() => filesInputRef.current?.click()} onDropFiles={onAddFiles} />
+              ) : null}
+            </>
+          )}
+        />
+      </>
+    ) : isFaces ? (
+      <>
+        <input
+          id={`${idPrefix}-incoming`}
+          ref={incomingInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0] || null;
+            event.target.value = '';
+            onIncomingFile(file);
+          }}
+        />
+        <InvitationModelPhotoPicker
+          light
+          title="Carte à modifier"
+          id={`${idPrefix}-model-incoming`}
+          selectedId={modelPhoto?.id || null}
+          models={models}
+          disabled={busy}
+          onSelect={(photo) => {
+            onIncomingFile(null);
+            onModelPhotoChange(photo);
+          }}
+          onClear={() => onModelPhotoChange(null)}
+          leading={incomingPreview ? (
+            <StudioPhotoTile
+              url={incomingPreview}
+              alt="Carte dont les visages seront remplacés"
+              removeLabel="Retirer la carte"
+              onRemove={() => onIncomingFile(null)}
+              disabled={busy}
+            />
+          ) : (
+            <StudioAddPhotoTile
+              label="Ma carte"
+              disabled={busy}
+              onPick={() => incomingInputRef.current?.click()}
+              onDropFiles={(dropped) => onIncomingFile(dropped[0] || null)}
+            />
+          )}
+        />
+        <div>
+          <p className={STUDIO_LABEL}>Photos du couple (1 ou 2)</p>
+          {photosInput}
+          <div className="flex flex-wrap gap-2">
+            {previewUrls.map((url, i) => {
+              const role = fileRoles[i] || (i === 0 ? 'groom' : i === 1 ? 'bride' : 'auto');
+              const roleLabel = role === 'groom' ? 'Marié' : 'Mariée';
+              return (
+                <StudioPhotoTile
+                  key={url}
+                  url={url}
+                  alt={roleLabel}
+                  removeLabel={i === 0 ? 'Retirer le premier visage' : 'Retirer le second visage'}
+                  onRemove={() => onRemoveFile(i)}
+                  disabled={busy}
+                >
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onToggleFileRole(i)}
+                    aria-label={`Photo ${i + 1} : ${roleLabel}. Changer.`}
+                    className={cn(STUDIO_LINK, 'w-full justify-center px-0')}
+                  >
+                    {roleLabel}
+                  </button>
+                </StudioPhotoTile>
+              );
+            })}
+            {files.length < 2 ? (
+              <StudioAddPhotoTile
+                label={files.length ? 'Ajouter' : 'Elle, lui'}
+                disabled={busy}
+                onPick={() => filesInputRef.current?.click()}
+                onDropFiles={onAddFiles}
+              />
+            ) : null}
+          </div>
+        </div>
+      </>
+    ) : null;
+
+    return (
+      <div className="space-y-5">
+        {errorNotice}
+        <StudioSegmented
+          label="Type de création"
+          value={mode}
+          options={INVITATION_COMPOSE_MODES}
+          onChange={onModeChange}
+          disabled={busy}
+        />
+        {source ? (
+          <div id={`${idPrefix}-source`} tabIndex={-1} className="space-y-4 scroll-mt-28 focus:outline-none">
+            {source}
+          </div>
+        ) : cardFields}
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={`${idPrefix}-prompt`} className={STUDIO_LABEL}>
+              {mode === 'create' ? 'Décrivez la fête en une phrase' : isFaces ? 'Précisions (facultatif)' : 'Ce qui doit changer'}
+            </label>
+            {promptTools ? <span className="-mb-2 -mt-4 flex items-center">{promptTools}</span> : null}
+          </div>
+          <textarea
+            id={`${idPrefix}-prompt`}
+            rows={3}
+            value={prompt}
+            disabled={busy}
+            onChange={(event) => onPromptChange(event.target.value)}
+            placeholder={promptPlaceholder}
+            className={cn(STUDIO_FIELD, 'min-h-24 resize-y py-3')}
+          />
+        </div>
+        <div>
+          {source ? (
+            <StudioDisclosure
+              id={`${idPrefix}-texts`}
+              label="Textes de la carte"
+              open={textsOpen ?? hasTexts}
+              onToggle={() => setTextsOpen(!(textsOpen ?? hasTexts))}
+            >
+              {cardFields}
+            </StudioDisclosure>
+          ) : null}
+          <StudioDisclosure
+            id={`${idPrefix}-options`}
+            label={mode === 'create' ? 'Photos, ambiance et options' : 'Ambiance et options'}
+            open={optionsOpen}
+            onToggle={() => setOptionsOpen((open) => !open)}
+          >
+            {mode === 'create' ? (
+              <div>
+                <p className={STUDIO_LABEL}>Photos d’inspiration (1 à 4)</p>
+                {photosInput}
+                <div className="flex flex-wrap gap-2">
+                  {photoTiles}
+                  {files.length < 4 ? (
+                    <StudioAddPhotoTile label="Ajouter" disabled={busy} onPick={() => filesInputRef.current?.click()} onDropFiles={onAddFiles} />
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+            {styleIntro}
+            <InvitationStructuredBriefFields
+              id={`${idPrefix}-structured`}
+              value={structured}
+              onChange={onStructuredChange}
+              disabled={busy}
+              compact
+            />
+            {embedSwitch}
+            <div>
+              {advancedToggle}
+              {advancedFields}
+            </div>
+          </StudioDisclosure>
+        </div>
+        {busyNotice}
+      </div>
+    );
+  }
+
+  return (
+    <>
+{errorNotice}
+ <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10 xl:gap-12 lg:items-start space-y-6 lg:space-y-0">
+ <div className="space-y-6">
+ <div>
+ <StudioStepHeading step={1} title={sectionTitles[0]} done className="mb-3" />
+ {/* Interrupteur segmenté : un seul type de création à la fois, l’explication suit en dessous. */}
+ <div
+   role="radiogroup"
+   aria-label="Type de création"
+   className="grid grid-cols-3 gap-0.5 rounded-[10px] bg-surface-muted p-[3px]"
+ >
+   {INVITATION_COMPOSE_MODES.map((option) => {
+     const active = mode === option.id;
+     const ModeIcon = option.icon;
+     return (
+       <button
+         key={option.id}
+         type="button"
+         role="radio"
+         aria-checked={active}
+         disabled={busy}
+         onClick={() => { if (option.id !== mode) onModeChange(option.id); }}
+         className={cn(
+           'min-w-0 min-h-11 px-2 py-1.5 rounded-lg text-sm leading-tight font-semibold text-center transition inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60',
+           active
+             ? 'bg-surface text-foreground shadow-[0_1px_3px_rgba(23,22,20,0.12)]'
+             : 'text-muted hover:text-foreground',
+         )}
+       >
+         <ModeIcon className="hidden sm:block w-4 h-4 shrink-0" aria-hidden />
+         <span className="min-w-0">{option.label}</span>
+       </button>
+     );
+   })}
+ </div>
+ {!hideRepeatedHints ? (
+   <p className="mt-2 text-xs text-muted leading-relaxed">
+     {INVITATION_COMPOSE_MODES.find((option) => option.id === mode)?.hint}
+   </p>
+ ) : null}
+ </div>
+
+ {isFaces ? (
+ <div className="space-y-3">
+   <StudioStepHeading step={2} title={sectionTitles[1]} />
+{facesFields}
+ </div>
+ ) : (
+ <div className="space-y-3">
+ <StudioStepHeading step={2} title={sectionTitles[1]} done={mode === 'modify' ? Boolean(modelPhoto || incomingFile || currentCardUrl) : files.length > 0} />
+{referenceFields}
  </div>
  )}
  </div>
@@ -680,151 +1092,24 @@ export default function InvitationAiComposeForm({
  value={prompt}
  disabled={busy}
  onChange={(e) => onPromptChange(e.target.value)}
- placeholder={isFaces
-   ? 'Optionnel : préciser qui est à gauche / à droite, ou garder une tenue…'
-   : mode === 'modify'
-     ? 'Ex. Passer en or et ivoire, remplacer les fleurs par du wax, garder la mise en page…'
-     : 'Ex. Mariage coutumier chic à Kinshasa, tons or et ivoire, fleurs blanches, lumière chaude…'}
+ placeholder={promptPlaceholder}
  className="mt-1 w-full rounded-[var(--radius-card)] border border-border bg-surface-muted px-3.5 py-2.5 text-xs sm:text-sm text-foreground placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 resize-y min-h-[4.5rem]"
  />
 
- <div className="mt-3 flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-surface">
-   <div>
-     <span className="block text-xs font-bold text-foreground">Textes modifiables après la création</span>
-     {!hideRepeatedHints || embedText ? (
-       <span className="block text-xs text-muted">
-         {embedText
-           ? 'Non : l’IA dessine les textes dans l’image, ils ne se modifient plus.'
-           : 'Oui : l’image reste sans texte, noms et date restent modifiables dans l’éditeur.'}
-       </span>
-     ) : null}
-   </div>
-   <button
-     type="button"
-     role="switch"
-     aria-checked={!embedText}
-     disabled={busy}
-     onClick={() => onEmbedTextChange(!embedText)}
-     className={`min-h-9 px-3 rounded-lg text-xs font-bold transition border ${
-       !embedText
-         ? 'bg-primary-solid text-primary-foreground border-primary shadow-xs'
-         : 'bg-surface-muted text-muted hover:text-foreground border-border'
-     }`}
-   >
-     {!embedText ? 'Oui (conseillé)' : 'Non'}
-   </button>
- </div>
+{embedSwitch}
 
  <p className="mt-2 text-xs text-muted">
  Besoin d’une idée ? Ouvrez <button type="button" className="font-bold text-primary hover:underline" onClick={onShowExamples}>Exemples</button> : des descriptions prêtes à lancer.
  </p>
 
- <button
-   type="button"
-   aria-expanded={advancedOpen}
-   disabled={busy}
-   onClick={() => setAdvancedOpen((open) => !open)}
-   className="mt-4 min-h-11 w-full inline-flex items-center justify-between gap-2 px-3 rounded-[var(--radius-button)] border border-border bg-surface text-sm font-semibold text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
- >
-   <span>Options avancées</span>
-   <span className="text-xs font-medium text-muted">{advancedOpen ? 'Masquer' : 'Style, jetons, variations'}</span>
- </button>
+{advancedToggle}
 
- {advancedOpen ? (
- <div className="mt-3 space-y-3 rounded-[var(--radius-card)] border border-border bg-surface-muted/40 p-4">
- <div className="flex items-center gap-1.5 flex-wrap">
- <span className="text-xs font-semibold text-muted flex items-center gap-1">
- <Tag className="w-3 h-3 text-primary" />
- Insérer dans le brief
- </span>
- {[
- { tag: '{{firstName}}', label: 'Prénom' },
- { tag: '{{lastName}}', label: 'Nom' },
- { tag: '{{date}}', label: 'Date' },
- { tag: '{{location}}', label: 'Lieu' },
- { tag: '{{title}}', label: 'Événement' },
- ].map((v) => (
- <button
- key={v.tag}
- type="button"
- disabled={busy}
- onClick={() => insertVariable(v.tag)}
- className="min-h-11 px-3 rounded-md text-xs font-bold border border-border bg-surface hover:border-primary/40 hover:bg-primary/5 text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
- title={`Insérer ${v.tag}`}
- >
- {v.label}
- </button>
- ))}
- </div>
- <InvitationArtStylePicker
- id={`${idPrefix}-art-style`}
- value={artStyle}
- onChange={onArtStyleChange}
- disabled={busy}
- />
- <InvitationContextSourcePicker
- id={`${idPrefix}-context`}
- value={contextSource}
- onChange={onContextSourceChange}
- disabled={busy}
- canUseOrg={canUseOrg}
- />
-
- <div className="pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-   <div>
-     <span className="block text-sm font-bold text-foreground">Vitesse</span>
-     <span className="block text-xs text-muted">Rapide ou plus net</span>
-   </div>
-   <div className="flex items-center gap-1 bg-surface p-1 rounded-lg border border-border">
-     <button
-       type="button"
-       disabled={busy}
-       onClick={() => onSpeedModeChange('fast')}
-       className={`min-h-11 px-3 text-xs font-bold rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${speedMode === 'fast' ? 'bg-primary-solid text-primary-foreground shadow-xs' : 'text-muted hover:text-foreground'}`}
-       title="Génération en 4 à 8 secondes"
-     >
-       Rapide
-     </button>
-     <button
-       type="button"
-       disabled={busy}
-       onClick={() => onSpeedModeChange('quality')}
-       className={`min-h-11 px-3 text-xs font-bold rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${speedMode === 'quality' ? 'bg-primary-solid text-primary-foreground shadow-xs' : 'text-muted hover:text-foreground'}`}
-       title="Image plus nette, un peu plus longue"
-     >
-       Plus nette
-     </button>
-   </div>
- </div>
-
- </div>
- ) : null}
+{advancedFields}
  </div>
  </div>
  </div>
 
- {busy ? (
-   <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 flex items-center gap-3.5 shadow-sm">
-     <div className="relative shrink-0">
-       <span className="absolute inset-0 rounded-full animate-ping bg-primary/20" />
-       <Loader2 className="w-5 h-5 animate-spin text-primary relative" />
-     </div>
-     <div className="min-w-0 flex-1">
-       <p className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
-         <Sparkles className="w-3.5 h-3.5 text-primary" />
-         {stage || 'Génération de l’invitation IA…'}
-       </p>
-       <p className="text-xs text-muted mt-0.5 leading-snug">
-         {busyHint}
-       </p>
-     </div>
-   </div>
- ) : stage ? (
- <p className="text-xs font-bold text-primary flex items-center gap-2">
- <Loader2 className="w-3.5 h-3.5 animate-spin" />
- {stage}
- </p>
- ) : null}
+{busyNotice}
     </>
   );
 }

@@ -9,7 +9,8 @@ import MarketplacePublicNav, { type MarketplaceNavId } from '@/components/Market
 import MarketplaceLocationsMap, { type MarketplaceMapMarker } from '@/components/MarketplaceLocationsMap';
 import CatalogueResults, { CatalogueResultsSkeleton } from '@/components/CatalogueResults';
 import CatalogueMobileExplore from '@/components/CatalogueMobileExplore';
-import { Pagination, usePaginateItems } from '@/components/ui';
+import PublicEmptyState from '@/components/PublicEmptyState';
+import { Button, Pagination, usePaginateItems } from '@/components/ui';
 import useIsMobile from '@/hooks/useIsMobile';
 import {
   isCatalogueMapView,
@@ -147,7 +148,6 @@ export function CatalogueImmersiveStage({ children }: { children: React.ReactNod
 export default function CatalogueSearchLayout({
   activeNav,
   heroTitle,
-  heroDescription,
   cta,
   renderFilters,
   items,
@@ -155,7 +155,7 @@ export default function CatalogueSearchLayout({
   loading,
   error,
   emptyTitle,
-  emptyDescription,
+  onClearSearch,
   page,
   pageSize,
   onPageChange,
@@ -178,22 +178,19 @@ export default function CatalogueSearchLayout({
   /** Rubrique du marketplace à surligner. Absente : la page n’en fait pas partie, pas de barre d’onglets. */
   activeNav?: MarketplaceNavId;
   heroTitle: string;
-  heroDescription: string;
   cta: {
     title: string;
-    description: string;
     primaryHref: string;
     primaryLabel: string;
-    secondaryHref?: string;
-    secondaryLabel?: string;
   };
-  renderFilters: (variant: 'card' | 'float') => React.ReactNode;
+  renderFilters: (variant: 'site' | 'float') => React.ReactNode;
   items: CatalogueItem[];
   markers: MarketplaceMapMarker[];
   loading: boolean;
   error?: string;
   emptyTitle: string;
-  emptyDescription: string;
+  /** Recherche ou filtre en cours : la liste vide propose de les effacer. */
+  onClearSearch?: () => void;
   page: number;
   pageSize: number;
   onPageChange: (page: number) => void;
@@ -226,6 +223,11 @@ export default function CatalogueSearchLayout({
   }, [mode]);
 
   const exitMap = () => onViewChange(lastBrowseRef.current);
+  const clearButton = onClearSearch ? (
+    <Button type="button" variant="secondary" className="min-h-11" onClick={onClearSearch}>
+      Effacer les filtres
+    </Button>
+  ) : undefined;
 
   if (isMobile && mapMode) {
     return (
@@ -237,7 +239,7 @@ export default function CatalogueSearchLayout({
           loading={loading}
           error={error}
           emptyTitle={emptyTitle}
-          emptyDescription={emptyDescription}
+          emptyAction={clearButton}
           searchCenter={searchCenter}
           radiusKm={radiusKm}
           city={city}
@@ -300,15 +302,14 @@ export default function CatalogueSearchLayout({
       <PublicPageHero
         compact
         title={heroTitle}
-        description={heroDescription}
         tone={heroTone}
         aside={heroAside}
         tabs={activeNav ? <MarketplacePublicNav variant="tabs" active={activeNav} /> : undefined}
       />
 
-      <div className="page-container py-3 md:py-10 flex-1 space-y-3 md:space-y-6">
-        <div className="sticky top-[var(--em-site-header)] z-20 -mx-1 px-1 py-0 md:py-1 bg-background/90">
-          {renderFilters('card')}
+      <div className="page-container py-3 md:py-8 flex-1 space-y-3 md:space-y-6">
+        <div className="sticky top-[var(--em-site-header)] z-20 py-2 bg-background">
+          {renderFilters('site')}
         </div>
         {aboveResults}
         {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
@@ -359,7 +360,9 @@ export default function CatalogueSearchLayout({
           <CatalogueResultsSkeleton mode={mode} count={pageSize} gridCols={gridCols} />
         ) : error && items.length === 0 ? null : (
           <>
-            {renderGrid && mode !== 'list' && visibleItems.length > 0 ? (
+            {visibleItems.length === 0 ? (
+              <PublicEmptyState title={emptyTitle} action={clearButton} />
+            ) : renderGrid && mode !== 'list' ? (
               renderGrid(visibleItems)
             ) : (
               <CatalogueResults
@@ -367,7 +370,6 @@ export default function CatalogueSearchLayout({
                 mode={mode === 'list' ? 'list' : 'grid'}
                 gridCols={gridCols}
                 emptyTitle={emptyTitle}
-                emptyDescription={emptyDescription}
               />
             )}
             <Pagination
@@ -386,11 +388,8 @@ export default function CatalogueSearchLayout({
 
       <PublicCtaBand
         title={cta.title}
-        description={cta.description}
         primaryHref={cta.primaryHref}
         primaryLabel={cta.primaryLabel}
-        secondaryHref={cta.secondaryHref}
-        secondaryLabel={cta.secondaryLabel}
       />
     </PublicPageShell>
   );

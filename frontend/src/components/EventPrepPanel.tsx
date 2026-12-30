@@ -10,7 +10,7 @@ import {
   Check,
   ChevronDown,
   Eye,
-  KeyRound,
+  Armchair,
   LayoutGrid,
   Loader2,
   MoreHorizontal,
@@ -221,7 +221,7 @@ function PrepLane({
   const isVenue = lane === 'venue';
   const group = lane === 'rental' ? 'rental' : 'trade';
   const categories = lane === 'rental' ? SERVICE_RENTAL_CATEGORIES : SERVICE_TRADE_CATEGORIES;
-  const Icon = isVenue ? Building2 : lane === 'rental' ? KeyRound : Sparkles;
+  const Icon = isVenue ? Building2 : lane === 'rental' ? Armchair : Sparkles;
 
   const [query, setQuery] = useState('');
   const [city, setCity] = useState(defaultCity);
@@ -818,7 +818,7 @@ export default function EventPrepPanel({
     {
       id: 'rental',
       label: 'Matériel',
-      icon: KeyRound,
+      icon: Armchair,
       items: rentals.map(serviceItem),
       proposed: proposalSplit.rentals.filter((v) => !rentals.some((own) => own.slug === v.slug)).map(serviceItem),
     },

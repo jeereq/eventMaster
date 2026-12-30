@@ -9,12 +9,10 @@ import { Skeleton } from '@/components/ui/Skeleton';
 export default function MarketplaceCatalogueSkeleton({
   active,
   title,
-  description,
   label = 'Chargement du marketplace',
 }: {
   active?: MarketplaceNavId;
   title: string;
-  description?: string;
   label?: string;
 }) {
   return (
@@ -23,20 +21,17 @@ export default function MarketplaceCatalogueSkeleton({
         compact
         tone="deep"
         title={title}
-        description={description}
         tabs={active ? <MarketplacePublicNav variant="tabs" active={active} /> : undefined}
       />
-      <div className="page-container py-3 md:py-10 flex-1 space-y-3 md:space-y-6">
+      <div className="page-container py-3 md:py-8 flex-1 space-y-3 md:space-y-6">
         <div
-          className="sticky top-[var(--em-site-header)] z-20 -mx-1 px-1 py-0 md:py-1 bg-background/90"
+          className="sticky top-[var(--em-site-header)] z-20 py-2 bg-background"
           aria-hidden
         >
-          <div className="rounded-[var(--radius-card)] border border-border bg-surface p-1.5 sm:p-4 shadow-[var(--shadow-soft)]">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <Skeleton className="h-9 sm:h-11 flex-1 rounded-[var(--radius-button)]" />
-              <Skeleton className="h-9 w-11 sm:h-11 sm:w-28 rounded-[var(--radius-button)]" />
-              <Skeleton className="hidden sm:block h-11 w-36 rounded-[var(--radius-button)]" />
-            </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-11 min-w-0 flex-1 rounded-[8px] md:max-w-sm" />
+            <Skeleton className="h-11 w-24 rounded-[var(--radius-button)] md:ml-auto" />
+            <Skeleton className="hidden h-[52px] w-[184px] rounded-[8px] md:block" />
           </div>
         </div>
         <CatalogueResultsSkeleton count={8} label={label} />

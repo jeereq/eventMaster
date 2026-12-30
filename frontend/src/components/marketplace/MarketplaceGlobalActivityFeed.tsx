@@ -10,6 +10,8 @@ import {
   type MarketplaceFeedMedia,
   type MarketplaceFeedPost,
 } from '@/components/marketplace/MarketplaceActivityFeed';
+import PublicEmptyState from '@/components/PublicEmptyState';
+import { Button } from '@/components/ui';
 import { clientLoginHref } from '@/lib/safeAppPath';
 import { cn } from '@/lib/cn';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
@@ -1129,6 +1131,23 @@ export default function MarketplaceGlobalActivityFeed({
 
       {loading ? (
         <GlobalFeedSkeleton />
+      ) : visiblePosts.length === 0 && linkBase === 'public' ? (
+        <PublicEmptyState
+          title={search.trim() ? 'Aucune réalisation pour cette recherche' : 'Aucune réalisation publiée'}
+          action={search.trim() ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-11"
+              onClick={() => {
+                setQ('');
+                setSearch('');
+              }}
+            >
+              Effacer la recherche
+            </Button>
+          ) : undefined}
+        />
       ) : visiblePosts.length === 0 ? (
         <div className="text-center py-16 px-4 rounded-xl sm:rounded-2xl border border-dashed border-border bg-surface/40 space-y-3 max-w-lg mx-auto">
           <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto shadow-xs">

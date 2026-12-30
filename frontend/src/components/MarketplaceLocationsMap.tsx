@@ -3,7 +3,7 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Building2, Calendar, KeyRound, Loader2, MapPin, Navigation, Search, Sparkles, Users, Volume2, VolumeX, X } from '@/components/icons';
+import { ChevronLeft, ChevronRight, Building2, Calendar, Armchair, Loader2, MapPin, Navigation, Search, Store, Users, Volume2, VolumeX, X } from '@/components/icons';
 import { loadLeaflet, addLeafletBasemap, documentMapTheme, reverseGeocode, searchPlaces, type GeoPlace } from '@/lib/leafletLoader';
 import {
   fetchDrivingRoute,
@@ -198,8 +198,8 @@ function groupMapMarkersByKind<T extends { kind?: MarketplaceMapKind | string | 
 }
 
 function markerKindIcon(kind?: MarketplaceMapKind) {
-  if (kind === 'service') return Sparkles;
-  if (kind === 'rental') return KeyRound;
+  if (kind === 'service') return Store;
+  if (kind === 'rental') return Armchair;
   if (kind === 'event') return Calendar;
   return Building2;
 }

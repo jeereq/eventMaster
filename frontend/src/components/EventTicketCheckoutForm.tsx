@@ -870,9 +870,6 @@ export default function EventTicketCheckoutForm({
                 onChange={(e) => setDonationAmountInput(sanitizeDonationInput(e.target.value, donationCurrency))}
                 required
               />
-              <p className="text-xs text-muted">
-                Paiement direct sécurisé via Mobile Money (M-Pesa, Orange, Airtel, Afrimoney) ou Carte bancaire.
-              </p>
             </div>
 
             {/* Identité donateur */}
@@ -934,7 +931,6 @@ export default function EventTicketCheckoutForm({
               onOperatorChange={setOperator}
               phone={mmPhone}
               onPhoneChange={setMmPhone}
-              amountHint={donationTexts.custom ? 'Montant à débiter' : 'Montant du don à débiter'}
               fixedCharge={{
                 currency: donationCurrency,
                 amount: effectiveDonationAmount,
@@ -1010,10 +1006,10 @@ export default function EventTicketCheckoutForm({
               </div>
 
               {seatsLoading ? (
-                <div className="p-8 rounded-2xl border border-dashed border-border bg-surface text-center space-y-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto" />
-                  <p className="text-xs text-muted">Chargement du plan de salle interactif…</p>
-                </div>
+                <p className="flex items-center gap-2 py-6 text-sm text-muted" role="status">
+                  <Loader2 className="h-5 w-5 animate-spin text-primary motion-reduce:animate-none" aria-hidden />
+                  Chargement du plan…
+                </p>
               ) : seats.length === 0 ? (
                 <p className="text-xs text-muted">Aucune place libre sur le plan.</p>
               ) : pickingZone ? (
@@ -1264,7 +1260,7 @@ export default function EventTicketCheckoutForm({
               phone={mmPhone}
               onPhoneChange={setMmPhone}
               amountFc={totalFc}
-              amountHint="Montant du billet prélevé"
+              amountHint="Total"
               currency={currency}
               onCurrencyChange={setCurrency}
               fixedCharge={imposedCurrency ? eventFixedCharge(totalFc, imposedCurrency, eventRate) : undefined}

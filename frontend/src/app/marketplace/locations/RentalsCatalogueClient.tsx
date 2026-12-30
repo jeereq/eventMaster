@@ -55,7 +55,7 @@ const QUERY_OPTS = {
 
 function MarketplaceRentalsPageInner({ initial }: { initial: PublicService[] | null }) {
   const { mode, setView, gridCols, setGridCols } = useCatalogueView();
-  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, setPage } = useCatalogueQueryState(QUERY_OPTS);
+  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, hasCriteria, clearSearch, setPage } = useCatalogueQueryState(QUERY_OPTS);
   const [services, setServices] = useState<PublicService[]>(initial ?? []);
   const [loading, setLoading] = useState(!initial);
   // Première page déjà rendue par le serveur (liens lisibles par les moteurs) : pas d'écran d'attente
@@ -136,7 +136,6 @@ function MarketplaceRentalsPageInner({ initial }: { initial: PublicService[] | n
     <CatalogueSearchLayout
       activeNav="rentals"
       heroTitle="Matériel & Équipements"
-      heroDescription="Chaises, habits, voitures, sono. Livraison comprise ou en supplément."
       mode={mode}
       onViewChange={setView}
       gridCols={gridCols}
@@ -144,8 +143,8 @@ function MarketplaceRentalsPageInner({ initial }: { initial: PublicService[] | n
       markers={markers}
       loading={loading}
       error={error}
-      emptyTitle="Aucun matériel"
-      emptyDescription="Élargissez la ville ou le type."
+      emptyTitle={hasCriteria ? 'Aucun matériel pour cette recherche' : 'Aucun matériel en ligne'}
+      onClearSearch={hasCriteria ? clearSearch : undefined}
       page={page}
       pageSize={pageSize}
       onPageChange={setPage}
@@ -157,11 +156,8 @@ function MarketplaceRentalsPageInner({ initial }: { initial: PublicService[] | n
       searchOriginLabel={applied.proximity === 'around' ? 'Vous êtes ici' : 'Lieu de recherche'}
       cta={{
         title: 'Vous proposez du matériel ?',
-        description: 'Chaises, sono, véhicules. Publiez votre fiche.',
         primaryHref: '/register?kind=VENDOR&intent=vendor&action=rentals',
         primaryLabel: 'Proposer du matériel',
-        secondaryHref: '/contact',
-        secondaryLabel: 'Nous contacter',
       }}
       renderFilters={(variant) => (
         <CatalogueFilterBar

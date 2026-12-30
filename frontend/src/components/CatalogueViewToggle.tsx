@@ -146,6 +146,7 @@ export default function CatalogueViewToggle({
   hideMap = false,
   alwaysShow = false,
   iconOnly = false,
+  site = false,
 }: {
   value: CatalogueViewMode;
   onChange: (mode: CatalogueViewMode) => void;
@@ -155,6 +156,8 @@ export default function CatalogueViewToggle({
   alwaysShow?: boolean;
   /** Icônes seules (le nom reste dans l’infobulle et pour les lecteurs d’écran). */
   iconOnly?: boolean;
+  /** Rail des pages publiques, dessiné comme les contrôles de l’accueil. */
+  site?: boolean;
 }) {
   const options: Array<{ id: CatalogueViewMode; label: string; icon: typeof LayoutGrid }> = hideMap
     ? [
@@ -173,6 +176,7 @@ export default function CatalogueViewToggle({
       className={cn(
         alwaysShow ? 'inline-flex' : 'hidden md:flex',
         'items-center rounded-[var(--radius-button)] border border-border bg-surface-muted p-0.5',
+        site && 'rounded-[8px] border-0 bg-[color:var(--em-track)] p-1',
         className,
       )}
       role="group"
@@ -191,6 +195,8 @@ export default function CatalogueViewToggle({
             value === id
               ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:text-foreground',
+            site && 'rounded-[6px] ring-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+            site && value === id && 'text-foreground',
           )}
         >
           <Icon className="h-4 w-4" />

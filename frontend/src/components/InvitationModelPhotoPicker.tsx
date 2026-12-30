@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LayoutTemplate, X } from '@/components/icons';
+import { STUDIO_LINK } from '@/components/StudioAiTabs';
+import { STUDIO_TILE } from '@/components/StudioPhotoTiles';
+import CoverImage from '@/components/marketplace/CoverImage';
 import { cn } from '@/lib/cn';
+import { sizedMediaUrl } from '@/lib/marketplace';
 import { fetchPublicLandingTemplates } from '@/lib/landingTemplateAdapter';
 import {
   invitationModelPhotosFromItems,
@@ -16,6 +20,12 @@ type InvitationModelPhotoPickerProps = {
   onClear?: () => void;
   disabled?: boolean;
   models?: InvitationModelPhoto[];
+  /** Studios publics : le titre et les vignettes suffisent. */
+  light?: boolean;
+  /** Studios publics : titre de la rangée. */
+  title?: string;
+  /** Studios publics : vignettes placées avant les modèles (photo importée, bouton d’ajout). */
+  leading?: React.ReactNode;
 };
 
 export default function InvitationModelPhotoPicker({
@@ -25,6 +35,9 @@ export default function InvitationModelPhotoPicker({
   onClear,
   disabled,
   models,
+  light = false,
+  title = 'Choisir un modèle',
+  leading,
 }: InvitationModelPhotoPickerProps) {
   const [loaded, setLoaded] = useState<InvitationModelPhoto[]>(models || []);
   const [loading, setLoading] = useState(!models);
@@ -56,6 +69,59 @@ export default function InvitationModelPhotoPicker({
   }, [models]);
 
   const selected = loaded.find((item) => item.id === selectedId) || null;
+
+  if (light) {
+    return (
+      <div>
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-[13px] font-semibold text-foreground">
+            {title}
+            {selected ? <span className="font-normal text-muted"> · {selected.name}</span> : null}
+          </p>
+          {selected && onClear ? (
+            <button type="button" disabled={disabled} onClick={onClear} className={cn(STUDIO_LINK, '-mr-2 shrink-0')}>
+              Retirer
+            </button>
+          ) : null}
+        </div>
+        <div className="-mx-1 flex gap-2 overflow-x-auto p-1 no-scrollbar">
+          {leading}
+          <div id={id} role="listbox" aria-label="Modèles d’invitation" className="flex gap-2">
+            {loading
+              ? Array.from({ length: 5 }).map((_, index) => (
+                  <span key={index} className={cn(STUDIO_TILE, 'animate-pulse border-border bg-surface-muted motion-reduce:animate-none')} aria-hidden />
+                ))
+              : loaded.map((photo) => {
+                  const active = photo.id === selectedId;
+                  return (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      aria-label={photo.name}
+                      title={photo.name}
+                      disabled={disabled}
+                      onClick={() => onSelect(photo)}
+                      className={cn(
+                        STUDIO_TILE,
+                        'bg-surface-muted transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60',
+                        active ? 'border-primary-solid ring-2 ring-primary-solid' : 'border-border hover:border-primary/50',
+                      )}
+                    >
+                      <CoverImage
+                        src={sizedMediaUrl(photo.imageUrl, 240)}
+                        className="h-full w-full object-cover"
+                        fallback={<span className="flex h-full items-center px-1.5 text-[13px] leading-tight text-foreground">{photo.name}</span>}
+                      />
+                    </button>
+                  );
+                })}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!loading && loaded.length === 0) {
     return (

@@ -3766,13 +3766,12 @@ html:has(.em-site) {
 .em-site .paybar__methods li {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--white);
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  /* Les logos sont dessinés pour un fond blanc, y compris en thème sombre. */
+  background: #fff;
   border: 1px solid var(--line);
-  font-size: 13.5px;
-  font-weight: 500;
 }
 
 .em-site .pricing__foot {

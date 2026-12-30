@@ -1,31 +1,22 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Coins,
-  Smartphone,
-  CreditCard,
-  CheckCircle2,
-  Loader2,
-  ShieldCheck,
-  RotateCcw,
-  Clock,
-} from '@/components/icons';
+import { Loader2 } from '@/components/icons';
+import { STUDIO_LINK, studioChoiceTone } from '@/components/StudioAiTabs';
 import { Modal, Button, Input, Alert } from '@/components/ui';
 import { formatFc } from '@/config/landingPricing';
 import { formatChargeAmount, type FlexPayChargeCurrency } from '@/lib/flexPayCurrency';
 import { resolveUsdExchangeRateCdf } from '@/lib/platformCities';
 import {
   aiTokenAmountPresets,
-  aiTokenCostLegend,
   calculateTokensForAmount,
-  calculateNextTokenAmount,
   addPurchasedAiTokens,
   getOrCreateDeviceId,
   resolveAiTokenPricing,
   syncDeviceAiTokensWithBackend,
 } from '@/lib/aiTokens';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/cn';
 import { usePaymentStream } from '@/hooks/usePaymentStream';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import PaymentAccountPicker from '@/components/PaymentAccountPicker';
@@ -55,6 +46,8 @@ export default function AiTokenPurchaseModal({
   const [operator, setOperator] = useState<FlexPayMobileOperatorId>('orange');
   const [phone, setPhone] = useState('');
   const [amountInput, setAmountInput] = useState('');
+  /** Montant libre : fermé tant qu’un des quatre choix suffit. */
+  const [customOpen, setCustomOpen] = useState(false);
   const [checkoutAmountFc, setCheckoutAmountFc] = useState(0);
   const [checkoutTokens, setCheckoutTokens] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -63,7 +56,6 @@ export default function AiTokenPurchaseModal({
   const [verifyError, setVerifyError] = useState('');
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
-  const [pollCount, setPollCount] = useState(0);
 
   const errorRef = useRef<HTMLDivElement>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -71,9 +63,10 @@ export default function AiTokenPurchaseModal({
   const parsedAmount = parseInt(amountInput.replace(/\s+/g, ''), 10);
   const isValidAmount = Number.isFinite(parsedAmount) && parsedAmount >= pricing.minAmountCdf;
   const previewTokens = isValidAmount ? calculateTokensForAmount(parsedAmount, pricing) : 0;
-  const nextTokenAtFc = isValidAmount ? calculateNextTokenAmount(parsedAmount, pricing) : null;
-  const showsLeftoverHint =
-    isValidAmount && nextTokenAtFc !== null && parsedAmount < nextTokenAtFc;
+  const tokensLabel = (count: number) => `${count.toLocaleString('fr-FR')} jeton${count > 1 ? 's' : ''}`;
+  /** Montant dans la devise réellement débitée : la carte est toujours débitée en francs. */
+  const chargeLabel = (amountFc: number) =>
+    formatChargeAmount(amountFc, paymentMethod === 'mobile' ? currency : 'CDF', resolveUsdExchangeRateCdf(site.usdExchangeRateCdf));
 
   const clearTimer = () => {
     if (pollTimerRef.current) {
@@ -103,7 +96,6 @@ export default function AiTokenPurchaseModal({
     setStep('form');
     setPollTimedOut(false);
     setVerifyError('');
-    setPollCount(0);
     if (!keepError) setError('');
   };
 
@@ -146,7 +138,6 @@ export default function AiTokenPurchaseModal({
           setStep('form');
           setPollTimedOut(false);
           setVerifyError('');
-          setPollCount(0);
         }
       } catch {
         setVerifyError('Vérifiez votre connexion. La confirmation n’a pas pu aboutir — réessayez.');
@@ -171,10 +162,8 @@ export default function AiTokenPurchaseModal({
     }
     clearTimer();
     let count = 0;
-    setPollCount(0);
     pollTimerRef.current = setInterval(async () => {
       count += 1;
-      setPollCount(count);
       await checkPaymentStatusRef.current(activeOrderId);
       if (count >= POLL_MAX) {
         clearTimer();
@@ -268,7 +257,6 @@ export default function AiTokenPurchaseModal({
     setVerifyError('');
     setPollTimedOut(false);
     setActiveOrderId(null);
-    setPollCount(0);
     onClose();
   };
 
@@ -282,76 +270,48 @@ export default function AiTokenPurchaseModal({
     <Modal
       open={open}
       onClose={handleModalClose}
-      title="Recharger des jetons IA"
-      description={`${formatFc(pricing.minAmountCdf)} = ${pricing.minCount} jeton${pricing.minCount > 1 ? 's' : ''} · ${formatFc(pricing.priceCdf)} / jeton · montant libre au-dessus`}
-      size="md"
+      title={step === 'success' ? 'Jetons ajoutés' : step === 'waiting_mobile' ? 'Validez sur votre téléphone' : 'Recharger des jetons'}
+      size="sm"
     >
       {step === 'success' && (
-        <div className="py-6 text-center space-y-4 animate-fade-in" role="status" aria-live="polite">
-          <div className="w-14 h-14 rounded-full bg-primary/15 text-primary flex items-center justify-center mx-auto shadow-sm">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-          <div className="space-y-1.5">
-            <h4 className="text-base font-bold text-foreground">Paiement validé</h4>
-            <p className="text-sm text-muted">
-              <strong className="text-foreground">
-                +{checkoutTokens} jeton{checkoutTokens === 1 ? '' : 's'} IA
-              </strong>{' '}
-              crédités — budget, invitation ou plan de salle.
-            </p>
-          </div>
-          <Button type="button" variant="primary" onClick={handleModalClose} fullWidth>
-            Fermer
+        <div className="space-y-6 animate-fade-in motion-reduce:animate-none" role="status" aria-live="polite">
+          <p className="font-display text-4xl text-foreground tabular-nums">+{tokensLabel(checkoutTokens)}</p>
+          <Button type="button" variant="primary" onClick={handleModalClose} fullWidth className="min-h-12">
+            Continuer
           </Button>
         </div>
       )}
 
       {step === 'waiting_mobile' && (
-        <div className="py-6 text-center space-y-4 animate-fade-in">
-          <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto border border-primary/20 motion-reduce:animate-none animate-pulse">
-            <Smartphone className="w-7 h-7" />
-          </div>
-
-          <div className="space-y-1.5 max-w-xs mx-auto">
-            <h4 className="text-sm font-bold text-foreground">Validation requise sur votre téléphone</h4>
-            <p className="text-xs text-muted leading-relaxed">
-              Une demande de <strong className="text-foreground">{formatFc(checkoutAmountFc)}</strong> (
-              {checkoutTokens} jeton{checkoutTokens === 1 ? '' : 's'}) a été envoyée au{' '}
-              <strong className="text-foreground">{phone}</strong>.
-            </p>
-            <p className="text-xs text-foreground font-medium">
-              Saisissez votre code secret PIN Mobile Money pour approuver.
-            </p>
-          </div>
+        <div className="space-y-5 animate-fade-in motion-reduce:animate-none">
+          <p className="text-[15px] leading-relaxed text-foreground">
+            Tapez votre code PIN pour payer <strong className="font-semibold tabular-nums">{chargeLabel(checkoutAmountFc)}</strong> depuis le{' '}
+            <strong className="font-semibold tabular-nums">{phone}</strong>.
+          </p>
 
           {pollTimedOut ? (
-            <Alert variant="warning" title="Délai dépassé" className="!p-3 text-left text-xs max-w-sm mx-auto">
-              Le paiement peut encore aboutir chez l’opérateur. Vérifiez à nouveau, ou modifiez le numéro.
+            <Alert variant="warning" title="Toujours pas de réponse" className="!p-3 text-left text-sm">
+              Le paiement peut encore aboutir. Vérifiez à nouveau, ou changez de numéro.
             </Alert>
           ) : (
-            <div className="p-3 rounded-xl bg-surface-muted border border-border flex items-center justify-between text-xs max-w-xs mx-auto">
-              <span className="flex items-center gap-1.5 text-muted">
-                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                En attente du signal opérateur…
-              </span>
-              <span className="font-mono text-xs text-muted tabular-nums">
-                {pollCount}/{POLL_MAX}
-              </span>
-            </div>
+            <p className="flex items-center gap-2 text-sm text-muted" role="status">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+              En attente de votre validation
+            </p>
           )}
 
           {verifyError ? (
-            <Alert variant="error" className="!p-3 text-left text-xs max-w-sm mx-auto">
+            <Alert variant="error" className="!p-3 text-left text-sm">
               {verifyError}
             </Alert>
           ) : null}
 
-          <div className="space-y-2 pt-2 border-t border-border max-w-xs mx-auto">
+          <div className="space-y-1">
             <Button
               type="button"
               variant="primary"
-              size="md"
               fullWidth
+              className="min-h-12"
               loading={verifying}
               onClick={() => {
                 if (pollTimedOut) {
@@ -360,106 +320,80 @@ export default function AiTokenPurchaseModal({
                   void checkPaymentStatus(activeOrderId);
                 }
               }}
-              leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
             >
-              {pollTimedOut ? 'Vérifier à nouveau' : 'J’ai validé sur mon mobile'}
+              {pollTimedOut ? 'Vérifier à nouveau' : 'J’ai validé'}
             </Button>
-
-            <button
-              type="button"
-              onClick={() => resetToForm()}
-              className="min-h-11 w-full text-xs font-semibold text-muted hover:text-foreground inline-flex items-center justify-center gap-1.5 rounded-xl hover:bg-surface-muted transition cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden />
-              Modifier le numéro ou le mode
-            </button>
+            <Button type="button" variant="ghost" fullWidth className="min-h-11" onClick={() => resetToForm()}>
+              Changer de numéro
+            </Button>
           </div>
         </div>
       )}
 
       {step === 'form' && (
-        <form onSubmit={handleSubmit} className="space-y-4 pt-1">
-          <div className="p-3.5 rounded-2xl bg-primary/10 border border-primary/25 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-xs shrink-0">
-                  <Coins className="w-4 h-4" aria-hidden />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-foreground">Recharge proportionnelle</p>
-                  <p className="text-xs text-muted">
-                    {formatFc(pricing.minAmountCdf)} = {pricing.minCount} jeton{pricing.minCount > 1 ? 's' : ''} · {aiTokenCostLegend()}
-                  </p>
-                </div>
-              </div>
-              <div className="text-right shrink-0" aria-live="polite" aria-atomic="true">
-                <span className="text-sm font-black text-primary block tabular-nums">
-                  {isValidAmount ? `${previewTokens} jeton${previewTokens === 1 ? '' : 's'}` : '—'}
-                </span>
-                <span className="text-xs text-muted">crédités</span>
-              </div>
-            </div>
-
-            {showsLeftoverHint && nextTokenAtFc ? (
-              <p className="text-xs text-foreground/80 leading-relaxed" aria-live="polite">
-                Ce montant crédite {previewTokens} jetons. Le prochain jeton s’obtient à{' '}
-                <strong>{formatFc(nextTokenAtFc)}</strong>.
-              </p>
-            ) : null}
-
-            <div className="space-y-2">
-              <p id="token-amount-label" className="text-xs font-bold text-foreground">
-                Montant à payer (FC)
-              </p>
-              <div
-                className="grid grid-cols-2 sm:grid-cols-4 gap-2"
-                role="radiogroup"
-                aria-labelledby="token-amount-label"
-              >
-                {presets.map((preset) => {
-                  const selected = parsedAmount === preset;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => {
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <fieldset>
+            <legend className="sr-only">Nombre de jetons</legend>
+            <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-4">
+              {presets.map((preset) => {
+                const selected = !customOpen && parsedAmount === preset;
+                return (
+                  <label
+                    key={preset}
+                    className={cn(
+                      'flex min-h-[68px] cursor-pointer flex-col items-center justify-center rounded-[6px] border-[1.5px] px-1 transition-colors touch-manipulation has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50',
+                      studioChoiceTone(selected),
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="ai-token-amount"
+                      className="sr-only"
+                      checked={selected}
+                      onChange={() => {
+                        setCustomOpen(false);
                         setAmountInput(String(preset));
                         setError('');
                       }}
-                      className={`min-h-11 px-2 py-2 rounded-xl text-xs font-bold border transition cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
-                        selected
-                          ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                          : 'border-border bg-surface text-muted hover:text-foreground hover:border-primary/40'
-                      }`}
-                    >
-                      {formatFc(preset)}
-                    </button>
-                  );
-                })}
-              </div>
-              <Input
-                label="Montant libre"
-                type="number"
-                min={pricing.minAmountCdf}
-                step={1}
-                inputMode="numeric"
-                autoComplete="off"
-                value={amountInput}
-                onChange={(e) => {
-                  setAmountInput(e.target.value);
-                  setError('');
-                }}
-                hint={`Minimum ${formatFc(pricing.minAmountCdf)}. ${formatFc(pricing.priceCdf)} par jeton.`}
-                error={
-                  amountInput !== '' && !isValidAmount
-                    ? `Montant minimum : ${formatFc(pricing.minAmountCdf)}`
-                    : undefined
-                }
-              />
+                    />
+                    <span className="text-base font-semibold tabular-nums">{tokensLabel(calculateTokensForAmount(preset, pricing))}</span>
+                    <span className="text-[13px] tabular-nums text-muted">{formatFc(preset)}</span>
+                  </label>
+                );
+              })}
             </div>
-          </div>
+            {customOpen ? (
+              <div className="mt-4">
+                <Input
+                  label="Montant en francs"
+                  type="number"
+                  min={pricing.minAmountCdf}
+                  step={1}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  autoFocus
+                  value={amountInput}
+                  className="min-h-12 pr-28 tabular-nums"
+                  onChange={(e) => {
+                    setAmountInput(e.target.value);
+                    setError('');
+                  }}
+                  rightIcon={isValidAmount ? (
+                    <span className="text-sm font-semibold text-foreground tabular-nums" aria-live="polite">{tokensLabel(previewTokens)}</span>
+                  ) : undefined}
+                  error={amountInput !== '' && !isValidAmount ? `Minimum ${formatFc(pricing.minAmountCdf)}` : undefined}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCustomOpen(true)}
+                className={cn(STUDIO_LINK, '-ml-2 mt-1')}
+              >
+                Autre montant
+              </button>
+            )}
+          </fieldset>
 
           <PaymentAccountPicker
             method={paymentMethod}
@@ -469,52 +403,19 @@ export default function AiTokenPurchaseModal({
             phone={phone}
             onPhoneChange={setPhone}
             amountFc={isValidAmount ? parsedAmount : pricing.minAmountCdf}
-            amountHint="Montant de la recharge"
             currency={currency}
             onCurrencyChange={setCurrency}
           />
 
           {error ? (
             <div ref={errorRef} tabIndex={-1} className="outline-none">
-              <Alert variant="error" title="Paiement interrompu" className="!p-3 text-xs">
-                {error}
-              </Alert>
+              <Alert variant="error" className="!p-3 text-sm">{error}</Alert>
             </div>
           ) : null}
 
-          <div className="pt-2 border-t border-border space-y-2">
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              fullWidth
-              disabled={!isValidAmount}
-              loading={loading}
-              leftIcon={
-                loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
-                ) : paymentMethod === 'card' ? (
-                  <CreditCard className="w-4 h-4" />
-                ) : (
-                  <Smartphone className="w-4 h-4" />
-                )
-              }
-              className="font-bold shadow-sm shadow-primary/30"
-            >
-              {paymentMethod === 'card'
-                ? `Payer ${isValidAmount ? formatFc(parsedAmount) : formatFc(pricing.minAmountCdf)} par carte`
-                : `Payer ${formatChargeAmount(
-                    isValidAmount ? parsedAmount : pricing.minAmountCdf,
-                    currency,
-                    resolveUsdExchangeRateCdf(site.usdExchangeRateCdf),
-                  )} par Mobile Money`}
-            </Button>
-
-            <div className="flex items-center justify-center gap-1.5 text-xs text-muted text-center pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-primary" aria-hidden />
-              <span>Paiement réel FlexPay (Orange, M-Pesa, Airtel, Afrimoney, cartes)</span>
-            </div>
-          </div>
+          <Button type="submit" variant="primary" fullWidth disabled={!isValidAmount} loading={loading} className="min-h-[52px] text-base">
+            Payer {chargeLabel(isValidAmount ? Math.round(parsedAmount) : pricing.minAmountCdf)}
+          </Button>
         </form>
       )}
     </Modal>

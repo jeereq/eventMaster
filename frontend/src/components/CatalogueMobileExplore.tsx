@@ -2,13 +2,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Building2, Calendar, KeyRound, ChevronUp, LayoutGrid, Locate, Navigation, SlidersHorizontal, Sparkles, X } from '@/components/icons';
+import { Building2, Calendar, Armchair, ChevronUp, LayoutGrid, Locate, Navigation, SlidersHorizontal, Store, X } from '@/components/icons';
 import MarketplaceLocationsMap, {
   type MarketplaceMapHandle,
   type MarketplaceMapMarker,
 } from '@/components/MarketplaceLocationsMap';
 import { Button } from '@/components/ui';
 import { Skeleton } from '@/components/ui/Skeleton';
+import CoverImage from '@/components/marketplace/CoverImage';
 import { cn } from '@/lib/cn';
 import { catalogueDeliveryCaption, catalogueItemDisplayKind, catalogueKindAccent, catalogueKindLabel, cataloguePriceCaption, formatDistanceKm, listingSrcSet, sizedMediaUrl, type CatalogueItem } from '@/lib/marketplace';
 
@@ -48,7 +49,7 @@ function StoryCard({
 }) {
   const displayKind = catalogueItemDisplayKind(item);
   const accent = catalogueKindAccent(displayKind);
-  const Icon = displayKind === 'service' ? Sparkles : displayKind === 'rental' ? KeyRound : displayKind === 'event' ? Calendar : Building2;
+  const Icon = displayKind === 'service' ? Store : displayKind === 'rental' ? Armchair : displayKind === 'event' ? Calendar : Building2;
   const distance = formatDistanceKm(item.distanceKm);
 
   return (
@@ -64,8 +65,12 @@ function StoryCard({
       <button type="button" onClick={onSelect} className="block w-full text-left">
         <div className="relative h-16 bg-surface-muted">
           {item.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <CoverImage
+              fallback={(
+                <div className={cn('w-full h-full flex items-center justify-center', accent.cover)}>
+                  <Icon className="w-7 h-7" strokeWidth={2.2} />
+                </div>
+              )}
               src={sizedMediaUrl(item.coverUrl, 480)}
               srcSet={listingSrcSet(item.coverUrl, [320, 480, 640])}
               sizes="50vw"
@@ -135,7 +140,7 @@ function SheetRow({
 }) {
   const displayKind = catalogueItemDisplayKind(item);
   const accent = catalogueKindAccent(displayKind);
-  const Icon = displayKind === 'service' ? Sparkles : displayKind === 'rental' ? KeyRound : displayKind === 'event' ? Calendar : Building2;
+  const Icon = displayKind === 'service' ? Store : displayKind === 'rental' ? Armchair : displayKind === 'event' ? Calendar : Building2;
 
   return (
     <button
@@ -149,8 +154,12 @@ function SheetRow({
     >
       <div className="relative w-[4.5rem] h-14 rounded-md overflow-hidden bg-surface-muted shrink-0">
         {item.coverUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <CoverImage
+            fallback={(
+              <div className={cn('w-full h-full flex items-center justify-center', accent.cover)}>
+                <Icon className="w-5 h-5" strokeWidth={2.2} />
+              </div>
+            )}
             src={sizedMediaUrl(item.coverUrl, 224)}
             srcSet={listingSrcSet(item.coverUrl, [160, 224, 320])}
             sizes="72px"
@@ -200,6 +209,7 @@ export default function CatalogueMobileExplore({
   filters,
   emptyTitle,
   emptyDescription,
+  emptyAction,
   searchCenter,
   radiusKm,
   city,
@@ -213,7 +223,8 @@ export default function CatalogueMobileExplore({
   nav?: React.ReactNode;
   filters?: React.ReactNode;
   emptyTitle: string;
-  emptyDescription: string;
+  emptyDescription?: string;
+  emptyAction?: React.ReactNode;
   searchCenter?: { lat: number; lng: number } | null;
   radiusKm?: number;
   city?: string | null;
@@ -479,7 +490,8 @@ export default function CatalogueMobileExplore({
             {items.length === 0 && !loading && !error ? (
               <div className="text-center py-10 px-4">
                 <p className="font-semibold text-foreground">{emptyTitle}</p>
-                <p className="text-sm text-muted mt-1">{emptyDescription}</p>
+                {emptyDescription ? <p className="text-sm text-muted mt-1">{emptyDescription}</p> : null}
+                {emptyAction ? <div className="mt-3 flex justify-center">{emptyAction}</div> : null}
               </div>
             ) : (
               items.map((item) => (
@@ -519,7 +531,8 @@ export default function CatalogueMobileExplore({
             ) : items.length === 0 ? (
               <div className="px-2 py-6 text-center w-full">
                 <p className="font-semibold text-foreground">{emptyTitle}</p>
-                <p className="text-sm text-muted mt-1">{emptyDescription}</p>
+                {emptyDescription ? <p className="text-sm text-muted mt-1">{emptyDescription}</p> : null}
+                {emptyAction ? <div className="mt-3 flex justify-center">{emptyAction}</div> : null}
               </div>
             ) : (
               items.map((item) => (

@@ -43,7 +43,7 @@ const QUERY_OPTS = {
 
 function MarketplaceVenuesPageInner({ initial }: { initial: PublicVenue[] | null }) {
   const { mode, setView, gridCols, setGridCols } = useCatalogueView();
-  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, setPage } = useCatalogueQueryState(QUERY_OPTS);
+  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, hasCriteria, clearSearch, setPage } = useCatalogueQueryState(QUERY_OPTS);
   const [venues, setVenues] = useState<PublicVenue[]>(initial ?? []);
   const [loading, setLoading] = useState(!initial);
   // Première page déjà rendue par le serveur (liens lisibles par les moteurs) : pas d'écran d'attente
@@ -107,7 +107,6 @@ function MarketplaceVenuesPageInner({ initial }: { initial: PublicVenue[] | null
     <CatalogueSearchLayout
       activeNav="venues"
       heroTitle="Salles de fête"
-      heroDescription="Photos, capacités et visites virtuelles."
       mode={mode}
       onViewChange={setView}
       gridCols={gridCols}
@@ -115,8 +114,8 @@ function MarketplaceVenuesPageInner({ initial }: { initial: PublicVenue[] | null
       markers={markers}
       loading={loading}
       error={error}
-      emptyTitle="Aucune salle"
-      emptyDescription="Élargissez la ville ou le prix."
+      emptyTitle={hasCriteria ? 'Aucune salle pour cette recherche' : 'Aucune salle en ligne'}
+      onClearSearch={hasCriteria ? clearSearch : undefined}
       page={page}
       pageSize={pageSize}
       onPageChange={setPage}
@@ -128,11 +127,8 @@ function MarketplaceVenuesPageInner({ initial }: { initial: PublicVenue[] | null
       searchOriginLabel={applied.proximity === 'around' ? 'Vous êtes ici' : 'Lieu de recherche'}
       cta={{
         title: 'Vous avez une salle ?',
-        description: 'Publiez photos, tarif et calendrier.',
         primaryHref: '/register?kind=VENDOR&intent=vendor&action=venue',
         primaryLabel: 'Publier une salle',
-        secondaryHref: '/contact',
-        secondaryLabel: 'Nous contacter',
       }}
       renderFilters={(variant) => (
         <CatalogueFilterBar

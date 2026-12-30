@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link, { useLinkStatus } from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
+import PublicEmptyState from '@/components/PublicEmptyState';
 import { ArrowLeft, Loader2, Wine } from '@/components/icons';
 import { api } from '@/lib/api';
 import { formatFc } from '@/config/landingPricing';
@@ -190,7 +191,6 @@ function VendorDrinksPage() {
         compact
         title={page?.vendor.displayName || 'Boissons'}
         tone="deep"
-        description="Toutes les marques publiées par ce prestataire. Choisissez les quantités, puis demandez un devis ou réservez."
         tabs={<MarketplacePublicNav variant="tabs" active="drinks" />}
       />
 
@@ -201,11 +201,7 @@ function VendorDrinksPage() {
         {loading ? <DrinkDetailSkeleton /> : null}
 
         {!loading && page && offers.length === 0 ? (
-          <div className="text-center py-16 px-6 border border-dashed border-border rounded-[var(--radius-card)] bg-surface">
-            <Wine className="w-10 h-10 text-muted mx-auto mb-3" aria-hidden="true" />
-            <h2 className="font-semibold text-foreground">Aucune marque publiée</h2>
-            <p className="text-sm text-muted mt-2">Ce prestataire n’a pas encore de tarif de boisson en ligne.</p>
-          </div>
+          <PublicEmptyState title="Aucune boisson en ligne" />
         ) : null}
 
         {!loading && page && offers.length > 0 ? (
@@ -346,7 +342,6 @@ export default function VendorDrinksRoute() {
           compact
           tone="deep"
           title="Boissons"
-          description="Chargement des marques du prestataire."
           tabs={<MarketplacePublicNav variant="tabs" active="drinks" />}
         />
         <div className="page-container py-6 md:py-10 space-y-6">

@@ -154,8 +154,9 @@ export default function CatalogueFilterBar({
   onOpen?: () => void;
   resultLabel?: string;
   modalSize?: 'sm' | 'md' | 'lg' | 'xl';
-  /** `plain` : une seule ligne sans cadre (recherche, `topSlot`, filtres, vue en icônes). */
-  variant?: 'card' | 'float' | 'plain';
+  /** `plain` : une seule ligne sans cadre (recherche, `topSlot`, filtres, vue en icônes).
+   *  `site` : pages publiques. Recherche, Filtres, vue en icônes ; colonnes et partage sont dans « Filtres ». */
+  variant?: 'card' | 'float' | 'plain' | 'site';
   hideViewToggle?: boolean;
   compactToggle?: boolean;
   hideMap?: boolean;
@@ -310,7 +311,31 @@ export default function CatalogueFilterBar({
         </>
       }
     >
-      <div className="space-y-5">{filters}</div>
+      <div className="space-y-5">
+        {filters}
+        {variant === 'site' ? (
+          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border pt-4">
+            {view === 'grid' && gridCols && onGridColsChange ? (
+              <div className="hidden xl:block">
+                <CatalogueFilterField label="Colonnes">
+                  <CatalogueGridColsToggle value={gridCols} onChange={onGridColsChange} options={gridColOptions} />
+                </CatalogueFilterField>
+              </div>
+            ) : null}
+            {!hideShare ? (
+              <ShareButton
+                variant="button"
+                showLabel
+                title={shareTitle || 'Recherche EventMaster'}
+                text="Salles, prestataires, matériel & équipements et événements filtrés sur EventMaster."
+                label="Partager la recherche"
+                url={shareUrl}
+                className="px-4 text-sm"
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </Modal>
   ) : null;
 
@@ -386,6 +411,58 @@ export default function CatalogueFilterBar({
           </div>
         ) : null}
         {count > 0 ? chipsRow : null}
+        {filterModal}
+      </div>
+    );
+  }
+
+  if (variant === 'site') {
+    return (
+      <div className="space-y-3">
+        {topSlot ? <div className={topSlotClassName}>{topSlot}</div> : null}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="relative min-w-0 flex-1 md:max-w-sm">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder={searchPlaceholder}
+              aria-label={searchLabel || searchPlaceholder}
+              className="h-11 w-full rounded-[8px] border-[1.5px] border-primary-solid bg-surface pl-10 pr-3 text-base text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 dark:border-primary sm:text-sm"
+            />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {hasFilters ? (
+              <Button
+                type="button"
+                variant={count ? 'primary' : 'secondary'}
+                onClick={openModal}
+                leftIcon={<SlidersHorizontal className="h-4 w-4" aria-hidden />}
+                className="px-4 font-medium shadow-none"
+              >
+                Filtres
+                {count > 0 ? (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white/20 px-1 text-xs font-semibold tabular-nums">
+                    {count}
+                  </span>
+                ) : null}
+              </Button>
+            ) : null}
+            {actions}
+            {!hideViewToggle ? (
+              <CatalogueViewToggle
+                site
+                iconOnly
+                value={view}
+                onChange={onViewChange}
+                hideMap={hideMap}
+                alwaysShow={hideMap}
+              />
+            ) : null}
+          </div>
+        </div>
+        {chipsRow}
         {filterModal}
       </div>
     );

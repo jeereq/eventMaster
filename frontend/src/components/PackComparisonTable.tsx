@@ -22,7 +22,7 @@ export default function PackComparisonTable({
   const column = (id: string) => (id === recommendedId ? 'bg-[#e3f3ec]/60 dark:bg-primary/10' : '');
 
   return (
-    <section aria-labelledby="pack-comparison-title" className="rounded-[18px] border border-border bg-surface overflow-hidden">
+    <section aria-labelledby="pack-comparison-title" className="rounded-[8px] border border-border bg-surface overflow-hidden">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 sm:px-5 pt-4 pb-2">
         <h3 id="pack-comparison-title" className="font-display text-lg font-semibold text-foreground">Comparer poste par poste</h3>
         <span className="text-xs text-muted">Montants en FC · k = mille, M = million</span>
