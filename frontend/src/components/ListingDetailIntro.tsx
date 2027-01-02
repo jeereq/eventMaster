@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Navigation } from '@/components/icons';
 
 export default function ListingDetailIntro({
@@ -10,7 +11,8 @@ export default function ListingDetailIntro({
   itineraryLabel = 'Itinéraire',
   children,
 }: {
-  facts: Array<{ label: string; value: string }>;
+  /** `href` : la valeur devient un lien (ex. vitrine du prestataire). */
+  facts: Array<{ label: string; value: string; href?: string }>;
   description?: string | null;
   onItinerary?: () => void;
   itineraryLabel?: string;
@@ -26,7 +28,16 @@ export default function ListingDetailIntro({
           {facts.map((fact) => (
             <div key={fact.label}>
               <dt className="text-xs font-semibold text-muted">{fact.label}</dt>
-              <dd className="mt-1 text-sm font-medium text-foreground break-words">{fact.value}</dd>
+              <dd className="mt-1 text-sm font-medium text-foreground break-words">
+                {fact.href ? (
+                  <Link
+                    href={fact.href}
+                    className="-my-3 inline-flex min-h-11 items-center rounded-[6px] text-primary-solid underline decoration-1 decoration-[#b9b5ac] underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 dark:text-primary"
+                  >
+                    {fact.value}
+                  </Link>
+                ) : fact.value}
+              </dd>
             </div>
           ))}
         </dl>

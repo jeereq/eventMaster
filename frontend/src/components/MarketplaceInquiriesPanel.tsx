@@ -54,7 +54,7 @@ import {
   CheckCircle2,
   Coins,
   Inbox,
-  KeyRound,
+  Armchair,
   MessageCircle,
   Sparkles,
   Store,
@@ -100,7 +100,7 @@ function kindLabel(kind: MarketplaceInquiryItem['kind']) {
 
 function kindIcon(kind: MarketplaceInquiryItem['kind']) {
   if (kind === 'venue') return <Building2 className="w-4 h-4" />;
-  if (kind === 'rental') return <KeyRound className="w-4 h-4" />;
+  if (kind === 'rental') return <Armchair className="w-4 h-4" />;
   if (kind === 'beverage') return <Wine className="w-4 h-4" />;
   return <Sparkles className="w-4 h-4" />;
 }

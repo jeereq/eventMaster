@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarCheck, Inbox, KeyRound, Loader2, Sparkles } from '@/components/icons';
+import { Building2, CalendarCheck, Inbox, Armchair, Loader2, Sparkles } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { Alert, Button, Modal, StatusPill } from '@/components/ui';
@@ -178,7 +178,7 @@ export default function EventPrepVendorSheet({
 
   const kindIcon = (lane: SheetOffer['lane']) => {
     if (lane === 'venue') return <Building2 className="w-3.5 h-3.5" />;
-    if (lane === 'rental') return <KeyRound className="w-3.5 h-3.5" />;
+    if (lane === 'rental') return <Armchair className="w-3.5 h-3.5" />;
     return <Sparkles className="w-3.5 h-3.5" />;
   };
 

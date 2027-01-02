@@ -1,7 +1,7 @@
 'use client';
 
 import type { AvatarSeatAction, SceneControls, SeatViewRequest } from '@/components/RoomWebGLViewer';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
 import { BrickWall, ChevronLeft, ChevronRight, Home, Minimize2 } from '@/components/icons';
@@ -74,6 +74,12 @@ interface RoomLayoutPreviewProps {
    * qui gèrent leur propre plein écran.
    */
   fill?: boolean;
+  /**
+   * Plan 2D nu dans la page : ni échelle, ni barre posées sur les tables. L’hôte écrit les dimensions à côté
+   * et ouvre le plein écran avec `openFullscreenRef` ; les réglages restent en plein écran.
+   */
+  bare?: boolean;
+  openFullscreenRef?: React.Ref<() => void>;
   /** Bouton plein écran (mobile et desktop). */
   allowMobileExpand?: boolean;
   allowExpand?: boolean;
@@ -254,11 +260,14 @@ function FlatShowcasePreview({
   blueprint,
   className,
   guestSimulation = null,
+  showScale = true,
 }: {
   blueprint: RoomLayoutBlueprint;
   className?: string;
   /** Salle remplie : mêmes invités qu'en 3D, vus du dessus. */
   guestSimulation?: GuestSimulationSettings | null;
+  /** Boussole, dimensions et échelle posées sur le plan. */
+  showScale?: boolean;
 }) {
   const guests = useMemo(
     () => (guestSimulation ? buildGuestSimulation(blueprint, guestSimulation).guests : null),
@@ -271,13 +280,15 @@ function FlatShowcasePreview({
       className={cn('relative aspect-[16/10] min-h-[260px] sm:min-h-[340px] rounded-2xl border border-border overflow-hidden bg-stage', className)}
     >
       <RoomPlanTopView blueprint={blueprint} guests={guests} />
-      <Room2DScaleCompass
-        widthM={blueprint.canvas.widthM}
-        heightM={blueprint.canvas.heightM}
-        showGrid={false}
-        placement="grouped"
-        className="bottom-16"
-      />
+      {showScale ? (
+        <Room2DScaleCompass
+          widthM={blueprint.canvas.widthM}
+          heightM={blueprint.canvas.heightM}
+          showGrid={false}
+          placement="grouped"
+          className="bottom-16"
+        />
+      ) : null}
     </div>
   );
 }
@@ -290,6 +301,8 @@ export default function RoomLayoutPreview({
   force2d = false,
   lightingPreset: lightingPresetOverride,
   fill = false,
+  bare = false,
+  openFullscreenRef,
   allowMobileExpand,
   allowExpand,
   expandWhen3d = false,
@@ -313,6 +326,7 @@ export default function RoomLayoutPreview({
   const blueprint = rawBlueprint ? withCountedSeats(ensureBlueprintDefaults(rawBlueprint)) : null;
   const [mounted, setMounted] = useState(false);
   const { expanded, setExpanded, panelRef, layerStyle } = usePlanFullscreen();
+  useImperativeHandle(openFullscreenRef, () => () => setExpanded(true), [setExpanded]);
   // Plein écran : le panneau des places se réduit pour laisser toute la place à la salle.
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [localForce2d, setLocalForce2d] = useState(false);
@@ -474,7 +488,7 @@ export default function RoomLayoutPreview({
         : [{ id: 'roof', label: 'Toit', hint: 'Afficher ou masquer le toit', icon: Home, active: showRoof, isSwitch: true, onSelect: () => setShowRoof((current) => !current) }]),
     ],
     viewToggle: viewToggleFor(fullscreen),
-    onFullscreen: canExpand && !fullscreen ? () => setExpanded(true) : undefined,
+    onFullscreen: canExpand && !bare && !fullscreen ? () => setExpanded(true) : undefined,
     onStartTour: toggleWalkthrough,
     onStopTour: stopWalkthrough,
   });
@@ -542,8 +556,9 @@ export default function RoomLayoutPreview({
           ) : (
             <FlatShowcasePreview
               blueprint={viewBlueprint}
-              className="absolute inset-0 h-full w-full rounded-2xl"
+              className={cn('absolute inset-0 h-full w-full min-h-0 sm:min-h-0 rounded-2xl', bare && 'rounded-none border-0')}
               guestSimulation={guestSimulation}
+              showScale={!bare}
             />
           )}
           {showRelaunch3d && !expanded && !userPrefers2d ? <Relaunch3dButton onClick={relaunch3d} /> : null}
@@ -554,7 +569,7 @@ export default function RoomLayoutPreview({
               </span>
             </div>
           ) : null}
-          {!expanded && !useWebGL && mounted ? flatBar(false) : null}
+          {!expanded && !useWebGL && mounted && !bare ? flatBar(false) : null}
         </div>
       )}
 
@@ -655,7 +670,7 @@ export default function RoomLayoutPreview({
               <>
                 <FlatShowcasePreview
                   blueprint={viewBlueprint}
-                  className="absolute inset-0 h-full w-full rounded-none"
+                  className="absolute inset-0 h-full w-full min-h-0 sm:min-h-0 rounded-none"
                   guestSimulation={guestSimulation}
                 />
                 {flatBar(true)}

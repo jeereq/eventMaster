@@ -11,7 +11,8 @@ import type { LandingTemplate } from '@/config/landingTemplates';
 import { fetchPublicLandingTemplates } from '@/lib/landingTemplateAdapter';
 import { Button, Modal, Pagination, usePaginateItems, Skeleton, usePageSize } from '@/components/ui';
 import PublicCtaBand from '@/components/PublicCtaBand';
-import { Sparkles, Eye, ArrowRight, CheckCircle2, Wand2, ScanLine, Clock, Heart, WhatsAppIcon } from '@/components/icons';
+import PublicEmptyState from '@/components/PublicEmptyState';
+import { Sparkles, Eye, ArrowRight, CheckCircle2, Wand2, Clock, Heart } from '@/components/icons';
 import { useAuth } from '@/context/AuthContext';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { cn } from '@/lib/cn';
@@ -355,24 +356,14 @@ export default function ModelesPage() {
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-surface/50 space-y-3 max-w-md mx-auto">
-            <Sparkles className="w-8 h-8 text-muted mx-auto" />
-            <h3 className="text-sm font-bold text-foreground">Aucun modèle trouvé</h3>
-            <p className="text-xs text-muted leading-relaxed">
-              {search || selectedCategory === 'favorites'
-                ? 'Aucun modèle ne correspond à vos critères. Essayez d’autres filtres ou ajoutez des favoris.'
-                : 'De nouveaux modèles seront ajoutés très prochainement.'}
-            </p>
-            {(search || selectedCategory !== 'all' || sortMode !== 'name') && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="min-h-[44px] px-3 rounded-xl border border-border text-xs font-semibold text-foreground hover:bg-surface-muted transition"
-              >
-                Réinitialiser les filtres
-              </button>
-            )}
-          </div>
+          <PublicEmptyState
+            title={selectedCategory === 'favorites' && !search ? 'Aucun modèle en favori' : search || selectedCategory !== 'all' ? 'Aucun modèle pour cette recherche' : 'Aucun modèle en ligne'}
+            action={search || selectedCategory !== 'all' ? (
+              <Button type="button" variant="secondary" className="min-h-11" onClick={resetFilters}>
+                Voir tous les modèles
+              </Button>
+            ) : undefined}
+          />
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
@@ -508,13 +499,6 @@ export default function ModelesPage() {
 
       <PublicCtaBand
         title="Prêt à créer votre propre modèle d'invitation ?"
-        description="Personnalisez vos faire-part et suivez vos réponses à l’invitation en temps réel."
-        highlights={[
-          { icon: Wand2, label: 'Studio IA' },
-          { icon: WhatsAppIcon, label: 'WhatsApp' },
-          { icon: Sparkles, label: 'Réponses en direct' },
-          { icon: ScanLine, label: 'Pass QR' },
-        ]}
         primaryHref={
           protocolLocked
             ? '/dashboard/protocol'
@@ -523,8 +507,6 @@ export default function ModelesPage() {
               : '/register?kind=ORGANIZER&intent=personal&action=template'
         }
         primaryLabel={protocolLocked ? 'Retour au desk protocole' : 'Commencer maintenant'}
-        secondaryHref="/tarifs"
-        secondaryLabel="Voir les forfaits"
       />
 
       {/* Modale d'aperçu grand format */}

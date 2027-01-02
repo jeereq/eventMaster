@@ -1,14 +1,12 @@
 'use client';
 
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Coins,
-  LayoutGrid,
   Loader2,
   Wand2,
   Clock,
@@ -26,7 +24,6 @@ import {
   type AiAllowance,
 } from '@/lib/aiTokens';
 import {
-  ROOM_PLAN_BRIEF_MIN,
   composeRoomPlanWithAiPublic,
   previewRoomPlanDraft,
   roomPlanFileToDataUrl,
@@ -48,25 +45,34 @@ import {
   suggestRoomSize,
   type RoomFit,
 } from '@/lib/simulatorInsights';
-import type { RoomPlanPromptModel } from '@/config/roomPlanPromptModels';
+import {
+  ROOM_PLAN_PROMPT_CATEGORIES,
+  ROOM_PLAN_PROMPT_MODELS,
+  type RoomPlanPromptModel,
+} from '@/config/roomPlanPromptModels';
 import { AiRoomPlanFullscreenLoader } from '@/components/AiComposeFullscreenLoader';
 import AiRoomPlanComposeHistoryList from '@/components/AiRoomPlanComposeHistoryList';
 import {
   fetchAiRoomPlanComposeHistory,
   type AiRoomPlanComposeHistoryItem,
 } from '@/lib/aiRoomPlanComposeHistory';
-import RoomPlanPromptSelector from '@/components/RoomPlanPromptSelector';
+import StudioExampleList from '@/components/StudioExampleList';
 import RoomPlanAiComposeForm, { type RoomPlanComposeIntent } from '@/components/RoomPlanAiComposeForm';
 import {
-  StudioAiTabs,
+  STUDIO_FIELD,
+  STUDIO_LABEL,
+  STUDIO_LINK,
   StudioHowTo,
+  StudioQuietLinks,
+  StudioTokenPill,
   StudioToolbar,
-  studioActionBarClass,
+  studioChoiceTone,
+  studioQuietActionBarClass,
   type StudioAiTabId,
 } from '@/components/StudioAiTabs';
 import PlanViewModeToggle from '@/components/PlanViewModeToggle';
 import AiTokenPurchaseModal from '@/components/AiTokenPurchaseModal';
-import { Alert, Button, Input } from '@/components/ui';
+import { Alert, Button } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { isStudioJobAccepted, onStudioJob } from '@/lib/studioJobs';
@@ -147,6 +153,7 @@ export default function LandingRoomPlanAiStudio({
   /** Null : taille conseillée d’après les invités. Sinon, celle de la vraie salle. */
   const [customSize, setCustomSize] = useState<{ width: string; length: string } | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const openPlanRef = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<RoomPlanVisionDraft | null>(null);
@@ -252,6 +259,7 @@ export default function LandingRoomPlanAiStudio({
       },
     } as RoomLayoutBlueprint;
   }, [preview, dressCode, portraits]);
+  const shownPlan = preview ? (shownBlueprint ?? preview.blueprint) : starterBlueprint;
   const guestCount = useMemo(() => {
     if (!shownBlueprint || !guestSim) return 0;
     const r = buildGuestSimulation(shownBlueprint, guestSim);
@@ -486,7 +494,7 @@ export default function LandingRoomPlanAiStudio({
       aria-busy={busy}
       aria-labelledby={`${id}-title`}
       className={cn(
-        'rounded-[var(--radius-card)] border border-border bg-surface overflow-clip scroll-mt-20',
+        'rounded-[8px] border border-border bg-surface overflow-clip scroll-mt-20',
         className,
       )}
     >
@@ -577,24 +585,28 @@ export default function LandingRoomPlanAiStudio({
               <h2 id={`${id}-title`} className="sr-only">
                 Studio IA — plan de salle
               </h2>
-              <StudioToolbar
-                steps={STUDIO_STEPS}
-                current={currentStep}
-                allowance={allowance}
-                sticky={!inline}
-                showTokens={!inline}
-              />
+              {currentStep > 0 ? (
+                <StudioToolbar
+                  steps={STUDIO_STEPS}
+                  current={currentStep}
+                  allowance={allowance}
+                  sticky={!inline}
+                  showTokens={false}
+                />
+              ) : null}
             </>
           )}
 
-          <div id={`${id}-body`} className="grid grid-cols-1 xl:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)] xl:divide-x divide-border">
-            <div className="p-4 sm:p-6 space-y-4 flex flex-col">
-              <StudioAiTabs
-                value={studioTab}
-                onChange={setStudioTab}
-                historyCount={history.length}
-                disabled={busy}
-              />
+          <div id={`${id}-body`} className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] [--studio-pad:clamp(18px,2.6vw,32px)]">
+            <div className="min-w-0 p-[var(--studio-pad)]">
+              {studioTab !== 'create' ? (
+                <div className="mb-3 flex items-center justify-between gap-4">
+                  <h3 className="font-display text-2xl text-foreground">{studioTab === 'history' ? 'Historique' : 'Exemples'}</h3>
+                  <StudioQuietLinks value={studioTab} onChange={setStudioTab} idPrefix={id} disabled={busy} />
+                </div>
+              ) : !inline ? (
+                <div className="mb-3"><StudioTokenPill allowance={allowance} /></div>
+              ) : null}
               {studioTab === 'create' && !lockExpanded ? (
                 <StudioHowTo
                   steps={[
@@ -616,7 +628,7 @@ export default function LandingRoomPlanAiStudio({
                 }}
                 prompt={prompt}
                 onPromptChange={changePrompt}
-                hideCapacity
+                light
                 file={file}
                 previewUrl={previewUrl}
                 onPickFile={pickFile}
@@ -627,10 +639,11 @@ export default function LandingRoomPlanAiStudio({
                 onRetry={() => void generate()}
                 onRecharge={() => setTokenModalOpen(true)}
                 onShowExamples={() => setStudioTab('prompts')}
+                briefTools={<StudioQuietLinks value={studioTab} onChange={setStudioTab} idPrefix={id} disabled={busy} only="prompts" />}
                 beforeBrief={(
                 <div className="space-y-5">
-                <div className="space-y-2.5">
-                  <p className="font-display text-lg font-semibold text-foreground">Type de salle</p>
+                <div>
+                  <p className={STUDIO_LABEL} aria-hidden>Type de salle</p>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Type de salle">
                     {PICKABLE_ROOM_TYPES.map((type) => {
                       const selected = roomType === type;
@@ -642,11 +655,8 @@ export default function LandingRoomPlanAiStudio({
                           disabled={busy}
                           onClick={() => setRoomType(type)}
                           className={cn(
-                            'min-h-11 px-4 rounded-xl border-[1.5px] text-sm font-medium transition touch-manipulation',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-                            selected
-                              ? 'border-primary-solid bg-[#e3f3ec] text-[#275a3d] dark:bg-primary/15 dark:text-primary'
-                              : 'border-border bg-surface text-foreground hover:border-primary/50',
+                            'min-h-11 rounded-[6px] border-[1.5px] px-3.5 text-sm font-medium transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                            studioChoiceTone(selected),
                           )}
                         >
                           {roomTypeLabels[type]}
@@ -668,7 +678,6 @@ export default function LandingRoomPlanAiStudio({
                     suggested={suggestedSize}
                     fit={fit}
                     disabled={busy}
-                    onShowPlan={() => scrollToPreview(previewRef.current)}
                   />
                 ) : null}
                 </div>
@@ -677,119 +686,85 @@ export default function LandingRoomPlanAiStudio({
 
               {protocolLocked ? <Alert variant="info">{PROTOCOL_CREATIVE_DENIED}</Alert> : null}
 
-              <div className={studioActionBarClass(inline)}>
+              <div className={studioQuietActionBarClass(inline)}>
                 <Button
                   type="button"
-                  className="w-full min-h-11"
+                  className="w-full min-h-[52px] text-base"
                   disabled={protocolLocked || busy}
                   onClick={() => void generate()}
-                  leftIcon={busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+                  leftIcon={busy ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" /> : <Wand2 className="w-4 h-4" />}
                 >
-                  {busy ? 'Composition…' : `Générer le plan · ${AI_ROOM_PLAN_TOKEN_COST} jetons`}
+                  {busy ? 'Composition…' : `Générer le plan (${AI_ROOM_PLAN_TOKEN_COST} jetons)`}
                 </Button>
-                {intent === 'brief' ? (
-                  <p className="mt-1.5 text-xs text-muted text-center" aria-live="polite">
-                    {prompt.trim().length < ROOM_PLAN_BRIEF_MIN
-                      ? 'Le plan type est gratuit. Une description aide l’IA à le personnaliser.'
-                      : 'L’IA pose la scène, la piste, le décor et les couleurs de votre description.'}
-                  </p>
-                ) : intent === 'photo' && !file ? (
-                  <p className="mt-1.5 text-xs text-muted text-center" aria-live="polite">
-                    Ajoutez une photo de la salle pour lancer la génération.
-                  </p>
-                ) : null}
               </div>
               </>
               ) : null}
 
               {studioTab === 'history' ? (
-                <AiRoomPlanComposeHistoryList
-                  items={history}
-                  activeId={activeHistoryId}
-                  onOpen={openHistoryItem}
-                  listClassName="max-h-[min(28rem,52vh)]"
-                  showEmpty
-                  emptyAction={(
-                    <button
-                      type="button"
-                      onClick={() => setStudioTab('create')}
-                      className="min-h-11 px-3 text-xs font-semibold text-primary hover:underline"
-                    >
-                      Nouveau plan
-                    </button>
-                  )}
-                />
+                history.length > 0 ? (
+                  <AiRoomPlanComposeHistoryList
+                    items={history}
+                    activeId={activeHistoryId}
+                    onOpen={openHistoryItem}
+                    listClassName="max-h-[min(28rem,52vh)]"
+                  />
+                ) : (
+                  <p className="text-[15px] text-muted">Aucun plan pour l’instant.</p>
+                )
               ) : null}
 
               {studioTab === 'prompts' ? (
-                <RoomPlanPromptSelector onSelect={applyPreset} selectedPrompt={prompt} disabled={busy} />
+                <StudioExampleList
+                  examples={ROOM_PLAN_PROMPT_MODELS}
+                  categories={ROOM_PLAN_PROMPT_CATEGORIES}
+                  defaultCategory="coutumier"
+                  isSelected={(model) => prompt === model.prompt}
+                  onSelect={applyPreset}
+                  disabled={busy}
+                />
               ) : null}
             </div>
 
-            <div ref={previewRef} className="min-w-0 scroll-mt-20 p-4 sm:p-6 space-y-3 bg-surface-muted/40 min-h-[320px]">
+            <div ref={previewRef} className="min-w-0 scroll-mt-20 border-border bg-[#f3f1ec] p-[var(--studio-pad)] dark:bg-surface-muted/40 max-xl:border-t xl:border-l">
+              <div className="space-y-3 xl:sticky xl:top-24">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-display text-base font-semibold text-foreground inline-flex items-center gap-2">
-                  {preview ? (
-                    <CheckCircle2 className="w-4 h-4 text-primary-solid" aria-hidden />
+                <h3 className="font-display text-xl text-foreground">
+                  {preview ? 'Votre plan est prêt' : 'Plan type'}
+                </h3>
+                <div className="flex items-center gap-4">
+                  {studioTab === 'create' && history.length > 0 ? (
+                    <StudioQuietLinks value={studioTab} onChange={setStudioTab} idPrefix={id} disabled={busy} only="history" />
                   ) : null}
-                  {preview ? 'Votre plan est prêt' : intent === 'photo' ? 'Aperçu du plan' : 'Plan type'}
-                  {!preview && intent !== 'photo' ? (
-                    <span className="rounded-full bg-[#e3f3ec] px-2.5 py-0.5 font-sans text-xs font-semibold text-[#275a3d] dark:bg-primary/15 dark:text-primary">
-                      Gratuit
-                    </span>
-                  ) : null}
-                </p>
-                <PlanViewModeToggle force2d={force2d} onChange={setForce2d} />
+                  <PlanViewModeToggle force2d={force2d} onChange={setForce2d} />
+                </div>
               </div>
 
-              <div className="rounded-[var(--radius-card)] border border-border overflow-hidden bg-stage h-80 sm:h-auto sm:aspect-[16/10]">
-                {preview ? (
-                  <RoomLayoutPreview
-                    blueprint={shownBlueprint ?? preview.blueprint}
-                    guestSimulation={guestSim}
-                    quality="showcase"
-                    force2d={force2d}
-                    onForce2dChange={setForce2d}
-                    showDepthControls={false}
-                    showMeta={false}
-                    allowExpand
-                    expandWhen3d
-                    className="w-full h-full"
-                  />
-                ) : intent !== 'photo' ? (
-                  <RoomLayoutPreview
-                    blueprint={starterBlueprint}
-                    quality="showcase"
-                    force2d={force2d}
-                    onForce2dChange={setForce2d}
-                    showDepthControls={false}
-                    showMeta={false}
-                    allowExpand
-                    expandWhen3d
-                    className="w-full h-full"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
-                    <span className="w-12 h-12 rounded-2xl bg-stage-elevated text-festive-on-stage inline-flex items-center justify-center">
-                      <LayoutGrid className="w-6 h-6" aria-hidden />
-                    </span>
-                    <p className="text-sm text-stage-foreground/80 max-w-xs">
-                      Votre plan apparaîtra ici, en 2D ou en 3D, dès la génération terminée.
-                    </p>
-                  </div>
-                )}
+              <div className="aspect-[4/3] w-full overflow-hidden rounded-[var(--radius-card)] bg-stage">
+                <RoomLayoutPreview
+                  blueprint={shownPlan}
+                  guestSimulation={preview ? guestSim : null}
+                  quality="showcase"
+                  force2d={force2d}
+                  onForce2dChange={setForce2d}
+                  showDepthControls={false}
+                  showMeta={false}
+                  allowExpand
+                  expandWhen3d
+                  fill
+                  bare
+                  openFullscreenRef={openPlanRef}
+                  className="w-full rounded-none border-0"
+                />
               </div>
 
-              {!preview && intent !== 'photo' ? (
-                <p className="text-sm text-muted">
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {starterSeats} places · {roomSize.widthM.toLocaleString('fr-FR')} × {roomSize.heightM.toLocaleString('fr-FR')} m
-                  </span>
-                  {starterSeats < guestTotal
-                    ? ` · c’est ce que cette taille accueille à l’aise, sur ${guestTotal} invités.`
-                    : ' · disposition standard, à l’échelle. Générez le plan pour l’adapter à votre fête.'}
+              <div className="flex items-start justify-between gap-4 text-sm">
+                <p className="py-3 font-semibold text-foreground tabular-nums">
+                  {preview ? shownPlan.metadata.totalSeats : starterSeats} places · {shownPlan.canvas.widthM.toLocaleString('fr-FR')} × {shownPlan.canvas.heightM.toLocaleString('fr-FR')} m
                 </p>
-              ) : null}
+                <button type="button" onClick={() => openPlanRef.current?.()} className={cn(STUDIO_LINK, '-mr-2 shrink-0')}>
+                  Agrandir
+                </button>
+              </div>
 
               {preview ? (
                 <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-card)] border border-border bg-surface p-2" aria-label="Invités simulés">
@@ -839,13 +814,14 @@ export default function LandingRoomPlanAiStudio({
                     <span className="font-semibold text-foreground">
                       {preview.blueprint.furniture.length + preview.blueprint.fixtures.length} éléments posés
                     </span>
-                    {preview.warnings[0] ? ` · ${preview.warnings[0]}` : ' · ajustez-les librement dans l’éditeur.'}
+                    {preview.warnings[0] ? ` · ${preview.warnings[0]}` : ''}
                   </p>
                   <Button type="button" size="sm" onClick={openEditor} disabled={protocolLocked} className="min-h-11 shrink-0">
                     Ouvrir dans l’éditeur
                   </Button>
                 </div>
               ) : null}
+              </div>
             </div>
           </div>
         </div>
@@ -878,7 +854,7 @@ export default function LandingRoomPlanAiStudio({
   );
 }
 
-/** Invités et taille de la salle : le plan type suit, et l’IA reçoit les vraies dimensions. */
+/** Invités, et taille de la salle conseillée d’après eux : on ne la saisit que si on connaît la vraie. */
 function RoomSizeFields({
   guests,
   guestTotal,
@@ -891,7 +867,6 @@ function RoomSizeFields({
   suggested,
   fit,
   disabled,
-  onShowPlan,
 }: {
   guests: string;
   guestTotal: number;
@@ -904,23 +879,39 @@ function RoomSizeFields({
   suggested: { widthM: number; heightM: number };
   fit: RoomFit;
   disabled: boolean;
-  onShowPlan: () => void;
 }) {
-  const suggestedLabel = `${suggested.widthM} × ${suggested.heightM} m`;
-  const message = invalid
+  const [sizeOpen, setSizeOpen] = useState(custom);
+  const uid = useId();
+  const suggestedLabel = `${suggested.widthM.toLocaleString('fr-FR')} × ${suggested.heightM.toLocaleString('fr-FR')} m`;
+  /** Une taille trop juste se signale ; une taille confortable n’a rien à dire. */
+  const warning = invalid
     ? `Entre ${ROOM_SIDE_MIN_M} et ${ROOM_SIDE_MAX_M} m par côté.`
     : fit.status === 'over'
       ? `Trop petit : ${fit.areaM2} m² pour ${fit.maxGuests} personnes au plus.`
       : fit.status === 'tight'
         ? `Serré : ${fit.areaM2} m² pour ${guestTotal} personnes, avec peu de place pour la scène ou la piste.`
-        : `${fit.areaM2} m² : confortable pour ${guestTotal} personnes.`;
+        : '';
+  const sizeField = (key: 'width' | 'length', label: string) => (
+    <div>
+      <label htmlFor={`${uid}-${key}`} className={STUDIO_LABEL}>{label}</label>
+      <input
+        id={`${uid}-${key}`}
+        inputMode="decimal"
+        value={size[key]}
+        aria-invalid={invalid || undefined}
+        aria-describedby={warning ? `${uid}-warning` : undefined}
+        onChange={(event) => onSizeChange({ ...size, [key]: event.target.value })}
+        className={STUDIO_FIELD}
+      />
+    </div>
+  );
   return (
-    <fieldset className="space-y-2.5 min-w-0" disabled={disabled}>
+    <fieldset className="min-w-0" disabled={disabled}>
       <legend className="sr-only">Invités et taille de la salle</legend>
-      <p aria-hidden className="font-display text-lg font-semibold text-foreground">Invités et taille</p>
-      <div className="grid grid-cols-3 gap-2">
-        <Input
-          label="Invités"
+      <label htmlFor={`${uid}-guests`} className={STUDIO_LABEL}>Invités</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id={`${uid}-guests`}
           type="number"
           inputMode="numeric"
           min={2}
@@ -928,76 +919,60 @@ function RoomSizeFields({
           value={guests}
           onChange={(event) => onGuestsChange(event.target.value)}
           onBlur={() => onGuestsChange(String(guestTotal))}
-          className="min-h-11"
+          className={cn(STUDIO_FIELD, 'sm:w-32')}
         />
-        <Input
-          label="Largeur (m)"
-          inputMode="decimal"
-          value={size.width}
-          aria-invalid={invalid || undefined}
-          onChange={(event) => onSizeChange({ ...size, width: event.target.value })}
-          className="min-h-11"
-        />
-        <Input
-          label="Longueur (m)"
-          inputMode="decimal"
-          value={size.length}
-          aria-invalid={invalid || undefined}
-          onChange={(event) => onSizeChange({ ...size, length: event.target.value })}
-          className="min-h-11"
-        />
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Raccourcis nombre d’invités">
+          {GUEST_PRESETS.map((count) => {
+            const active = guests === String(count);
+            return (
+              <button
+                key={count}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onGuestsChange(String(count))}
+                className={cn(
+                  'min-h-11 min-w-11 rounded-full border px-2.5 text-[13px] font-semibold tabular-nums transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                  studioChoiceTone(active),
+                )}
+              >
+                {count}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Raccourcis nombre d’invités">
-        {GUEST_PRESETS.map((count) => {
-          const active = guests === String(count);
-          return (
-            <button
-              key={count}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onGuestsChange(String(count))}
-              className={cn(
-                'min-h-11 min-w-11 px-3 rounded-full border text-sm font-semibold transition touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-                active
-                  ? 'border-primary-solid bg-primary-solid text-primary-foreground'
-                  : 'border-border bg-surface text-foreground hover:border-primary/50',
-              )}
-            >
-              {count}
-            </button>
-          );
-        })}
+      <div className="mt-1 flex items-center justify-between gap-3 text-sm text-muted">
+        <span>{custom ? 'Taille de votre salle' : `Salle conseillée : ${suggestedLabel}`}</span>
+        <button
+          type="button"
+          aria-expanded={sizeOpen}
+          aria-controls={`${uid}-size`}
+          onClick={() => {
+            if (sizeOpen && custom) onUseSuggested();
+            setSizeOpen(!sizeOpen);
+          }}
+          className={cn(STUDIO_LINK, '-mr-2 shrink-0')}
+        >
+          {!sizeOpen ? 'Modifier' : custom ? 'Reprendre la taille conseillée' : 'Fermer'}
+        </button>
       </div>
+      {sizeOpen ? (
+        <div id={`${uid}-size`} className="mt-1 grid grid-cols-2 gap-3">
+          {sizeField('width', 'Largeur (m)')}
+          {sizeField('length', 'Longueur (m)')}
+        </div>
+      ) : null}
       <p
+        id={`${uid}-warning`}
         role="status"
         className={cn(
           'text-sm',
-          invalid || fit.status === 'over'
-            ? 'font-medium text-danger'
-            : fit.status === 'tight'
-              ? 'text-amber-700 dark:text-amber-300'
-              : 'text-muted',
+          warning && 'mt-2',
+          invalid || fit.status === 'over' ? 'font-medium text-danger' : 'text-amber-700 dark:text-amber-300',
         )}
       >
-        {message}
-        {custom ? (
-          <button
-            type="button"
-            onClick={onUseSuggested}
-            className="ml-1 inline-flex min-h-11 items-center rounded-sm font-semibold text-primary-solid dark:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-            Reprendre {suggestedLabel}
-          </button>
-        ) : null}
+        {warning}
       </p>
-      <button
-        type="button"
-        onClick={onShowPlan}
-        className="xl:hidden inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-foreground hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-      >
-        <LayoutGrid className="h-4 w-4 text-primary-solid dark:text-primary" aria-hidden />
-        Voir le plan type gratuit
-      </button>
     </fieldset>
   );
 }

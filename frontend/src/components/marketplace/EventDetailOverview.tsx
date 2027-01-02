@@ -485,18 +485,14 @@ export default function EventDetailOverview({
       )}
 
       {/* 4. DESCRIPTION COMPLÈTE */}
-      <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6 space-y-3.5 shadow-2xs">
-        <h2 className="text-base font-bold text-foreground">À propos de l’événement</h2>
-        {event.description ? (
+      {event.description ? (
+        <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6 space-y-3.5 shadow-2xs">
+          <h2 className="text-base font-bold text-foreground">À propos de l’événement</h2>
           <div className="text-sm text-foreground/90 leading-relaxed whitespace-pre-line space-y-2">
             {event.description}
           </div>
-        ) : (
-          <p className="text-sm text-muted italic">
-            Aucune description complémentaire fournie. Les inscriptions et accès sont ouverts.
-          </p>
-        )}
-      </section>
+        </section>
+      ) : null}
 
       {/* 5. ACTUALITÉS / FEED PUBLIÉ PAR L'ORGANISATEUR */}
       {posts.length > 0 && (

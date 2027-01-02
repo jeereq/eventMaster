@@ -56,7 +56,7 @@ export default function FilmsStrip({ hrefFor, allHref = '/marketplace/films' }: 
         </Link>
       </div>
       {dayOptions.length + genres.length > 1 ? (
-        <div role="group" aria-label="Filtrer les films" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0">
+        <div role="group" aria-label="Filtrer les films" className="flex gap-2 overflow-x-auto scrollbar-none -mx-[var(--em-gutter,0.75rem)] px-[var(--em-gutter,0.75rem)] sm:mx-0 sm:px-0">
           {dayOptions.map((o) => {
             const on = filters.day === o.id;
             return (
@@ -89,7 +89,7 @@ export default function FilmsStrip({ hrefFor, allHref = '/marketplace/films' }: 
         </div>
       ) : null}
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+        <p className="py-3 text-[15px] text-muted">
           Aucun film pour ce choix.{' '}
           <button type="button" onClick={() => setFilters(EMPTY_FILM_FILTERS)} className="font-semibold text-primary-solid hover:underline">
             Voir tous les films

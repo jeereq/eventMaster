@@ -19,14 +19,18 @@ export function segmentedItem(selected: boolean, className?: string) {
 }
 
 /**
- * Languette d’onglet posée sur un bandeau vert profond (simulateur) :
+ * Languette d’onglet posée sur un bandeau de couleur (marketplace, simulateur) :
  * l’onglet choisi prend la couleur du fond de page et se soude au contenu.
+ * `onDark` : bandeau vert nuit ; sinon aplat clair (jaune, rose, bleu).
  */
-export function folderTab(selected: boolean, className?: string) {
+export function folderTab(selected: boolean, className?: string, onDark = true) {
   return cn(
-    'inline-flex items-center justify-center gap-2 min-h-12 rounded-t-xl font-semibold text-sm sm:text-base transition-colors touch-manipulation',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#fbbf24]',
-    selected ? 'bg-background text-foreground' : 'text-[#d7f6e9] hover:bg-white/10 hover:text-white',
+    'inline-flex items-center justify-center gap-2 min-h-12 rounded-t-[8px] text-[15px] sm:text-base tracking-[-0.01em] transition-colors touch-manipulation',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset',
+    onDark ? 'focus-visible:ring-[#ffe680]' : 'focus-visible:ring-[#14201e]',
+    selected
+      ? 'bg-background text-foreground font-semibold'
+      : cn('font-medium', onDark ? 'text-white hover:bg-white/10' : 'text-[#14201e] hover:bg-[#14201e]/[0.07]'),
     className,
   );
 }

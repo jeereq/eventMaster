@@ -1,0 +1,38 @@
+/* ─── Pages publiques dessinées avec les composants de l'application (PublicPageShell) ───
+   Même gouttière, même largeur et mêmes titres que l'accueil (site.css) : le contenu tombe sous le menu. */
+.em-public-page {
+  --em-gutter: clamp(20px, 4vw, 48px);
+  --em-track: #ebe9e4;
+}
+.dark .em-public-page {
+  --em-track: var(--surface-muted);
+}
+.em-public-page .page-container {
+  width: calc(100% - 2 * var(--em-gutter));
+  max-width: 1240px;
+  padding-left: 0;
+  padding-right: 0;
+}
+.em-public-page :is(h1, h2, h3, .em-landing-heading, .em-question-title):is(.font-display, .em-landing-heading, .em-question-title) {
+  font-family: var(--font-serif), Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-variation-settings: 'SOFT' 0, 'WONK' 0;
+  letter-spacing: -0.03em;
+}
+.em-public-page .em-band-title {
+  font-size: clamp(29px, 4.2vw, 56px);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.em-public-page .em-cta-title {
+  font-size: clamp(30px, 3.6vw, 46px);
+  font-weight: 300;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.em-public-page .em-question-title {
+  font-size: clamp(24px, 2.4vw, 30px);
+  line-height: 1.15;
+}

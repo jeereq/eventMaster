@@ -3,7 +3,7 @@
 import MarketEstimateBadge from '@/components/MarketEstimateBadge';
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { BookmarkPlus, Building2, CalendarPlus, KeyRound, Sparkles, UserPlus } from '@/components/icons';
+import { BookmarkPlus, Building2, CalendarPlus, Armchair, Sparkles, UserPlus } from '@/components/icons';
 import { Button, Modal } from '@/components/ui';
 import AiTokenBuyButton from '@/components/AiTokenBuyButton';
 import { formatFc } from '@/config/landingPricing';
@@ -232,7 +232,7 @@ export default function AiSimulationPackModal({
                     <ElementRow
                       item={item}
                       kind={item.marketEstimate ? (item.categoryLabel || 'Estimation') : estimate ? (item.categoryLabel || 'Boissons') : rental ? 'Matériel' : 'Prestataire'}
-                      icon={rental ? <KeyRound className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
+                      icon={rental ? <Armchair className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
                       rate={exchangeRate}
                       href={estimate ? item.href : undefined}
                       onOpen={() => openElement({ kind: 'service', slug: item.slug })}

@@ -46,7 +46,7 @@ export default function InvitationDraftPreview({
   const placeholder = 'opacity-65';
 
   return (
-    <div className="flex w-full flex-col items-center gap-4">
+    <div className="flex w-full justify-center">
       <div
         className="relative flex aspect-[9/16] w-full max-w-[17rem] flex-col items-center justify-center gap-4 overflow-hidden rounded-2xl p-6 text-center shadow-[var(--shadow-soft)]"
         style={{ background: tone.background, color: tone.ink }}
@@ -75,9 +75,6 @@ export default function InvitationDraftPreview({
           {description || 'Lieu, tenue, petit mot'}
         </p>
       </div>
-      <p className="max-w-[18rem] text-center text-sm text-muted">
-        Vos textes s’affichent ici pendant la saisie. L’IA peindra le décor et la mise en page.
-      </p>
     </div>
   );
 }

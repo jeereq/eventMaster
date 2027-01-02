@@ -8,6 +8,7 @@ export type EventPrepPromptModel = {
   prompt: string;
   eventType: ListingEventTypeId;
   city?: string;
+  commune?: string;
   guestCount?: number;
   budgetMaxUsd?: number;
 };
@@ -22,6 +23,7 @@ export const EVENT_PREP_PROMPT_MODELS: EventPrepPromptModel[] = [
       'Mariage élégant pour 150 convives à Gombe, Kinshasa. Ambiance chic, besoin salle, traiteur, photographe, DJ et décoration dans un budget de 8 500 000 FC.',
     eventType: 'wedding',
     city: 'Kinshasa',
+    commune: 'Gombe',
     guestCount: 150,
     budgetMaxUsd: 3000,
   },

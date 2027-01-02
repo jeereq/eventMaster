@@ -1052,15 +1052,7 @@ export default function MarketplaceActivityFeed({
           ))}
         </div>
       ) : posts.length === 0 ? (
-        <div className="text-center py-10 px-4 space-y-2 rounded-2xl border border-dashed border-border bg-surface/30">
-          <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-            {isVenue ? <Building2 className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
-          </div>
-          <p className="text-sm font-bold text-foreground">Pas encore de réalisation</p>
-          <p className="text-xs text-muted max-w-sm mx-auto">
-            Les photos, vidéos et annonces récentes de {authorLabel} apparaîtront directement ici.
-          </p>
-        </div>
+        <p className="text-sm text-muted">Aucune réalisation publiée.</p>
       ) : (
         <div className={listClass}>
           {posts.map((post, index) => (

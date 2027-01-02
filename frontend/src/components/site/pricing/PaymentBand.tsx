@@ -1,6 +1,7 @@
+import PaymentLogo, { type PaymentLogoId } from '@/components/PaymentLogo';
 import SiteIcon from '../SiteIcon';
 
-const PAYMENT_METHODS = ['Orange Money', 'M-Pesa', 'Airtel Money', 'Afrimoney', 'Visa', 'Mastercard'];
+const PAYMENT_METHODS: PaymentLogoId[] = ['orange', 'mpesa', 'airtel', 'afrimoney', 'visa', 'mastercard'];
 
 /** Moyens de paiement acceptés (FlexPay). */
 export default function PaymentBand() {
@@ -14,10 +15,9 @@ export default function PaymentBand() {
         </span>
       </p>
       <ul className="paybar__methods">
-        {PAYMENT_METHODS.map((m) => (
-          <li key={m}>
-            <SiteIcon name={m === 'Visa' || m === 'Mastercard' ? 'credit-card' : 'smartphone'} />
-            {m}
+        {PAYMENT_METHODS.map((id) => (
+          <li key={id}>
+            <PaymentLogo id={id} />
           </li>
         ))}
       </ul>

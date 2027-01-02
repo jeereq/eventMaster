@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Building2, Clapperboard, KeyRound, Sparkles, Store, Ticket, Wine } from '@/components/icons';
+import { Building2, Clapperboard, Armchair, Sparkles, Store, Ticket, Wine } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { folderTab } from '@/components/ui/segmented';
 
@@ -18,7 +18,7 @@ export default function MarketplacePublicNav({
   className?: string;
   /** Une ligne scrollable — carte / focus mobile. */
   dense?: boolean;
-  /** `tabs` : languettes du simulateur, à poser en bas d’un bandeau vert (`PublicPageHero tabs`).
+  /** `tabs` : languettes à poser en bas d’un bandeau vert nuit (`PublicPageHero tabs`).
    *  `rail` : une seule ligne défilante, posée sur la carte plein écran. */
   variant?: 'pill' | 'tabs' | 'rail';
 }) {
@@ -41,7 +41,7 @@ export default function MarketplacePublicNav({
     { id: 'films' as const, href: '/marketplace/films', label: 'Cinéma', short: 'Cinéma', icon: Clapperboard },
     { id: 'venues' as const, href: '/marketplace/salles', label: 'Salles', short: 'Salles', icon: Building2 },
     { id: 'services' as const, href: '/marketplace/prestataires', label: 'Prestataires', short: 'Prestataires', icon: Sparkles },
-    { id: 'rentals' as const, href: '/marketplace/locations', label: 'Matériel & Équipements', short: 'Matériel', icon: KeyRound },
+    { id: 'rentals' as const, href: '/marketplace/locations', label: 'Matériel & Équipements', short: 'Matériel', icon: Armchair },
     { id: 'drinks' as const, href: '/marketplace/boissons', label: 'Boissons', short: 'Boissons', icon: Wine },
   ];
   if (variant === 'tabs') {
@@ -49,10 +49,9 @@ export default function MarketplacePublicNav({
       <nav
         ref={railRef}
         aria-label="Rubriques du marketplace"
-        className={cn('relative flex gap-1 overflow-x-auto scrollbar-none', className)}
+        className={cn('relative flex gap-1 overflow-x-auto scrollbar-none max-sm:-mr-[var(--em-gutter)]', className)}
       >
         {items.map((item) => {
-          const Icon = item.icon;
           const selected = active === item.id;
           return (
             <Link
@@ -62,7 +61,6 @@ export default function MarketplacePublicNav({
               aria-current={selected ? 'page' : undefined}
               className={folderTab(selected, 'shrink-0 whitespace-nowrap px-3.5 sm:px-4 lg:px-5')}
             >
-              <Icon aria-hidden className={cn('hidden sm:block w-4 h-4', selected ? 'text-primary-solid' : 'text-[#b0eed5]')} />
               <span className="xl:hidden">{item.short}</span>
               <span className="hidden xl:inline">{item.label}</span>
             </Link>

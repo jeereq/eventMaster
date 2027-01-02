@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Sparkles, Wand2, Clock, PlusCircle, Check, MapPin, Lightbulb, LayoutGrid, Share2 } from '@/components/icons';
+import { ChevronDown, Sparkles, Wand2, Clock, PlusCircle, Check, MapPin, LayoutGrid, Share2 } from '@/components/icons';
 import { api } from '@/lib/api';
 import { Alert, Button, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -11,7 +11,7 @@ import { LISTING_EVENT_TYPES, VENUE_AMENITIES, type ListingAmenityId, type Listi
 import { type ServiceCategory } from '@/lib/marketplace';
 import BudgetSimulationScopePicker from '@/components/BudgetSimulationScopePicker';
 import BudgetSimulationCriteria from '@/components/BudgetSimulationCriteria';
-import type { BudgetSimulationScope } from '@/lib/budgetSimulation';
+import { BUDGET_SCOPE_OPTIONS, type BudgetSimulationScope } from '@/lib/budgetSimulation';
 import { parseDrinkOrderLines, type BeverageSaleUnit, type DrinkOrderLine } from '@/lib/beverageBrands';
 import { communesForCity, neighborhoodsFor } from '@/lib/rdcCities';
 import { enabledMarketplaceCities, resolveUsdExchangeRateCdf } from '@/lib/platformCities';
@@ -57,11 +57,16 @@ import {
   type AiSettingId,
 } from '@/lib/aiSimulationCriteria';
 import {
-  StudioAiTabs,
+  StudioQuietLinks,
   studioAiTabPanelId,
   type StudioAiTabId,
+  STUDIO_FIELD,
+  STUDIO_LABEL,
+  STUDIO_LINK,
+  studioChoiceTone,
 } from '@/components/StudioAiTabs';
-import { EVENT_PREP_PROMPT_MODELS } from '@/config/eventPrepPromptModels';
+import { StudioBriefLine, StudioBriefPhoto, StudioEventTiles } from '@/components/StudioEventTiles';
+import { EVENT_PREP_PROMPT_MODELS, type EventPrepPromptModel } from '@/config/eventPrepPromptModels';
 import { playAiGenerationCompleteSound, unlockAudioNotifications } from '@/lib/audioNotifications';
 import { getAuthToken } from '@/lib/authSession';
 
@@ -75,16 +80,26 @@ const NATIVE_FIELD =
 const CHIP =
   'inline-flex items-center justify-center min-h-11 px-4 rounded-xl text-sm font-medium border-[1.5px] transition whitespace-nowrap shrink-0 sm:shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
+/** Champs et blocs du studio public (une question par écran). */
+const QUESTION_TITLE = {
+  type: 'Quel événement\u00a0?',
+  place: 'Où\u00a0?',
+  guests: 'Invités, date et budget',
+  wishes: 'Vos envies',
+} as const;
+const STUDIO_CARD = 'rounded-[8px] border border-border bg-surface';
+const PRICE_SOURCE_SUMMARY: Record<PriceSource, string> = {
+  all: 'tous les prix',
+  app: 'prix EventMaster',
+  web: 'prix du web',
+  facebook: 'prix Facebook',
+  instagram: 'prix Instagram',
+};
+
 const SHORT_FIELD =
   'w-full min-h-11 rounded-xl border border-border bg-surface px-3 text-base sm:text-sm text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:border-primary';
 const SHORT_CHIP =
   'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
-
-function chipTone(active: boolean) {
-  return active
-    ? 'border-primary-solid bg-[#e3f3ec] text-[#275a3d] dark:bg-primary/15 dark:text-primary'
-    : 'border-border bg-surface text-foreground hover:border-primary/50';
-}
 
 export type EventPrepAiDefaults = {
   eventType?: ListingEventTypeId;
@@ -116,8 +131,6 @@ function todayKey(): string {
 }
 
 const GUEST_PRESETS = [50, 100, 150, 250, 500];
-const BUDGET_PRESETS_USD = [800, 1500, 3000, 5000, 10000];
-const BUDGET_PRESETS_CDF = [2500000, 5000000, 8500000, 15000000, 30000000];
 
 export default function EventPrepAiSimulator({
   defaults,
@@ -131,7 +144,6 @@ export default function EventPrepAiSimulator({
   openPurchaseOnMount = false,
   className,
   onAllowanceChange,
-  examples,
   short = false,
   onDrawRoom,
 }: {
@@ -146,8 +158,6 @@ export default function EventPrepAiSimulator({
   openPurchaseOnMount?: boolean;
   className?: string;
   onAllowanceChange?: (allowance: AiAllowance) => void;
-  /** Exemples de projets posés par la page : en haut sur mobile, dans la colonne de droite sur ordinateur. */
-  examples?: React.ReactNode;
   /** Version courte, pour la fenêtre d’un événement : le reste est rangé dans « Options ». */
   short?: boolean;
   /** Suite logique du budget : ouvrir le plan de salle avec le même nombre d’invités. */
@@ -163,9 +173,10 @@ export default function EventPrepAiSimulator({
   const [activeTab, setActiveTab] = useState<StudioAiTabId>('create');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [refineOpen, setRefineOpen] = useState(false);
-  // Mobile : une question par écran, puis l’écran des formules.
-  const [mobileStep, setMobileStep] = useState(0);
-  const [mobileReview, setMobileReview] = useState(false);
+  // Studio public : une question par écran, puis l’écran des formules.
+  const [wizardStepWanted, setWizardStepWanted] = useState(0);
+  const [reviewWanted, setReviewWanted] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const briefCardRef = useRef<HTMLDivElement>(null);
   const [packModalOpen, setPackModalOpen] = useState(false);
   const { site } = usePlatformSite();
@@ -288,17 +299,13 @@ export default function EventPrepAiSimulator({
   const guestRatio = useMemo(() => {
     if (parsedGuestCount <= 0 || budgetMaxFcCalculated <= 0) return null;
     const perGuestUsd = Math.round(budgetMaxUsdCalculated / parsedGuestCount);
-    const perGuestFc = Math.round(budgetMaxFcCalculated / parsedGuestCount);
-    let advice = 'Budget équilibré : buffet complet, sono, déco et reportage';
     let tone: 'emerald' | 'amber' | 'primary' = 'primary';
     if (perGuestUsd < 15) {
-      advice = 'Budget serré ou cocktail : idéal pour une réception intime ou salle économique';
       tone = 'amber';
     } else if (perGuestUsd >= 35) {
-      advice = 'Budget confort & prestige : dîner assis, déco soignée et prestataires premium';
       tone = 'emerald';
     }
-    return { perGuestUsd, perGuestFc, advice, tone };
+    return { perGuestUsd, tone };
   }, [parsedGuestCount, budgetMaxUsdCalculated, budgetMaxFcCalculated]);
 
   const budgetValue = budgetMaxFcCalculated;
@@ -316,6 +323,11 @@ export default function EventPrepAiSimulator({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seul un nouveau résultat fixe le brief de référence
   }, [result]);
   const resultOutdated = Boolean(result?.packages.length) && resultBriefKey !== briefKey;
+
+  // La question « Où ? » peut ne pas être à l’écran quand l’erreur tombe : le champ reçoit le focus une fois affiché.
+  useEffect(() => {
+    if (cityError) citySelectRef.current?.focus();
+  }, [cityError]);
 
   const publishAllowance = (next: AiAllowance) => {
     setAllowance(next);
@@ -506,8 +518,8 @@ export default function EventPrepAiSimulator({
     if (budgetScope === 'drinks') {
       if (!(Number(guestCount) > 0) && wantedDrinkLines.length === 0) {
         setGuestError('Indiquez le nombre d’invités pour chiffrer les boissons.');
-        setMobileStep(1);
-        setMobileReview(false);
+        setWizardStepWanted(1);
+        setReviewWanted(false);
         setCityError('');
         setError('');
         setActiveTab('create');
@@ -515,8 +527,8 @@ export default function EventPrepAiSimulator({
       }
     } else if (!city.trim()) {
       setCityError('Choisissez une ville pour composer les packs du catalogue local.');
-      setMobileStep(1);
-      setMobileReview(false);
+      setWizardStepWanted(1);
+      setReviewWanted(false);
       setGuestError('');
       setError('');
       setActiveTab('create');
@@ -569,7 +581,7 @@ export default function EventPrepAiSimulator({
       setResult(nextResult);
       setSelectedId(nextSelected);
       setPackModalOpen(true);
-      setMobileReview(packages.length > 0);
+      setReviewWanted(packages.length > 0);
       if (data.allowance) {
         publishAllowance(applyServerAllowance(data.allowance));
       } else {
@@ -685,19 +697,18 @@ export default function EventPrepAiSimulator({
   const wizardKeys = budgetScope === 'drinks'
     ? (['type', 'guests'] as const)
     : (['type', 'place', 'guests', 'wishes'] as const);
-  const wizardStep = Math.min(mobileStep, wizardKeys.length - 1);
+  const wizardStep = Math.min(wizardStepWanted, wizardKeys.length - 1);
   const wizardLast = wizardStep === wizardKeys.length - 1;
-  const showMobileReview = embedded && mobileReview && Boolean(result?.packages.length);
-  /** Masque sur mobile les blocs qui ne sont pas la question en cours (l’ordinateur garde tout le formulaire). */
-  const mobileHidden = (key: (typeof wizardKeys)[number]) =>
-    embedded && (showMobileReview || wizardKeys[wizardStep] !== key) ? 'max-lg:hidden' : undefined;
+  const question = wizardKeys[wizardStep];
+  /** Les formules sont prêtes : elles prennent la place des questions. */
+  const reviewing = reviewWanted && Boolean(result?.packages.length);
   const goToWizardStep = (next: number) => {
-    setMobileStep(next);
+    setWizardStepWanted(next);
     const top = briefCardRef.current?.getBoundingClientRect().top;
     if (top != null && top < 80) briefCardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
   const goWizardNext = () => {
-    if (wizardKeys[wizardStep] === 'place' && !city.trim()) {
+    if (question === 'place' && !city.trim()) {
       setCityError('Choisissez une ville pour composer les packs du catalogue local.');
       citySelectRef.current?.focus();
       return;
@@ -707,33 +718,24 @@ export default function EventPrepAiSimulator({
   const recalcLabel = allowance.unlimited
     ? 'Recalculer'
     : `Recalculer · ${AI_SIMULATION_TOKEN_COST} jeton${AI_SIMULATION_TOKEN_COST > 1 ? 's' : ''}`;
-  // Étapes du brief réellement affichées (la ville ne compte pas pour les boissons).
-  const briefSteps = budgetScope === 'drinks'
-    ? [true, Number(guestCount) > 0]
-    : [true, Boolean(city), Number(guestCount) > 0, Boolean(prompt.trim())];
-  const briefDone = briefSteps.filter(Boolean).length;
   const placeLabel = [neighborhood, commune, city].filter(Boolean).join(', ');
-  const recapRows: Array<{ label: string; value: string; empty: boolean }> = [
-    {
-      label: 'Événement',
-      value: LISTING_EVENT_TYPES.find((item) => item.id === eventType)?.label || 'À choisir',
-      empty: false,
-    },
-    ...(budgetScope === 'drinks'
-      ? []
-      : [{ label: 'Lieu', value: placeLabel || 'À choisir', empty: !placeLabel }]),
-    { label: 'Invités', value: Number(guestCount) > 0 ? guestCount : 'À choisir', empty: !(Number(guestCount) > 0) },
+  /** Récapitulatif : seulement ce qui est déjà rempli. */
+  const recapRows = [
+    { label: 'Événement', value: LISTING_EVENT_TYPES.find((item) => item.id === eventType)?.label },
+    { label: 'Lieu', value: budgetScope === 'drinks' ? '' : placeLabel },
+    { label: 'Invités', value: Number(guestCount) > 0 ? guestCount : '' },
     {
       label: 'Date',
-      value: eventDate ? new Date(`${eventDate}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Facultatif',
-      empty: !eventDate,
+      value: eventDate
+        ? new Date(`${eventDate}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
+        : '',
     },
-    {
-      label: 'Budget max',
-      value: budgetMaxUsdCalculated > 0 ? `${budgetMaxUsdCalculated.toLocaleString('fr-FR')} $` : 'Facultatif',
-      empty: !(budgetMaxUsdCalculated > 0),
-    },
-  ];
+    { label: 'Budget max', value: budgetMaxUsdCalculated > 0 ? `${budgetMaxUsdCalculated.toLocaleString('fr-FR')}\u00a0$` : '' },
+  ].filter((row) => row.value);
+  /** Le même récapitulatif sur une ligne (téléphone, écran des formules). */
+  const briefLine = recapRows
+    .map((row) => (row.label === 'Invités' ? `${row.value} invités` : row.label === 'Budget max' ? `${row.value} max` : row.value))
+    .join(' · ');
   const briefHint = budgetScope === 'drinks'
     ? (wantedDrinkLines.length > 0
       ? 'La commande précise remplace le calcul par invité. Vous pouvez lancer.'
@@ -848,7 +850,7 @@ export default function EventPrepAiSimulator({
                     { enableHighAccuracy: true, timeout: 8000 },
                   );
                 }}
-                className={cn(CHIP, 'w-full sm:w-auto whitespace-normal', chipTone(Boolean(origin)))}
+                className={cn(CHIP, 'w-full sm:w-auto whitespace-normal', embedded && 'rounded-[6px]', studioChoiceTone(Boolean(origin)))}
               >
                 <MapPin className="w-3.5 h-3.5 mr-1 shrink-0" aria-hidden />
                 {geoBusy ? 'Localisation…' : origin ? 'Position GPS utilisée' : 'Utiliser ma position GPS'}
@@ -865,7 +867,7 @@ export default function EventPrepAiSimulator({
             </div>
             <p
               id={`${tabsId}-place-hint`}
-              hidden={!embedded && !geoError && !origin}
+              hidden={!geoError && !origin}
               className={cn('sm:col-span-2 text-xs', geoError ? 'text-danger font-medium' : 'text-muted')}
               role={geoError ? 'alert' : undefined}
             >
@@ -919,7 +921,7 @@ export default function EventPrepAiSimulator({
                         type="button"
                         aria-pressed={ambiance === item.id}
                         onClick={() => toggleChip(item.id, ambiance, setAmbiance)}
-                        className={cn(CHIP, chipTone(ambiance === item.id))}
+                        className={cn(CHIP, studioChoiceTone(ambiance === item.id))}
                       >
                         {item.label}
                       </button>
@@ -936,7 +938,7 @@ export default function EventPrepAiSimulator({
                           type="button"
                           aria-pressed={moment === item.id}
                           onClick={() => toggleChip(item.id, moment, setMoment)}
-                          className={cn(CHIP, chipTone(moment === item.id))}
+                          className={cn(CHIP, studioChoiceTone(moment === item.id))}
                         >
                           {item.label}
                         </button>
@@ -952,7 +954,7 @@ export default function EventPrepAiSimulator({
                           type="button"
                           aria-pressed={setting === item.id}
                           onClick={() => toggleChip(item.id, setting, setSetting)}
-                          className={cn(CHIP, chipTone(setting === item.id))}
+                          className={cn(CHIP, studioChoiceTone(setting === item.id))}
                         >
                           {item.label}
                         </button>
@@ -993,7 +995,7 @@ export default function EventPrepAiSimulator({
                             onClick={() => setVenueAmenities((prev) =>
                               prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id],
                             )}
-                            className={cn(CHIP, chipTone(active))}
+                            className={cn(CHIP, studioChoiceTone(active))}
                           >
                             {item.label}
                           </button>
@@ -1380,52 +1382,591 @@ export default function EventPrepAiSimulator({
     );
   }
 
+  const applyExample = (model: EventPrepPromptModel) => {
+    setCommune('');
+    setNeighborhood('');
+    applyDefaults({
+      eventType: model.eventType,
+      city: model.city,
+      commune: model.commune,
+      guestCount: model.guestCount,
+      budgetMaxUsd: model.budgetMaxUsd,
+      prompt: model.prompt,
+    });
+    // L’exemple remplit tout : on arrive directement à la dernière question.
+    setWizardStepWanted(wizardKeys.length - 1);
+    setReviewWanted(false);
+    setActiveTab('create');
+  };
+
+  if (embedded) {
+    const scopeLabel = BUDGET_SCOPE_OPTIONS.find((item) => item.id === budgetScope)?.label;
+    const launchButton = allowance.canSimulate || loading ? (
+      <Button
+        onClick={() => void run()}
+        loading={loading}
+        leftIcon={<Sparkles className="hidden sm:block w-4 h-4" aria-hidden />}
+        className="max-lg:flex-1 lg:min-w-[180px] min-h-[52px] max-sm:px-3 text-[15px] sm:text-base"
+      >
+        {result?.packages.length && !loading ? recalcLabel : launchLabel}
+      </Button>
+    ) : (
+      <AiTokenBuyButton
+        variant="primary"
+        size="md"
+        className="max-lg:flex-1 min-h-[52px]"
+        onClick={() => setPurchaseModalOpen(true)}
+      />
+    );
+
+    return (
+      <section className={cn('min-w-0 space-y-6', className)}>
+        {activeTab === 'create' && reviewing ? null : (
+          <div ref={briefCardRef} className="scroll-mt-24">
+            <div className="flex min-h-11 items-end justify-between gap-2 sm:gap-4">
+              <h2 id={`${tabsId}-question`} className="em-question-title">
+                {activeTab === 'prompts' ? 'Exemples' : activeTab === 'history' ? 'Historique' : QUESTION_TITLE[question]}
+              </h2>
+              <StudioQuietLinks
+                value={activeTab}
+                onChange={setActiveTab}
+                idPrefix={tabsId}
+                only={history.length > 0 ? undefined : 'prompts'}
+                className={cn('-mb-2', activeTab === 'create' && wizardStep > 0 && 'max-sm:hidden')}
+              />
+            </div>
+            {activeTab === 'create' ? (
+              <>
+                <p className="sr-only" aria-live="polite">Question {wizardStep + 1} sur {wizardKeys.length}</p>
+                <div className="mt-3 flex gap-1.5" aria-hidden>
+                  {wizardKeys.map((key, index) => (
+                    <span
+                      key={key}
+                      className={cn(
+                        'h-1 flex-1 rounded-full transition-colors duration-300 motion-reduce:transition-none',
+                        index <= wizardStep ? 'bg-primary-solid dark:bg-primary' : 'bg-[#dedbd3] dark:bg-[#3a4944]',
+                      )}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+
+        {activeTab === 'prompts' ? (
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {EVENT_PREP_PROMPT_MODELS.map((model) => (
+              <li key={model.id}>
+                <button
+                  type="button"
+                  onClick={() => applyExample(model)}
+                  className={cn(
+                    'h-full w-full rounded-[8px] border-[1.5px] p-5 text-left transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                    studioChoiceTone(prompt.trim() === model.prompt.trim()),
+                  )}
+                >
+                  <span className="block text-[17px] font-semibold">{model.title}</span>
+                  <span className="mt-1 block text-sm text-muted">{model.summary}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : activeTab === 'history' ? (
+          history.length > 0 ? (
+            <div className={cn(STUDIO_CARD, 'p-[clamp(18px,2.6vw,32px)]')}>
+              <AiSimulationHistoryList
+                items={history}
+                activeId={activeHistoryId}
+                onOpen={(item) => {
+                  applyCached(historyItemToCache(item), item.id, true);
+                  setPackModalOpen(true);
+                }}
+              />
+            </div>
+          ) : (
+            <p className="text-[15px] text-muted">Aucune simulation pour l’instant.</p>
+          )
+        ) : reviewing ? null : (
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-4',
+              question === 'type'
+                ? 'lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-y-5'
+                : 'lg:grid-cols-[340px_minmax(0,1fr)] lg:grid-rows-[1fr_auto] lg:gap-0 lg:rounded-[8px] lg:bg-surface',
+            )}
+          >
+            {question === 'type' ? (
+              <>
+                <div className="lg:col-span-2">
+                  <StudioEventTiles
+                    value={eventType}
+                    onChange={setEventType}
+                    name={`${tabsId}-type`}
+                    labelledBy={`${tabsId}-question`}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-1 text-sm text-muted">
+                  <p>
+                    {scopeLabel}{budgetScope === 'complete' ? '' : ' seulement'}, {PRICE_SOURCE_SUMMARY[priceSource]}
+                  </p>
+                  <button
+                    type="button"
+                    aria-expanded={settingsOpen}
+                    aria-controls={`${tabsId}-settings`}
+                    onClick={() => setSettingsOpen((value) => !value)}
+                    className={cn(STUDIO_LINK, 'shrink-0')}
+                  >
+                    {settingsOpen ? 'Fermer' : 'Modifier'}
+                  </button>
+                </div>
+                {settingsOpen ? (
+                  <div
+                    id={`${tabsId}-settings`}
+                    className="space-y-4 rounded-[8px] bg-surface p-4 sm:p-5 lg:col-span-2 lg:row-start-3"
+                  >
+                    <BudgetSimulationScopePicker compact value={budgetScope} onChange={applyBudgetScope} />
+                    <PriceSourcePicker value={priceSource} onChange={setPriceSource} />
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <div className="lg:hidden">
+                  <StudioBriefLine type={eventType} text={briefLine} />
+                </div>
+                <aside className="max-lg:hidden lg:row-span-2">
+                  <StudioBriefPhoto
+                    type={eventType}
+                    title={recapRows[0]?.value || ''}
+                    rows={recapRows.slice(1)}
+                  />
+                </aside>
+              </>
+            )}
+
+            {question === 'type' ? null : (
+            <div
+              role="group"
+              aria-labelledby={`${tabsId}-question`}
+              className="min-w-0 rounded-[8px] bg-surface p-[clamp(18px,3vw,36px)]"
+            >
+              {question === 'place' ? (
+                <>
+                  <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor={`${tabsId}-city`} className={STUDIO_LABEL}>Ville</label>
+                      <select
+                        id={`${tabsId}-city`}
+                        ref={citySelectRef}
+                        value={city}
+                        aria-invalid={cityError ? true : undefined}
+                        aria-describedby={cityError ? `${tabsId}-city-error` : undefined}
+                        onChange={(e) => {
+                          setCity(e.target.value);
+                          setCommune('');
+                          setNeighborhood('');
+                          setCityError('');
+                        }}
+                        className={cn(STUDIO_FIELD, cityError && 'border-danger/60 focus-visible:border-danger')}
+                      >
+                        <option value="">Choisir une ville</option>
+                        {marketplaceCities.map((name) => (
+                          <option key={name} value={name}>{name}</option>
+                        ))}
+                      </select>
+                      {cityError ? (
+                        <p id={`${tabsId}-city-error`} className="mt-1.5 text-sm font-medium text-danger" role="alert">
+                          {cityError}
+                        </p>
+                      ) : null}
+                    </div>
+                    {communes.length > 0 ? (
+                      <div>
+                        <label htmlFor={`${tabsId}-commune`} className={STUDIO_LABEL}>Commune</label>
+                        <select
+                          id={`${tabsId}-commune`}
+                          value={commune}
+                          onChange={(e) => {
+                            setCommune(e.target.value);
+                            setNeighborhood('');
+                          }}
+                          className={STUDIO_FIELD}
+                        >
+                          <option value="">Toutes</option>
+                          {communes.map((item) => (
+                            <option key={item.name} value={item.name}>{item.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+                    {commune && neighborhoods.length > 0 ? (
+                      <div>
+                        <label htmlFor={`${tabsId}-neighborhood`} className={STUDIO_LABEL}>Quartier</label>
+                        <select
+                          id={`${tabsId}-neighborhood`}
+                          value={neighborhood}
+                          onChange={(e) => setNeighborhood(e.target.value)}
+                          className={STUDIO_FIELD}
+                        >
+                          <option value="">Tous les quartiers</option>
+                          {neighborhoods.map((name) => (
+                            <option key={name} value={name}>{name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+                    {gpsControls}
+                  </div>
+                </>
+              ) : null}
+
+              {question === 'guests' ? (
+                <>
+                  <div className="grid grid-cols-1 gap-x-3 gap-y-5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor={`${tabsId}-guests`} className={STUDIO_LABEL}>Invités</label>
+                      <input
+                        id={`${tabsId}-guests`}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={guestCount}
+                        onChange={(e) => {
+                          setGuestCount(e.target.value);
+                          setGuestError('');
+                        }}
+                        placeholder="120"
+                        aria-invalid={guestError ? true : undefined}
+                        aria-describedby={guestError ? `${tabsId}-guest-error` : undefined}
+                        className={cn(STUDIO_FIELD, guestError && 'border-danger/60 focus-visible:border-danger')}
+                      />
+                      {guestError ? (
+                        <p id={`${tabsId}-guest-error`} className="mt-1.5 text-sm font-medium text-danger" role="alert">
+                          {guestError}
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Raccourcis nombre d’invités">
+                        {GUEST_PRESETS.map((count) => (
+                          <button
+                            key={count}
+                            type="button"
+                            aria-pressed={guestCount === String(count)}
+                            onClick={() => {
+                              setGuestCount(String(count));
+                              setGuestError('');
+                            }}
+                            className={cn(
+                              'inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border px-2.5 text-[13px] font-semibold tabular-nums transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                              guestCount === String(count) ? studioChoiceTone(true) : 'border-border bg-background text-foreground hover:border-primary/50',
+                            )}
+                          >
+                            {count}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor={`${tabsId}-date`} className={STUDIO_LABEL}>Date</label>
+                      <input
+                        id={`${tabsId}-date`}
+                        type="date"
+                        min={todayKey()}
+                        value={eventDate}
+                        onChange={(e) => setEventDate(e.target.value)}
+                        className={STUDIO_FIELD}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <div className="mb-2 flex items-center justify-between gap-3">
+                        <label htmlFor={`${tabsId}-budget`} className="text-[13px] font-semibold text-foreground">Budget maximum</label>
+                        <div role="group" aria-label="Devise du budget" className="inline-flex gap-0.5 rounded-[8px] bg-[var(--em-track)] p-1">
+                          {([['USD', '$ USD'], ['CDF', 'FC (CDF)']] as const).map(([currency, label]) => (
+                            <button
+                              key={currency}
+                              type="button"
+                              aria-pressed={budgetCurrency === currency}
+                              onClick={() => handleCurrencySwitch(currency)}
+                              className={cn(
+                                'min-h-11 sm:min-h-9 rounded-[6px] px-3 text-[13px] transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                                budgetCurrency === currency
+                                  ? 'bg-surface font-semibold text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                                  : 'text-muted hover:text-foreground',
+                              )}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        id={`${tabsId}-budget`}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={budgetInputVal}
+                        onChange={(e) => setBudgetInputVal(e.target.value)}
+                        placeholder={budgetCurrency === 'USD' ? 'Ex. 2 500' : 'Ex. 7 000 000'}
+                        aria-describedby={budgetMaxFcCalculated > 0 ? `${tabsId}-budget-equal` : undefined}
+                        className={STUDIO_FIELD}
+                      />
+                      {budgetMaxFcCalculated > 0 ? (
+                        <p id={`${tabsId}-budget-equal`} className="mt-1.5 text-sm text-muted tabular-nums">
+                          ≈ {budgetCurrency === 'USD'
+                            ? `${budgetMaxFcCalculated.toLocaleString('fr-FR')}\u00a0FC`
+                            : `${budgetMaxUsdCalculated.toLocaleString('fr-FR')}\u00a0$`}
+                          {guestRatio ? ` · ${guestRatio.perGuestUsd.toLocaleString('fr-FR')}\u00a0$ par invité` : ''}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {question === 'wishes' ? (
+                <>
+                  {budgetScope === 'complete' ? (
+                    <div className="mb-4 flex flex-wrap gap-x-6 text-sm text-foreground">
+                      {([
+                        ['Salle', includeVenue, setIncludeVenue],
+                        ['Prestataires', includeTrades, setIncludeTrades],
+                        ['Matériel & Équipements', includeRentals, setIncludeRentals],
+                      ] as const).map(([label, checked, set]) => (
+                        <label key={label} className="inline-flex min-h-11 cursor-pointer items-center gap-2.5">
+                          <input type="checkbox" className="size-5 shrink-0 accent-primary-solid" checked={checked} onChange={(e) => set(e.target.checked)} />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  ) : null}
+                  <label htmlFor={`${tabsId}-prompt`} className={STUDIO_LABEL}>Décrivez votre événement</label>
+                  <textarea
+                    id={`${tabsId}-prompt`}
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    rows={3}
+                    placeholder="Ex. mariage 120 personnes à Gombe, ambiance chic, besoin traiteur + DJ + habits…"
+                    className={cn(STUDIO_FIELD, 'min-h-24 resize-y py-3 leading-relaxed')}
+                  />
+                </>
+              ) : null}
+
+              {wizardLast ? (
+                <div className="mt-6 border-t border-border pt-2">
+                  <button
+                    type="button"
+                    aria-expanded={refineOpen}
+                    aria-controls={`${tabsId}-refine`}
+                    onClick={() => setRefineOpen((value) => !value)}
+                    className="flex min-h-12 w-full items-center justify-between gap-2 rounded-[6px] text-left text-[15px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    Affiner le calcul
+                    <ChevronDown className={cn('w-4 h-4 text-muted transition', refineOpen && 'rotate-180')} aria-hidden />
+                  </button>
+                  {refineOpen ? (
+                    <div id={`${tabsId}-refine`} className="space-y-3 pt-2">
+                      {refineControls}
+                      {budgetSplit && budgetMaxFcCalculated > 0 ? (
+                        <div className="rounded-[8px] border border-border p-4 sm:p-5">{budgetSplit}</div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            )}
+
+            <div
+              className={cn(
+                'max-lg:sticky max-lg:z-30 max-lg:bottom-[calc(var(--em-site-bottom-nav)+var(--em-site-install-bar))] md:max-lg:bottom-0',
+                question === 'type' ? 'lg:col-start-2 lg:row-start-2' : 'lg:col-start-2 lg:px-9 lg:pb-9',
+                'max-lg:-mx-[var(--em-gutter)] max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:px-[var(--em-gutter)] max-lg:pt-3 max-md:pb-5 md:max-lg:pb-3',
+              )}
+            >
+              {errorAlert ? <div className="mb-3 max-h-40 overflow-y-auto">{errorAlert}</div> : null}
+              <div className="flex justify-end gap-2.5">
+                {wizardStep > 0 ? (
+                  <Button
+                    variant="secondary"
+                    className="min-h-[52px] px-4 lg:min-w-[180px] lg:text-base"
+                    disabled={loading}
+                    onClick={() => goToWizardStep(wizardStep - 1)}
+                  >
+                    Retour
+                  </Button>
+                ) : null}
+                {wizardLast ? launchButton : (
+                  <Button className="max-lg:flex-1 lg:min-w-[180px] min-h-[52px] text-base" onClick={goWizardNext}>
+                    Suivant
+                  </Button>
+                )}
+              </div>
+              {wizardLast && !allowance.canSimulate && !loading ? (
+                <p className="mt-2 text-sm text-muted lg:text-right" role="status">Plus de jetons : rechargez pour lancer le calcul.</p>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {result?.packages.length && activeTab === 'create' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <div>
+                <h2 className="em-question-title">
+                  {result.packages.length > 1 ? `Vos ${result.packages.length} formules` : 'Votre formule'}
+                </h2>
+                {reviewing ? (
+                  <p className="mt-1 text-sm text-muted">{briefLine}</p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {reviewing ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="text-sm"
+                    onClick={() => {
+                      setReviewWanted(false);
+                      goToWizardStep(0);
+                    }}
+                  >
+                    Modifier
+                  </Button>
+                ) : null}
+                {onDrawRoom && Number(guestCount) > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="text-sm"
+                    leftIcon={<LayoutGrid className="w-4 h-4" />}
+                    onClick={() => onDrawRoom(Number(guestCount))}
+                  >
+                    Dessiner la salle
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="text-sm"
+                  leftIcon={<Share2 className="w-4 h-4" />}
+                  onClick={() => void shareResult()}
+                >
+                  Partager
+                </Button>
+              </div>
+              <p role="status" className={cn('w-full text-sm text-muted', !shareMessage && 'hidden')}>{shareMessage}</p>
+            </div>
+
+            {resultOutdated && !loading ? (
+              <Alert variant="info">Votre demande a changé : relancez le calcul pour mettre ces formules à jour.</Alert>
+            ) : null}
+
+            {result.catalog.widenedCommune || result.warnings?.length ? (
+              <Alert variant="warning">
+                {result.warnings?.[0] || 'Recherche élargie à toute la ville faute de fiches dans la commune.'}
+              </Alert>
+            ) : null}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+              {result.packages.map((pack) => {
+                const recommended = result.packages.length > 1 && pack.id === recommendedPack(result.packages)?.id;
+                const packLeftover = budgetValue > 0 ? budgetValue - pack.estimatedTotalFc : null;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    aria-pressed={selected?.id === pack.id}
+                    onClick={() => {
+                      setSelectedId(pack.id);
+                      setPackModalOpen(true);
+                    }}
+                    className={cn(
+                      'group text-left rounded-[8px] bg-surface p-4 sm:p-5 flex flex-col gap-2.5 h-full transition cursor-pointer touch-manipulation',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                      recommended ? 'border-2 border-primary-solid dark:border-primary' : 'border border-border hover:border-primary/40',
+                    )}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-display text-lg font-semibold text-foreground">{pack.label}</span>
+                      {recommended ? (
+                        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-[5px] bg-[#e3f3ec] text-[#275a3d] dark:bg-primary/15 dark:text-primary">
+                          Conseillée
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="font-display text-2xl sm:text-3xl leading-tight font-semibold text-foreground tabular-nums">
+                        {formatFc(pack.estimatedTotalFc)}
+                      </span>
+                      <span className="text-sm text-muted tabular-nums">
+                        ≈ {Math.round(pack.estimatedTotalFc / exchangeRate).toLocaleString('fr-FR')} $
+                      </span>
+                    </span>
+                    <span className="text-sm text-muted">
+                      {`${pack.venue ? '1 salle' : 'Sans salle'} · ${pack.services.length} poste${pack.services.length > 1 ? 's' : ''}`}
+                      {pack.missing?.length ? ` · ${pack.missing.length} manquant${pack.missing.length > 1 ? 's' : ''}` : ''}
+                      {Number(guestCount) > 0 ? ` · ${formatFc(Math.round(pack.estimatedTotalFc / Number(guestCount)))} par invité` : ''}
+                    </span>
+                    {packLeftover != null ? (
+                      <span className={cn('text-xs font-semibold', packLeftover >= 0 ? 'text-primary-solid dark:text-primary' : 'text-amber-700 dark:text-amber-300')}>
+                        {packLeftover >= 0
+                          ? `Reste ${formatFc(packLeftover)} sur le budget`
+                          : `Dépasse le budget de ${formatFc(Math.abs(packLeftover))}`}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            <BudgetSearchReport search={result.search} />
+            <PackComparisonTable
+              packages={result.packages}
+              recommendedId={recommendedPack(result.packages)?.id}
+              guestCount={Number(guestCount) || 0}
+              onOpen={(id) => {
+                setSelectedId(id);
+                setPackModalOpen(true);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {loader}
+        {modals}
+      </section>
+    );
+  }
+
   return (
-    <section className={cn(
-      embedded
-        ? 'min-w-0'
-        : 'rounded-[var(--radius-card)] border border-border bg-surface p-4 space-y-3',
-      className,
-    )}>
-      <div className={cn(embedded ? 'space-y-4' : 'contents')}>
+    <section className={cn('rounded-[var(--radius-card)] border border-border bg-surface p-4 space-y-3', className)}>
+      <div className="contents">
       <AiSimulationCounter
         allowance={allowance}
         onBuy={() => setPurchaseModalOpen(true)}
       />
 
-      {/* ─── Barre d'onglets : Création / Historiques / Prompts ─── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-        {embedded ? (
-          <StudioAiTabs
-            value={activeTab}
-            onChange={setActiveTab}
-            historyCount={history.length}
-            idPrefix={tabsId}
-            className="w-full sm:w-auto sm:min-w-[22rem]"
-          />
-        ) : (
-          <div className="flex items-center gap-1">
-            {([
-              ['history', history.length > 0 ? `Historique · ${history.length}` : 'Historique'],
-              ['prompts', 'Exemples'],
-            ] as Array<[StudioAiTabId, string]>).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={activeTab === id}
-                onClick={() => setActiveTab(activeTab === id ? 'create' : id)}
-                className={cn(
-                  'min-h-10 px-3 rounded-[var(--radius-button)] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                  activeTab === id ? 'bg-surface-muted text-foreground font-semibold' : 'text-muted hover:text-foreground',
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="flex items-center gap-1">
+          {([
+            ['history', history.length > 0 ? `Historique · ${history.length}` : 'Historique'],
+            ['prompts', 'Exemples'],
+          ] as Array<[StudioAiTabId, string]>).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={activeTab === id}
+              onClick={() => setActiveTab(activeTab === id ? 'create' : id)}
+              className={cn(
+                'min-h-10 px-3 rounded-[var(--radius-button)] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                activeTab === id ? 'bg-surface-muted text-foreground font-semibold' : 'text-muted hover:text-foreground',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-        {!embedded && !allowance.unlimited && activeTab !== 'history' ? (
+        {!allowance.unlimited && activeTab !== 'history' ? (
           <AiTokenBuyButton
             compact
             variant={allowance.canSimulate ? 'secondary' : 'primary'}
@@ -1434,27 +1975,20 @@ export default function EventPrepAiSimulator({
         ) : null}
         {activeTab === 'history' && history.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
-            {activeTab === 'history' && history.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('create')}
-                className="min-h-11 px-3 text-xs font-semibold text-primary-solid hover:underline inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-[var(--radius-button)]"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Nouvelle simulation</span>
-              </button>
-            ) : null}
-        </div>
-      ) : null}
+            <button
+              type="button"
+              onClick={() => setActiveTab('create')}
+              className="min-h-11 px-3 text-xs font-semibold text-primary-solid hover:underline inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-[var(--radius-button)]"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Nouvelle simulation</span>
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {activeTab === 'prompts' ? (
-        <div
-          role="tabpanel"
-          id={studioAiTabPanelId(tabsId, 'prompts')}
-          aria-labelledby={embedded ? `${tabsId}-tab-prompts` : undefined}
-          className="space-y-3 pt-1"
-        >
+        <div role="tabpanel" id={studioAiTabPanelId(tabsId, 'prompts')} className="space-y-3 pt-1">
           <p className="text-xs text-muted">
             Un bouton préremplit le brief, le type d’événement et le budget. Ajustez ensuite ville et date.
           </p>
@@ -1465,17 +1999,7 @@ export default function EventPrepAiSimulator({
                 <button
                   key={model.id}
                   type="button"
-                  onClick={() => {
-                    setCommune('');
-                    applyDefaults({
-                      eventType: model.eventType,
-                      city: model.city,
-                      guestCount: model.guestCount,
-                      budgetMaxUsd: model.budgetMaxUsd,
-                      prompt: model.prompt,
-                    });
-                    setActiveTab('create');
-                  }}
+                  onClick={() => applyExample(model)}
                   className={cn(
                     'text-left min-h-11 p-3 rounded-[var(--radius-card)] border transition',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
@@ -1501,12 +2025,7 @@ export default function EventPrepAiSimulator({
           </div>
         </div>
       ) : activeTab === 'history' ? (
-        <div
-          role="tabpanel"
-          id={studioAiTabPanelId(tabsId, 'history')}
-          aria-labelledby={embedded ? `${tabsId}-tab-history` : undefined}
-          className="space-y-3 pt-1"
-        >
+        <div role="tabpanel" id={studioAiTabPanelId(tabsId, 'history')} className="space-y-3 pt-1">
           {history.length > 0 ? (
             <AiSimulationHistoryList
               items={history}
@@ -1517,119 +2036,38 @@ export default function EventPrepAiSimulator({
               }}
             />
           ) : (
-            <div className="py-10 px-4 text-center rounded-[var(--radius-card)] border border-dashed border-border bg-surface-muted/30 space-y-3">
-              <div className="w-10 h-10 rounded-full bg-primary/10 text-primary-solid flex items-center justify-center mx-auto">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-sm font-bold text-foreground">Aucun historique de simulation</h4>
-                <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed">
-                  Toutes vos simulations passées s’enregistreront automatiquement ici pour vous permettre de réexaminer les packs proposés.
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setActiveTab('create')}
-                leftIcon={<Wand2 className="w-3.5 h-3.5" />}
-              >
-                Créer une première simulation
-              </Button>
-            </div>
+            <p className="py-3 text-sm text-muted">Aucune simulation pour l’instant.</p>
           )}
         </div>
       ) : (
-        <div
-          role="tabpanel"
-          id={studioAiTabPanelId(tabsId, 'create')}
-          aria-labelledby={embedded ? `${tabsId}-tab-create` : undefined}
-          className="space-y-3"
-        >
-          {open && embedded && examples && wizardStep === 0 && !showMobileReview ? <div className="lg:hidden">{examples}</div> : null}
+        <div role="tabpanel" id={studioAiTabPanelId(tabsId, 'create')} className="space-y-3">
           {open ? (
-        <div className={cn(
-          'grid grid-cols-1 lg:items-start',
-          embedded
-            ? 'lg:grid-cols-[minmax(0,1fr)_minmax(19rem,22rem)] lg:gap-x-6'
-            : '',
-        )}>
+        <div className="grid grid-cols-1 lg:items-start">
         <div
           ref={briefCardRef}
-          className={cn(
-            'order-1 lg:col-start-1 lg:row-start-1 min-w-0',
-            embedded
-              ? 'scroll-mt-24 rounded-[18px] border border-border bg-surface divide-y divide-border/70 overflow-hidden'
-              : 'lg:columns-2 lg:gap-x-10 [&>*]:mb-6 [&>*]:[break-inside:avoid]',
-            showMobileReview && 'max-lg:hidden',
-          )}
+          className="order-1 lg:col-start-1 lg:row-start-1 min-w-0 lg:columns-2 lg:gap-x-10 [&>*]:mb-6 [&>*]:[break-inside:avoid]"
         >
-          {embedded ? (
-            <div className="lg:hidden px-4 pt-4 pb-3 space-y-2">
-              <div className="flex justify-between gap-2 text-sm text-muted tabular-nums">
-                <span>Question {wizardStep + 1} sur {wizardKeys.length}</span>
-                <span>{allowance.unlimited ? '' : `${AI_SIMULATION_TOKEN_COST} jeton · `}1 $ = {exchangeRate.toLocaleString('fr-FR')} FC</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden>
-                <span
-                  className="block h-full rounded-full bg-primary-solid transition-[width] duration-300"
-                  style={{ width: `${Math.round(((wizardStep + 1) / wizardKeys.length) * 100)}%` }}
-                />
-              </div>
-            </div>
-          ) : null}
-          {embedded ? (
-            <div className={cn('px-4 sm:px-6 py-3.5', wizardStep !== 0 && 'max-lg:hidden')}>
-              <BudgetSimulationScopePicker compact value={budgetScope} onChange={applyBudgetScope} />
-              <div className="mt-3">
-                <PriceSourcePicker value={priceSource} onChange={setPriceSource} />
-              </div>
-            </div>
-          ) : null}
-          {!embedded ? (
-            <div className="[column-span:all]">
-              <BudgetSimulationScopePicker compact value={budgetScope} onChange={applyBudgetScope} />
-            </div>
-          ) : null}
-          <BudgetFormGroup step={1} title={embedded ? 'Quel événement ?' : 'Votre événement'} flat={embedded} done={embedded} className={mobileHidden('type')}>
+          <div className="[column-span:all]">
+            <BudgetSimulationScopePicker compact value={budgetScope} onChange={applyBudgetScope} />
+          </div>
+          <BudgetFormGroup title="Votre événement">
             <div className="space-y-1.5">
-              <p className={cn(FIELD_LABEL, embedded && 'sr-only')}>Type d’événement</p>
-              {!embedded ? (
-                <select
-                  value={eventType}
-                  aria-label="Type d’événement"
-                  onChange={(e) => setEventType(e.target.value as typeof eventType)}
-                  className={NATIVE_FIELD}
-                >
-                  {LISTING_EVENT_TYPES.map((item) => (
-                    <option key={item.id} value={item.id}>{item.label}</option>
-                  ))}
-                </select>
-              ) : null}
-              {embedded ? (
-              <div
-                className="flex flex-wrap gap-1.5"
-                role="group"
+              <p className={FIELD_LABEL}>Type d’événement</p>
+              <select
+                value={eventType}
                 aria-label="Type d’événement"
+                onChange={(e) => setEventType(e.target.value as typeof eventType)}
+                className={NATIVE_FIELD}
               >
                 {LISTING_EVENT_TYPES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={eventType === item.id}
-                    onClick={() => setEventType(item.id)}
-                    className={cn(CHIP, chipTone(eventType === item.id))}
-                  >
-                    {item.label}
-                  </button>
+                  <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
-              </div>
-              ) : null}
+              </select>
             </div>
-
           </BudgetFormGroup>
 
           {budgetScope !== 'drinks' ? (
-          <BudgetFormGroup step={2} title={embedded ? 'Où ?' : 'Le lieu'} flat={embedded} done={Boolean(city)} className={mobileHidden('place')}>
+          <BudgetFormGroup title="Le lieu">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="space-y-1">
               <span className={FIELD_LABEL}>Ville</span>
@@ -1693,7 +2131,7 @@ export default function EventPrepAiSimulator({
           </BudgetFormGroup>
           ) : null}
 
-          <BudgetFormGroup step={budgetScope === 'drinks' ? 2 : 3} title="Invités, date et budget" flat={embedded} done={Number(guestCount) > 0} className={mobileHidden('guests')}>
+          <BudgetFormGroup title="Invités, date et budget">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="space-y-1.5">
               <Input
@@ -1716,30 +2154,6 @@ export default function EventPrepAiSimulator({
               ) : budgetScope === 'drinks' ? (
                 <p className="text-xs text-muted">Obligatoire pour calculer les quantités.</p>
               ) : null}
-              {embedded ? (
-              <div className="flex flex-wrap gap-1.5 items-center" role="group" aria-label="Raccourcis nombre d'invités">
-                <span className="text-xs text-muted mr-0.5 font-medium">Rapide :</span>
-                {GUEST_PRESETS.map((count) => {
-                  const active = guestCount === String(count);
-                  return (
-                    <button
-                      key={count}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setGuestCount(String(count))}
-                      className={cn(
-                        'text-xs font-semibold px-3 min-h-11 min-w-11 rounded-full border transition cursor-pointer touch-manipulation inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                        active
-                          ? 'border-primary-solid bg-primary-solid text-primary-foreground'
-                          : 'border-border bg-surface-muted/50 text-foreground hover:border-primary/50 hover:bg-surface',
-                      )}
-                    >
-                      {count}
-                    </button>
-                  );
-                })}
-              </div>
-              ) : null}
             </div>
             <div>
               <Input
@@ -1752,7 +2166,6 @@ export default function EventPrepAiSimulator({
             </div>
             </div>
 
-            {/* Bloc Budget Max intuitif */}
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="space-y-0.5">
@@ -1816,72 +2229,17 @@ export default function EventPrepAiSimulator({
                   </span>
                 </div>
               </div>
-
-              {/* Presets rapides de budget */}
-              {embedded ? (
-              <div className="flex flex-wrap gap-1.5 items-center pt-0.5" role="group" aria-label="Paliers de budget">
-                <span className="text-xs text-muted mr-0.5 font-medium">Paliers suggérés :</span>
-                {(budgetCurrency === 'USD' ? BUDGET_PRESETS_USD : BUDGET_PRESETS_CDF).map((preset) => {
-                  const active = budgetInputVal === String(preset);
-                  const label = budgetCurrency === 'USD'
-                    ? `${preset.toLocaleString('fr-FR')} $`
-                    : `${(preset / 1_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M FC`;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setBudgetInputVal(String(preset))}
-                      className={cn(
-                        'text-xs font-semibold px-3 min-h-11 rounded-full border transition cursor-pointer touch-manipulation inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                        active
-                          ? 'border-primary-solid bg-primary-solid text-primary-foreground'
-                          : 'border-border bg-surface-muted text-foreground hover:border-primary/50 hover:bg-surface',
-                      )}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              ) : null}
             </div>
 
-            {/* Ratio par invité en direct */}
-            {guestRatio && !embedded ? (
+            {guestRatio ? (
               <p className="text-xs text-muted tabular-nums">
                 ~{guestRatio.perGuestUsd} $ par invité · {guestRatio.tone === 'emerald' ? 'grand confort' : guestRatio.tone === 'amber' ? 'budget serré' : 'équilibré'}
               </p>
-            ) : guestRatio ? (
-              <div className="rounded-[var(--radius-card)] border border-primary/25 bg-primary/5 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-foreground">Ratio par convive :</span>
-                    <span className="text-sm font-extrabold text-primary-solid tabular-nums">
-                      ~{guestRatio.perGuestUsd} $ <span className="text-xs font-semibold text-muted">({guestRatio.perGuestFc.toLocaleString('fr-FR')} FC)</span>
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted leading-relaxed">
-                    {guestRatio.advice}
-                  </p>
-                </div>
-                <span className={cn(
-                  'inline-flex items-center text-xs font-bold px-2.5 min-h-11 rounded-full shrink-0 self-start sm:self-center',
-                  guestRatio.tone === 'amber'
-                    ? 'bg-festive-accent-soft text-foreground border border-festive-accent/40'
-                    : 'bg-primary/15 text-primary-solid border border-primary/30',
-                )}>
-                  {guestRatio.tone === 'emerald' ? 'Grand confort' : guestRatio.tone === 'amber' ? 'Budget serré' : 'Équilibré'}
-                </span>
-              </div>
             ) : null}
-            {/* Sur ordinateur, la même répartition reste visible dans le récapitulatif. */}
-            {embedded && budgetSplit ? <div className="lg:hidden pt-1">{budgetSplit}</div> : null}
-
           </BudgetFormGroup>
 
           {budgetScope !== 'drinks' ? (
-          <BudgetFormGroup step={4} title="Vos envies" flat={embedded} done={Boolean(prompt.trim())} className={mobileHidden('wishes')}>
+          <BudgetFormGroup title="Vos envies">
             {budgetScope === 'complete' ? (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-foreground">
               <label className="inline-flex items-center gap-2 min-h-11">
@@ -1914,39 +2272,15 @@ export default function EventPrepAiSimulator({
                 placeholder="Ex. mariage 120 personnes à Gombe, ambiance chic, besoin traiteur + DJ + habits…"
                 className={cn(NATIVE_FIELD, 'resize-y min-h-[4.5rem] py-2.5')}
               />
-              <p className={cn('text-xs text-muted', !embedded && 'hidden')}>
-                Mariages coutumiers Kongo, Luba, Mongo, Lunda :{' '}
-                <button type="button" className="font-bold text-primary-solid hover:underline min-h-11 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm" onClick={() => setActiveTab('prompts')}>
-                  voir les exemples
-                </button>
-                .
-              </p>
             </label>
           </BudgetFormGroup>
           ) : null}
-          {embedded && recapRows.some((row) => !row.empty) ? (
-            <p className="lg:hidden px-4 py-3 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
-              {recapRows.filter((row) => !row.empty).map((row) => (
-                <span key={row.label}>
-                  {row.label} : <b className="font-semibold text-foreground">{row.value}</b>
-                </span>
-              ))}
-            </p>
-          ) : null}
         </div>
 
-        <aside className={cn(
-          embedded && (!wizardLast || showMobileReview) && 'max-lg:hidden',
-          embedded
-            ? 'order-2 lg:col-start-2 lg:row-start-1 lg:row-span-2 mt-3 lg:mt-0 min-w-0 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1'
-            : 'order-2 mt-3 min-w-0',
-        )}>
+        <aside className="order-2 mt-3 min-w-0">
           <button
             type="button"
-            className={cn(
-              'w-full min-h-11 px-3 py-2 mb-3 rounded-[var(--radius-card)] border border-border bg-surface text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-              embedded && 'lg:hidden',
-            )}
+            className="w-full min-h-11 px-3 py-2 mb-3 rounded-[var(--radius-card)] border border-border bg-surface text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             aria-expanded={refineOpen}
             onClick={() => setRefineOpen((value) => !value)}
           >
@@ -1956,145 +2290,12 @@ export default function EventPrepAiSimulator({
             </span>
             <span className="block text-xs text-muted mt-0.5">Marques, quantités, métiers, matériel, ambiance, source des prix</span>
           </button>
-          {embedded ? (
-            <div className="hidden lg:flex flex-col gap-4 mb-4">
-              <div className="rounded-[18px] border border-border bg-surface p-5 flex flex-col gap-3.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-display text-lg font-semibold text-foreground">Récapitulatif</span>
-                  <span className="text-sm text-muted tabular-nums">{briefDone} sur {briefSteps.length}</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden>
-                  <span
-                    className="block h-full rounded-full bg-primary-solid transition-[width] duration-300"
-                    style={{ width: `${Math.round((briefDone / briefSteps.length) * 100)}%` }}
-                  />
-                </div>
-                <dl className="text-sm">
-                  {recapRows.map((row) => (
-                    <div key={row.label} className="flex justify-between gap-3 py-2 border-b border-border/70">
-                      <dt className="text-muted">{row.label}</dt>
-                      <dd className={cn('text-right font-semibold', row.empty ? 'text-muted/70' : 'text-foreground')}>{row.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {errorAlert ? <div className="max-h-40 overflow-y-auto">{errorAlert}</div> : null}
-                {allowance.canSimulate || loading ? (
-                  <Button
-                    onClick={() => void run()}
-                    loading={loading}
-                    leftIcon={<Sparkles className="w-4 h-4" />}
-                    className="w-full min-h-[52px] text-base"
-                  >
-                    {result?.packages.length && !loading ? recalcLabel : launchLabel}
-                  </Button>
-                ) : (
-                  <AiTokenBuyButton
-                    variant="primary"
-                    size="md"
-                    className="w-full min-h-[52px]"
-                    onClick={() => setPurchaseModalOpen(true)}
-                  />
-                )}
-                <p className="text-sm text-muted text-center" aria-live="polite">
-                  {allowance.canSimulate || loading
-                    ? briefHint
-                    : 'Plus de jetons : rechargez pour lancer une nouvelle simulation.'}
-                </p>
-                <p className="text-xs text-muted text-center tabular-nums">
-                  {allowance.unlimited ? '' : `${AI_SIMULATION_TOKEN_COST} jeton par calcul · `}1 $ = {exchangeRate.toLocaleString('fr-FR')} FC
-                </p>
-              </div>
-              {budgetSplit && budgetMaxFcCalculated > 0 ? (
-                <div className="rounded-[18px] border border-border bg-surface p-5">{budgetSplit}</div>
-              ) : null}
-              {examples}
-            </div>
-          ) : null}
-          <div className={cn('space-y-3', !refineOpen && (embedded ? 'max-lg:hidden' : 'hidden'))}>
-          {embedded ? <p className="hidden lg:block text-xs font-semibold text-muted">Précisions facultatives</p> : null}
-          {!embedded ? <PriceSourcePicker value={priceSource} onChange={setPriceSource} /> : null}
-          {refineControls}
+          <div className={cn('space-y-3', !refineOpen && 'hidden')}>
+            <PriceSourcePicker value={priceSource} onChange={setPriceSource} />
+            {refineControls}
           </div>
         </aside>
 
-          {embedded ? (
-            <div
-              className={cn(
-                'order-3 lg:hidden mt-3 sticky z-30 bottom-[calc(var(--em-site-bottom-nav)+var(--em-site-install-bar))] md:bottom-0',
-                '-mx-3 sm:mx-0 px-3 sm:px-4 py-3 pb-5 md:pb-3 border-t sm:border border-border bg-surface sm:rounded-xl',
-                'shadow-[0_-10px_28px_-16px_rgba(0,0,0,0.2)]',
-              )}
-            >
-              {/* L’erreur s’affiche ici, à côté du bouton : plus bas dans la page, personne ne la voyait. */}
-              {errorAlert ? <div className="mb-2.5 max-h-40 overflow-y-auto">{errorAlert}</div> : null}
-              {showMobileReview ? (
-                <div className="flex gap-2.5">
-                  <Button
-                    variant="secondary"
-                    className="min-h-[52px] px-4"
-                    onClick={() => {
-                      setMobileReview(false);
-                      goToWizardStep(0);
-                    }}
-                  >
-                    Modifier
-                  </Button>
-                  <Button
-                    className="flex-1 min-h-[52px] text-base"
-                    onClick={() => {
-                      const pick = recommendedPack(result?.packages || []);
-                      if (pick) setSelectedId(pick.id);
-                      setPackModalOpen(true);
-                    }}
-                  >
-                    Voir la formule conseillée
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex gap-2.5">
-                  <Button
-                    variant="secondary"
-                    className="min-h-[52px] px-4"
-                    disabled={wizardStep === 0 || loading}
-                    onClick={() => goToWizardStep(wizardStep - 1)}
-                  >
-                    Retour
-                  </Button>
-                  {!wizardLast ? (
-                    <Button className="flex-1 min-h-[52px] text-base" onClick={goWizardNext}>
-                      Suivant
-                    </Button>
-                  ) : allowance.canSimulate || loading ? (
-                    <Button
-                      onClick={() => void run()}
-                      loading={loading}
-                      leftIcon={<Sparkles className="w-4 h-4" />}
-                      className="flex-1 min-h-[52px] text-base"
-                    >
-                      {result?.packages.length && !loading ? recalcLabel : launchLabel}
-                    </Button>
-                  ) : (
-                    <AiTokenBuyButton
-                      variant="primary"
-                      size="md"
-                      className="flex-1 min-h-[52px]"
-                      onClick={() => setPurchaseModalOpen(true)}
-                    />
-                  )}
-                </div>
-              )}
-              {wizardLast && !showMobileReview ? (
-                <p className="mt-1.5 flex items-start justify-center gap-1.5 text-xs text-muted text-center" aria-live="polite">
-                  <Lightbulb className="w-3.5 h-3.5 text-primary-solid shrink-0 mt-px" aria-hidden />
-                  <span>
-                    {allowance.canSimulate || loading
-                      ? briefHint
-                      : 'Plus de jetons : rechargez pour lancer une nouvelle simulation.'}
-                  </span>
-                </p>
-              ) : null}
-            </div>
-          ) : (
           <div className="order-3 mt-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
             <Button
               onClick={() => void run()}
@@ -2114,139 +2315,21 @@ export default function EventPrepAiSimulator({
             ) : null}
             <p className="text-xs text-muted" aria-live="polite">{briefReady ? '' : briefHint}</p>
           </div>
-          )}
         </div>
       ) : null}
 
-      {error && !embedded ? errorAlert : null}
+      {errorAlert}
 
       {loader}
 
-      {result?.packages.length ? (
-        <div className={cn('space-y-4', embedded && 'pt-4')}>
-          {/* Dashboard : les trois formules s’ouvrent dans la fenêtre dès la fin du calcul (ou depuis l’historique). */}
-          {embedded ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <div>
-              <h2 className="font-display text-xl sm:text-2xl font-semibold text-foreground">
-                {result.packages.length > 1 ? `Vos ${result.packages.length} formules` : 'Votre formule'}
-              </h2>
-              <p className="text-sm text-muted">
-                {result.catalog.venues} salle{result.catalog.venues > 1 ? 's' : ''} · {result.catalog.trades} prestataire{result.catalog.trades > 1 ? 's' : ''} · {result.catalog.rentals} matériel{result.catalog.rentals > 1 ? 's' : ''} au catalogue
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {onDrawRoom && Number(guestCount) > 0 ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="min-h-11"
-                  leftIcon={<LayoutGrid className="w-4 h-4" />}
-                  onClick={() => onDrawRoom(Number(guestCount))}
-                >
-                  Dessiner la salle
-                </Button>
-              ) : null}
-              <Button
-                size="sm"
-                variant="secondary"
-                className="min-h-11"
-                leftIcon={<Share2 className="w-4 h-4" />}
-                onClick={() => void shareResult()}
-              >
-                Partager
-              </Button>
-            </div>
-            <p role="status" className={cn('w-full text-sm text-muted', !shareMessage && 'hidden')}>{shareMessage}</p>
-          </div>
-          ) : null}
-
-          {embedded && resultOutdated && !loading ? (
-            <Alert variant="info">
-              Vous avez changé votre demande depuis ce calcul. Relancez la simulation pour mettre ces formules à jour.
-            </Alert>
-          ) : null}
-
-          {result.catalog.widenedCommune || (result.warnings && result.warnings.length > 0) ? (
-            <Alert variant="warning">
-              {(result.warnings && result.warnings[0]) || 'Recherche élargie à toute la ville faute de fiches dans la commune.'}
-            </Alert>
-          ) : null}
-
-          {embedded ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-            {result.packages.map((pack) => {
-              const recommended = result.packages.length > 1 && pack.id === recommendedPack(result.packages)?.id;
-              const packLeftover = budgetValue > 0 ? budgetValue - pack.estimatedTotalFc : null;
-              return (
-                <button
-                  key={pack.id}
-                  type="button"
-                  aria-pressed={selected?.id === pack.id}
-                  onClick={() => {
-                    setSelectedId(pack.id);
-                    setPackModalOpen(true);
-                  }}
-                  className={cn(
-                    'group text-left rounded-[18px] bg-surface p-4 sm:p-5 flex flex-col gap-2.5 h-full transition cursor-pointer touch-manipulation',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                    recommended ? 'border-2 border-primary-solid' : 'border border-border hover:border-primary/40',
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="font-display text-lg font-semibold text-foreground">{pack.label}</span>
-                    {recommended ? (
-                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#e3f3ec] text-[#275a3d] dark:bg-primary/15 dark:text-primary">
-                        Conseillée
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-display text-2xl sm:text-3xl leading-tight font-semibold text-foreground tabular-nums">
-                      {formatFc(pack.estimatedTotalFc)}
-                    </span>
-                    <span className="text-sm text-muted tabular-nums">
-                      ≈ {Math.round(pack.estimatedTotalFc / exchangeRate).toLocaleString('fr-FR')} $
-                    </span>
-                  </span>
-                  <span className="text-sm text-muted">
-                    {`${pack.venue ? '1 salle' : 'Sans salle'} · ${pack.services.length} poste${pack.services.length > 1 ? 's' : ''}`}
-                    {pack.missing?.length ? ` · ${pack.missing.length} manquant${pack.missing.length > 1 ? 's' : ''}` : ''}
-                    {Number(guestCount) > 0 ? ` · ${formatFc(Math.round(pack.estimatedTotalFc / Number(guestCount)))} par invité` : ''}
-                  </span>
-                  {packLeftover != null ? (
-                    <span className={cn('text-xs font-semibold', packLeftover >= 0 ? 'text-primary-solid dark:text-primary' : 'text-amber-700 dark:text-amber-300')}>
-                      {packLeftover >= 0
-                        ? `Reste ${formatFc(packLeftover)} sur le budget`
-                        : `Dépasse le budget de ${formatFc(Math.abs(packLeftover))}`}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-          ) : null}
-          {embedded ? <BudgetSearchReport search={result.search} /> : null}
-          {embedded ? (
-            <PackComparisonTable
-              packages={result.packages}
-              recommendedId={recommendedPack(result.packages)?.id}
-              guestCount={Number(guestCount) || 0}
-              onOpen={(id) => {
-                setSelectedId(id);
-                setPackModalOpen(true);
-              }}
-            />
-          ) : null}
-        </div>
-      ) : embedded && open && !loading ? (
-        <p className="mt-4 rounded-[18px] border-[1.5px] border-dashed border-border px-5 py-7 text-center text-sm text-muted">
-          Vos 3 formules s’afficheront ici après le calcul.
-        </p>
+      {/* Les trois formules s’ouvrent dans la fenêtre dès la fin du calcul (ou depuis l’historique). */}
+      {result?.packages.length && (result.catalog.widenedCommune || result.warnings?.length) ? (
+        <Alert variant="warning">
+          {result.warnings?.[0] || 'Recherche élargie à toute la ville faute de fiches dans la commune.'}
+        </Alert>
       ) : null}
         </div>
       )}
-
       </div>
 
       {modals}
@@ -2254,43 +2337,10 @@ export default function EventPrepAiSimulator({
   );
 }
 
-/** Bloc numéroté du formulaire : guide la saisie étape par étape. `flat` le pose dans la carte unique du studio. */
-function BudgetFormGroup({
-  step,
-  title,
-  flat = false,
-  done = false,
-  className,
-  children,
-}: {
-  step: number;
-  title: string;
-  flat?: boolean;
-  done?: boolean;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  if (flat) {
-    return (
-      <fieldset className={cn('px-4 sm:px-6 py-5 space-y-3 min-w-0', className)}>
-        <legend className="sr-only">{title}</legend>
-        <p aria-hidden className="flex items-center gap-3">
-          <span
-            className={cn(
-              'w-7 h-7 rounded-full text-sm font-semibold inline-flex items-center justify-center shrink-0 transition-colors',
-              done ? 'bg-primary-solid text-primary-foreground' : 'bg-surface-muted text-muted',
-            )}
-          >
-            {done ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : step}
-          </span>
-          <span className="font-display text-lg font-semibold text-foreground">{title}</span>
-        </p>
-        <div className="space-y-3 sm:pl-10">{children}</div>
-      </fieldset>
-    );
-  }
+/** Groupe de champs du formulaire (préparation depuis le tableau de bord). */
+function BudgetFormGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <fieldset className={cn('space-y-2.5 min-w-0', className)}>
+    <fieldset className="space-y-2.5 min-w-0">
       <legend className="sr-only">{title}</legend>
       <p aria-hidden className="text-sm font-semibold text-foreground">{title}</p>
       {children}

@@ -9,6 +9,7 @@ import { catalogueReturnBackLabel, getCatalogueReturn } from '@/lib/catalogueQue
 import AvailabilityCalendar from '@/components/AvailabilityCalendar';
 import type { MarketplaceMapHandle } from '@/components/MarketplaceLocationsMap';
 import ListingPublicDetails from '@/components/ListingPublicDetails';
+import { listingHasActivity } from '@/lib/listingActivity';
 import ListingReviews from '@/components/marketplace/ListingReviews';
 import { trackListingView } from '@/lib/marketplaceReviews';
 import ListingDetailLayout from '@/components/ListingDetailLayout';
@@ -35,7 +36,6 @@ import MarketplaceBookingForm from '@/components/MarketplaceBookingForm';
 import FavoriteHeart from '@/components/FavoriteHeart';
 import { listingPublicUrl } from '@/lib/share';
 import { useListingFavorites } from '@/lib/listingFavorites';
-import { Building2, KeyRound, Sparkles } from '@/components/icons';
 import MarketplaceActivityFeed from '@/components/marketplace/MarketplaceActivityFeed';
 
 const RoomLayoutPreview = dynamic(() => import('@/components/RoomLayoutPreview'), {
@@ -121,16 +121,6 @@ export default function DashboardListingDetail({ kind }: { kind: 'venue' | 'serv
   const isRental = isServiceRentalCategory(service?.category);
   const backLabel = catalogueReturnBackLabel(backHref);
   const listingKind = kind === 'venue' ? 'venue' : isRental ? 'rental' : 'service';
-  const listingIcon = kind === 'venue'
-    ? <Building2 className="w-10 h-10 text-muted mx-auto mb-3" />
-    : isRental
-      ? <KeyRound className="w-10 h-10 text-muted mx-auto mb-3" />
-      : <Sparkles className="w-10 h-10 text-muted mx-auto mb-3" />;
-  const listingFallback = kind === 'venue'
-    ? <Building2 className="w-12 h-12" />
-    : isRental
-      ? <KeyRound className="w-12 h-12" />
-      : <Sparkles className="w-12 h-12" />;
 
   const item = venue
     ? withDashboardListingHref(venueToCatalogueItem(venue))
@@ -158,11 +148,9 @@ export default function DashboardListingDetail({ kind }: { kind: 'venue' | 'serv
       embedded
       loading={loading}
       error={error || (!loading && !venue && !service ? 'Fiche introuvable.' : '')}
-      errorIcon={listingIcon}
       errorMessage={kind === 'venue' ? 'Salle introuvable.' : isRental ? 'Fiche matériel introuvable.' : 'Prestation introuvable.'}
       onRetry={() => setReloadNonce((n) => n + 1)}
       heroUrl={(venue?.photos || service?.photos || [])[0]}
-      fallbackIcon={listingFallback}
       chip={
         venue
           ? (roomTypeLabels[venue.roomType as RoomType] || venue.roomType)
@@ -279,13 +267,13 @@ export default function DashboardListingDetail({ kind }: { kind: 'venue' | 'serv
         )
       ) : null}
       activity={
-        venue ? (
+        venue && listingHasActivity(venue, 'venue') ? (
           <MarketplaceActivityFeed
             scope={{ kind: 'venue', slug: venue.slug }}
             authorLabel={venue.headline || venue.orgName || 'Cette salle'}
             layout="grid"
           />
-        ) : service?.orgSlug ? (
+        ) : service?.orgSlug && listingHasActivity(service, 'service') ? (
           <MarketplaceActivityFeed
             scope={{ kind: 'vendor', slug: service.orgSlug }}
             authorLabel={service.orgName || 'Ce prestataire'}

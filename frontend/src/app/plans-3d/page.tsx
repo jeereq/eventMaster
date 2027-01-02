@@ -379,7 +379,7 @@ export default function Plans3DPage() {
                     ? activePlan.description || 'Basculez entre le plan 2D et la vue 3D, puis remplissez la salle pour la voir occupée.'
                     : plansLoading
                       ? 'Chargement des modèles…'
-                      : 'Aucun modèle n’est encore enregistré. Ils s’afficheront ici dès qu’un modèle sera ajouté.'}
+                      : null}
               </p>
               {!studioBlueprint && activeFacts ? (
                 <ul className="flex flex-wrap gap-2 pt-1 text-xs max-xl:order-1" aria-label="Caractéristiques du modèle">
@@ -458,7 +458,7 @@ export default function Plans3DPage() {
                       ? 'Chargement du rendu spatial 2D / 3D…'
                       : plansLoading
                         ? 'Chargement des modèles…'
-                        : 'Aucun modèle à afficher.'}
+                        : 'Aucun plan en ligne'}
                   </div>
                 )}
               </div>
@@ -587,17 +587,8 @@ export default function Plans3DPage() {
 
       <PublicCtaBand
         title="Prêt à concevoir le plan de votre événement ?"
-        description="Plan 2D coté, visite 3D interactive et placement nominatif sur table."
-        highlights={[
-          { icon: LayoutGrid, label: 'Plan 2D coté' },
-          { icon: Eye, label: 'Visite 3D 360°' },
-          { icon: Users, label: 'Placement VIP' },
-          { icon: ScanLine, label: 'Accueil QR' },
-        ]}
         primaryHref={editorUrl}
         primaryLabel={protocolLocked ? 'Retour au desk protocole' : 'Lancer l’éditeur maintenant'}
-        secondaryHref="/tarifs"
-        secondaryLabel="Voir les forfaits"
       />
 
       {/* ─── Modales d'administration Vitrine (chargées à la demande) ─── */}

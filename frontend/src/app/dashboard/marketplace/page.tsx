@@ -47,7 +47,7 @@ import { commissionPercent } from '@/lib/platformRates';
 import { formatFc } from '@/config/landingPricing';
 import { cn } from '@/lib/cn';
 import {
-  AlertTriangle, Globe, GlobeLock, KeyRound, Loader2, MoreHorizontal, Plus, Sparkles, Trash2,
+  AlertTriangle, Globe, GlobeLock, Armchair, Loader2, MoreHorizontal, Plus, Sparkles, Trash2,
 } from '@/components/icons';
 import { type MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
 import ServiceOfferingForm, {
@@ -617,7 +617,7 @@ export default function MarketplaceDeskPage() {
         <VendorBeveragePrices />
       ) : listingPool.length === 0 ? (
           <EmptyState illustration="media"
-            icon={listingIsRental ? <KeyRound className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+            icon={listingIsRental ? <Armchair className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
             title={listingIsRental ? 'Aucun matériel / équipement' : 'Aucune prestation'}
             description={listingIsRental
               ? 'Ajoutez du matériel (mobilier, véhicule, sonorisation, tentes…), puis publiez la fiche.'
@@ -635,7 +635,7 @@ export default function MarketplaceDeskPage() {
           />
         ) : filteredServices.length === 0 ? (
           <EmptyState illustration="search"
-            icon={listingIsRental ? <KeyRound className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+            icon={listingIsRental ? <Armchair className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
             title={listingIsRental ? 'Aucun matériel pour ces filtres' : 'Aucune prestation pour ces filtres'}
             description={listingIsRental
               ? 'Élargissez le type de matériel, la ville ou la visibilité.'
@@ -690,7 +690,7 @@ export default function MarketplaceDeskPage() {
                           <img src={cover} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                         ) : (
                           <div className="h-full w-full flex items-center justify-center text-muted">
-                            {listingIsRental ? <KeyRound className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                            {listingIsRental ? <Armchair className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
                           </div>
                         )}
                       </div>
@@ -722,7 +722,7 @@ export default function MarketplaceDeskPage() {
                       <img src={cover} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     ) : (
                       <div className="h-full w-full flex items-center justify-center text-muted">
-                        {listingIsRental ? <KeyRound className="w-8 h-8" /> : <Sparkles className="w-8 h-8" />}
+                        {listingIsRental ? <Armchair className="w-8 h-8" /> : <Sparkles className="w-8 h-8" />}
                       </div>
                     )}
                     <div className="absolute top-2.5 right-2.5 rounded-full bg-white/95 px-2.5 py-1 shadow-sm">

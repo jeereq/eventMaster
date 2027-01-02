@@ -23,7 +23,6 @@ import CatalogueSearchLayout from '@/components/CatalogueSearchLayout';
 import { usePageSize } from '@/components/ui';
 import EventTicketCard from '@/components/marketplace/EventTicketCard';
 import { cn } from '@/lib/cn';
-import { CreditCard } from '@/components/icons';
 import type { CatalogueItem } from '@/lib/marketplace';
 import CatalogueFilterBar, {
   CatalogueEntityFilterFields,
@@ -108,7 +107,7 @@ const QUERY_OPTS = {
 
 function MarketplaceEventsPageInner({ initial }: { initial: PublicEventCard[] | null }) {
   const { mode, setView, gridCols, setGridCols } = useCatalogueView();
-  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, setPage } = useCatalogueQueryState(QUERY_OPTS);
+  const { q, setQ, searchQ, applied, draft, setDraft, page, applyFilters, hasCriteria, clearSearch, setPage } = useCatalogueQueryState(QUERY_OPTS);
   const [events, setEvents] = useState<PublicEventCard[]>(initial ?? []);
   const [loading, setLoading] = useState(!initial);
   // Première page déjà rendue par le serveur (liens lisibles par les moteurs) : pas d'écran d'attente
@@ -187,15 +186,8 @@ function MarketplaceEventsPageInner({ initial }: { initial: PublicEventCard[] | 
     <CatalogueSearchLayout
       activeNav="events"
       heroTitle="Sortir près de chez vous"
-      heroDescription="Concerts, conférences et galas. Payez en Mobile Money et présentez votre pass QR à l’entrée."
-      heroAside={(
-        <span className="inline-flex items-center gap-2 rounded-full bg-[#0b5e48] px-3.5 py-2 text-sm text-white">
-          <CreditCard className="w-4 h-4 text-[#6ee6b6]" aria-hidden />
-          M-Pesa, Orange, Airtel, Afrimoney, carte
-        </span>
-      )}
       aboveResults={mode === 'grid' || mode === 'list' ? (
-        <div role="group" aria-label="Quand" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
+        <div role="group" aria-label="Quand" className="flex gap-2 overflow-x-auto scrollbar-none -mx-[var(--em-gutter,0.75rem)] px-[var(--em-gutter,0.75rem)] sm:mx-0 sm:px-0 sm:flex-wrap">
           {WHEN_OPTIONS.map((option) => {
             const active = when === option.id;
             return (
@@ -249,8 +241,11 @@ function MarketplaceEventsPageInner({ initial }: { initial: PublicEventCard[] | 
       markers={markers}
       loading={loading}
       error={error}
-      emptyTitle="Aucun événement"
-      emptyDescription={when ? 'Rien sur cette période. Essayez une autre date.' : 'Élargissez la ville ou la date.'}
+      emptyTitle={when || hasCriteria ? 'Aucun événement pour cette recherche' : 'Aucun événement à venir'}
+      onClearSearch={when || hasCriteria ? () => {
+        setWhen('');
+        clearSearch();
+      } : undefined}
       page={page}
       pageSize={pageSize}
       onPageChange={setPage}
@@ -262,11 +257,8 @@ function MarketplaceEventsPageInner({ initial }: { initial: PublicEventCard[] | 
       searchOriginLabel={applied.proximity === 'around' ? 'Vous êtes ici' : 'Lieu de recherche'}
       cta={{
         title: 'Vous organisez un événement public ?',
-        description: 'Publiez la fiche et les billets.',
         primaryHref: '/register?kind=ORGANIZER&intent=pro',
         primaryLabel: 'Créer un compte organisateur',
-        secondaryHref: '/contact',
-        secondaryLabel: 'Nous contacter',
       }}
       renderFilters={(variant) => (
         <CatalogueFilterBar

@@ -53,7 +53,7 @@ import { eventDashboardHref } from '@/lib/eventRoutes';
 import AvailabilityCalendar from '@/components/AvailabilityCalendar';
 import BookingConversationModal from '@/components/marketplace/BookingConversationModal';
 import { UnreadBadge } from '@/components/marketplace/MarketplaceConversation';
-import { AlertTriangle, MessageCircle, QrCode, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, KeyRound, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
+import { AlertTriangle, MessageCircle, QrCode, Ban, Building2, Calendar, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, Coins, CreditCard, Armchair, MessageSquareQuote, Phone, Sparkles, Star, Store, Users, XCircle, WhatsAppIcon } from '@/components/icons';
 import { usePlatformSite } from '@/context/PlatformSiteContext';
 import { useAuth } from '@/context/AuthContext';
 import { ReviewStars, ReviewStarsInput } from '@/components/marketplace/ReviewStars';
@@ -98,7 +98,7 @@ function kindLabel(item: MarketplaceBookingItem) {
 
 function kindIcon(item: MarketplaceBookingItem) {
   if (item.kind === 'venue') return <Building2 className="w-4 h-4" />;
-  if (isServiceRentalCategory(item.offeringCategory)) return <KeyRound className="w-4 h-4" />;
+  if (isServiceRentalCategory(item.offeringCategory)) return <Armchair className="w-4 h-4" />;
   return <Sparkles className="w-4 h-4" />;
 }
 

@@ -23,7 +23,7 @@ import { catalogueReturnBackLabel, getCatalogueReturn } from '@/lib/catalogueQue
 import { CLIENT_AGENDA_HREF } from '@/lib/marketplace';
 import { useAuth } from '@/context/AuthContext';
 import type { MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
-import { Clapperboard, Ticket } from '@/components/icons';
+import { Clapperboard } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { eventPublicPriceDisplay } from '@/lib/ticketPricing';
 import { photosFromEvent } from '@/lib/eventConfig';
@@ -176,11 +176,9 @@ function MarketplaceEventDetailInner({ initial }: { initial: PublicEventCard | n
         backLabel={catalogueReturnBackLabel(backHref)}
         loading={loading}
         error={error || (!loading && !event ? 'Événement introuvable ou privé.' : '')}
-        errorIcon={<Ticket className="w-10 h-10 text-muted mx-auto mb-3" />}
         errorMessage="Événement introuvable ou privé."
         onRetry={() => setReloadNonce((n) => n + 1)}
         heroUrl={heroUrl}
-        fallbackIcon={<Ticket className="w-12 h-12" />}
         chip={event?.orgName ? `Organisé par ${event.orgName}` : 'Événement'}
         title={event?.title || ''}
         eyebrow={heroEyebrow}
@@ -226,21 +224,17 @@ function MarketplaceEventDetailInner({ initial }: { initial: PublicEventCard | n
           />
           </>
         ) : null}
-        map={event && item ? (
-          event.latitude != null && event.longitude != null ? (
-            <ListingMapPanel
-              mapRef={mapRef}
-              marker={catalogueItemToMapMarker(item)}
-              locationLine={event.location}
-              wantRoute={wantRoute}
-              onStartRoute={() => {
-                setWantRoute(true);
-                mapRef.current?.startDirectionsFor(item.id);
-              }}
-            />
-          ) : (
-            <p className="text-sm text-muted">Aucune position n’a encore été indiquée pour cet événement.</p>
-          )
+        map={event && item && event.latitude != null && event.longitude != null ? (
+          <ListingMapPanel
+            mapRef={mapRef}
+            marker={catalogueItemToMapMarker(item)}
+            locationLine={event.location}
+            wantRoute={wantRoute}
+            onStartRoute={() => {
+              setWantRoute(true);
+              mapRef.current?.startDirectionsFor(item.id);
+            }}
+          />
         ) : null}
         inquiry={event ? (
           <Suspense fallback={<div className="border border-border rounded-[var(--radius-card)] p-5 bg-surface h-48 animate-pulse" />}>

@@ -219,7 +219,7 @@ export function useFilmsCatalogue({
 
   const searchCenter = applied.proximity && applied.lat != null && applied.lng != null ? { lat: applied.lat, lng: applied.lng } : null;
 
-  const renderFilters = (variant: 'card' | 'float') => (
+  const renderFilters = (variant: 'card' | 'site' | 'float') => (
     <CatalogueFilterBar
       variant={variant}
       hideViewToggle={variant === 'float'}
@@ -382,7 +382,7 @@ export function FilmDayChips({
   ];
   if (!options.length && !extra) return null;
   return (
-    <div role="group" aria-label="Quand" className="flex gap-2 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
+    <div role="group" aria-label="Quand" className="flex gap-2 overflow-x-auto scrollbar-none -mx-[var(--em-gutter,0.75rem)] px-[var(--em-gutter,0.75rem)] sm:mx-0 sm:px-0 sm:flex-wrap">
       {options.map((o) => {
         const active = value === o.id;
         return (

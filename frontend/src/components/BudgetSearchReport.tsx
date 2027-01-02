@@ -15,7 +15,7 @@ export default function BudgetSearchReport({ search }: { search?: EventPlanAiSea
   if (!search?.needs?.length) return null;
   const found = search.needs.filter((need) => need.source !== 'none').length;
   return (
-    <section aria-labelledby="budget-search-title" className="rounded-[18px] border border-border bg-surface px-4 sm:px-5 py-4">
+    <section aria-labelledby="budget-search-title" className="rounded-[8px] border border-border bg-surface px-4 sm:px-5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h3 id="budget-search-title" className="font-display text-lg font-semibold text-foreground">Ce que nous avons cherché</h3>
         <span className="text-xs text-muted">{found} poste{found > 1 ? 's' : ''} sur {search.needs.length} trouvé{found > 1 ? 's' : ''}</span>

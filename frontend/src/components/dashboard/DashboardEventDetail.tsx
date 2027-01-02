@@ -18,7 +18,6 @@ import {
 } from '@/lib/marketplace';
 import { catalogueReturnBackLabel, getCatalogueReturn } from '@/lib/catalogueQuery';
 import type { MarketplaceFormTab } from '@/components/MarketplaceFormTabs';
-import { Ticket } from '@/components/icons';
 import { cn } from '@/lib/cn';
 import { eventPublicPriceDisplay } from '@/lib/ticketPricing';
 import { photosFromEvent } from '@/lib/eventConfig';
@@ -149,11 +148,9 @@ export default function DashboardEventDetail() {
       paymentInProgress={paymentInProgress}
       loading={loading}
       error={error || (!loading && !event ? 'Événement introuvable ou privé.' : '')}
-      errorIcon={<Ticket className="w-10 h-10 text-muted mx-auto mb-3" />}
       errorMessage="Événement introuvable ou privé."
       onRetry={() => setReloadNonce((n) => n + 1)}
       heroUrl={heroUrl}
-      fallbackIcon={<Ticket className="w-12 h-12" />}
       chip={event?.orgName || 'Événement'}
       title={event?.title || ''}
       subtitle={heroSubtitle}

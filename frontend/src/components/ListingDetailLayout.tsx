@@ -16,6 +16,7 @@ import MarketplaceFormTabs, { listingTabPanelId, type MarketplaceFormTab } from 
 import { ArrowLeft, Play, Ticket, Heart } from '@/components/icons';
 import ShareButton from '@/components/ShareButton';
 import { listingPublicUrl, listingShareTitle } from '@/lib/share';
+import CoverImage from '@/components/marketplace/CoverImage';
 import ListingActivityHighlights from '@/components/marketplace/ListingActivityHighlights';
 import { LISTING_INQUIRE_EVENT } from '@/lib/listingInquire';
 import {
@@ -74,15 +75,16 @@ function ListingPhotoThumbs({
   );
 }
 
+/** Offres du même prestataire listées dans l’onglet Détails. */
+const RELATED_IN_DETAILS = 4;
+
 export default function ListingDetailLayout({
   backHref,
   backLabel,
   loading,
   error,
-  errorIcon,
   errorMessage,
   heroUrl,
-  fallbackIcon,
   chip,
   title,
   subtitle,
@@ -127,10 +129,8 @@ export default function ListingDetailLayout({
   backLabel: string;
   loading: boolean;
   error?: string;
-  errorIcon: React.ReactNode;
   errorMessage: string;
   heroUrl?: string | null;
-  fallbackIcon: React.ReactNode;
   chip: string;
   title: string;
   subtitle: string;
@@ -369,7 +369,9 @@ export default function ListingDetailLayout({
     </div>
   );
 
-  const heroSrc = (photoIndex > 0 && photos[photoIndex]) || heroUrl || photos[0] || null;
+  const [brokenHero, setBrokenHero] = useState<string | null>(null);
+  const wantedHero = (photoIndex > 0 && photos[photoIndex]) || heroUrl || photos[0] || null;
+  const heroSrc = wantedHero === brokenHero ? null : wantedHero;
   const viewTab = tab === 'medias' ? 'details' : tab;
   const showActivity = Boolean(activity);
   const { prestations, rentals } = splitRelatedServices(relatedServices);
@@ -377,7 +379,6 @@ export default function ListingDetailLayout({
   const hasRentals = rentals.length > 0;
   const hasRelatedServices = hasPrestations || hasRentals;
   const hasRelatedVenues = Boolean(relatedVenues && relatedVenues.length > 0);
-  const relatedOwner = subtitle || title || 'cet établissement';
   const servicesTabLabel = hasPrestations && hasRentals
     ? 'Offres'
     : hasRentals
@@ -393,13 +394,19 @@ export default function ListingDetailLayout({
           : 'Cette salle'
   );
 
+  /** Les détails montrent déjà les premières offres : un onglet à part ne sert que s’il en reste. */
+  const servicesTab = prestations.length > RELATED_IN_DETAILS || rentals.length > RELATED_IN_DETAILS;
+  const venuesTab = (relatedVenues?.length ?? 0) > RELATED_IN_DETAILS;
   const tabInclude: MarketplaceFormTab[] = [
     'details',
-    ...(hasRelatedServices ? ['services' as const] : []),
-    ...(hasRelatedVenues ? ['venues' as const] : []),
+    ...(servicesTab ? ['services' as const] : []),
+    ...(venuesTab ? ['venues' as const] : []),
     ...(showActivity ? ['activity' as const] : []),
-    'map',
+    ...(map ? ['map' as const] : []),
   ];
+  /** Un seul onglet ne laisse aucun choix : la barre disparaît. */
+  const showTabs = tabInclude.length > 1;
+  const activeTab = tabInclude.includes(viewTab) ? viewTab : 'details';
 
   const resolvedActivityCount = activityCount ?? (activityPreview ? activityPreview.length : undefined);
   const tabBadges: Partial<Record<MarketplaceFormTab, number | string>> = {
@@ -416,7 +423,6 @@ export default function ListingDetailLayout({
       {hasPrestations ? (
         <RelatedOffersSection
           title={`Prestations (${prestations.length})`}
-          subtitle={`Métiers proposés par ${relatedOwner}.`}
         >
           <div className={offerGridClass}>
             {prestations.map((srv) => (
@@ -438,7 +444,6 @@ export default function ListingDetailLayout({
       {hasRentals ? (
         <RelatedOffersSection
           title={`Matériel & équipements (${rentals.length})`}
-          subtitle={`Locations proposées par ${relatedOwner}.`}
         >
           <div className={offerGridClass}>
             {rentals.map((srv) => (
@@ -463,7 +468,6 @@ export default function ListingDetailLayout({
   const venuesPanel = (
     <RelatedOffersSection
       title={`Salles (${relatedVenues?.length || 0})`}
-      subtitle={`Espaces gérés par ${relatedOwner}.`}
     >
       <div className={offerGridClass}>
         {relatedVenues?.map((vn) => (
@@ -490,11 +494,10 @@ export default function ListingDetailLayout({
         <RelatedOffersSection
           className="pt-4 border-t border-border"
           title="Prestations"
-          subtitle={`Autres métiers de ${relatedOwner}.`}
-          onViewAll={() => onTab('services')}
+          onViewAll={prestations.length > RELATED_IN_DETAILS ? () => onTab('services') : undefined}
         >
           <div className={offerRowClass}>
-            {prestations.slice(0, 4).map((srv) => (
+            {prestations.slice(0, RELATED_IN_DETAILS).map((srv) => (
               <RelatedOfferRow
                 key={srv.slug}
                 href={relatedServiceHref(srv, embedded)}
@@ -512,11 +515,10 @@ export default function ListingDetailLayout({
         <RelatedOffersSection
           className="pt-4 border-t border-border"
           title="Matériel & équipements"
-          subtitle={`Locations proposées par ${relatedOwner}.`}
-          onViewAll={() => onTab('services')}
+          onViewAll={rentals.length > RELATED_IN_DETAILS ? () => onTab('services') : undefined}
         >
           <div className={offerRowClass}>
-            {rentals.slice(0, 4).map((srv) => (
+            {rentals.slice(0, RELATED_IN_DETAILS).map((srv) => (
               <RelatedOfferRow
                 key={srv.slug}
                 href={relatedServiceHref(srv, embedded)}
@@ -534,11 +536,10 @@ export default function ListingDetailLayout({
         <RelatedOffersSection
           className="pt-4 border-t border-border"
           title="Salles"
-          subtitle={`Espaces gérés par ${relatedOwner}.`}
-          onViewAll={() => onTab('venues')}
+          onViewAll={venuesTab ? () => onTab('venues') : undefined}
         >
           <div className={offerRowClass}>
-            {relatedVenues!.slice(0, 4).map((vn) => (
+            {relatedVenues!.slice(0, RELATED_IN_DETAILS).map((vn) => (
               <RelatedOfferRow
                 key={vn.slug}
                 href={relatedVenueHref(vn, embedded)}
@@ -563,7 +564,7 @@ export default function ListingDetailLayout({
   );
 
   const mainPanel =
-    viewTab === 'map'
+    viewTab === 'map' && map
       ? map
       : viewTab === 'activity' && activity
         ? activity
@@ -598,12 +599,8 @@ export default function ListingDetailLayout({
       {loading ? (
         <SkeletonListingDetail />
       ) : error ? (
-        <div
-          role="alert"
-          className="max-w-md mx-auto text-center py-16 px-5 border border-border rounded-[var(--radius-card)] bg-surface"
-        >
-          {errorIcon}
-          <p className="text-sm font-semibold text-foreground">{errorMessage}</p>
+        <div role="alert" className="py-10 sm:py-16">
+          <p className="em-question-title font-display text-2xl text-foreground">{errorMessage}</p>
           {error && error !== errorMessage ? (
             <p className="text-sm text-muted mt-2 break-words">{error}</p>
           ) : null}
@@ -634,7 +631,8 @@ export default function ListingDetailLayout({
             </div>
           ) : (
             <div className="flex flex-col gap-2 mb-8 lg:mb-10">
-              <div className="relative em-listing-hero rounded-[var(--radius-card)] overflow-hidden bg-stage shadow-[var(--shadow-soft)]">
+              {/* Sans photo : une bande unie à la hauteur du titre, pas un grand cadre vide. */}
+              <div className={cn('relative rounded-[var(--radius-card)] overflow-hidden bg-stage shadow-[var(--shadow-soft)]', heroSrc ? 'em-listing-hero' : 'h-48 sm:h-60')}>
                 {heroSrc ? (
                   isVideoUrl(heroSrc) ? (
                     <video
@@ -647,8 +645,9 @@ export default function ListingDetailLayout({
                       preload="metadata"
                     />
                   ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    <CoverImage
+                      fallback={null}
+                      onBroken={() => setBrokenHero(heroSrc)}
                       src={sizedMediaUrl(heroSrc, 1280)}
                       srcSet={listingSrcSet(heroSrc, [640, 960, 1280, 1920])}
                       sizes="(min-width: 1280px) 1440px, 100vw"
@@ -659,11 +658,7 @@ export default function ListingDetailLayout({
                       className="w-full h-full object-cover"
                     />
                   )
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-muted bg-surface-muted">
-                    {fallbackIcon}
-                  </div>
-                )}
+                ) : null}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stage via-stage/70 to-transparent" />
                 {heroAction || title ? (
                   <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
@@ -705,29 +700,33 @@ export default function ListingDetailLayout({
 
           <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-5 lg:gap-12">
             <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
-              <div className={cn('sticky z-20 -mx-1 px-1 py-1 bg-background', embedded ? 'top-12' : 'top-[var(--em-site-header)]', 'md:top-[var(--em-site-header)]')}>
-                <MarketplaceFormTabs
-                  value={viewTab}
-                  onChange={onTab}
-                  include={tabInclude}
-                  icons={false}
-                  badges={tabBadges}
-                  labels={{ services: servicesTabLabel }}
-                  labelledPanels
-                />
-              </div>
+              {showTabs ? (
+                <div className={cn('sticky z-20 -mx-1 px-1 py-1 bg-background', embedded ? 'top-12' : 'top-[var(--em-site-header)]', 'md:top-[var(--em-site-header)]')}>
+                  <MarketplaceFormTabs
+                    value={activeTab}
+                    onChange={onTab}
+                    include={tabInclude}
+                    icons={false}
+                    badges={tabBadges}
+                    labels={{ services: servicesTabLabel }}
+                    labelledPanels
+                  />
+                </div>
+              ) : null}
 
               {relationStatus ? (
                 <div className="lg:hidden">{relationStatus}</div>
               ) : null}
 
-              <div
-                role="tabpanel"
-                id={listingTabPanelId(viewTab)}
-                aria-labelledby={`listing-tab-${viewTab}`}
-              >
-                {mainPanel}
-              </div>
+              {showTabs ? (
+                <div
+                  role="tabpanel"
+                  id={listingTabPanelId(activeTab)}
+                  aria-labelledby={`listing-tab-${activeTab}`}
+                >
+                  {mainPanel}
+                </div>
+              ) : mainPanel}
             </div>
 
             <aside
